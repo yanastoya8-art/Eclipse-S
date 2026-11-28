@@ -817,4 +817,35 @@ final class MaturityRatingRegionTests: XCTestCase {
         XCTAssertEqual(MaturityRating.classify(certification: "R", region: "CA"), .adult)
     }
 
+
+    func testVerifiedDubCatalogueProvenanceSurvivesCopiesAndCodableRoundTrip() throws {
+        let base = TMDBSearchResult(
+            id: 9001,
+            mediaType: "tv",
+            title: "Catalogue Test Anime",
+            name: nil,
+            overview: "A test entry",
+            posterPath: nil,
+            backdropPath: nil,
+            releaseDate: nil,
+            firstAirDate: "2024-01-01",
+            voteAverage: 8.0,
+            popularity: 1.0,
+            adult: false,
+            genreIds: [16]
+        )
+
+        XCTAssertFalse(base.bypassesUnofficialProducerFilter)
+
+        let soloLatino = base.withCatalogSource(.soloLatino).withAnimeHint(true)
+        let anikoto = base.withCatalogSource(.aniKoto).withAnimeHint(true)
+        XCTAssertTrue(soloLatino.bypassesUnofficialProducerFilter)
+        XCTAssertTrue(anikoto.bypassesUnofficialProducerFilter)
+
+        let data = try JSONEncoder().encode(soloLatino)
+        let decoded = try JSONDecoder().decode(TMDBSearchResult.self, from: data)
+        XCTAssertEqual(decoded.catalogSource, .soloLatino)
+        XCTAssertTrue(decoded.bypassesUnofficialProducerFilter)
+    }
+
 }
