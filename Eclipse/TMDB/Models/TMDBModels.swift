@@ -617,7 +617,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         releaseYear: Int? = nil
     ) -> TMDBSearchResult {
         let catalogueYearDate = releaseYear.map { String(format: "%04d-01-01", $0) }
-        TMDBSearchResult(
+        return TMDBSearchResult(
             id: id,
             mediaType: mediaType,
             title: title,
