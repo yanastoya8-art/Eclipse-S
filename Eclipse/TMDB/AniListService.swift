@@ -1334,7 +1334,8 @@ final class AnimeMetadataService {
         for candidate in secondary.map({ $0.withAnimeHint(true) }) {
             if let index = indexes[candidate.stableIdentity] {
                 let existing = merged[index]
-                let seed = existing.animeIdentitySeed ?? candidate.animeIdentitySeed
+                let seed = existing.animeIdentitySeed?.merging(candidate.animeIdentitySeed)
+                    ?? candidate.animeIdentitySeed
                 merged[index] = existing.withAnimeIdentitySeed(seed)
             } else {
                 indexes[candidate.stableIdentity] = merged.count
@@ -7168,9 +7169,9 @@ final class AniListService {
         for candidate in secondary.map({ $0.withAnimeHint(true) }) {
             if let index = indexes[candidate.stableIdentity] {
                 let existing = merged[index]
-                merged[index] = existing.withAnimeIdentitySeed(
-                    existing.animeIdentitySeed ?? candidate.animeIdentitySeed
-                )
+                let seed = existing.animeIdentitySeed?.merging(candidate.animeIdentitySeed)
+                    ?? candidate.animeIdentitySeed
+                merged[index] = existing.withAnimeIdentitySeed(seed)
             } else {
                 indexes[candidate.stableIdentity] = merged.count
                 merged.append(candidate)
