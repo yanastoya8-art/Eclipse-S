@@ -937,7 +937,7 @@ struct SearchView: View {
         activeSearchTask?.cancel()
         activeSearchTask = Task {
             do {
-                let selectedDubLanguages = MyDubListDubFilter.shared.selectedLanguagesIncludingCatalogAudioRequirement
+                let selectedDubLanguages = MyDubListDubFilter.shared.selectedLanguages
                 let spanishDubSelected = selectedDubLanguages.contains(MyDubListLanguage.spanish.rawValue)
                 let englishDubSelected = selectedDubLanguages.contains(MyDubListLanguage.english.rawValue)
                 let spanishOnlySelection = spanishDubSelected && !englishDubSelected
@@ -3109,7 +3109,7 @@ private struct BrowseMediaView: View {
     ) async throws -> BrowsePageResult {
         let selectedKeywordNames = genres.compactMap(\.keyword)
         let excludedKeywordNames = excludedGenres.compactMap(\.keyword)
-        let selectedDubLanguages = MyDubListDubFilter.shared.selectedLanguagesIncludingCatalogAudioRequirement
+        let selectedDubLanguages = MyDubListDubFilter.shared.selectedLanguages
         let spanishDubSelected = selectedDubLanguages.contains(MyDubListLanguage.spanish.rawValue)
         let englishDubSelected = selectedDubLanguages.contains(MyDubListLanguage.english.rawValue)
         let spanishOnlyNonAnime = spanishDubSelected && !englishDubSelected && !isAnime
@@ -3470,7 +3470,7 @@ private struct BrowseMediaView: View {
         resolveArtwork: Bool = true,
         requiresAgeRating: Bool = false
     ) async -> [TMDBSearchResult] {
-        let selectedDubLanguageCodes = Set(MyDubListDubFilter.shared.selectedLanguagesIncludingCatalogAudioRequirement.compactMap {
+        let selectedDubLanguageCodes = Set(MyDubListDubFilter.shared.selectedLanguages.compactMap {
             MyDubListLanguage(rawValue: $0)?.taizenLanguageCode
         })
         let originalAudioFilterEnabled = ProfileSettingsStore.active.bool(forKey: "catalogRequireEnglishSpanishAudio")
@@ -3815,7 +3815,7 @@ private struct BrowseMediaView: View {
         // Use the effective language set, not only the manually selected
         // languages. The global English/Spanish audio requirement implicitly
         // selects both languages and must warm the same dub index on cold Browse.
-        let selectedDubLanguages = MyDubListDubFilter.shared.selectedLanguagesIncludingCatalogAudioRequirement
+        let selectedDubLanguages = MyDubListDubFilter.shared.selectedLanguages
         let requiresGlobalAnimeAgeRating = ProfileSettingsStore.active.bool(forKey: "catalogHideBelowPG13Anime")
             || ProfileSettingsStore.active.bool(forKey: "catalogHideAllAgesAnime")
         let requiresAnimeIdentity = mediaType.isAnime
