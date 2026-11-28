@@ -842,6 +842,11 @@ final class MaturityRatingRegionTests: XCTestCase {
         XCTAssertTrue(soloLatino.bypassesUnofficialProducerFilter)
         XCTAssertTrue(anikoto.bypassesUnofficialProducerFilter)
 
+        let mergedIdentity = AnimeMediaIdentitySeed(anilistId: 12345, format: "TV")
+            .merging(AnimeMediaIdentitySeed(anilistId: -67890, malId: 67890, format: "TV"))
+        XCTAssertEqual(mergedIdentity.anilistId, 12345)
+        XCTAssertEqual(mergedIdentity.malId, 67890)
+
         let data = try JSONEncoder().encode(soloLatino)
         let decoded = try JSONDecoder().decode(TMDBSearchResult.self, from: data)
         XCTAssertEqual(decoded.catalogSource, .soloLatino)
