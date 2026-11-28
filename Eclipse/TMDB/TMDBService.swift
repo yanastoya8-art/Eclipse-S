@@ -3943,6 +3943,12 @@ actor VerifiedDubCatalogueService {
             ) ?? ""
             let runtimeMinutes = Self.firstCapture(#"(?i)(\d{1,3})\s*(?:min|mins|minutes)\b"#, in: runtimeSource)
                 .flatMap(Int.init)
+                ?? {
+                    let hours = Self.firstCapture(#"(?i)PT(\d+)H"#, in: runtimeSource).flatMap(Int.init) ?? 0
+                    let minutes = Self.firstCapture(#"(?i)T(?:\d+H)?(\d+)M"#, in: runtimeSource).flatMap(Int.init) ?? 0
+                    let total = hours * 60 + minutes
+                    return total > 0 && total <= 600 ? total : nil
+                }()
             let episodeSource = Self.firstCapture(
                 #"(?is)(?:itemprop=["']numberOfEpisodes["'][^>]*content=["']|class=["'][^"']*(?:episodes|episode-count)[^"']*["'][^>]*>)([^<]{1,60})"#,
                 in: html
