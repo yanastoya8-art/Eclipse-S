@@ -2990,7 +2990,10 @@ private struct BrowseMediaView: View {
                         ageRating: ageRating
                     )
                     accumulatedBrowseTypeResults.append(contentsOf: filteredPage)
-                    hasMoreAfterBatch = pageResult.hasMore && !pageResult.results.isEmpty
+                    // The website can return valid catalogue cards that
+                    // fail TMDB identity matching. Trust its source-page
+                    // continuation signal even when this mapped page is empty.
+                    hasMoreAfterBatch = pageResult.hasMore
 
                     let candidateRawResults = sortedDeduplicatedResults(
                         existingRawResults + accumulatedBrowseTypeResults,
