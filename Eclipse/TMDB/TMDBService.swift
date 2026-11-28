@@ -3776,20 +3776,13 @@ actor VerifiedDubCatalogueService {
         tmdbService: TMDBService
     ) async -> TMDBSearchResult? {
         let key = Self.normalizedTitle(entry.title)
-        let matches: [TMDBSearchResult]
+        var matches: [TMDBSearchResult]
         if let cached = tmdbSearchCache[key],
            Date().timeIntervalSince(cached.storedAt) < cacheLifetime {
             matches = cached.results
         } else {
             do {
-                let localized = try await tmdbService.searchMulti(query: entry.title, maxPages: 1)
-                matches = localized
-                tmdbSearchCache[key] = CachedTMDBSearch(storedAt: Date(), results: localized)
-                if tmdbSearchCache.count > 500 {
-                    tmdbSearchCache = tmdbSearchCache.filter {
-                        Date().timeIntervalSince($0.value.storedAt) < cacheLifetime
-                    }
-                }
+                matches = try await tmdbService.searchMulti(query: entry.title, maxPages: 1)
             } catch {
                 return nil
             }
@@ -3797,29 +3790,39 @@ actor VerifiedDubCatalogueService {
         func titleMatches(_ candidate: TMDBSearchResult) -> Bool {
             let aliases = [candidate.displayTitle, candidate.originalName ?? ""]
                 .map(Self.normalizedTitle)
-            return aliases.contains(key)
+            if aliases.contains(key) { return true }
+            let queryTokens = Set(key.split(separator: " ").map(String.init))
+            return !queryTokens.isEmpty && aliases.contains { alias in
+                queryTokens.isSubset(of: Set(alias.split(separator: " ").map(String.init)))
+            }
         }
-        let typed = matches.filter { $0.mediaType == mediaType }
-        let exact = typed.first { candidate in
-            titleMatches(candidate)
-                && (entry.year == nil || Int(candidate.displayDate.prefix(4)) == entry.year)
-        }
-        var resolved = exact ?? typed.first(where: titleMatches)
-        if resolved == nil {
-            // Search TMDB's English index when the current UI language uses a
-            // translated title that does not match the catalogue's display name.
-            let englishMatches = (try? await tmdbService.searchMulti(
-                query: entry.title,
-                languageOverride: "en-US",
-                maxPages: 1
-            )) ?? []
-            resolved = englishMatches.first { candidate in
-                candidate.mediaType == mediaType
-                    && titleMatches(candidate)
+        func matchingResult(in values: [TMDBSearchResult]) -> TMDBSearchResult? {
+            let typed = values.filter { $0.mediaType == mediaType }
+            return typed.first { candidate in
+                titleMatches(candidate)
                     && (entry.year == nil || Int(candidate.displayDate.prefix(4)) == entry.year)
-            } ?? englishMatches.first { $0.mediaType == mediaType && titleMatches($0) }
-            if !englishMatches.isEmpty {
-                tmdbSearchCache[key] = CachedTMDBSearch(storedAt: Date(), results: englishMatches)
+            } ?? typed.first(where: titleMatches)
+        }
+        var resolved = matchingResult(in: matches)
+        if resolved == nil {
+            // Search alternate display locales because SoloLatino titles are
+            // commonly Spanish-localized while Anikoto entries use English or
+            // Japanese romanized titles. Detail resolution still stays TMDB.
+            for locale in ["es-MX", "es-ES", "en-US"] {
+                let localized = (try? await tmdbService.searchMulti(
+                    query: entry.title,
+                    languageOverride: locale,
+                    maxPages: 1
+                )) ?? []
+                matches.append(contentsOf: localized)
+                resolved = matchingResult(in: localized)
+                if resolved != nil { break }
+            }
+        }
+        tmdbSearchCache[key] = CachedTMDBSearch(storedAt: Date(), results: matches)
+        if tmdbSearchCache.count > 500 {
+            tmdbSearchCache = tmdbSearchCache.filter {
+                Date().timeIntervalSince($0.value.storedAt) < cacheLifetime
             }
         }
         return resolved?.withCatalogSource(source)
