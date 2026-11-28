@@ -1857,6 +1857,7 @@ class TMDBContentFilter: ObservableObject {
         guard !selectedLanguages.isEmpty else { return }
         let candidates = results.filter { result in
             guard !Self.isAnimeResult(result),
+                  !result.bypassesUnofficialProducerFilter,
                   (result.isMovie || result.isTVShow),
                   result.id > 0 else { return false }
             let hasSelectedNativeAudio = result.originalLanguage.map {
