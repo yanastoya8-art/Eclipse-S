@@ -503,6 +503,10 @@ struct MediaDetailContentView: View {
     @State private var cataloguePosterURL: String?
     @State private var catalogueGenres: [String] = []
     @State private var catalogueReleaseDate: String?
+    @State private var catalogueRating: Double?
+    @State private var catalogueRuntimeMinutes: Int?
+    @State private var catalogueEpisodeCount: Int?
+    @State private var catalogueStatus: String?
     @State private var isBookmarked: Bool = false
     @State private var showingSearchResults = false
     @State private var nextEpisodePlaybackContextOverride: EpisodePlaybackContext?
@@ -3241,16 +3245,24 @@ struct MediaDetailContentView: View {
                let runtimeText = movieDetail?.runtimeFormatted,
                !runtimeText.isEmpty {
                 values.append(runtimeText)
+            } else if let runtime = catalogueRuntimeMinutes, runtime > 0 {
+                values.append("\(runtime) min")
             }
             if let status = movieDetail?.status, !status.isEmpty {
                 values.append(status)
+            } else if let catalogueStatus, !catalogueStatus.isEmpty {
+                values.append(catalogueStatus)
             }
-        } else if let tvShowDetail {
-            if let episodes = tvShowDetail.numberOfEpisodes, episodes > 0 {
+        } else {
+            if let episodes = tvShowDetail?.numberOfEpisodes, episodes > 0 {
+                values.append("\(episodes) EPS")
+            } else if let episodes = catalogueEpisodeCount, episodes > 0 {
                 values.append("\(episodes) EPS")
             }
-            if let status = tvShowDetail.status, !status.isEmpty {
+            if let status = tvShowDetail?.status, !status.isEmpty {
                 values.append(status)
+            } else if let catalogueStatus, !catalogueStatus.isEmpty {
+                values.append(catalogueStatus)
             }
         }
 
@@ -3344,7 +3356,11 @@ struct MediaDetailContentView: View {
     }
 
     private var detailVoteAverage: Double? {
-        searchResult.isMovie ? (movieDetail?.voteAverage ?? searchResult.voteAverage) : (tvShowDetail?.voteAverage ?? searchResult.voteAverage)
+        let regular = searchResult.isMovie
+            ? (movieDetail?.voteAverage ?? searchResult.voteAverage)
+            : (tvShowDetail?.voteAverage ?? searchResult.voteAverage)
+        if let regular, regular > 0 { return regular }
+        return catalogueRating
     }
 
     private var usesAnimeSpecificAgeRating: Bool {
@@ -7626,6 +7642,10 @@ struct MediaDetailContentView: View {
         let posterIsMissing = cataloguePosterURL == nil
             && PosterArtworkURLResolver.bestPosterURL(for: searchResult) == nil
         let needsAdditionalMetadata = detailGenres.isEmpty || detailDate == nil
+            || detailVoteAverage == nil
+            || (searchResult.isMovie
+                ? ((movieDetail?.runtime ?? 0) <= 0 || (movieDetail?.status?.isEmpty ?? true))
+                : ((tvShowDetail?.numberOfEpisodes ?? 0) <= 0 || (tvShowDetail?.status?.isEmpty ?? true)))
         guard synopsisIsMissing || posterIsMissing || needsAdditionalMetadata else { return }
 
         var sources: [VerifiedCatalogSource] = []
@@ -7663,7 +7683,16 @@ struct MediaDetailContentView: View {
                         && PosterArtworkURLResolver.bestPosterURL(for: self.searchResult) == nil
                     let needsGenres = self.detailGenres.isEmpty
                     let needsReleaseDate = self.detailDate == nil
-                    guard needsSynopsis || needsPoster || needsGenres || needsReleaseDate else { return }
+                    let needsRating = self.detailVoteAverage == nil
+                    let needsRuntime = self.searchResult.isMovie
+                        && (self.movieDetail?.runtime ?? 0) <= 0
+                    let needsEpisodeCount = !self.searchResult.isMovie
+                        && (self.tvShowDetail?.numberOfEpisodes ?? 0) <= 0
+                    let needsStatus = self.searchResult.isMovie
+                        ? (self.movieDetail?.status?.isEmpty ?? true)
+                        : (self.tvShowDetail?.status?.isEmpty ?? true)
+                    guard needsSynopsis || needsPoster || needsGenres || needsReleaseDate
+                        || needsRating || needsRuntime || needsEpisodeCount || needsStatus else { return }
                     guard let fallback = await VerifiedDubCatalogueService.shared.fetchFallbackMetadata(
                         title: title,
                         source: source
@@ -7676,8 +7705,22 @@ struct MediaDetailContentView: View {
                     if self.detailDate == nil, let value = fallback.releaseDate {
                         self.catalogueReleaseDate = value
                     }
+                    if self.detailVoteAverage == nil, let value = fallback.rating {
+                        self.catalogueRating = value
+                    }
+                    if needsRuntime, let value = fallback.runtimeMinutes {
+                        self.catalogueRuntimeMinutes = value
+                    }
+                    if needsEpisodeCount, let value = fallback.episodeCount {
+                        self.catalogueEpisodeCount = value
+                    }
+                    if needsStatus, let value = fallback.status {
+                        self.catalogueStatus = value
+                    }
                     if fallback.synopsis != nil || fallback.posterURL != nil
-                        || !fallback.genres.isEmpty || fallback.releaseDate != nil {
+                        || !fallback.genres.isEmpty || fallback.releaseDate != nil
+                        || fallback.rating != nil || fallback.runtimeMinutes != nil
+                        || fallback.episodeCount != nil || fallback.status != nil {
                         Logger.shared.log(
                             "MediaDetail: applied missing catalogue detail metadata source=\(source.rawValue) title=\(title)",
                             type: "TMDB"
@@ -7693,6 +7736,10 @@ struct MediaDetailContentView: View {
         cataloguePosterURL = nil
         catalogueGenres = []
         catalogueReleaseDate = nil
+        catalogueRating = nil
+        catalogueRuntimeMinutes = nil
+        catalogueEpisodeCount = nil
+        catalogueStatus = nil
 #if DEBUG
         posterAuditSelectorIsPending = false
         posterAuditCacheHit = false
