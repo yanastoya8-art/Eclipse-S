@@ -3742,11 +3742,9 @@ actor VerifiedDubCatalogueService {
         components?.queryItems = items
 
         var entries: [Entry] = []
-        var usedNativeFilter = false
         if let url = components?.url,
            let filteredEntries = await fetchEntries(url: url, source: .aniKoto) {
             entries = filteredEntries
-            usedNativeFilter = !filteredEntries.isEmpty
         }
 
         // If the filtered endpoint is unavailable, the public latest-updated
@@ -3775,7 +3773,7 @@ actor VerifiedDubCatalogueService {
         let queryKey = query.map(Self.normalizedTitle).flatMap { $0.isEmpty ? nil : $0 }
         var seenEntries = Set<String>()
         entries = entries.filter { entry in
-            if let queryKey, !usedNativeFilter,
+            if let queryKey,
                !Self.normalizedTitle(entry.title).contains(queryKey) { return false }
             return seenEntries.insert("\(Self.normalizedTitle(entry.title))|\(entry.year ?? 0)").inserted
         }
