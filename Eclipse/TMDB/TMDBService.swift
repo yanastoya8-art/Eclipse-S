@@ -3634,7 +3634,7 @@ actor VerifiedDubCatalogueService {
         var entries: [Entry] = []
         for requestedPage in pagesToFetch {
             for year in yearsToFetch {
-                var components = URLComponents(string: "https://sololatino.net/\\(kind)")
+                var components = URLComponents(string: "https://sololatino.net/\(kind)")
                 var items: [URLQueryItem] = []
                 items.append(URLQueryItem(name: "genero", value: Self.soloLatinoGenreSlug(for: genreNames.first) ?? ""))
                 items.append(URLQueryItem(name: "año", value: year.map(String.init) ?? "0"))
@@ -3657,7 +3657,7 @@ actor VerifiedDubCatalogueService {
             }
         }
         var seenEntries = Set<String>()
-        entries = entries.filter { seenEntries.insert("\\(Self.normalizedTitle($0.title))|\\($0.year ?? 0)").inserted }
+        entries = entries.filter { seenEntries.insert("\(Self.normalizedTitle($0.title))|\($0.year ?? 0)").inserted }
         if let query, !query.isEmpty {
             let needle = Self.normalizedTitle(query)
             entries = entries.filter { Self.normalizedTitle($0.title).contains(needle) }
