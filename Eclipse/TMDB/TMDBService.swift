@@ -3599,6 +3599,10 @@ struct VerifiedCatalogueDetailMetadata: Sendable {
     let posterURL: String?
     let genres: [String]
     let releaseDate: String?
+    let rating: Double?
+    let runtimeMinutes: Int?
+    let episodeCount: Int?
+    let status: String?
 }
 
 actor VerifiedDubCatalogueService {
@@ -3921,12 +3925,49 @@ actor VerifiedDubCatalogueService {
                 guard candidate.range(of: #"^\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) != nil else { return nil }
                 return candidate
             }
-            guard synopsis != nil || posterURL != nil || !genres.isEmpty || releaseDate != nil else { return nil }
+            // Read only factual detail-page fields. Prefer structured metadata
+            // attributes; the text fallbacks are deliberately narrow.
+            let rawRating = Self.firstCapture(
+                #"(?is)(?:itemprop|property)=["'](?:ratingValue|rating)["'][^>]*(?:content|value)=["']([0-9]+(?:\.[0-9]+)?)["']"#,
+                in: html
+            ) ?? Self.firstCapture(
+                #"(?is)(?:content|value)=["']([0-9]+(?:\.[0-9]+)?)["'][^>]*(?:itemprop|property)=["'](?:ratingValue|rating)["']"#,
+                in: html
+            )
+            let rating = rawRating.flatMap(Double.init).flatMap { value in
+                (0.0...10.0).contains(value) ? value : nil
+            }
+            let runtimeSource = Self.firstCapture(
+                #"(?is)(?:itemprop=["']duration["'][^>]*content=["']|class=["'][^"']*(?:runtime|duration)[^"']*["'][^>]*>)([^<]{1,60})"#,
+                in: html
+            ) ?? ""
+            let runtimeMinutes = Self.firstCapture(#"(?i)(\d{1,3})\s*(?:min|mins|minutes)\b"#, in: runtimeSource)
+                .flatMap(Int.init)
+            let episodeSource = Self.firstCapture(
+                #"(?is)(?:itemprop=["']numberOfEpisodes["'][^>]*content=["']|class=["'][^"']*(?:episodes|episode-count)[^"']*["'][^>]*>)([^<]{1,60})"#,
+                in: html
+            ) ?? ""
+            let episodeCount = Self.firstCapture(#"(?i)(\d{1,4})\s*(?:episodes|episode|eps)\b"#, in: episodeSource)
+                .flatMap(Int.init)
+            let rawStatus = Self.firstCapture(
+                #"(?is)(?:itemprop=["']availability["'][^>]*content=["']|class=["'][^"']*status[^"']*["'][^>]*>)([^<]{1,80})"#,
+                in: html
+            ).map { Self.cleanText(Self.decodeHTML(Self.stripTags($0))) }
+            let knownStatuses = ["ongoing", "completed", "ended", "returning series", "canceled", "cancelled", "released", "upcoming", "in production"]
+            let status = rawStatus.flatMap { value in
+                knownStatuses.first(where: { value.localizedCaseInsensitiveContains($0) })
+            }.map { $0.capitalized }
+            guard synopsis != nil || posterURL != nil || !genres.isEmpty || releaseDate != nil
+                || rating != nil || runtimeMinutes != nil || episodeCount != nil || status != nil else { return nil }
             return VerifiedCatalogueDetailMetadata(
                 synopsis: synopsis,
                 posterURL: posterURL,
                 genres: Array(genres),
-                releaseDate: releaseDate
+                releaseDate: releaseDate,
+                rating: rating,
+                runtimeMinutes: runtimeMinutes,
+                episodeCount: episodeCount,
+                status: status
             )
         } catch {
             Logger.shared.log("VerifiedDubCatalogueService: detail metadata fallback failed: \(error.localizedDescription)", type: "TMDB")
