@@ -9212,6 +9212,9 @@ final class AniListService {
                 title: title,
                 source: .aniKoto
             ), !anikotoMetadata.genres.isEmpty {
+                // Anikoto is a final genre fallback only. Its title pages can
+                // expose mixed Sub/Dub episode listings, so never use its
+                // unfiltered episode list as authoritative episode metadata.
                 resolvedGenreLabels = anikotoMetadata.genres
             } else {
                 resolvedGenreLabels = []
