@@ -2922,6 +2922,7 @@ private struct BrowseMediaView: View {
         let ageRating = self.ageRating
         let upcomingOnly = currentFilters.showsUpcomingOnly == true
         let existingRawResults = replacing ? [] : unfilteredResults
+        let existingVisibleIDs = Set((replacing ? [] : results).map(\.stableIdentity))
         activeBrowseLoadPage = page
         activeBrowseLoadReplacesResults = replacing
         failedBrowseLoad = nil
@@ -2943,7 +2944,7 @@ private struct BrowseMediaView: View {
                 var pagesScanned = 0
                 var failedPage: Int?
                 var filterDataUnavailable = false
-                let previouslyVisibleIDs = Set((replacing ? [] : results).map(\\.stableIdentity))
+                let previouslyVisibleIDs = existingVisibleIDs
 
                 // One scroll/pagination trigger should be enough to fill the
                 // next grid batch. Strict dub, age and genre filters can reject
@@ -2998,7 +2999,7 @@ private struct BrowseMediaView: View {
                     let candidateContentResults = contentFilter.filterSearchResults(
                         filterExcludedResults(
                             candidateRawResults,
-                            excludedGenreIds: excludedGenres.compactMap(\\.tmdbGenreID),
+                            excludedGenreIds: excludedGenres.compactMap(\.tmdbGenreID),
                             excludedYears: excludedYears
                         ),
                         allowUpcomingContent: upcomingOnly,
@@ -3029,7 +3030,7 @@ private struct BrowseMediaView: View {
                 let contentFiltered = contentFilter.filterSearchResults(
                     filterExcludedResults(
                         browseTypeFiltered,
-                        excludedGenreIds: excludedGenres.compactMap(\\.tmdbGenreID),
+                        excludedGenreIds: excludedGenres.compactMap(\.tmdbGenreID),
                         excludedYears: excludedYears
                     ),
                     allowUpcomingContent: upcomingOnly,
