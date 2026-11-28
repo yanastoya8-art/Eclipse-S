@@ -2215,6 +2215,17 @@ class TMDBContentFilter: ObservableObject {
         for result: TMDBSearchResult,
         key: String
     ) async -> (String, Int?, Bool) {
+        // SoloLatino exposes runtime on its own title pages. Prefer that
+        // provider metadata for its curated catalogue entries; TMDB remains
+        // a fallback when the source page omits a usable runtime.
+        if result.catalogSource == .soloLatino,
+           let metadata = await VerifiedDubCatalogueService.shared.fetchFallbackMetadata(
+                title: result.displayTitle,
+                source: .soloLatino
+           ),
+           let runtime = metadata.runtimeMinutes, runtime > 0 {
+            return (key, runtime, true)
+        }
         if result.isMovie {
             do {
                 let detail = try await TMDBService.shared.getMovieDetails(id: result.id)
