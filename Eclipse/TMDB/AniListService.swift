@@ -9191,13 +9191,28 @@ final class AniListService {
         let resolvedGenreLabels: [String]
         if !primaryGenreLabels.isEmpty {
             resolvedGenreLabels = primaryGenreLabels
-        } else if let resolvedMALID {
-            // AniList remains the primary anime metadata source. Only request
-            // MAL when AniList has no usable genre labels, avoiding an extra
-            // network request for the normal case.
-            resolvedGenreLabels = await MALMetadataService.shared.fetchGenreLabels(malID: resolvedMALID)
         } else {
-            resolvedGenreLabels = []
+            // Genre source priority: AniList, then MAL, then the two curated
+            // dub catalogues. Website requests happen only when both metadata
+            // databases have no usable genre labels.
+            let malGenres = resolvedMALID.map {
+                await MALMetadataService.shared.fetchGenreLabels(malID: $0)
+            } ?? []
+            if !malGenres.isEmpty {
+                resolvedGenreLabels = malGenres
+            } else if let soloMetadata = await VerifiedDubCatalogueService.shared.fetchFallbackMetadata(
+                title: title,
+                source: .soloLatino
+            ), !soloMetadata.genres.isEmpty {
+                resolvedGenreLabels = soloMetadata.genres
+            } else if let anikotoMetadata = await VerifiedDubCatalogueService.shared.fetchFallbackMetadata(
+                title: title,
+                source: .aniKoto
+            ), !anikotoMetadata.genres.isEmpty {
+                resolvedGenreLabels = anikotoMetadata.genres
+            } else {
+                resolvedGenreLabels = []
+            }
         }
         let animeWithSeasons = AniListAnimeWithSeasons(
             id: anime.id,
