@@ -3373,7 +3373,7 @@ private struct BrowseMediaView: View {
                     : VerifiedCataloguePageResult(results: [], hasMore: false)
                 let soloPage: VerifiedCataloguePageResult
                 if isAnime {
-                    soloPage = anikotoPage.results.isEmpty
+                    soloPage = (!anikotoPage.hasMore && anikotoPage.results.isEmpty)
                         ? await VerifiedDubCatalogueService.shared.fetchSoloLatinoPage(
                             mediaType: "tv",
                             isAnime: true,
@@ -3535,7 +3535,7 @@ private struct BrowseMediaView: View {
                 let anikotoPage = await anikotoCatalogueTask.value
                 combined.append(contentsOf: anikotoPage.results.filter(passesExternalBrowseFilters))
                 hasMore = hasMore || anikotoPage.hasMore
-                if dualDubCatalogueMode && anikotoPage.results.isEmpty {
+                if dualDubCatalogueMode && !anikotoPage.hasMore && anikotoPage.results.isEmpty {
                     let soloLatinoFallback = await VerifiedDubCatalogueService.shared.fetchSoloLatinoPage(
                         mediaType: "tv",
                         isAnime: true,
