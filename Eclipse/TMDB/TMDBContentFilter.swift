@@ -1614,14 +1614,14 @@ class TMDBContentFilter: ObservableObject {
         allowUnresolvedOptionalMetadata: Bool = false
     ) -> Bool {
         guard !shouldExcludeAnimeSpecialOrOVA(result) else { return false }
-        let selectedDubLanguages = MyDubListDubFilter.shared.selectedLanguagesIncludingCatalogAudioRequirement
-        if result.catalogSource == .soloLatino,
-           !selectedDubLanguages.contains(MyDubListLanguage.spanish.rawValue) {
-            return false
-        }
-        if result.catalogSource == .aniKoto,
-           !selectedDubLanguages.contains(MyDubListLanguage.english.rawValue) {
-            return false
+        // The combined English+Spanish catalogue mode is an explicit opt-in.
+        // SoloLatino and Anikoto are themselves the dub verification, so do
+        // not run another language gate against their results.
+        if result.catalogSource == nil {
+            if !shouldIncludeSelectedAnimeDub(
+                result,
+                allowUnresolvedOptionalMetadata: allowUnresolvedOptionalMetadata
+            ) { return false }
         }
         // SoloLatino and Anikoto are curated to official-producer titles.
         // Exempt only rows explicitly tagged by those catalogue adapters;
@@ -1634,10 +1634,6 @@ class TMDBContentFilter: ObservableObject {
                 allowUnresolvedMetadata: allowUnresolvedOptionalMetadata
             ) else { return false }
         }
-        guard shouldIncludeSelectedAnimeDub(
-            result,
-            allowUnresolvedOptionalMetadata: allowUnresolvedOptionalMetadata
-        ) else { return false }
         guard result.adult != true else { return false }
         if Self.isAnimeResult(result), !shouldIncludeAnimeCategoryFilters(result) { return false }
         guard shouldIncludeForConfiguredAgeAndAudio(
@@ -2219,6 +2215,17 @@ class TMDBContentFilter: ObservableObject {
         for result: TMDBSearchResult,
         key: String
     ) async -> (String, Int?, Bool) {
+        // SoloLatino exposes runtime on its own title pages. Prefer that
+        // provider metadata for its curated catalogue entries; TMDB remains
+        // a fallback when the source page omits a usable runtime.
+        if result.catalogSource == .soloLatino,
+           let metadata = await VerifiedDubCatalogueService.shared.fetchFallbackMetadata(
+                title: result.displayTitle,
+                source: .soloLatino
+           ),
+           let runtime = metadata.runtimeMinutes, runtime > 0 {
+            return (key, runtime, true)
+        }
         if result.isMovie {
             do {
                 let detail = try await TMDBService.shared.getMovieDetails(id: result.id)
@@ -2268,7 +2275,14 @@ class TMDBContentFilter: ObservableObject {
         }
 
         if isAnime {
-            guard shouldIncludeAnimeAgeRating(result, defaults: defaults) else { return false }
+            // Anikoto's /filter request carries the selected anime maturity
+            // ratings before results reach Eclipse. Do not run a second
+            // AniList/TMDB age-rating gate on those same rows: missing
+            // cross-provider rating metadata must not hide verified English
+            // dubs. SoloLatino and non-catalogue rows retain app-side checks.
+            if result.catalogSource != .aniKoto {
+                guard shouldIncludeAnimeAgeRating(result, defaults: defaults) else { return false }
+            }
         } else {
             let hideBelowMinimum = result.isMovie
                 ? Self.ageFilterEnabled("catalogHideBelowPG13Movies", defaults: defaults)
@@ -2294,7 +2308,10 @@ class TMDBContentFilter: ObservableObject {
         ) { return false }
 
         let selectedLanguages = MyDubListDubFilter.shared.selectedLanguagesIncludingCatalogAudioRequirement
-        if !selectedLanguages.isEmpty {
+        // Curated catalogue membership already guarantees the requested dub.
+        // Do not invoke MyDubList/Taizen audio verification a second time for
+        // SoloLatino or Anikoto; retain the app-side age/runtime checks above.
+        if result.catalogSource == nil, !selectedLanguages.isEmpty {
             let hasSelectedNativeAudio = result.originalLanguage.map {
                 ScheduleAudioLanguagePolicy.matches(
                     originalLanguage: $0.lowercased(),

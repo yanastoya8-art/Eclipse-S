@@ -232,35 +232,6 @@ struct StorageView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 22) {
-#if os(iOS) && !targetEnvironment(macCatalyst)
-                GlassSection(header: "Internet Share Links") {
-                    VStack(alignment: .leading, spacing: 12) {
-                        TextField("https://your-eclipse-backend.vercel.app", text: $shareAPIBaseURL)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .keyboardType(.URL)
-                            .foregroundColor(.white)
-                        Button("Save Share Backend") {
-                            let normalized = shareAPIBaseURL.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-                            guard let url = URL(string: normalized), url.scheme?.lowercased() == "https",
-                                  url.host?.isEmpty == false else {
-                                shareServiceSaveMessage = "Enter a valid HTTPS Vercel backend URL."
-                                return
-                            }
-                            shareAPIBaseURL = normalized
-                            shareServiceSaveMessage = "Vercel share backend URL saved."
-                        }
-                        .buttonStyle(.borderedProminent)
-                        if let shareServiceSaveMessage {
-                            Text(shareServiceSaveMessage)
-                                .font(.caption)
-                                .foregroundColor(.white.opacity(0.7))
-                        }
-                    }
-                    .padding(.vertical, 6)
-                }
-                GlassSectionFooter("Completed downloads can be uploaded to Vercel Blob and shared using a public link that expires after 24 hours. Configure BLOB_READ_WRITE_TOKEN in the Vercel backend. Active HLS stream relaying is not included in this storage-based share mode.")
-#endif
                 GlassSection(header: "App Cache") {
                     VStack(spacing: 0) {
                         GlassDetailRow(icon: "externaldrive.fill", iconColor: .gray, title: "Cache Size") {

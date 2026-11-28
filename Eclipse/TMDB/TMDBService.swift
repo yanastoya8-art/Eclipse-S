@@ -3816,23 +3816,21 @@ actor VerifiedDubCatalogueService {
     private func attachAnimeIdentitySeedsIfNeeded(
         _ results: [TMDBSearchResult]
     ) async -> [TMDBSearchResult] {
-        let defaults = ProfileSettingsStore.active
-        let requiresIdentity = defaults.bool(forKey: "catalogHideBelowPG13Anime")
-            || defaults.bool(forKey: "catalogHideAllAgesAnime")
-            || defaults.bool(forKey: "catalogHideAnimeSpecialsAndOVAs")
-        guard requiresIdentity else { return results }
-
+        // AniList is the primary anime metadata source for verified
+        // Anikoto catalogue entries; MAL identity is retained through the
+        // AniList mapping when available. This enrichment is useful even when
+        // age/special filters are disabled, so do not make it conditional.
         var enriched = results
         let candidates = Array(
             results.enumerated()
                 .filter { $0.element.animeIdentitySeed?.anilistId == nil }
-                .prefix(12)
+                .prefix(30)
         )
         guard !candidates.isEmpty else { return results }
 
         return await withTaskGroup(of: (Int, AnimeMediaIdentitySeed?).self) { group in
             var iterator = candidates.makeIterator()
-            for _ in 0..<min(4, candidates.count) {
+            for _ in 0..<min(6, candidates.count) {
                 guard let (index, result) = iterator.next() else { continue }
                 group.addTask {
                     (index, await AniListService.shared.searchAnimeIdentity(title: result.displayTitle))
@@ -4082,10 +4080,13 @@ actor VerifiedDubCatalogueService {
         }
         var resolved = matchingResult(in: matches)
         if resolved == nil {
-            // Search alternate display locales because SoloLatino titles are
-            // commonly Spanish-localized while Anikoto entries use English or
-            // Japanese romanized titles. Detail resolution still stays TMDB.
-            for locale in ["es-MX", "es-ES", "en-US"] {
+            // Search only the relevant fallback locales for each source.
+            // SoloLatino cards are commonly Spanish-localized; Anikoto's
+            // English-dub catalogue generally exposes English titles. Trying
+            // every locale serially for every card multiplied catalogue load
+            // time without improving the common match path.
+            let fallbackLocales = source == .soloLatino ? ["es-MX", "es-ES"] : ["en-US"]
+            for locale in fallbackLocales {
                 let localized = await fetchTMDBMatches(
                     title: entry.title,
                     locale: locale,

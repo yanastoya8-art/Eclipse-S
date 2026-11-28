@@ -5534,30 +5534,42 @@ private struct LanguageFiltersSettingsView: View {
             }
 
             Section {
-                ForEach(MyDubListLanguage.allCases.filter { MyDubListDubFilter.supportedLanguages.contains($0.rawValue) }) { language in
-                    Toggle(language.displayName, isOn: Binding(
-                        get: { selectedDubLanguages.contains(language.rawValue) },
-                        set: { isSelected in
-                            var updated = selectedDubLanguages
-                            if isSelected {
-                                updated.insert(language.rawValue)
-                            } else {
-                                updated.remove(language.rawValue)
-                            }
-                            selectedDubLanguages = updated
-                            saveDubLanguages(updated)
-                        }
-                    ))
-                    .accessibilityIdentifier("settings.contentFilters.dubLanguage.\(language.rawValue)")
-                }
+                Toggle("English + Spanish dubs", isOn: Binding(
+                    get: {
+                        selectedDubLanguages.contains(MyDubListLanguage.english.rawValue)
+                            && selectedDubLanguages.contains(MyDubListLanguage.spanish.rawValue)
+                    },
+                    set: { enabled in
+                        let updated: Set<String> = enabled
+                            ? [MyDubListLanguage.english.rawValue, MyDubListLanguage.spanish.rawValue]
+                            : []
+                        selectedDubLanguages = updated
+                        saveDubLanguages(updated)
+                    }
+                ))
+                .accessibilityIdentifier("settings.contentFilters.englishSpanishDubs")
             } header: {
-                Text("Anime Dub Languages")
+                Text("Dub Catalogues")
+            } footer: {
+                Text("When enabled, Browse and Search use SoloLatino for movies and TV, and Anikoto for English-dub anime. AniList/MAL provide anime metadata; SoloLatino is the anime catalogue fallback. These catalogues already enforce dub availability, so Eclipse does not repeat language or unofficial-production checks.")
             }
 
 
 
         }
 
+        .onAppear {
+            let bothLanguages: Set<String> = [
+                MyDubListLanguage.english.rawValue,
+                MyDubListLanguage.spanish.rawValue
+            ]
+            // Migrate old single-language selections to the new combined
+            // catalogue switch: only both enabled or neither enabled remain.
+            if !selectedDubLanguages.isEmpty && selectedDubLanguages != bothLanguages {
+                selectedDubLanguages = []
+                saveDubLanguages([])
+            }
+        }
         .eclipsePageTitle("Language Filters")
         .eclipseSettingsStyle()
         .tint(accentColorManager.currentAccentColor)

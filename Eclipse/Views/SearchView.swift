@@ -937,13 +937,14 @@ struct SearchView: View {
         activeSearchTask?.cancel()
         activeSearchTask = Task {
             do {
-                let selectedDubLanguages = MyDubListDubFilter.shared.selectedLanguagesIncludingCatalogAudioRequirement
+                let selectedDubLanguages = MyDubListDubFilter.shared.selectedLanguages
                 let spanishDubSelected = selectedDubLanguages.contains(MyDubListLanguage.spanish.rawValue)
                 let englishDubSelected = selectedDubLanguages.contains(MyDubListLanguage.english.rawValue)
                 let spanishOnlySelection = spanishDubSelected && !englishDubSelected
                 // Spanish-only Search is sourced from SoloLatino rather than
                 // TMDB. English-only movie/TV Search remains TMDB-backed.
-                let shouldSearchTMDB = !spanishOnlySelection && searchFilter != .anime
+                let dualDubCatalogueMode = spanishDubSelected && englishDubSelected
+                let shouldSearchTMDB = !spanishOnlySelection && !dualDubCatalogueMode && searchFilter != .anime
                 // Search localized and English TMDB indexes concurrently.
                 // Structured child tasks are cancelled with this query when the
                 // user changes text, and five pages keep the result window broad
@@ -953,6 +954,99 @@ struct SearchView: View {
                 let wantsMovies = searchFilter == .all || searchFilter == .movies
                 let wantsSeries = searchFilter == .all || searchFilter == .tvShows
                 let wantsAnime = searchFilter == .all || searchFilter == .anime
+
+                // With both dub languages enabled, publish verified catalogue
+                // rows as each provider finishes instead of waiting for the
+                // slowest provider before showing anything.
+                if dualDubCatalogueMode {
+                    var progressiveResults: [TMDBSearchResult] = []
+                    await withTaskGroup(of: [TMDBSearchResult].self) { group in
+                        if wantsMovies {
+                            group.addTask {
+                                await VerifiedDubCatalogueService.shared.fetchSoloLatino(
+                                    mediaType: "movie", page: 1, query: query, tmdbService: tmdbService
+                                )
+                            }
+                        }
+                        if wantsSeries {
+                            group.addTask {
+                                await VerifiedDubCatalogueService.shared.fetchSoloLatino(
+                                    mediaType: "tv", page: 1, query: query, tmdbService: tmdbService
+                                )
+                            }
+                        }
+                        if wantsAnime {
+                            // Anikoto is the primary anime catalogue. AniList
+                            // identity/metadata is attached by its adapter;
+                            // SoloLatino is requested only if Anikoto is empty.
+                            group.addTask {
+                                await VerifiedDubCatalogueService.shared.fetchAnikotoEnglishAnime(
+                                    page: 1, query: query, tmdbService: tmdbService
+                                )
+                            }
+                        }
+
+                        for await providerResults in group {
+                            try? Task.checkCancellation()
+                            var known = Set(progressiveResults.map(\.stableIdentity))
+                            progressiveResults.append(contentsOf: providerResults.filter {
+                                known.insert($0.stableIdentity).inserted
+                            })
+                            let snapshot = progressiveResults
+                            await MainActor.run {
+                                guard serial == searchRequestSerial else { return }
+                                self.searchResults = snapshot
+                                self.cachedCatalogResults = contentFilter.filterSearchResults(
+                                    snapshot,
+                                    resolveMetadataInBackground: true,
+                                    allowUnresolvedOptionalMetadata: true
+                                )
+                            }
+                        }
+                    }
+
+                    if wantsAnime && !progressiveResults.contains(where: { $0.catalogSource == .aniKoto }) {
+                        let fallbackAnime = await VerifiedDubCatalogueService.shared.fetchSoloLatino(
+                            mediaType: "tv", isAnime: true, page: 1, query: query, tmdbService: tmdbService
+                        )
+                        var known = Set(progressiveResults.map(\.stableIdentity))
+                        progressiveResults.append(contentsOf: fallbackAnime.filter {
+                            known.insert($0.stableIdentity).inserted
+                        })
+                        let snapshot = progressiveResults
+                        await MainActor.run {
+                            guard serial == searchRequestSerial else { return }
+                            self.searchResults = snapshot
+                            self.cachedCatalogResults = contentFilter.filterSearchResults(
+                                snapshot,
+                                resolveMetadataInBackground: true,
+                                allowUnresolvedOptionalMetadata: true
+                            )
+                        }
+                    }
+
+                    try Task.checkCancellation()
+                    await contentFilter.resolveBrowseFilterMetadata(
+                        for: progressiveResults,
+                        requiresAnimeAgeRating: ProfileSettingsStore.active.bool(forKey: "catalogHideBelowPG13Anime")
+                            || ProfileSettingsStore.active.bool(forKey: "catalogHideAllAgesAnime")
+                    )
+                    try Task.checkCancellation()
+                    await MainActor.run {
+                        guard serial == searchRequestSerial else { return }
+                        self.searchResults = progressiveResults
+                        self.cachedCatalogResults = contentFilter.filterSearchResults(
+                            progressiveResults,
+                            resolveMetadataInBackground: false
+                        )
+                        self.isLoading = false
+                        self.activeSearchTask = nil
+                        if !self.cachedCatalogResults.isEmpty {
+                            self.addToSearchHistory(query)
+                        }
+                    }
+                    return
+                }
 
                 // Start every selected source together with TMDB and AniList.
                 async let soloMovies: [TMDBSearchResult] = spanishDubSelected && wantsMovies
@@ -975,7 +1069,7 @@ struct SearchView: View {
                 // Mixed Search includes anime too, so its fallback must not wait
                 // for the movie/TV requests to finish first.
                 async let aniListAnimeResults: [TMDBSearchResult] =
-                    (searchFilter == .anime || searchFilter == .all) && !spanishOnlySelection
+                    (searchFilter == .anime || searchFilter == .all) && !spanishOnlySelection && !dualDubCatalogueMode
                     ? await AniListService.shared.searchAnimeResultsWithMAL(query: query, tmdbService: tmdbService)
                     : []
                 async let localizedMultiResult: [TMDBSearchResult]? = shouldSearchTMDB
@@ -3015,10 +3109,11 @@ private struct BrowseMediaView: View {
     ) async throws -> BrowsePageResult {
         let selectedKeywordNames = genres.compactMap(\.keyword)
         let excludedKeywordNames = excludedGenres.compactMap(\.keyword)
-        let selectedDubLanguages = MyDubListDubFilter.shared.selectedLanguagesIncludingCatalogAudioRequirement
+        let selectedDubLanguages = MyDubListDubFilter.shared.selectedLanguages
         let spanishDubSelected = selectedDubLanguages.contains(MyDubListLanguage.spanish.rawValue)
         let englishDubSelected = selectedDubLanguages.contains(MyDubListLanguage.english.rawValue)
         let spanishOnlyNonAnime = spanishDubSelected && !englishDubSelected && !isAnime
+        let dualDubCatalogueMode = spanishDubSelected && englishDubSelected
         let catalogueSort: String = {
             if sort == .rank { return "rank" }
             if sort == .title { return "title" }
@@ -3035,7 +3130,7 @@ private struct BrowseMediaView: View {
             : []
         let allKeywordNames = Array(Set(selectedKeywordNames + excludedKeywordNames + unofficialKeywordNames)).sorted()
         let keywordIDsByName: [String: Int]
-        if isAnime || spanishOnlyNonAnime {
+        if isAnime || spanishOnlyNonAnime || dualDubCatalogueMode {
             // These catalogue-only paths do not call TMDB discover, so avoid
             // an otherwise redundant keyword lookup before loading results.
             keywordIDsByName = [:]
@@ -3064,7 +3159,7 @@ private struct BrowseMediaView: View {
         // Start the AniList/MAL anime catalogue alongside the external dub
         // catalogues; Anime Browse no longer requests TMDB discover results.
         let aniListCatalogTask = Task { () -> [TMDBSearchResult]? in
-            guard isAnime && !(spanishDubSelected && !englishDubSelected) else { return nil }
+            guard isAnime && !(spanishDubSelected && !englishDubSelected) && !dualDubCatalogueMode else { return nil }
             return await fetchAnimeBrowseCatalog(kind: aniListCatalogKind, page: page)
         }
 
@@ -3074,10 +3169,16 @@ private struct BrowseMediaView: View {
             minimumRating: minimumRating
         )
         let passesExternalBrowseFilters: (TMDBSearchResult) -> Bool = { result in
-            if !requestedYears.isEmpty {
+            // Anikoto already applies year and selected-genre filters in its
+            // own /filter catalogue request. Repeating those checks against
+            // incomplete TMDB genre/date metadata can incorrectly discard
+            // valid, explicitly dubbed catalogue entries. SoloLatino has no
+            // equivalent filter UI, so its rows still use the app-side checks.
+            let anikotoAppliedWebsiteFilters = result.catalogSource == .aniKoto
+            if !anikotoAppliedWebsiteFilters, !requestedYears.isEmpty {
                 guard let year = Int(result.displayDate.prefix(4)), requestedYears.contains(year) else { return false }
             }
-            if !selectedGenreIDs.isEmpty {
+            if !anikotoAppliedWebsiteFilters, !selectedGenreIDs.isEmpty {
                 guard let ids = result.genreIds,
                       ids.contains(where: selectedGenreIDs.contains) else { return false }
             }
@@ -3095,7 +3196,9 @@ private struct BrowseMediaView: View {
         // Start all selected catalogue providers together. In particular,
         // SoloLatino and Anikoto must not wait on each other or on AniList/MAL.
         let soloLatinoCatalogueTask = Task { () -> [TMDBSearchResult] in
-            guard spanishDubSelected else { return [] }
+            // Anikoto is the primary anime catalogue. SoloLatino is fetched
+            // below only when Anikoto returns no usable anime entries.
+            guard spanishDubSelected, !isAnime else { return [] }
             return await VerifiedDubCatalogueService.shared.fetchSoloLatino(
                 mediaType: mediaType,
                 isAnime: isAnime,
@@ -3124,7 +3227,30 @@ private struct BrowseMediaView: View {
 
         guard !requestedYears.isEmpty else {
             let fetched: (results: [TMDBSearchResult], hasMore: Bool)
-            if spanishOnlyNonAnime {
+            if dualDubCatalogueMode {
+                // Both selected languages are supplied by the verified catalogues.
+                // Do not wait for or merge generic TMDB/AniList catalogs.
+                let anikoto = isAnime ? await anikotoCatalogueTask.value : []
+                let solo: [TMDBSearchResult]
+                if isAnime {
+                    solo = anikoto.isEmpty
+                        ? await VerifiedDubCatalogueService.shared.fetchSoloLatino(
+                            mediaType: "tv",
+                            isAnime: true,
+                            page: page,
+                            years: requestedYears,
+                            genreNames: selectedKeywordNames,
+                            minimumRating: minimumRating,
+                            sort: catalogueSort,
+                            tmdbService: tmdbService
+                        )
+                        : []
+                } else {
+                    solo = await soloLatinoCatalogueTask.value
+                }
+                let catalogueRows = sortedDeduplicatedResults((anikoto + solo).filter(passesExternalBrowseFilters), by: sort)
+                return BrowsePageResult(results: catalogueRows, hasMore: !catalogueRows.isEmpty)
+            } else if spanishOnlyNonAnime {
                 // With Spanish-only selected, SoloLatino is the catalogue
                 // source for movies and series; do not silently fall back to TMDB.
                 fetched = (results: [], hasMore: false)
@@ -3211,7 +3337,7 @@ private struct BrowseMediaView: View {
         }
 
         return try await withThrowingTaskGroup(of: BrowsePageResult.self) { group in
-            if !isAnime && !spanishOnlyNonAnime {
+            if !isAnime && !spanishOnlyNonAnime && !dualDubCatalogueMode {
                 // Spanish-only movie/TV browsing must remain exclusively on
                 // SoloLatino even when the user narrows the year range.
                 for year in requestedYears {
@@ -3257,6 +3383,20 @@ private struct BrowseMediaView: View {
                 let anikotoResults = await anikotoCatalogueTask.value
                 combined.append(contentsOf: anikotoResults.filter(passesExternalBrowseFilters))
                 hasMore = hasMore || !anikotoResults.isEmpty
+                if dualDubCatalogueMode && anikotoResults.isEmpty {
+                    let soloLatinoFallback = await VerifiedDubCatalogueService.shared.fetchSoloLatino(
+                        mediaType: "tv",
+                        isAnime: true,
+                        page: page,
+                        years: requestedYears,
+                        genreNames: selectedKeywordNames,
+                        minimumRating: minimumRating,
+                        sort: catalogueSort,
+                        tmdbService: tmdbService
+                    )
+                    combined.append(contentsOf: soloLatinoFallback.filter(passesExternalBrowseFilters))
+                    hasMore = hasMore || !soloLatinoFallback.isEmpty
+                }
             }
 
             if isAnime {
@@ -3344,7 +3484,7 @@ private struct BrowseMediaView: View {
         resolveArtwork: Bool = true,
         requiresAgeRating: Bool = false
     ) async -> [TMDBSearchResult] {
-        let selectedDubLanguageCodes = Set(MyDubListDubFilter.shared.selectedLanguagesIncludingCatalogAudioRequirement.compactMap {
+        let selectedDubLanguageCodes = Set(MyDubListDubFilter.shared.selectedLanguages.compactMap {
             MyDubListLanguage(rawValue: $0)?.taizenLanguageCode
         })
         let originalAudioFilterEnabled = ProfileSettingsStore.active.bool(forKey: "catalogRequireEnglishSpanishAudio")
@@ -3689,7 +3829,7 @@ private struct BrowseMediaView: View {
         // Use the effective language set, not only the manually selected
         // languages. The global English/Spanish audio requirement implicitly
         // selects both languages and must warm the same dub index on cold Browse.
-        let selectedDubLanguages = MyDubListDubFilter.shared.selectedLanguagesIncludingCatalogAudioRequirement
+        let selectedDubLanguages = MyDubListDubFilter.shared.selectedLanguages
         let requiresGlobalAnimeAgeRating = ProfileSettingsStore.active.bool(forKey: "catalogHideBelowPG13Anime")
             || ProfileSettingsStore.active.bool(forKey: "catalogHideAllAgesAnime")
         let requiresAnimeIdentity = mediaType.isAnime

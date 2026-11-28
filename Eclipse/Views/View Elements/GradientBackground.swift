@@ -952,7 +952,10 @@ struct EclipseAmbientMotionBackground: View {
         // heroes can change that value during navigation, making the same
         // selected creature appear to switch colour between sections.
         HomeAnimatedBackgroundParticleColor.resolved(particleColorRawValue)
-            .color(accent: theme.scopedPalette().topWash, custom: customParticleColor)
+            // This motif belongs to the app-wide background, not the current
+            // reader/page scope. Resolve the app palette explicitly so opening
+            // Browse, Settings, Downloads, or a detail page cannot retint it.
+            .color(accent: theme.scopedPalette(isReaderMode: false).topWash, custom: customParticleColor)
     }
 
     private var quality: HomeAnimatedBackgroundQuality {
