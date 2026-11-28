@@ -3827,17 +3827,27 @@ actor VerifiedDubCatalogueService {
     }
 
     private static func parseSoloLatino(_ html: String) -> [Entry] {
-        let pattern = #"(?is)<a\s+href=["'](?:https?://sololatino\.net)?/[^"']+["'][^>]*>([\s\S]{0,6000}?)</a>"#
-        let blocks = captureGroups(pattern, in: html, group: 1)
+        let pattern = #"(?is)<a\b([^>]*href=["'][^"']+["'][^>]*)>([\s\S]{0,6000}?)</a>"#
+        let blocks = captureGroups(pattern, in: html, group: 0).filter {
+            $0.localizedCaseInsensitiveContains("<img")
+                || $0.localizedCaseInsensitiveContains("card__title")
+        }
         var seen = Set<String>()
         return blocks.compactMap { block in
             let title = firstCapture(#"(?is)<span[^>]*class=["'][^"']*card__title[^"']*["'][^>]*>(.*?)</span>"#, in: block)
                 ?? firstCapture(#"(?is)<img[^>]*alt=["']([^"']+)["']"#, in: block)
-            guard let title = title.map(decodeHTML).map(cleanText), !title.isEmpty else { return nil }
+                ?? firstCapture(#"(?is)title=["']([^"']+)["']"#, in: block)
+            guard let title = title.map(decodeHTML).map(cleanText),
+                  !title.isEmpty, title.count < 180 else { return nil }
             let key = normalizedTitle(title)
             guard seen.insert(key).inserted else { return nil }
-            let yearText = firstCapture(#"(?is)<span[^>]*class=["'][^"']*card__year[^"']*["'][^>]*>(.*?)</span>"#, in: block)
-            return Entry(title: title, year: yearText.flatMap { Int(cleanText(decodeHTML($0))) })
+            let yearText = firstCapture(#"(?is)(?:card__year|year)[^>]*>(.*?)</"#, in: block)
+                ?? firstCapture(#"(?is)(?:19|20)\d{2}"#, in: block)
+            let year = yearText.flatMap { value -> Int? in
+                let digits = firstCapture(#"((?:19|20)\d{2})"#, in: value) ?? value
+                return Int(cleanText(decodeHTML(digits)))
+            }
+            return Entry(title: title, year: year)
         }
     }
 
@@ -3923,18 +3933,6 @@ actor VerifiedDubCatalogueService {
             "fantasy": "fantasia", "history": "historia", "mystery": "misterio",
             "music": "musica", "romance": "romance", "suspense": "suspense",
             "thriller": "suspense", "horror": "terror", "western": "western"
-        ]
-        return map[key]
-    }
-
-    private static func anikotoGenreID(for value: String) -> String? {
-        let key = normalizedTitle(value)
-        let map = [
-            "action": "1", "adventure": "2", "comedy": "8", "drama": "62",
-            "fantasy": "3", "horror": "222", "mystery": "57", "romance": "28",
-            "sci fi": "12", "sports": "29", "supernatural": "9", "thriller": "54",
-            "harem": "215", "isekai": "74", "school": "14", "slice of life": "35",
-            "psychological": "73", "mecha": "123", "music": "242", "historical": "70"
         ]
         return map[key]
     }
