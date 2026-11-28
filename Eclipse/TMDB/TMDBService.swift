@@ -3680,10 +3680,10 @@ actor VerifiedDubCatalogueService {
         var items: [URLQueryItem] = [
             URLQueryItem(name: "keyword", value: query ?? ""),
             URLQueryItem(name: "type", value: "Latest Updated"),
-            URLQueryItem(name: "language[]", value: "dub"),
+            URLQueryItem(name: "language[0]", value: "dub"),
             URLQueryItem(name: "ep_min", value: ""),
             URLQueryItem(name: "ep_max", value: ""),
-            URLQueryItem(name: "sort", value: Self.anikotoSortValue(sort))
+            URLQueryItem(name: "sort", value: sort == "newest" ? "default" : Self.anikotoSortValue(sort))
         ]
         for year in years.prefix(5) {
             items.append(URLQueryItem(name: "year[]", value: String(year)))
