@@ -3786,7 +3786,7 @@ actor VerifiedDubCatalogueService {
                !Self.normalizedTitle(entry.title).contains(queryKey) { return false }
             if !requestedYears.isEmpty, let entryYear = entry.year,
                !requestedYears.contains(entryYear) { return false }
-            return seenEntries.insert("\\(Self.normalizedTitle(entry.title))|\\(entry.year ?? 0)").inserted
+            return seenEntries.insert("\(Self.normalizedTitle(entry.title))|\(entry.year ?? 0)").inserted
         }
 
         async let series = resolve(entries, mediaType: "tv", source: .aniKoto, tmdbService: tmdbService)
