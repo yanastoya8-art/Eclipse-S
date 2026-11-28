@@ -3318,14 +3318,15 @@ private struct BrowseMediaView: View {
 
     private func resolveAnimeBrowseIdentities(
         _ results: [TMDBSearchResult],
-        resolveArtwork: Bool = true
+        resolveArtwork: Bool = true,
+        requiresAgeRating: Bool = false
     ) async -> [TMDBSearchResult] {
         let selectedDubLanguageCodes = Set(MyDubListDubFilter.shared.selectedLanguagesIncludingCatalogAudioRequirement.compactMap {
             MyDubListLanguage(rawValue: $0)?.taizenLanguageCode
         })
         let originalAudioFilterEnabled = ProfileSettingsStore.active.bool(forKey: "catalogRequireEnglishSpanishAudio")
-        let globalAnimeAgeFilterEnabled =
-            ProfileSettingsStore.active.bool(forKey: "catalogHideBelowPG13Anime")
+        let globalAnimeAgeFilterEnabled = requiresAgeRating
+            || ProfileSettingsStore.active.bool(forKey: "catalogHideBelowPG13Anime")
             || ProfileSettingsStore.active.bool(forKey: "catalogHideAllAgesAnime")
 
         let candidates = results.enumerated().compactMap { index, result -> (Int, TMDBSearchResult, Bool)? in
@@ -3712,7 +3713,11 @@ private struct BrowseMediaView: View {
         let shouldResolveAnimeIdentity = mediaType.isAnime
             && (requiresAnimeIdentity || ageRating != .all)
         let ratingCandidates = shouldResolveAnimeIdentity
-            ? await resolveAnimeBrowseIdentities(typeFiltered, resolveArtwork: false)
+            ? await resolveAnimeBrowseIdentities(
+                typeFiltered,
+                resolveArtwork: false,
+                requiresAgeRating: ageRating != .all
+            )
             : typeFiltered
         guard !Task.isCancelled else { return [] }
 
