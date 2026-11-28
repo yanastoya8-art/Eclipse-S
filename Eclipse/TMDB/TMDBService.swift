@@ -3737,7 +3737,6 @@ actor VerifiedDubCatalogueService {
         // safeguard so Sub-only rows can never satisfy English.
         var items: [URLQueryItem] = [
             URLQueryItem(name: "keyword", value: query ?? ""),
-            URLQueryItem(name: "type", value: Self.anikotoSortType(sort)),
             URLQueryItem(name: "language[0]", value: "dub"),
             URLQueryItem(name: "ep_min", value: ""),
             URLQueryItem(name: "ep_max", value: ""),
@@ -4108,13 +4107,4 @@ actor VerifiedDubCatalogueService {
         return map[key]
     }
 
-    private static func anikotoSortType(_ sort: String) -> String {
-        switch sort {
-        case "rank": return "Score"
-        case "title": return "Name A-Z"
-        case "popularity": return "Most Viewed"
-        case "oldest": return "Release Date"
-        default: return "Latest Updated"
-        }
-    }
 }
