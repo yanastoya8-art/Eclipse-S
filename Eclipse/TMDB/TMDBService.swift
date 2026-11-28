@@ -3716,20 +3716,40 @@ actor VerifiedDubCatalogueService {
         sort: String = "newest",
         tmdbService: TMDBService
     ) async -> [TMDBSearchResult] {
-        // Anikoto's native filter supports keyword, Dub language, year and
-        // sorting. Keep the explicit card-level Dub check as a second
-        // safeguard so Sub-only rows can never satisfy English.
+        // Anikoto's public filter supports multi-value language/year/genre
+        // controls. Dub is English; Eclipse repeats all filters after mapping.
         var items: [URLQueryItem] = [
             URLQueryItem(name: "keyword", value: query ?? ""),
-            URLQueryItem(name: "language[0]", value: "dub"),
-            URLQueryItem(name: "ep_min", value: ""),
-            URLQueryItem(name: "ep_max", value: ""),
-            URLQueryItem(name: "sort", value: "default"),
+            URLQueryItem(name: "language[]", value: "dub"),
             URLQueryItem(name: "page", value: String(max(1, page)))
         ]
         for year in years {
             items.append(URLQueryItem(name: "year[]", value: String(year)))
         }
+        for genre in genreNames {
+            if let slug = Self.anikotoGenreSlug(for: genre) {
+                items.append(URLQueryItem(name: "genre[]", value: slug))
+            }
+        }
+        let defaults = ProfileSettingsStore.active
+        if defaults.bool(forKey: "catalogHideBelowPG13Anime") {
+            for rating in ["pg-13", "r", "r+", "rx"] {
+                items.append(URLQueryItem(name: "rating[]", value: rating))
+            }
+        } else if defaults.bool(forKey: "catalogHideAllAgesAnime") {
+            for rating in ["pg", "pg-13", "r", "r+", "rx"] {
+                items.append(URLQueryItem(name: "rating[]", value: rating))
+            }
+        }
+        let sortValue: String
+        switch sort {
+        case "rank": sortValue = "score"
+        case "title": sortValue = "name-az"
+        case "popularity": sortValue = "most-viewed"
+        case "oldest": sortValue = "release-date"
+        default: sortValue = "latest-updated"
+        }
+        items.append(URLQueryItem(name: "sort", value: sortValue))
         var components = URLComponents(string: "https://anikoto.cz/filter")
         components?.queryItems = items
 
@@ -3777,6 +3797,23 @@ actor VerifiedDubCatalogueService {
         async let movies = resolve(entries, mediaType: "movie", source: .aniKoto, tmdbService: tmdbService)
         let resolved = (await (series + movies)).map { $0.withAnimeHint(true) }
         return await attachAnimeIdentitySeedsIfNeeded(resolved)
+    }
+
+    private static func anikotoGenreSlug(for value: String) -> String? {
+        let key = normalizedTitle(value)
+        let slugs = [
+            "action": "action", "adventure": "adventure",
+            "animation": "animation", "comedy": "comedy",
+            "drama": "drama", "ecchi": "ecchi",
+            "fantasy": "fantasy", "horror": "horror",
+            "mystery": "mystery", "romance": "romance",
+            "science fiction": "sci-fi", "sci fi": "sci-fi",
+            "slice of life": "slice-of-life", "sports": "sports",
+            "supernatural": "supernatural", "thriller": "thriller",
+            "boys love": "shounen-ai", "girls love": "shoujo-ai",
+            "hentai": "hentai", "yuri": "shoujo-ai", "yaoi": "shounen-ai"
+        ]
+        return slugs[key]
     }
 
     private func attachAnimeIdentitySeedsIfNeeded(
