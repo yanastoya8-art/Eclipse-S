@@ -3196,7 +3196,9 @@ private struct BrowseMediaView: View {
         // Start all selected catalogue providers together. In particular,
         // SoloLatino and Anikoto must not wait on each other or on AniList/MAL.
         let soloLatinoCatalogueTask = Task { () -> [TMDBSearchResult] in
-            guard spanishDubSelected else { return [] }
+            // Anikoto is the primary anime catalogue. SoloLatino is fetched
+            // below only when Anikoto returns no usable anime entries.
+            guard spanishDubSelected, !isAnime else { return [] }
             return await VerifiedDubCatalogueService.shared.fetchSoloLatino(
                 mediaType: mediaType,
                 isAnime: isAnime,
@@ -3228,9 +3230,25 @@ private struct BrowseMediaView: View {
             if dualDubCatalogueMode {
                 // Both selected languages are supplied by the verified catalogues.
                 // Do not wait for or merge generic TMDB/AniList catalogs.
-                let solo = await soloLatinoCatalogueTask.value
                 let anikoto = isAnime ? await anikotoCatalogueTask.value : []
-                let catalogueRows = sortedDeduplicatedResults((solo + anikoto).filter(passesExternalBrowseFilters), by: sort)
+                let solo: [TMDBSearchResult]
+                if isAnime {
+                    solo = anikoto.isEmpty
+                        ? await VerifiedDubCatalogueService.shared.fetchSoloLatino(
+                            mediaType: "tv",
+                            isAnime: true,
+                            page: page,
+                            years: requestedYears,
+                            genreNames: selectedKeywordNames,
+                            minimumRating: minimumRating,
+                            sort: catalogueSort,
+                            tmdbService: tmdbService
+                        )
+                        : []
+                } else {
+                    solo = await soloLatinoCatalogueTask.value
+                }
+                let catalogueRows = sortedDeduplicatedResults((anikoto + solo).filter(passesExternalBrowseFilters), by: sort)
                 return BrowsePageResult(results: catalogueRows, hasMore: !catalogueRows.isEmpty)
             } else if spanishOnlyNonAnime {
                 // With Spanish-only selected, SoloLatino is the catalogue
