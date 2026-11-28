@@ -2292,7 +2292,12 @@ class TMDBContentFilter: ObservableObject {
                     selectedLanguages: selectedLanguages
                 )
             } ?? false
-            if !hasSelectedNativeAudio {
+            let hasVerifiedCatalogueAudio =
+                (result.catalogSource == .soloLatino
+                    && selectedLanguages.contains(MyDubListLanguage.spanish.rawValue))
+                || (result.catalogSource == .aniKoto
+                    && selectedLanguages.contains(MyDubListLanguage.english.rawValue))
+            if !hasSelectedNativeAudio && !hasVerifiedCatalogueAudio {
                 if isAnime {
                     guard let anilistID = result.animeIdentitySeed?.anilistId,
                           anilistID > 0 else { return false }
