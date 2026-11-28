@@ -8048,7 +8048,6 @@ struct MediaDetailContentView: View {
                               self.selectedLanguage == detailLanguage else { return }
                         self.tvShowDetail = detail
                         self.synopsis = detail.overview ?? ""
-                        self.loadVerifiedCatalogueMetadataIfNeeded(for: routeIdentity)
                         self.isShowingSearchResultPreview = false
                         self.isAnimeShow = (detail.originCountry?.contains(where: { ["JP", "CN", "KR", "TW"].contains($0) }) ?? false)
                             && detail.genres.contains(where: { $0.id == 16 })
