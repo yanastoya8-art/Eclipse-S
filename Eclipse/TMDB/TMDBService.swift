@@ -3724,11 +3724,11 @@ actor VerifiedDubCatalogueService {
         }
         let defaults = ProfileSettingsStore.active
         if defaults.bool(forKey: "catalogHideBelowPG13Anime") {
-            for rating in ["pg-13", "r", "r+", "rx"] {
+            for rating in ["pg_13", "r", "r+", "rx"] {
                 items.append(URLQueryItem(name: "rating[]", value: rating))
             }
         } else if defaults.bool(forKey: "catalogHideAllAgesAnime") {
-            for rating in ["pg", "pg-13", "r", "r+", "rx"] {
+            for rating in ["pg", "pg_13", "r", "r+", "rx"] {
                 items.append(URLQueryItem(name: "rating[]", value: rating))
             }
         }
