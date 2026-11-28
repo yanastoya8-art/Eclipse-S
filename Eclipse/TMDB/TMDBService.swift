@@ -3685,10 +3685,10 @@ actor VerifiedDubCatalogueService {
             URLQueryItem(name: "ep_max", value: ""),
             URLQueryItem(name: "sort", value: Self.anikotoSortValue(sort))
         ]
-        for year in years.prefix(3) {
+        for year in years.prefix(5) {
             items.append(URLQueryItem(name: "year[]", value: String(year)))
         }
-        for genre in genreNames.prefix(3) {
+        for genre in genreNames.prefix(10) {
             if let value = Self.anikotoGenreID(for: genre) {
                 items.append(URLQueryItem(name: "genre[]", value: value))
             }
