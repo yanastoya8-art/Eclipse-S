@@ -3904,7 +3904,7 @@ actor VerifiedDubCatalogueService {
                 return url.absoluteString
             }
             let rawGenres = Self.captureGroups(
-                #"(?is)<(?:a|span|li)[^>]*(?:itemprop=["']genre["']|class=["'][^"']*(?:genre|categoria)[^"']*["'])[^>]*>([\s\\S]{1,100}?)</(?:a|span|li)>"#,
+                #"(?is)<(?:a|span|li)[^>]*(?:itemprop=["']genre["']|class=["'][^"']*(?:genre|categoria)[^"']*["'])[^>]*>([\s\S]{1,100}?)</(?:a|span|li)>"#,
                 in: html,
                 group: 1
             ) + (Self.firstCapture(#"(?is)<meta[^>]+name=["']keywords["'][^>]+content=["']([^"']+)["']"#, in: html) ?? "").components(separatedBy: ",")
