@@ -1097,12 +1097,16 @@ struct SearchView: View {
                 var searchResultIndexes: [String: Int] = [:]
                 for result in results {
                     if let existingIndex = searchResultIndexes[result.stableIdentity] {
-                        // Prefer the verified dub catalogue's provenance over
-                        // an ordinary TMDB duplicate so its language and
-                        // official-producer guarantees remain attached.
-                        if deduplicatedSearchResults[existingIndex].catalogSource == nil,
-                           result.catalogSource != nil {
-                            deduplicatedSearchResults[existingIndex] = result
+                        // Prefer verified catalogue provenance, but retain an
+                        // AniList identity seed from a duplicate so anime age
+                        // filters can still resolve their authoritative rating.
+                        let existing = deduplicatedSearchResults[existingIndex]
+                        if existing.catalogSource == nil, result.catalogSource != nil {
+                            deduplicatedSearchResults[existingIndex] = result.withAnimeIdentitySeed(
+                                result.animeIdentitySeed ?? existing.animeIdentitySeed
+                            )
+                        } else if existing.animeIdentitySeed == nil, result.animeIdentitySeed != nil {
+                            deduplicatedSearchResults[existingIndex] = existing.withAnimeIdentitySeed(result.animeIdentitySeed)
                         }
                     } else {
                         searchResultIndexes[result.stableIdentity] = deduplicatedSearchResults.count
@@ -3856,9 +3860,13 @@ private struct BrowseMediaView: View {
         var uniqueResults: [TMDBSearchResult] = []
         for result in fetched {
             if let existingIndex = indexes[result.stableIdentity] {
-                if uniqueResults[existingIndex].catalogSource == nil,
-                   result.catalogSource != nil {
-                    uniqueResults[existingIndex] = result
+                let existing = uniqueResults[existingIndex]
+                if existing.catalogSource == nil, result.catalogSource != nil {
+                    uniqueResults[existingIndex] = result.withAnimeIdentitySeed(
+                        result.animeIdentitySeed ?? existing.animeIdentitySeed
+                    )
+                } else if existing.animeIdentitySeed == nil, result.animeIdentitySeed != nil {
+                    uniqueResults[existingIndex] = existing.withAnimeIdentitySeed(result.animeIdentitySeed)
                 }
             } else {
                 indexes[result.stableIdentity] = uniqueResults.count
