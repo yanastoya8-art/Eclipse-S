@@ -1108,7 +1108,7 @@ struct SearchView: View {
                             merged = merged.withAnimeHint(true)
                         }
                         merged = merged.withAnimeIdentitySeed(
-                            result.animeIdentitySeed ?? existing.animeIdentitySeed
+                            existing.animeIdentitySeed?.merging(result.animeIdentitySeed) ?? result.animeIdentitySeed
                         )
                         deduplicatedSearchResults[existingIndex] = merged
                     } else {
@@ -1157,7 +1157,7 @@ struct SearchView: View {
                             merged = merged.withAnimeHint(true)
                         }
                         merged = merged.withAnimeIdentitySeed(
-                            animeResult.animeIdentitySeed ?? existing.animeIdentitySeed
+                            existing.animeIdentitySeed?.merging(animeResult.animeIdentitySeed) ?? animeResult.animeIdentitySeed
                         )
                         results[existingIndex] = merged
                     } else {
