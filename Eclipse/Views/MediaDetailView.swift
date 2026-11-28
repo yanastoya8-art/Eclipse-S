@@ -501,6 +501,8 @@ struct MediaDetailContentView: View {
     @State private var showFullMetadata: Bool = true
     @State private var synopsis: String = ""
     @State private var cataloguePosterURL: String?
+    @State private var catalogueGenres: [String] = []
+    @State private var catalogueReleaseDate: String?
     @State private var isBookmarked: Bool = false
     @State private var showingSearchResults = false
     @State private var nextEpisodePlaybackContextOverride: EpisodePlaybackContext?
@@ -3285,14 +3287,18 @@ struct MediaDetailContentView: View {
 
     private var detailDate: String? {
         let rawDate = searchResult.isMovie
-            ? (movieDetail?.releaseDate ?? searchResult.releaseDate)
-            : (tvShowDetail?.firstAirDate ?? searchResult.firstAirDate)
+            ? (movieDetail?.releaseDate ?? searchResult.releaseDate ?? catalogueReleaseDate)
+            : (tvShowDetail?.firstAirDate ?? searchResult.firstAirDate ?? catalogueReleaseDate)
         guard let rawDate, !rawDate.isEmpty else { return nil }
         return String(rawDate.prefix(10))
     }
 
     private var detailGenres: [TMDBGenre] {
-        searchResult.isMovie ? (movieDetail?.genres ?? []) : (tvShowDetail?.genres ?? [])
+        let regularGenres = searchResult.isMovie ? (movieDetail?.genres ?? []) : (tvShowDetail?.genres ?? [])
+        guard regularGenres.isEmpty, !catalogueGenres.isEmpty else { return regularGenres }
+        return catalogueGenres.enumerated().map { index, name in
+            TMDBGenre(id: -3_000_000 - index, name: name)
+        }
     }
 
     private static func mergedAnimeDetailGenres(
@@ -7661,7 +7667,14 @@ struct MediaDetailContentView: View {
                     ) else { continue }
                     if needsSynopsis, let value = fallback.synopsis { self.synopsis = value }
                     if needsPoster, let value = fallback.posterURL { self.cataloguePosterURL = value }
-                    if fallback.synopsis != nil || fallback.posterURL != nil {
+                    if self.catalogueGenres.isEmpty, !fallback.genres.isEmpty {
+                        self.catalogueGenres = fallback.genres
+                    }
+                    if self.catalogueReleaseDate == nil, let value = fallback.releaseDate {
+                        self.catalogueReleaseDate = value
+                    }
+                    if fallback.synopsis != nil || fallback.posterURL != nil
+                        || !fallback.genres.isEmpty || fallback.releaseDate != nil {
                         Logger.shared.log(
                             "MediaDetail: applied missing catalogue detail metadata source=\(source.rawValue) title=\(title)",
                             type: "TMDB"
@@ -7675,6 +7688,8 @@ struct MediaDetailContentView: View {
     private func loadMediaDetails() {
         errorMessage = nil
         cataloguePosterURL = nil
+        catalogueGenres = []
+        catalogueReleaseDate = nil
 #if DEBUG
         posterAuditSelectorIsPending = false
         posterAuditCacheHit = false
