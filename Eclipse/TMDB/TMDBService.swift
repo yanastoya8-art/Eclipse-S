@@ -3790,11 +3790,7 @@ actor VerifiedDubCatalogueService {
         func titleMatches(_ candidate: TMDBSearchResult) -> Bool {
             let aliases = [candidate.displayTitle, candidate.originalName ?? ""]
                 .map(Self.normalizedTitle)
-            if aliases.contains(key) { return true }
-            let queryTokens = Set(key.split(separator: " ").map(String.init))
-            return !queryTokens.isEmpty && aliases.contains { alias in
-                queryTokens.isSubset(of: Set(alias.split(separator: " ").map(String.init)))
-            }
+            aliases.contains(key)
         }
         func matchingResult(in values: [TMDBSearchResult]) -> TMDBSearchResult? {
             let typed = values.filter { $0.mediaType == mediaType }
