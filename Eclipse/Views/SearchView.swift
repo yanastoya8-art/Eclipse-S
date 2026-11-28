@@ -3022,7 +3022,12 @@ private struct BrowseMediaView: View {
             ? ["fan film", "fan-made", "fan made", "fan fiction", "fanfiction", "unofficial"]
             : []
         let allKeywordNames = Array(Set(selectedKeywordNames + excludedKeywordNames + unofficialKeywordNames)).sorted()
-        let keywordIDsByName = await tmdbService.keywordIDs(for: allKeywordNames)
+        let keywordIDsByName: [String: Int]
+        if isAnime {
+            keywordIDsByName = [:]
+        } else {
+            keywordIDsByName = await tmdbService.keywordIDs(for: allKeywordNames)
+        }
         let selectedKeywordIDs = selectedKeywordNames.compactMap { keywordIDsByName[$0] }
         let excludedKeywordIDs = Array(Set(excludedKeywordNames + unofficialKeywordNames))
             .compactMap { keywordIDsByName[$0] }
@@ -3042,8 +3047,8 @@ private struct BrowseMediaView: View {
         let tmdbSortValue = sort.tmdbValue(for: mediaType == "tv" ? .tv : .movie)
         let aniListCatalogKind: AniListService.AniListCatalogKind =
             sort == .rank ? .topRated : (sort == .newest ? .trending : .popular)
-        // Start the anime fallback alongside TMDB and external catalogue
-        // requests so the first Browse page does not wait on serial providers.
+        // Start the AniList/MAL anime catalogue alongside the external dub
+        // catalogues; Anime Browse no longer requests TMDB discover results.
         async let aniListCatalogResults: [TMDBSearchResult]? = isAnime
             ? (try? await AniListService.shared.fetchAnimeCatalog(
                 aniListCatalogKind,
