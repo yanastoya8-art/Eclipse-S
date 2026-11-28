@@ -4003,6 +4003,15 @@ actor VerifiedDubCatalogueService {
             ? (host == "sololatino.net" || host == "www.sololatino.net")
             : (host == "anikoto.cz" || host == "www.anikoto.cz")
         guard allowedHost else { return false }
+        if source == .aniKoto {
+            // Anikoto exposes title metadata on /watch/<title>/ep-<n> pages.
+            // Fetch only that exact page shape and parse descriptive text;
+            // never follow video, iframe, player, or stream links from it.
+            return url.path.range(
+                of: #"^/watch/[^/]+/ep-\d+$"#,
+                options: [.regularExpression, .caseInsensitive]
+            ) != nil
+        }
         return !["watch", "episode", "player", "stream", "play"].contains {
             url.path.localizedCaseInsensitiveContains($0)
         }
