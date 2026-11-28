@@ -3151,10 +3151,16 @@ private struct BrowseMediaView: View {
             minimumRating: minimumRating
         )
         let passesExternalBrowseFilters: (TMDBSearchResult) -> Bool = { result in
-            if !requestedYears.isEmpty {
+            // Anikoto already applies year and selected-genre filters in its
+            // own /filter catalogue request. Repeating those checks against
+            // incomplete TMDB genre/date metadata can incorrectly discard
+            // valid, explicitly dubbed catalogue entries. SoloLatino has no
+            // equivalent filter UI, so its rows still use the app-side checks.
+            let anikotoAppliedWebsiteFilters = result.catalogSource == .aniKoto
+            if !anikotoAppliedWebsiteFilters, !requestedYears.isEmpty {
                 guard let year = Int(result.displayDate.prefix(4)), requestedYears.contains(year) else { return false }
             }
-            if !selectedGenreIDs.isEmpty {
+            if !anikotoAppliedWebsiteFilters, !selectedGenreIDs.isEmpty {
                 guard let ids = result.genreIds,
                       ids.contains(where: selectedGenreIDs.contains) else { return false }
             }
