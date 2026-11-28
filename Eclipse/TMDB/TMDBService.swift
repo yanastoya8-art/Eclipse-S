@@ -3768,14 +3768,18 @@ actor VerifiedDubCatalogueService {
             // dropped by the TV-only mapping path.
             async let series = resolve(entries, mediaType: "tv", source: .soloLatino, tmdbService: tmdbService)
             async let movies = resolve(entries, mediaType: "movie", source: .soloLatino, tmdbService: tmdbService)
-            let resolved = (await (series + movies)).map { $0.withAnimeHint(true) }
+            let resolved = Self.sortResolvedCatalogueResults(
+                (await (series + movies)).map { $0.withAnimeHint(true) },
+                sort: sort
+            )
             return VerifiedCataloguePageResult(
                 results: await attachAnimeIdentitySeedsIfNeeded(resolved),
                 hasMore: sourceHadEntries
             )
         }
+        let resolved = await resolve(entries, mediaType: mediaType, source: .soloLatino, tmdbService: tmdbService)
         return VerifiedCataloguePageResult(
-            results: await resolve(entries, mediaType: mediaType, source: .soloLatino, tmdbService: tmdbService),
+            results: Self.sortResolvedCatalogueResults(resolved, sort: sort),
             hasMore: sourceHadEntries
         )
     }
@@ -3892,7 +3896,10 @@ actor VerifiedDubCatalogueService {
         let sourceHadEntries = !entries.isEmpty
         async let series = resolve(entries, mediaType: "tv", source: .aniKoto, tmdbService: tmdbService)
         async let movies = resolve(entries, mediaType: "movie", source: .aniKoto, tmdbService: tmdbService)
-        let resolved = (await (series + movies)).map { $0.withAnimeHint(true) }
+        let resolved = Self.sortResolvedCatalogueResults(
+            (await (series + movies)).map { $0.withAnimeHint(true) },
+            sort: sort
+        )
         return VerifiedCataloguePageResult(
             results: await attachAnimeIdentitySeedsIfNeeded(resolved),
             hasMore: sourceHadEntries
@@ -3927,6 +3934,22 @@ actor VerifiedDubCatalogueService {
             case (nil, _?): return false
             default: return lhs.offset < rhs.offset
             }
+        }.map(\.element)
+    }
+
+    private static func sortResolvedCatalogueResults(
+        _ results: [TMDBSearchResult],
+        sort: String
+    ) -> [TMDBSearchResult] {
+        guard sort == "newest" || sort == "oldest" else { return results }
+        return results.enumerated().sorted { lhs, rhs in
+            let leftDate = lhs.element.displayDate
+            let rightDate = rhs.element.displayDate
+            if !leftDate.isEmpty, !rightDate.isEmpty, leftDate != rightDate {
+                return sort == "newest" ? leftDate > rightDate : leftDate < rightDate
+            }
+            if leftDate.isEmpty != rightDate.isEmpty { return !leftDate.isEmpty }
+            return lhs.offset < rhs.offset
         }.map(\.element)
     }
 
@@ -4295,19 +4318,49 @@ actor VerifiedDubCatalogueService {
             cacheKey: key,
             tmdbService: tmdbService
         )
-        func titleMatches(_ candidate: TMDBSearchResult) -> Bool {
+        func titleMatchScore(_ candidate: TMDBSearchResult) -> Int {
             let aliases = [candidate.displayTitle, candidate.originalName ?? ""]
                 .map(Self.normalizedTitle)
-            return aliases.contains(key)
+                .filter { !$0.isEmpty }
+            if aliases.contains(key) { return 100 }
+            let queryTokens = Set(key.split(separator: " ").map(String.init))
+            guard !queryTokens.isEmpty else { return 0 }
+            var best = 0
+            for alias in aliases {
+                if alias.contains(key) || key.contains(alias) {
+                    best = max(best, 85)
+                    continue
+                }
+                let aliasTokens = Set(alias.split(separator: " ").map(String.init))
+                let overlap = queryTokens.intersection(aliasTokens).count
+                let coverage = Double(overlap) / Double(queryTokens.count)
+                let precision = Double(overlap) / Double(max(1, aliasTokens.count))
+                if coverage >= 0.80 && precision >= 0.55 {
+                    best = max(best, 70 + Int(coverage * 10))
+                }
+            }
+            return best
         }
         func matchingResult(in values: [TMDBSearchResult]) -> TMDBSearchResult? {
             let typed = values.filter { $0.mediaType == mediaType }
-            return typed.first { candidate in
-                guard titleMatches(candidate) else { return false }
-                guard let entryYear = entry.year,
-                      let candidateYear = Int(candidate.displayDate.prefix(4)) else { return true }
-                return candidateYear == entryYear
-            }
+            return typed
+                .map { candidate -> (TMDBSearchResult, Int, Bool) in
+                    let yearMatches: Bool
+                    if let entryYear = entry.year,
+                       let candidateYear = Int(candidate.displayDate.prefix(4)) {
+                        yearMatches = entryYear == candidateYear
+                    } else {
+                        yearMatches = false
+                    }
+                    return (candidate, titleMatchScore(candidate), yearMatches)
+                }
+                .filter { $0.1 >= 70 }
+                .sorted {
+                    if $0.2 != $1.2 { return $0.2 }
+                    if $0.1 != $1.1 { return $0.1 > $1.1 }
+                    return ($0.0.voteCount ?? 0) > ($1.0.voteCount ?? 0)
+                }
+                .first?.0
         }
         var resolved = matchingResult(in: matches)
         if resolved == nil {
