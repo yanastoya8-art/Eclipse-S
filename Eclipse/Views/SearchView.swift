@@ -2935,61 +2935,106 @@ private struct BrowseMediaView: View {
 
         let task = Task {
             do {
-                let pageResult = try await fetchDiscoverPage(
-                    mediaType: mediaType,
-                    isAnime: isAnime,
-                    genres: selectedGenres,
-                    excludedGenres: excludedGenres,
-                    years: years,
-                    upcomingOnly: upcomingOnly,
-                    excludedYears: excludedYears,
-                    originCountries: countries,
-                    sort: sort,
-                    minimumRating: minimumRating,
-                    page: page
-                )
+                var accumulatedPageResults: [TMDBSearchResult] = []
+                var accumulatedBrowseTypeResults: [TMDBSearchResult] = []
+                var lastSuccessfulPage = page - 1
+                var nextPage = page
+                var hasMoreAfterBatch = true
+                var pagesScanned = 0
+                var failedPage: Int?
+                var filterDataUnavailable = false
+                let previouslyVisibleIDs = Set((replacing ? [] : results).map(\\.stableIdentity))
+
+                // One scroll/pagination trigger should be enough to fill the
+                // next grid batch. Strict dub, age and genre filters can reject
+                // most rows on a provider page, so scan a bounded number of
+                // consecutive pages before returning control to the UI.
+                let targetNewVisibleItems = 12
+                let maximumPagesPerTrigger = 6
+
+                while pagesScanned < maximumPagesPerTrigger && hasMoreAfterBatch {
+                    try Task.checkCancellation()
+                    let pageResult: BrowsePageResult
+                    do {
+                        pageResult = try await fetchDiscoverPage(
+                            mediaType: mediaType,
+                            isAnime: isAnime,
+                            genres: selectedGenres,
+                            excludedGenres: excludedGenres,
+                            years: years,
+                            upcomingOnly: upcomingOnly,
+                            excludedYears: excludedYears,
+                            originCountries: countries,
+                            sort: sort,
+                            minimumRating: minimumRating,
+                            page: nextPage
+                        )
+                    } catch is CancellationError {
+                        throw CancellationError()
+                    } catch {
+                        if pagesScanned == 0 { throw error }
+                        failedPage = nextPage
+                        break
+                    }
+
+                    pagesScanned += 1
+                    lastSuccessfulPage = nextPage
+                    accumulatedPageResults.append(contentsOf: pageResult.results)
+
+                    // Resolve only the newly fetched page. Previously loaded
+                    // pages already have their identity seeds and metadata.
+                    let filteredPage = await filterResultsForBrowseType(
+                        pageResult.results,
+                        mediaType: browseMediaType,
+                        ageRating: ageRating
+                    )
+                    accumulatedBrowseTypeResults.append(contentsOf: filteredPage)
+                    hasMoreAfterBatch = pageResult.hasMore && !pageResult.results.isEmpty
+
+                    let candidateRawResults = sortedDeduplicatedResults(
+                        existingRawResults + accumulatedBrowseTypeResults,
+                        by: sort
+                    )
+                    let candidateContentResults = contentFilter.filterSearchResults(
+                        filterExcludedResults(
+                            candidateRawResults,
+                            excludedGenreIds: excludedGenres.compactMap(\\.tmdbGenreID),
+                            excludedYears: excludedYears
+                        ),
+                        allowUpcomingContent: upcomingOnly,
+                        resolveMetadataInBackground: false
+                    )
+                    let candidateVisibleResults = regionGuardedResults(
+                        candidateContentResults,
+                        countries: Set(countries)
+                    )
+                    let newlyVisibleCount = candidateVisibleResults.reduce(into: 0) { count, result in
+                        if !previouslyVisibleIDs.contains(result.stableIdentity) { count += 1 }
+                    }
+                    filterDataUnavailable = await MainActor.run { errorMessage != nil }
+
+                    if filterDataUnavailable
+                        || newlyVisibleCount >= targetNewVisibleItems
+                        || !hasMoreAfterBatch {
+                        break
+                    }
+                    nextPage += 1
+                }
+
                 try Task.checkCancellation()
-                // Dub/audio filters require resolved provider identity before
-                // filtering. Without those filters, show the TMDB page immediately
-                // and enrich posters/logos in the background so Anime Browse is not
-                // blocked by AniList/AniMap artwork lookups.
-                // Let the filtering pipeline resolve anime identity once.
-                // Previously Browse performed the same provider lookup here
-                // and again while applying the age/dub filters, delaying the
-                // first usable Anime grid by a second round of network calls.
-                // The browse-type filter owns anime identity resolution. Running
-                // the resolver here as well repeated provider lookups on every page.
-                // Resolve only the newly fetched page. Existing pages already carry
-                // their anime identity seeds in unfilteredResults; resolving the
-                // entire accumulated catalog on every pagination step caused the
-                // same AniMap/AniList work to be repeated and made Browse appear
-                // stuck as the result set grew.
-                let fetchedPageBrowseResults = await filterResultsForBrowseType(
-                    pageResult.results,
-                    mediaType: browseMediaType,
-                    ageRating: ageRating
-                )
-                try Task.checkCancellation()
-                // A failed dub-index refresh is a terminal filter-data error for
-                // this query, not an empty TMDB page. Stop automatic pagination
-                // here; otherwise Browse can request up to 30 more pages while
-                // showing the same spinner and repeating the failed lookup.
-                let filterDataUnavailable = await MainActor.run { errorMessage != nil }
                 let browseTypeFiltered = sortedDeduplicatedResults(
-                    existingRawResults + fetchedPageBrowseResults,
+                    existingRawResults + accumulatedBrowseTypeResults,
                     by: sort
                 )
-                try Task.checkCancellation()
                 let contentFiltered = contentFilter.filterSearchResults(
                     filterExcludedResults(
                         browseTypeFiltered,
-                        excludedGenreIds: excludedGenres.compactMap(\.tmdbGenreID),
+                        excludedGenreIds: excludedGenres.compactMap(\\.tmdbGenreID),
                         excludedYears: excludedYears
                     ),
                     allowUpcomingContent: upcomingOnly,
                     resolveMetadataInBackground: false
                 )
-                try Task.checkCancellation()
                 let filtered = regionGuardedResults(
                     contentFiltered,
                     countries: Set(countries)
@@ -2999,23 +3044,23 @@ private struct BrowseMediaView: View {
                     guard serial == requestSerial else { return }
                     loadTask = nil
                     activeBrowseLoadPage = nil
-                    failedBrowseLoad = nil
 
-                    // Retain type/age-filtered rows with their resolved
-                    // anime identities. Filter refreshes can now reuse the
-                    // identity seed instead of repeating TMDB→AniList lookups.
                     unfilteredResults = sortedDeduplicatedResults(browseTypeFiltered, by: sort)
                     results = sortedDeduplicatedResults(filtered, by: sort)
 
-                    // Warm the shared logo cache as soon as a page arrives.
-                    // Visible cards can reuse in-flight/cached artwork rather
-                    // than starting an independent lookup on appearance.
                     Task(priority: .utility) {
-                        await SearchResultTitleLogoCache.shared.prefetch(results: pageResult.results)
+                        await SearchResultTitleLogoCache.shared.prefetch(results: accumulatedPageResults)
                     }
 
-                    currentPage = page
-                    hasMorePages = pageResult.hasMore && !filterDataUnavailable
+                    currentPage = lastSuccessfulPage
+                    hasMorePages = hasMoreAfterBatch && !filterDataUnavailable
+                    if let failedPage {
+                        failedBrowseLoad = (page: failedPage, replacing: false)
+                        errorMessage = "Couldn't load more results. Check your connection and try again."
+                    } else {
+                        failedBrowseLoad = nil
+                        errorMessage = nil
+                    }
                     saveBrowseSession(for: browseMediaType)
                     isLoading = false
 
@@ -3024,24 +3069,19 @@ private struct BrowseMediaView: View {
                         reapplyCurrentFiltersToRetainedResults()
                     }
 
-                    // Automatically continue through filtered-out pages until the
-                    // grid has enough content to scroll. There is deliberately no
-                    // fixed page cap: Anime and TV filters can legitimately reject
-                    // several consecutive provider pages. The provider's hasMore
-                    // signal remains the hard stop.
-                    if !filterDataUnavailable,
+                    if failedPage == nil,
+                       !filterDataUnavailable,
                        hasMorePages,
                        results.count < 12 {
                         loadNextPage()
                     }
 
                     if browseMediaType.isAnime {
-                        // Identity resolution required by strict audio filters is
-                        // completed before publishing, but artwork lookups are not.
-                        // Resolve clean covers/logos after the filtered grid is
-                        // interactive so the first page is not held behind image APIs.
                         Task {
-                            let enriched = await resolveAnimeBrowseIdentities(fetchedPageBrowseResults, resolveArtwork: true)
+                            let enriched = await resolveAnimeBrowseIdentities(
+                                accumulatedBrowseTypeResults,
+                                resolveArtwork: true
+                            )
                             guard queryGeneration == browseQueryGeneration,
                                   mediaType == browseMediaType.tmdbValue else { return }
                             var enrichedByID: [Int: TMDBSearchResult] = [:]
@@ -3050,17 +3090,13 @@ private struct BrowseMediaView: View {
                             results = results.map { enrichedByID[$0.id] ?? $0 }
                             saveBrowseSession(for: browseMediaType)
                         }
-                    } else if !browseMediaType.isAnime {
-                        // Browse used to resolve Fanart.tv/TVMaze artwork only
-                        // from the anime enrichment path. Consequently movie and
-                        // TV cards had no clean poster candidates and displayed
-                        // generic gradient placeholders with logos on top.
+                    } else {
                         Task {
-                            let enriched = await resolveBrowsePosterArtwork(pageResult.results)
+                            let enriched = await resolveBrowsePosterArtwork(accumulatedPageResults)
                             guard queryGeneration == browseQueryGeneration,
                                   mediaType == browseMediaType.tmdbValue else { return }
                             var enrichedByID: [Int: TMDBSearchResult] = [:]
-                            for result in enriched { enrichedByID[result.id] = result }
+                            for result in enriched { enrichedByID[$0.id] = $0 }
                             unfilteredResults = unfilteredResults.map { enrichedByID[$0.id] ?? $0 }
                             results = results.map { enrichedByID[$0.id] ?? $0 }
                             saveBrowseSession(for: browseMediaType)
