@@ -7750,10 +7750,11 @@ struct MediaDetailContentView: View {
         let needsAdditionalMetadata = detailGenres.isEmpty || detailDate == nil
             || detailVoteAverage == nil
             || (searchResult.isMovie
-                ? ((movieDetail?.runtime ?? 0) <= 0 || (movieDetail?.status?.isEmpty ?? true))
-                : (((tvShowDetail?.episodeRunTime?.first ?? 0) <= 0)
-                    || (tvShowDetail?.numberOfEpisodes ?? 0) <= 0
-                    || (tvShowDetail?.status?.isEmpty ?? true)))
+                ? (((movieDetail?.runtime ?? 0) <= 0 && catalogueRuntimeMinutes == nil)
+                    || ((movieDetail?.status?.isEmpty ?? true) && catalogueStatus == nil))
+                : ((((tvShowDetail?.episodeRunTime?.first ?? 0) <= 0) && catalogueRuntimeMinutes == nil)
+                    || ((tvShowDetail?.numberOfEpisodes ?? 0) <= 0 && catalogueEpisodeCount == nil)
+                    || ((tvShowDetail?.status?.isEmpty ?? true) && catalogueStatus == nil)))
         guard synopsisIsMissing || posterIsMissing || needsAdditionalMetadata else { return }
 
         var sources: [VerifiedCatalogSource] = []
