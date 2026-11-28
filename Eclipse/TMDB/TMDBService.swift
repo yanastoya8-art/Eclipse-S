@@ -3842,7 +3842,7 @@ actor VerifiedDubCatalogueService {
             let key = normalizedTitle(title)
             guard seen.insert(key).inserted else { return nil }
             let yearText = firstCapture(#"(?is)(?:card__year|year)[^>]*>(.*?)</"#, in: block)
-                ?? firstCapture(#"(?is)(?:19|20)\d{2}"#, in: block)
+                ?? firstCapture(#"(?is)((?:19|20)\d{2})"#, in: block)
             let year = yearText.flatMap { value -> Int? in
                 let digits = firstCapture(#"((?:19|20)\d{2})"#, in: value) ?? value
                 return Int(cleanText(decodeHTML(digits)))
