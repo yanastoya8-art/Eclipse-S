@@ -7973,10 +7973,10 @@ struct MediaDetailContentView: View {
                               self.selectedLanguage == detailLanguage else { return }
                         self.tvShowDetail = detail
                         self.synopsis = detail.overview ?? ""
-                        self.loadVerifiedCatalogueSynopsisIfNeeded(for: routeIdentity)
                         self.isShowingSearchResultPreview = false
                         self.isAnimeShow = (detail.originCountry?.contains(where: { ["JP", "CN", "KR", "TW"].contains($0) }) ?? false)
                             && detail.genres.contains(where: { $0.id == 16 })
+                        self.loadVerifiedCatalogueSynopsisIfNeeded(for: routeIdentity)
                         self.selectedSeason = detail.seasons
                             .filter { $0.seasonNumber > 0 && $0.episodeCount > 0 }
                             .min { $0.seasonNumber < $1.seasonNumber }
