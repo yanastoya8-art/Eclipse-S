@@ -197,6 +197,20 @@ struct AnimeMediaIdentitySeed: Codable, Equatable, Sendable {
         self.animeTags = Self.sanitizedAnimeTags(animeTags)
     }
 
+    /// Merge AniList and MAL identity evidence for a title that appears in
+    /// both catalogues. Prefer a positive AniList ID while retaining the MAL
+    /// ID so either provider can satisfy the selected dub-language filter.
+    func merging(_ other: AnimeMediaIdentitySeed?) -> AnimeMediaIdentitySeed {
+        guard let other else { return self }
+        return AnimeMediaIdentitySeed(
+            anilistId: anilistId > 0 ? anilistId : other.anilistId,
+            malId: malId ?? other.malId,
+            kitsuId: kitsuId ?? other.kitsuId,
+            format: format ?? other.format,
+            animeTags: animeTags ?? other.animeTags
+        )
+    }
+
     private static func sanitizedAnimeTags(_ values: [String]?) -> [String]? {
         guard let values, !values.isEmpty else { return nil }
         var seen = Set<String>()
