@@ -2995,25 +2995,12 @@ private struct BrowseMediaView: View {
         kind: AniListService.AniListCatalogKind,
         page: Int
     ) async -> [TMDBSearchResult]? {
-        do {
-            return try await AniListService.shared.fetchAnimeCatalog(
-                kind,
-                page: page,
-                limit: 20,
-                tmdbService: tmdbService
-            )
-        } catch {
-            // MAL is a fallback provider when AniList is unavailable. Its
-            // current catalog endpoint supplies a first page, so do not repeat
-            // that same page forever when Browse requests page 2 or later.
-            guard page == 1 else { return nil }
-            let catalogs = try? await AniListService.shared.fetchAnimeCatalogs(
-                kinds: Set([kind]),
-                limit: 20,
-                tmdbService: tmdbService
-            )
-            return catalogs?[kind]
-        }
+        await AnimeMetadataService.shared.fetchAnimeCatalogWithMAL(
+            kind,
+            page: page,
+            limit: 20,
+            tmdbService: tmdbService
+        )
     }
 
     private func fetchDiscoverPage(
