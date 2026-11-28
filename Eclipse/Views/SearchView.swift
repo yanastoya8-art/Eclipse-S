@@ -2976,6 +2976,7 @@ private struct BrowseMediaView: View {
             if sort == .rank { return "rank" }
             if sort == .title { return "title" }
             if sort == .popularity { return "popularity" }
+            if sort == .oldest { return "oldest" }
             return "newest"
         }()
         // TMDB exposes fan-made and unofficial productions as keywords more
