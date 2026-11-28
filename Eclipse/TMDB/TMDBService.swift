@@ -3671,8 +3671,15 @@ actor VerifiedDubCatalogueService {
         entries = entries.filter {
             seenEntries.insert("\(Self.normalizedTitle($0.title))|\($0.year ?? 0)").inserted
         }
-        let resolved = await resolve(entries, mediaType: mediaType, source: .soloLatino, tmdbService: tmdbService)
-        return isAnime ? resolved.map { $0.withAnimeHint(true) } : resolved
+        if isAnime {
+            // The Anime catalogue includes both series and feature films.
+            // Resolve both TMDB media types so anime movies are not silently
+            // dropped by the TV-only mapping path.
+            async let series = resolve(entries, mediaType: "tv", source: .soloLatino, tmdbService: tmdbService)
+            async let movies = resolve(entries, mediaType: "movie", source: .soloLatino, tmdbService: tmdbService)
+            return (await (series + movies)).map { $0.withAnimeHint(true) }
+        }
+        return await resolve(entries, mediaType: mediaType, source: .soloLatino, tmdbService: tmdbService)
     }
 
     func fetchAnikotoEnglishAnime(
@@ -3702,8 +3709,9 @@ actor VerifiedDubCatalogueService {
         components?.queryItems = items
         guard let url = components?.url,
               let entries = await fetchEntries(url: url, source: .aniKoto) else { return [] }
-        return await resolve(entries, mediaType: "tv", source: .aniKoto, tmdbService: tmdbService)
-            .map { $0.withAnimeHint(true) }
+        async let series = resolve(entries, mediaType: "tv", source: .aniKoto, tmdbService: tmdbService)
+        async let movies = resolve(entries, mediaType: "movie", source: .aniKoto, tmdbService: tmdbService)
+        return (await (series + movies)).map { $0.withAnimeHint(true) }
     }
 
     private func fetchEntries(url: URL, source: VerifiedCatalogSource) async -> [Entry]? {
