@@ -410,8 +410,8 @@ struct SearchView: View {
         } message: {
             Text(randomErrorMessage ?? "Please try again.")
         }
-        .onChangeComp(of: searchFilter) { _, newFilter in
-            if newFilter == .anime && !searchText.isEmpty {
+        .onChangeComp(of: searchFilter) { _, _ in
+            if !searchText.isEmpty {
                 performSearch(force: true)
             }
         }
@@ -426,7 +426,7 @@ struct SearchView: View {
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: TMDBContentFilter.catalogFiltersDidChangeNotification)) { _ in
-            refreshSearchResultsForFilterChange()
+            handleCatalogFilterSettingsChange()
         }
         // Most filter switches are stored through AppStorage/UserDefaults and
         // do not emit catalogFiltersDidChangeNotification. Observe actual
@@ -435,8 +435,7 @@ struct SearchView: View {
         .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)) { _ in
             let signature = contentFilterSettingsSignature
             guard signature != lastContentFilterSettingsSignature else { return }
-            lastContentFilterSettingsSignature = signature
-            refreshSearchResultsForFilterChange()
+            handleCatalogFilterSettingsChange()
         }
         .onAppear {
             lastContentFilterSettingsSignature = contentFilterSettingsSignature
@@ -709,9 +708,24 @@ struct SearchView: View {
         let keys = defaults.dictionaryRepresentation().keys
             .filter { $0.hasPrefix("catalog") || $0 == "filterHorror" }
             .sorted()
-        return keys.map { key in
+        let catalogValues = keys.map { key in
             "\(key)=\(String(describing: defaults.object(forKey: key) ?? "<unset>"))"
         }.joined(separator: "|")
+        let dubLanguages = MyDubListDubFilter.shared.selectedLanguages.sorted().joined(separator: ",")
+        return "\(catalogValues)|myDubListSelectedLanguages=\(dubLanguages)"
+    }
+
+    private func handleCatalogFilterSettingsChange() {
+        let signature = contentFilterSettingsSignature
+        let settingsChanged = signature != lastContentFilterSettingsSignature
+        lastContentFilterSettingsSignature = signature
+        if settingsChanged, !searchText.isEmpty {
+            // Language/source changes require a fresh catalogue query, not
+            // merely filtering the previous source's cached rows.
+            performSearch(force: true)
+        } else {
+            refreshSearchResultsForFilterChange()
+        }
     }
 
     private func refreshSearchResultsForFilterChange() {
