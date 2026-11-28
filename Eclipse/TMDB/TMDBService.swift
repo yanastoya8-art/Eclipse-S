@@ -3810,7 +3810,7 @@ actor VerifiedDubCatalogueService {
             case (nil, _?): return false
             default: return lhs.offset < rhs.offset
             }
-        }.map(\\.element)
+        }.map(\.element)
     }
 
     private static func anikotoGenreSlug(for value: String) -> String? {
