@@ -3627,47 +3627,40 @@ actor VerifiedDubCatalogueService {
         tmdbService: TMDBService
     ) async -> [TMDBSearchResult] {
         let kind = isAnime ? "animes" : (mediaType == "movie" ? "peliculas" : "series")
-        let path = (query?.isEmpty == false) ? "buscar" : kind
-        let yearsToFetch: [Int?] = years.isEmpty ? [nil] : years.prefix(5).map { Optional($0) }
+        // Use the verified GET form controls; Search terms are matched locally
+        // because the category form has no keyword field.
+        let pagesToFetch = query?.isEmpty == false ? Array(1...3) : [max(1, page)]
+        let yearsToFetch: [Int?] = years.isEmpty ? [nil] : years.map { Optional($0) }
         var entries: [Entry] = []
-        for year in yearsToFetch {
-            var components = URLComponents(string: "https://sololatino.net/\(path)")
-            var items: [URLQueryItem] = []
-            if let query, !query.isEmpty {
-                // SoloLatino's confirmed search route is /buscar?q=<title>.
-                items.append(URLQueryItem(name: "q", value: query))
-            }
-            items.append(URLQueryItem(
-                name: "tipo",
-                value: isAnime ? "anime" : (mediaType == "movie" ? "movie" : "tv")
-            ))
-            if let year {
-                items.append(URLQueryItem(name: "ano", value: String(year)))
-            }
-            if let genre = Self.soloLatinoGenreSlug(for: genreNames.first), !genre.isEmpty {
-                items.append(URLQueryItem(name: "genero", value: genre))
-            }
-            if minimumRating > 0 {
-                items.append(URLQueryItem(name: "nota", value: String(Int(minimumRating.rounded(.up)))))
-            }
-            let soloSort: String
-            switch sort {
-            case "rank": soloSort = "rating"
-            case "title": soloSort = "az"
-            case "popularity": soloSort = "popular"
-            default: soloSort = "updated"
-            }
-            items.append(URLQueryItem(name: "sort", value: soloSort))
-            items.append(URLQueryItem(name: "page", value: String(max(1, page))))
-            components?.queryItems = items
-            guard let url = components?.url else { continue }
-            if let pageEntries = await fetchEntries(url: url, source: .soloLatino) {
-                entries.append(contentsOf: pageEntries)
+        for requestedPage in pagesToFetch {
+            for year in yearsToFetch {
+                var components = URLComponents(string: "https://sololatino.net/\\(kind)")
+                var items: [URLQueryItem] = []
+                items.append(URLQueryItem(name: "genero", value: Self.soloLatinoGenreSlug(for: genreNames.first) ?? ""))
+                items.append(URLQueryItem(name: "año", value: year.map(String.init) ?? "0"))
+                let supportedRating = minimumRating >= 5 ? min(9, Int(minimumRating.rounded(.up))) : 0
+                items.append(URLQueryItem(name: "nota", value: String(supportedRating)))
+                let soloSort: String
+                switch sort {
+                case "rank": soloSort = "rating"
+                case "title": soloSort = "az"
+                case "popularity": soloSort = "popular"
+                default: soloSort = "updated"
+                }
+                items.append(URLQueryItem(name: "sort", value: soloSort))
+                items.append(URLQueryItem(name: "page", value: String(requestedPage)))
+                components?.queryItems = items
+                guard let url = components?.url else { continue }
+                if let pageEntries = await fetchEntries(url: url, source: .soloLatino) {
+                    entries.append(contentsOf: pageEntries)
+                }
             }
         }
         var seenEntries = Set<String>()
-        entries = entries.filter {
-            seenEntries.insert("\(Self.normalizedTitle($0.title))|\($0.year ?? 0)").inserted
+        entries = entries.filter { seenEntries.insert("\\(Self.normalizedTitle($0.title))|\\($0.year ?? 0)").inserted }
+        if let query, !query.isEmpty {
+            let needle = Self.normalizedTitle(query)
+            entries = entries.filter { Self.normalizedTitle($0.title).contains(needle) }
         }
         let resolved = await resolve(entries, mediaType: mediaType, source: .soloLatino, tmdbService: tmdbService)
         return isAnime ? resolved.map { $0.withAnimeHint(true) } : resolved
@@ -3916,21 +3909,19 @@ actor VerifiedDubCatalogueService {
             .joined(separator: " ")
     }
 
-    private static func soloLatinoGenreSlug(for values: [String]) -> String? {
-        guard let value = values.first else { return nil }
+    private static func soloLatinoGenreSlug(for value: String?) -> String? {
+        guard let value else { return nil }
         let key = normalizedTitle(value)
         let map = [
-            "action": "accion", "action adventure": "aventura", "adventure": "aventura",
-            "animation": "animacion", "anime": "anime", "comedy": "comedia",
-            "crime": "crimen", "documentary": "documental", "drama": "drama",
-            "family": "familia", "fantasy": "fantasia", "history": "historia",
-            "mystery": "misterio", "music": "musica", "romance": "romance",
-            "suspense": "suspense", "thriller": "suspense", "war": "belica",
-            "horror": "terror", "western": "western"
+            "action": "accion", "animation": "animacion", "anime": "anime",
+            "adventure": "aventura", "war": "belica", "science fiction": "ciencia-ficcion",
+            "sci fi": "ciencia-ficcion", "comedy": "comedia", "crime": "crimen",
+            "documentary": "documental", "drama": "drama", "family": "familia",
+            "fantasy": "fantasia", "history": "historia", "mystery": "misterio",
+            "music": "musica", "romance": "romance", "suspense": "suspense",
+            "thriller": "suspense", "horror": "terror", "western": "western"
         ]
-        return map[key] ?? value.lowercased()
-            .folding(options: .diacriticInsensitive, locale: .current)
-            .replacingOccurrences(of: " ", with: "-")
+        return map[key]
     }
 
     private static func anikotoGenreID(for value: String) -> String? {
