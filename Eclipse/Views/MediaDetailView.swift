@@ -7646,30 +7646,36 @@ struct MediaDetailContentView: View {
         }
         guard !sources.isEmpty else { return }
 
-        let title = searchResult.displayTitle
+        var titleCandidates = [searchResult.displayTitle, searchResult.originalName ?? ""]
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        var seenTitles = Set<String>()
+        titleCandidates = titleCandidates.filter { seenTitles.insert($0.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)).inserted }
         Task { @MainActor in
             for source in sources {
-                guard !Task.isCancelled,
-                      self.searchResult.stableIdentity == routeIdentity else { return }
-                let needsSynopsis = self.synopsis.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                let needsPoster = self.cataloguePosterURL == nil
-                    && PosterArtworkURLResolver.bestPosterURL(for: self.searchResult) == nil
-                guard needsSynopsis || needsPoster else { return }
-                guard let fallback = await VerifiedDubCatalogueService.shared.fetchFallbackMetadata(
-                    title: title,
-                    source: source
-                ) else { continue }
-                if needsSynopsis, let fallbackSynopsis = fallback.synopsis {
-                    self.synopsis = fallbackSynopsis
-                }
-                if needsPoster, let fallbackPoster = fallback.posterURL {
-                    self.cataloguePosterURL = fallbackPoster
-                }
-                if fallback.synopsis != nil || fallback.posterURL != nil {
-                    Logger.shared.log(
-                        "MediaDetail: applied missing catalogue detail metadata source=\(source.rawValue) title=\(title)",
-                        type: "TMDB"
-                    )
+                for title in titleCandidates {
+                    guard !Task.isCancelled,
+                          self.searchResult.stableIdentity == routeIdentity else { return }
+                    let needsSynopsis = self.synopsis.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    let needsPoster = self.cataloguePosterURL == nil
+                        && PosterArtworkURLResolver.bestPosterURL(for: self.searchResult) == nil
+                    guard needsSynopsis || needsPoster else { return }
+                    guard let fallback = await VerifiedDubCatalogueService.shared.fetchFallbackMetadata(
+                        title: title,
+                        source: source
+                    ) else { continue }
+                    if needsSynopsis, let fallbackSynopsis = fallback.synopsis {
+                        self.synopsis = fallbackSynopsis
+                    }
+                    if needsPoster, let fallbackPoster = fallback.posterURL {
+                        self.cataloguePosterURL = fallbackPoster
+                    }
+                    if fallback.synopsis != nil || fallback.posterURL != nil {
+                        Logger.shared.log(
+                            "MediaDetail: applied missing catalogue detail metadata source=\(source.rawValue) title=\(title)",
+                            type: "TMDB"
+                        )
+                    }
                 }
             }
         }
