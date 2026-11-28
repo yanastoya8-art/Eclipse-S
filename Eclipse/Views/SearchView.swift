@@ -1112,8 +1112,7 @@ struct SearchView: View {
                 // those filters are applied to anime candidates already found
                 // in TMDB results, while the dedicated Anime filter performs
                 // the broader AniList lookup.
-                if searchFilter == .anime || results.isEmpty
-                    || ((spanishDubSelected || englishDubSelected) && searchFilter == .all) {
+                if searchFilter == .anime || searchFilter == .all || results.isEmpty {
                     // TMDB multi-search can return unrelated movie/TV matches
                     // for an anime title. Search AniList when no title-level
                     // match exists, but do not make every ordinary Search query
