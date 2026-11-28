@@ -3676,29 +3676,17 @@ actor VerifiedDubCatalogueService {
     ) async -> [TMDBSearchResult] {
         var items: [URLQueryItem] = [
             URLQueryItem(name: "keyword", value: query ?? ""),
-            URLQueryItem(name: "type", value: "Latest Updated"),
+            URLQueryItem(name: "type", value: Self.anikotoSortType(sort)),
             URLQueryItem(name: "language[0]", value: "dub"),
             URLQueryItem(name: "ep_min", value: ""),
             URLQueryItem(name: "ep_max", value: ""),
-            URLQueryItem(name: "sort", value: sort == "newest" ? "default" : Self.anikotoSortValue(sort))
+            URLQueryItem(name: "sort", value: "default")
         ]
-        for year in years.prefix(5) {
+        // year[] is confirmed by Anikoto filtered catalogue URLs. Genres and
+        // age ratings remain enforced in Eclipse until their URL encoding is
+        // independently confirmed.
+        for year in years {
             items.append(URLQueryItem(name: "year[]", value: String(year)))
-        }
-        for genre in genreNames.prefix(10) {
-            if let value = Self.anikotoGenreID(for: genre) {
-                items.append(URLQueryItem(name: "genre[]", value: value))
-            }
-        }
-        let defaults = ProfileSettingsStore.active
-        if defaults.bool(forKey: "catalogHideBelowPG13Anime") {
-            for rating in ["PG-13", "R", "R+", "Rx"] {
-                items.append(URLQueryItem(name: "rating[]", value: rating))
-            }
-        } else if defaults.bool(forKey: "catalogHideAllAgesAnime") {
-            for rating in ["PG", "PG-13", "R", "R+", "Rx"] {
-                items.append(URLQueryItem(name: "rating[]", value: rating))
-            }
         }
         items.append(URLQueryItem(name: "page", value: String(max(1, page))))
         var components = URLComponents(string: "https://anikoto.cz/filter")
@@ -3936,12 +3924,13 @@ actor VerifiedDubCatalogueService {
         return map[key]
     }
 
-    private static func anikotoSortValue(_ sort: String) -> String {
+    private static func anikotoSortType(_ sort: String) -> String {
         switch sort {
-        case "rank": return "score"
-        case "title": return "name-az"
-        case "popularity": return "most-viewed"
-        default: return "latest-updated"
+        case "rank": return "Score"
+        case "title": return "Name A-Z"
+        case "popularity": return "Most Viewed"
+        case "oldest": return "Release Date"
+        default: return "Latest Updated"
         }
     }
 }
