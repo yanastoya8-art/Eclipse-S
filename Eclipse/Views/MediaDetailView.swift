@@ -3259,6 +3259,11 @@ struct MediaDetailContentView: View {
             } else if let episodes = catalogueEpisodeCount, episodes > 0 {
                 values.append("\(episodes) EPS")
             }
+            if let runtime = tvShowDetail?.episodeRunTime?.first, runtime > 0 {
+                values.append("\(runtime) min/ep")
+            } else if let runtime = catalogueRuntimeMinutes, runtime > 0 {
+                values.append("\(runtime) min/ep")
+            }
             if let status = tvShowDetail?.status, !status.isEmpty {
                 values.append(status)
             } else if let catalogueStatus, !catalogueStatus.isEmpty {
@@ -7645,7 +7650,9 @@ struct MediaDetailContentView: View {
             || detailVoteAverage == nil
             || (searchResult.isMovie
                 ? ((movieDetail?.runtime ?? 0) <= 0 || (movieDetail?.status?.isEmpty ?? true))
-                : ((tvShowDetail?.numberOfEpisodes ?? 0) <= 0 || (tvShowDetail?.status?.isEmpty ?? true)))
+                : (((tvShowDetail?.episodeRunTime?.first ?? 0) <= 0)
+                    || (tvShowDetail?.numberOfEpisodes ?? 0) <= 0
+                    || (tvShowDetail?.status?.isEmpty ?? true)))
         guard synopsisIsMissing || posterIsMissing || needsAdditionalMetadata else { return }
 
         var sources: [VerifiedCatalogSource] = []
@@ -7685,7 +7692,8 @@ struct MediaDetailContentView: View {
                     let needsReleaseDate = self.detailDate == nil
                     let needsRating = self.detailVoteAverage == nil
                     let needsRuntime = self.searchResult.isMovie
-                        && (self.movieDetail?.runtime ?? 0) <= 0
+                        ? (self.movieDetail?.runtime ?? 0) <= 0
+                        : (self.tvShowDetail?.episodeRunTime?.first ?? 0) <= 0
                     let needsEpisodeCount = !self.searchResult.isMovie
                         && (self.tvShowDetail?.numberOfEpisodes ?? 0) <= 0
                     let needsStatus = self.searchResult.isMovie
