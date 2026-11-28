@@ -7610,27 +7610,6 @@ struct MediaDetailContentView: View {
         return try await tmdbService.getTVShowImages(id: id, preferredLanguage: language)
     }
 
-    /// Uses the originating verified dub catalogue as a descriptive metadata
-    /// fallback only when the regular detail provider has no synopsis.
-    private func loadVerifiedCatalogueSynopsisIfNeeded(for routeIdentity: String) {
-        guard synopsis.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              let source = searchResult.catalogSource else { return }
-        let title = searchResult.displayTitle
-        Task { @MainActor in
-            guard let fallback = await VerifiedDubCatalogueService.shared.fetchFallbackSynopsis(
-                title: title,
-                source: source
-            ), !fallback.isEmpty,
-               self.searchResult.stableIdentity == routeIdentity,
-               self.synopsis.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-            self.synopsis = fallback
-            Logger.shared.log(
-                "MediaDetail: filled missing synopsis from verified catalogue source=\(source.rawValue) title=\(title)",
-                type: "TMDB"
-            )
-        }
-    }
-
     private func loadMediaDetails() {
         errorMessage = nil
 #if DEBUG
@@ -7733,7 +7712,6 @@ struct MediaDetailContentView: View {
                 self.selectedSeason = cached.selectedSeason
                 self.seasonDetail = cached.seasonDetail
                 self.synopsis = cached.synopsis
-                self.loadVerifiedCatalogueSynopsisIfNeeded(for: routeIdentity)
                 self.romajiTitle = cached.romajiTitle
                 // Older cache entries may contain a Japanese logo selected by
                 // the previous fallback. Resolve an English-only TMDB logo
@@ -7860,7 +7838,6 @@ struct MediaDetailContentView: View {
                         self.optionalPresentationCacheWritable = true
                         self.movieDetail = detail
                         self.synopsis = detail.overview ?? ""
-                        self.loadVerifiedCatalogueSynopsisIfNeeded(for: routeIdentity)
                         self.isShowingSearchResultPreview = false
 #if !os(iOS)
                         self.romajiTitle = nil
