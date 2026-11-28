@@ -3635,7 +3635,7 @@ actor VerifiedDubCatalogueService {
         let yearsToFetch: [Int?] = years.isEmpty ? [nil] : years.map { Optional($0) }
         var entries: [Entry] = []
         for year in yearsToFetch {
-            var components = URLComponents(string: "https://sololatino.net/\\(path)")
+            var components = URLComponents(string: "https://sololatino.net/\(path)")
             var items: [URLQueryItem] = []
             if let query, !query.isEmpty {
                 items.append(URLQueryItem(name: "q", value: query))
@@ -3670,7 +3670,7 @@ actor VerifiedDubCatalogueService {
         }
         var seenEntries = Set<String>()
         entries = entries.filter {
-            seenEntries.insert("\\(Self.normalizedTitle($0.title))|\\($0.year ?? 0)").inserted
+            seenEntries.insert("\(Self.normalizedTitle($0.title))|\($0.year ?? 0)").inserted
         }
         let resolved = await resolve(entries, mediaType: mediaType, source: .soloLatino, tmdbService: tmdbService)
         return isAnime ? resolved.map { $0.withAnimeHint(true) } : resolved
