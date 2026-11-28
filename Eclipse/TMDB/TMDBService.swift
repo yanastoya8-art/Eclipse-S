@@ -3717,27 +3717,52 @@ actor VerifiedDubCatalogueService {
         sort: String = "newest",
         tmdbService: TMDBService
     ) async -> [TMDBSearchResult] {
-        // Use the publicly supplied latest-updated catalogue and its verified
-        // page query. Only cards explicitly marked "Dub" are accepted as
-        // English audio; Sub-only cards are never tagged as English.
-        let pagesToFetch: [Int]
-        if query?.isEmpty == false {
-            pagesToFetch = Array(1...5)
-        } else if !years.isEmpty {
-            let firstPage = (max(1, page) - 1) * 5 + 1
-            pagesToFetch = Array(firstPage...(firstPage + 4))
-        } else {
-            pagesToFetch = [max(1, page)]
+        // Anikoto's native filter supports keyword, Dub language, year and
+        // sorting. Keep the explicit Dub badge check in the parser as a
+        // second safeguard so Sub-only rows can never satisfy English.
+        var filterComponents = URLComponents(string: "https://anikoto.cz/filter")
+        var filterItems = [
+            URLQueryItem(name: "keyword", value: query ?? ""),
+            URLQueryItem(name: "type", value: Self.anikotoSortType(sort)),
+            URLQueryItem(name: "language[0]", value: "dub"),
+            URLQueryItem(name: "ep_min", value: ""),
+            URLQueryItem(name: "ep_max", value: ""),
+            URLQueryItem(name: "sort", value: "default"),
+            URLQueryItem(name: "page", value: String(max(1, page)))
+        ]
+        for year in years {
+            filterItems.append(URLQueryItem(name: "year[]", value: String(year)))
         }
+        filterComponents?.queryItems = filterItems
+
         var entries: [Entry] = []
-        for requestedPage in pagesToFetch {
-            var components = URLComponents(string: "https://anikoto.cz/latest-updated")
-            components?.queryItems = [URLQueryItem(name: "page", value: String(requestedPage))]
-            guard let url = components?.url else { continue }
-            if let pageEntries = await fetchEntries(url: url, source: .aniKoto) {
-                entries.append(contentsOf: pageEntries)
+        if let url = filterComponents?.url,
+           let filteredEntries = await fetchEntries(url: url, source: .aniKoto) {
+            entries = filteredEntries
+        }
+
+        // If the filter endpoint is temporarily unavailable, use the public
+        // latest-updated pages and apply the exact Dub/year/query checks locally.
+        if entries.isEmpty {
+            let pagesToFetch: [Int]
+            if query?.isEmpty == false {
+                pagesToFetch = Array(1...5)
+            } else if !years.isEmpty {
+                let firstPage = (max(1, page) - 1) * 5 + 1
+                pagesToFetch = Array(firstPage...(firstPage + 4))
+            } else {
+                pagesToFetch = [max(1, page)]
+            }
+            for requestedPage in pagesToFetch {
+                var components = URLComponents(string: "https://anikoto.cz/latest-updated")
+                components?.queryItems = [URLQueryItem(name: "page", value: String(requestedPage))]
+                guard let url = components?.url else { continue }
+                if let pageEntries = await fetchEntries(url: url, source: .aniKoto) {
+                    entries.append(contentsOf: pageEntries)
+                }
             }
         }
+
         let queryKey = query.map(Self.normalizedTitle).flatMap { $0.isEmpty ? nil : $0 }
         let requestedYears = Set(years)
         var seenEntries = Set<String>()
@@ -3747,7 +3772,7 @@ actor VerifiedDubCatalogueService {
             if !requestedYears.isEmpty {
                 guard let year = entry.year, requestedYears.contains(year) else { return false }
             }
-            return seenEntries.insert("\(Self.normalizedTitle(entry.title))|\(entry.year ?? 0)").inserted
+            return seenEntries.insert("\\(Self.normalizedTitle(entry.title))|\\(entry.year ?? 0)").inserted
         }
         async let series = resolve(entries, mediaType: "tv", source: .aniKoto, tmdbService: tmdbService)
         async let movies = resolve(entries, mediaType: "movie", source: .aniKoto, tmdbService: tmdbService)
