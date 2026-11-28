@@ -3627,49 +3627,28 @@ actor VerifiedDubCatalogueService {
         tmdbService: TMDBService
     ) async -> [TMDBSearchResult] {
         let kind = isAnime ? "animes" : (mediaType == "movie" ? "peliculas" : "series")
-        // The site's Search route accepts q directly; Browse uses its
-        // category-specific page and keeps pagination in the native URL.
-        let path = (query?.isEmpty == false) ? "buscar" : kind
-        let yearsToFetch: [Int?] = years.isEmpty ? [nil] : years.map { Optional($0) }
+        // The category route and ?page= pagination are verified. Filter-form
+        // parameter names are not yet verified, so unsupported filters are
+        // deliberately applied to resolved metadata in Eclipse instead.
+        let pagesToFetch = query?.isEmpty == false ? Array(1...5) : [max(1, page)]
         var entries: [Entry] = []
-        for year in yearsToFetch {
-            var components = URLComponents(string: "https://sololatino.net/\(path)")
-            var items: [URLQueryItem] = []
-            if let query, !query.isEmpty {
-                items.append(URLQueryItem(name: "q", value: query))
-            }
-            if isAnime {
-                items.append(URLQueryItem(name: "tipo", value: "anime"))
-            }
-            if let year {
-                // SoloLatino's confirmed year parameter is "ano" (without ñ).
-                items.append(URLQueryItem(name: "ano", value: String(year)))
-            }
-            if let genre = Self.soloLatinoGenreSlug(for: genreNames.first) {
-                items.append(URLQueryItem(name: "genero", value: genre))
-            }
-            let supportedRating = minimumRating >= 5
-                ? min(9, Int(minimumRating.rounded(.up)))
-                : 0
-            items.append(URLQueryItem(name: "nota", value: String(supportedRating)))
-            let soloSort: String
-            switch sort {
-            case "rank": soloSort = "rating"
-            case "title": soloSort = "az"
-            case "popularity": soloSort = "popular"
-            default: soloSort = "updated"
-            }
-            items.append(URLQueryItem(name: "sort", value: soloSort))
-            items.append(URLQueryItem(name: "page", value: String(max(1, page))))
-            components?.queryItems = items
+        for requestedPage in pagesToFetch {
+            var components = URLComponents(string: "https://sololatino.net/\(kind)")
+            components?.queryItems = [URLQueryItem(name: "page", value: String(requestedPage))]
             guard let url = components?.url else { continue }
             if let pageEntries = await fetchEntries(url: url, source: .soloLatino) {
                 entries.append(contentsOf: pageEntries)
             }
         }
+        let queryKey = query.map(Self.normalizedTitle).flatMap { $0.isEmpty ? nil : $0 }
+        let requestedYears = Set(years)
         var seenEntries = Set<String>()
-        entries = entries.filter {
-            seenEntries.insert("\(Self.normalizedTitle($0.title))|\($0.year ?? 0)").inserted
+        entries = entries.filter { entry in
+            if let queryKey,
+               !Self.normalizedTitle(entry.title).contains(queryKey) { return false }
+            if !requestedYears.isEmpty,
+               !entry.year.map(requestedYears.contains).isSomeTrue { return false }
+            return seenEntries.insert("\(Self.normalizedTitle(entry.title))|\(entry.year ?? 0)").inserted
         }
         if isAnime {
             // The Anime catalogue includes both series and feature films.
@@ -3690,25 +3669,31 @@ actor VerifiedDubCatalogueService {
         sort: String = "newest",
         tmdbService: TMDBService
     ) async -> [TMDBSearchResult] {
-        var items: [URLQueryItem] = [
-            URLQueryItem(name: "keyword", value: query ?? ""),
-            URLQueryItem(name: "type", value: Self.anikotoSortType(sort)),
-            URLQueryItem(name: "language[0]", value: "dub"),
-            URLQueryItem(name: "ep_min", value: ""),
-            URLQueryItem(name: "ep_max", value: ""),
-            URLQueryItem(name: "sort", value: "default")
-        ]
-        // year[] is confirmed by Anikoto filtered catalogue URLs. Genres and
-        // age ratings remain enforced in Eclipse until their URL encoding is
-        // independently confirmed.
-        for year in years {
-            items.append(URLQueryItem(name: "year[]", value: String(year)))
+        // Use the publicly supplied latest-updated catalogue and its verified
+        // page query. Only cards explicitly marked "Dub" are accepted as
+        // English audio; Sub-only cards are never tagged as English.
+        let pagesToFetch = (query?.isEmpty == false || !years.isEmpty)
+            ? Array(1...5)
+            : [max(1, page)]
+        var entries: [Entry] = []
+        for requestedPage in pagesToFetch {
+            var components = URLComponents(string: "https://anikoto.cz/latest-updated")
+            components?.queryItems = [URLQueryItem(name: "page", value: String(requestedPage))]
+            guard let url = components?.url else { continue }
+            if let pageEntries = await fetchEntries(url: url, source: .aniKoto) {
+                entries.append(contentsOf: pageEntries)
+            }
         }
-        items.append(URLQueryItem(name: "page", value: String(max(1, page))))
-        var components = URLComponents(string: "https://anikoto.cz/filter")
-        components?.queryItems = items
-        guard let url = components?.url,
-              let entries = await fetchEntries(url: url, source: .aniKoto) else { return [] }
+        let queryKey = query.map(Self.normalizedTitle).flatMap { $0.isEmpty ? nil : $0 }
+        let requestedYears = Set(years)
+        var seenEntries = Set<String>()
+        entries = entries.filter { entry in
+            if let queryKey,
+               !Self.normalizedTitle(entry.title).contains(queryKey) { return false }
+            if !requestedYears.isEmpty,
+               !entry.year.map(requestedYears.contains).isSomeTrue { return false }
+            return seenEntries.insert("\(Self.normalizedTitle(entry.title))|\(entry.year ?? 0)").inserted
+        }
         async let series = resolve(entries, mediaType: "tv", source: .aniKoto, tmdbService: tmdbService)
         async let movies = resolve(entries, mediaType: "movie", source: .aniKoto, tmdbService: tmdbService)
         return (await (series + movies)).map { $0.withAnimeHint(true) }
@@ -3860,20 +3845,19 @@ actor VerifiedDubCatalogueService {
     }
 
     private static func parseAnikoto(_ html: String) -> [Entry] {
-        // Catalogue entries are poster anchors; do not assume a particular
-        // detail-page path, since Anikoto has changed route shapes before.
+        // The catalogue uses separate Sub/Dub labels. A card is accepted only
+        // when its own anchor contains the explicit Dub badge/text.
         let pattern = #"(?is)<a\b([^>]*href=["'][^"']+["'][^>]*)>([\s\S]{0,5000}?)</a>"#
-        let matches = captureGroups(pattern, in: html, group: 0).filter {
-            $0.localizedCaseInsensitiveContains("<img")
-                && ($0.localizedCaseInsensitiveContains("title=") || $0.localizedCaseInsensitiveContains("alt="))
+        let matches = captureGroups(pattern, in: html, group: 0).filter { block in
+            block.localizedCaseInsensitiveContains("<img")
+                && block.range(of: #"\bDub\b"#, options: [.regularExpression, .caseInsensitive]) != nil
         }
         var seen = Set<String>()
         return matches.compactMap { block in
             let titleAttribute = firstCapture(#"(?is)title=["']([^"']+)["']"#, in: block)
             let heading = firstCapture(#"(?is)<(?:h[1-6]|span|div)[^>]*class=["'][^"']*(?:film-name|film-title|item-title|title)[^"']*["'][^>]*>([\s\S]*?)</(?:h[1-6]|span|div)>"#, in: block)
             let imageAlt = firstCapture(#"(?is)<img[^>]*alt=["']([^"']+)["']"#, in: block)
-            let plainText = cleanText(stripTags(heading ?? block))
-            let title = [heading, imageAlt, titleAttribute, plainText].compactMap { $0 }
+            let title = [heading, imageAlt, titleAttribute].compactMap { $0 }
                 .map { cleanText(decodeHTML(stripTags($0))) }
                 .first { !$0.isEmpty && $0.count < 180 && !$0.localizedCaseInsensitiveContains("episode") }
             guard let title else { return nil }
