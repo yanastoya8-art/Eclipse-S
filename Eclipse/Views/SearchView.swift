@@ -955,6 +955,81 @@ struct SearchView: View {
                 let wantsSeries = searchFilter == .all || searchFilter == .tvShows
                 let wantsAnime = searchFilter == .all || searchFilter == .anime
 
+                // With both dub languages enabled, publish verified catalogue
+                // rows as each provider finishes instead of waiting for the
+                // slowest provider before showing anything.
+                if dualDubCatalogueMode {
+                    var progressiveResults: [TMDBSearchResult] = []
+                    await withTaskGroup(of: [TMDBSearchResult].self) { group in
+                        if wantsMovies {
+                            group.addTask {
+                                await VerifiedDubCatalogueService.shared.fetchSoloLatino(
+                                    mediaType: "movie", page: 1, query: query, tmdbService: tmdbService
+                                )
+                            }
+                        }
+                        if wantsSeries {
+                            group.addTask {
+                                await VerifiedDubCatalogueService.shared.fetchSoloLatino(
+                                    mediaType: "tv", page: 1, query: query, tmdbService: tmdbService
+                                )
+                            }
+                        }
+                        if wantsAnime {
+                            group.addTask {
+                                await VerifiedDubCatalogueService.shared.fetchSoloLatino(
+                                    mediaType: "tv", isAnime: true, page: 1, query: query, tmdbService: tmdbService
+                                )
+                            }
+                            group.addTask {
+                                await VerifiedDubCatalogueService.shared.fetchAnikotoEnglishAnime(
+                                    page: 1, query: query, tmdbService: tmdbService
+                                )
+                            }
+                        }
+
+                        for await providerResults in group {
+                            try? Task.checkCancellation()
+                            var known = Set(progressiveResults.map(\\.stableIdentity))
+                            progressiveResults.append(contentsOf: providerResults.filter {
+                                known.insert($0.stableIdentity).inserted
+                            })
+                            let snapshot = progressiveResults
+                            await MainActor.run {
+                                guard serial == searchRequestSerial else { return }
+                                self.searchResults = snapshot
+                                self.cachedCatalogResults = contentFilter.filterSearchResults(
+                                    snapshot,
+                                    resolveMetadataInBackground: true,
+                                    allowUnresolvedOptionalMetadata: true
+                                )
+                            }
+                        }
+                    }
+
+                    try Task.checkCancellation()
+                    await contentFilter.resolveBrowseFilterMetadata(
+                        for: progressiveResults,
+                        requiresAnimeAgeRating: ProfileSettingsStore.active.bool(forKey: "catalogHideBelowPG13Anime")
+                            || ProfileSettingsStore.active.bool(forKey: "catalogHideAllAgesAnime")
+                    )
+                    try Task.checkCancellation()
+                    await MainActor.run {
+                        guard serial == searchRequestSerial else { return }
+                        self.searchResults = progressiveResults
+                        self.cachedCatalogResults = contentFilter.filterSearchResults(
+                            progressiveResults,
+                            resolveMetadataInBackground: false
+                        )
+                        self.isLoading = false
+                        self.activeSearchTask = nil
+                        if !self.cachedCatalogResults.isEmpty {
+                            self.addToSearchHistory(query)
+                        }
+                    }
+                    return
+                }
+
                 // Start every selected source together with TMDB and AniList.
                 async let soloMovies: [TMDBSearchResult] = spanishDubSelected && wantsMovies
                     ? await VerifiedDubCatalogueService.shared.fetchSoloLatino(
