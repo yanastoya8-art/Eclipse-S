@@ -2218,7 +2218,9 @@ private struct BrowseMediaView: View {
         .onChangeComp(of: mediaType) { oldMediaType, newMediaType in
             // Snapshot the category being left before changing the active
             // selection. Completed pages remain available in memory.
-            saveBrowseSession(for: oldMediaType)
+            if let oldMediaType {
+                saveBrowseSession(for: oldMediaType)
+            }
 
             loadTask?.cancel()
             loadTask = nil
@@ -2792,7 +2794,7 @@ private struct BrowseMediaView: View {
     private func reloadResults() {
         // A deliberate refresh/filter change invalidates only this category.
         // Other category sessions remain reusable if their signatures match.
-        browseSessionCache.removeValue(forKey: mediaType)
+        browseSessionCache.sessions.removeValue(forKey: mediaType)
         interruptedBrowseLoad = nil
         failedBrowseLoad = nil
         requestSerial += 1
