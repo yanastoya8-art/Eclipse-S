@@ -1801,6 +1801,10 @@ private struct BrowseMediaView: View {
     @State private var showingFilters = false
     @State private var expandedFilterMenu: String?
     @State private var results: [TMDBSearchResult] = []
+    // Keep an independent in-memory session for each Browse category. Switching
+    // TV/Anime/Movies restores already-loaded pages immediately instead of
+    // issuing the same catalogue requests again.
+    @StateObject private var browseSessionCache = BrowseSessionCache.shared
     // Keep the provider snapshot separate from the visible filtered grid.
     // Metadata notifications should re-filter these rows, not restart the query.
     @State private var unfilteredResults: [TMDBSearchResult] = []
@@ -1833,6 +1837,72 @@ private struct BrowseMediaView: View {
     private struct RestoredBrowseFilters {
         let mediaType: BrowseMediaType
         let configurations: [BrowseMediaType: BrowseFilterConfiguration]
+    }
+
+    private struct BrowseSessionSnapshot {
+        let signature: String
+        let results: [TMDBSearchResult]
+        let unfilteredResults: [TMDBSearchResult]
+        let currentPage: Int
+        let hasMorePages: Bool
+    }
+
+    @MainActor
+    private final class BrowseSessionCache: ObservableObject {
+        static let shared = BrowseSessionCache()
+        var sessions: [BrowseMediaType: BrowseSessionSnapshot] = [:]
+    }
+
+    private func browseSessionSignature(
+        for mediaType: BrowseMediaType,
+        configuration: BrowseFilterConfiguration
+    ) -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        let filterData = (try? encoder.encode(configuration)).map {
+            $0.base64EncodedString()
+        } ?? ""
+        return [
+            ProfileManager.shared.activeProfileID.uuidString,
+            mediaType.rawValue,
+            selectedLanguage,
+            browseCatalogSettingsSignature,
+            filterData
+        ].joined(separator: "|")
+    }
+
+    private func saveBrowseSession(for mediaType: BrowseMediaType) {
+        let configuration = filterConfigurations[mediaType]
+            ?? Self.defaultConfiguration(for: mediaType)
+        guard !results.isEmpty || !unfilteredResults.isEmpty else { return }
+        browseSessionCache.sessions[mediaType] = BrowseSessionSnapshot(
+            signature: browseSessionSignature(for: mediaType, configuration: configuration),
+            results: results,
+            unfilteredResults: unfilteredResults,
+            currentPage: currentPage,
+            hasMorePages: hasMorePages
+        )
+    }
+
+    private func restoreBrowseSession(for mediaType: BrowseMediaType) -> Bool {
+        let configuration = filterConfigurations[mediaType]
+            ?? Self.defaultConfiguration(for: mediaType)
+        guard let cached = browseSessionCache.sessions[mediaType],
+              cached.signature == browseSessionSignature(for: mediaType, configuration: configuration),
+              !cached.results.isEmpty else {
+            browseSessionCache.sessions.removeValue(forKey: mediaType)
+            return false
+        }
+
+        results = cached.results
+        unfilteredResults = cached.unfilteredResults
+        currentPage = cached.currentPage
+        hasMorePages = cached.hasMorePages
+        isLoading = false
+        errorMessage = nil
+        failedBrowseLoad = nil
+        interruptedBrowseLoad = nil
+        return true
     }
 
     private var browseCatalogSettingsSignature: String {
@@ -2139,33 +2209,48 @@ private struct BrowseMediaView: View {
             }
         }
         .onDisappear {
+            // Keep every category's complete loaded session in the shared
+            // cache when leaving Browse for Details, Downloads, Settings or
+            // another root section. There is no page-count/100-item threshold.
+            saveBrowseSession(for: mediaType)
             cancelBrowseLoad()
         }
-        .onChangeComp(of: mediaType) { _, newMediaType in
-            // A category change must never leave cards from the previous
-            // category visible while the new discover request is running.
+        .onChangeComp(of: mediaType) { oldMediaType, newMediaType in
+            // Snapshot the category being left before changing the active
+            // selection. Completed pages remain available in memory.
+            saveBrowseSession(for: oldMediaType)
+
             loadTask?.cancel()
+            loadTask = nil
+            activeBrowseLoadPage = nil
+            requestSerial += 1
+            browseQueryGeneration = UUID()
             filterRefreshTask?.cancel()
             filterRefreshTask = nil
             filterRefreshPending = false
-            results.removeAll(keepingCapacity: true)
-            unfilteredResults.removeAll(keepingCapacity: true)
-            currentPage = 1
-            hasMorePages = true
+            isLoading = false
             errorMessage = nil
-            // Never leave Movies/Series visible under the Anime selector (or
-            // vice versa) while the replacement discover request is running.
-            // The request serial still protects against late responses from the
-            // category we just left.
-            results.removeAll(keepingCapacity: true)
-            unfilteredResults.removeAll(keepingCapacity: true)
+            failedBrowseLoad = nil
+            interruptedBrowseLoad = nil
+
             if profileAppliedMediaType == newMediaType {
                 profileAppliedMediaType = nil
+                results.removeAll(keepingCapacity: true)
+                unfilteredResults.removeAll(keepingCapacity: true)
+                currentPage = 1
+                hasMorePages = true
                 reloadResults()
                 return
             }
+
             persistFilters(filterConfigurations)
-            reloadResults()
+            if !restoreBrowseSession(for: newMediaType) {
+                results.removeAll(keepingCapacity: true)
+                unfilteredResults.removeAll(keepingCapacity: true)
+                currentPage = 1
+                hasMorePages = true
+                reloadResults()
+            }
         }
         .onChangeComp(of: selectedLanguage) { _, _ in
             reloadResults()
@@ -2705,6 +2790,9 @@ private struct BrowseMediaView: View {
     }
 
     private func reloadResults() {
+        // A deliberate refresh/filter change invalidates only this category.
+        // Other category sessions remain reusable if their signatures match.
+        browseSessionCache.removeValue(forKey: mediaType)
         interruptedBrowseLoad = nil
         failedBrowseLoad = nil
         requestSerial += 1
@@ -2795,6 +2883,7 @@ private struct BrowseMediaView: View {
                 guard generation == filterRefreshGeneration,
                       selectedMediaType == mediaType else { return }
                 results = sortedDeduplicatedResults(filtered, by: selectedSort)
+                saveBrowseSession(for: selectedMediaType)
                 filterRefreshTask = nil
             }
         }
@@ -2925,6 +3014,7 @@ private struct BrowseMediaView: View {
 
                     currentPage = page
                     hasMorePages = pageResult.hasMore && !filterDataUnavailable
+                    saveBrowseSession(for: browseMediaType)
                     isLoading = false
 
                     if filterRefreshPending && !filterDataUnavailable {
@@ -2956,6 +3046,7 @@ private struct BrowseMediaView: View {
                             for result in enriched { enrichedByID[result.id] = result }
                             unfilteredResults = unfilteredResults.map { enrichedByID[$0.id] ?? $0 }
                             results = results.map { enrichedByID[$0.id] ?? $0 }
+                            saveBrowseSession(for: browseMediaType)
                         }
                     } else if !browseMediaType.isAnime {
                         // Browse used to resolve Fanart.tv/TVMaze artwork only
@@ -2970,6 +3061,7 @@ private struct BrowseMediaView: View {
                             for result in enriched { enrichedByID[result.id] = result }
                             unfilteredResults = unfilteredResults.map { enrichedByID[$0.id] ?? $0 }
                             results = results.map { enrichedByID[$0.id] ?? $0 }
+                            saveBrowseSession(for: browseMediaType)
                         }
                     }
                 }
