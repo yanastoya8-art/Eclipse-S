@@ -3855,8 +3855,8 @@ actor VerifiedDubCatalogueService {
             let heading = firstCapture(#"(?is)<(?:h[1-6]|span|div)[^>]*class=["'][^"']*(?:film-name|film-title|item-title|title)[^"']*["'][^>]*>([\s\S]*?)</(?:h[1-6]|span|div)>"#, in: block)
             let imageAlt = firstCapture(#"(?is)<img[^>]*alt=["']([^"']+)["']"#, in: block)
             let plainText = cleanText(stripTags(heading ?? block))
-            let title = [titleAttribute, imageAlt, plainText].compactMap { $0 }
-                .map { cleanText(decodeHTML($0)) }
+            let title = [heading, imageAlt, titleAttribute, plainText].compactMap { $0 }
+                .map { cleanText(decodeHTML(stripTags($0))) }
                 .first { !$0.isEmpty && $0.count < 180 && !$0.localizedCaseInsensitiveContains("episode") }
             guard let title else { return nil }
             let key = normalizedTitle(title)
