@@ -2992,14 +2992,28 @@ private struct BrowseMediaView: View {
     }
 
     private func fetchAnimeBrowseCatalog(
-        kind: AniListService.AniListCatalogKind
+        kind: AniListService.AniListCatalogKind,
+        page: Int
     ) async -> [TMDBSearchResult]? {
-        let catalogs = try? await AniListService.shared.fetchAnimeCatalogs(
-            kinds: Set([kind]),
-            limit: 20,
-            tmdbService: tmdbService
-        )
-        return catalogs?[kind]
+        do {
+            return try await AniListService.shared.fetchAnimeCatalog(
+                kind,
+                page: page,
+                limit: 20,
+                tmdbService: tmdbService
+            )
+        } catch {
+            // MAL is a fallback provider when AniList is unavailable. Its
+            // current catalog endpoint supplies a first page, so do not repeat
+            // that same page forever when Browse requests page 2 or later.
+            guard page == 1 else { return nil }
+            let catalogs = try? await AniListService.shared.fetchAnimeCatalogs(
+                kinds: Set([kind]),
+                limit: 20,
+                tmdbService: tmdbService
+            )
+            return catalogs?[kind]
+        }
     }
 
     private func fetchDiscoverPage(
@@ -3064,7 +3078,7 @@ private struct BrowseMediaView: View {
         // Start the AniList/MAL anime catalogue alongside the external dub
         // catalogues; Anime Browse no longer requests TMDB discover results.
         async let aniListCatalogResults: [TMDBSearchResult]? = isAnime
-            ? await fetchAnimeBrowseCatalog(kind: aniListCatalogKind)
+            ? await fetchAnimeBrowseCatalog(kind: aniListCatalogKind, page: page)
             : nil
 
         let ratingFloor: Double? = minimumRating > 0 ? minimumRating : nil
