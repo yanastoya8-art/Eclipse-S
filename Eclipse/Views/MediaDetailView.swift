@@ -500,13 +500,6 @@ struct MediaDetailContentView: View {
     @State private var showFullSynopsis: Bool = false
     @State private var showFullMetadata: Bool = true
     @State private var synopsis: String = ""
-    @State private var cataloguePosterURL: String?
-    @State private var catalogueGenres: [String] = []
-    @State private var catalogueReleaseDate: String?
-    @State private var catalogueRating: Double?
-    @State private var catalogueRuntimeMinutes: Int?
-    @State private var catalogueEpisodeCount: Int?
-    @State private var catalogueStatus: String?
     @State private var isBookmarked: Bool = false
     @State private var showingSearchResults = false
     @State private var nextEpisodePlaybackContextOverride: EpisodePlaybackContext?
@@ -3085,14 +3078,12 @@ struct MediaDetailContentView: View {
             // immediately useful instead of waiting for a separate backdrop.
             return preloadedArtworkURL
                 ?? bestPoster
-                ?? cataloguePosterURL
                 ?? searchResult.fullBackdropURL
                 ?? movieDetail?.fullBackdropURL
                 ?? tvShowDetail?.fullBackdropURL
         }
         return preloadedArtworkURL
             ?? bestPoster
-            ?? cataloguePosterURL
             ?? searchResult.fullBackdropURL
             ?? movieDetail?.fullBackdropURL
             ?? tvShowDetail?.fullBackdropURL
@@ -3245,23 +3236,15 @@ struct MediaDetailContentView: View {
                let runtimeText = movieDetail?.runtimeFormatted,
                !runtimeText.isEmpty {
                 values.append(runtimeText)
-            } else if let runtime = catalogueRuntimeMinutes, runtime > 0 {
-                values.append("\(runtime) min")
             }
             if let status = movieDetail?.status, !status.isEmpty {
                 values.append(status)
-            } else if let catalogueStatus, !catalogueStatus.isEmpty {
-                values.append(catalogueStatus)
             }
         } else {
             if let episodes = tvShowDetail?.numberOfEpisodes, episodes > 0 {
                 values.append("\(episodes) EPS")
-            } else if let episodes = catalogueEpisodeCount, episodes > 0 {
-                values.append("\(episodes) EPS")
             }
             if let runtime = tvShowDetail?.episodeRunTime?.first, runtime > 0 {
-                values.append("\(runtime) min/ep")
-            } else if let runtime = catalogueRuntimeMinutes, runtime > 0 {
                 values.append("\(runtime) min/ep")
             }
             if let status = tvShowDetail?.status, !status.isEmpty {
@@ -3304,18 +3287,14 @@ struct MediaDetailContentView: View {
 
     private var detailDate: String? {
         let rawDate = searchResult.isMovie
-            ? (movieDetail?.releaseDate ?? searchResult.releaseDate ?? catalogueReleaseDate)
-            : (tvShowDetail?.firstAirDate ?? searchResult.firstAirDate ?? catalogueReleaseDate)
+            ? (movieDetail?.releaseDate ?? searchResult.releaseDate)
+            : (tvShowDetail?.firstAirDate ?? searchResult.firstAirDate)
         guard let rawDate, !rawDate.isEmpty else { return nil }
         return String(rawDate.prefix(10))
     }
 
     private var detailGenres: [TMDBGenre] {
-        let regularGenres = searchResult.isMovie ? (movieDetail?.genres ?? []) : (tvShowDetail?.genres ?? [])
-        guard regularGenres.isEmpty, !catalogueGenres.isEmpty else { return regularGenres }
-        return catalogueGenres.enumerated().map { index, name in
-            TMDBGenre(id: -3_000_000 - index, name: name)
-        }
+        searchResult.isMovie ? (movieDetail?.genres ?? []) : (tvShowDetail?.genres ?? [])
     }
 
     private static func mergedAnimeDetailGenres(
@@ -3361,11 +3340,7 @@ struct MediaDetailContentView: View {
     }
 
     private var detailVoteAverage: Double? {
-        let regular = searchResult.isMovie
-            ? (movieDetail?.voteAverage ?? searchResult.voteAverage)
-            : (tvShowDetail?.voteAverage ?? searchResult.voteAverage)
-        if let regular, regular > 0 { return regular }
-        return catalogueRating
+        searchResult.isMovie ? (movieDetail?.voteAverage ?? searchResult.voteAverage) : (tvShowDetail?.voteAverage ?? searchResult.voteAverage)
     }
 
     private var usesAnimeSpecificAgeRating: Bool {
@@ -7640,120 +7615,8 @@ struct MediaDetailContentView: View {
         return try await tmdbService.getTVShowImages(id: id, preferredLanguage: language)
     }
 
-    /// Fills missing detail-page synopsis/artwork from the originating or
-    /// selected-language catalogue(s). Only descriptive page metadata is read.
-    private func loadVerifiedCatalogueMetadataIfNeeded(for routeIdentity: String) {
-        let synopsisIsMissing = synopsis.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        let posterIsMissing = cataloguePosterURL == nil
-            && PosterArtworkURLResolver.bestPosterURL(for: searchResult) == nil
-        let needsAdditionalMetadata = detailGenres.isEmpty || detailDate == nil
-            || detailVoteAverage == nil
-            || (searchResult.isMovie
-                ? (((movieDetail?.runtime ?? 0) <= 0 && catalogueRuntimeMinutes == nil)
-                    || ((movieDetail?.status?.isEmpty ?? true) && catalogueStatus == nil))
-                : ((((tvShowDetail?.episodeRunTime?.first ?? 0) <= 0) && catalogueRuntimeMinutes == nil)
-                    || ((tvShowDetail?.numberOfEpisodes ?? 0) <= 0 && catalogueEpisodeCount == nil)
-                    || ((tvShowDetail?.status?.isEmpty ?? true) && catalogueStatus == nil)))
-        guard synopsisIsMissing || posterIsMissing || needsAdditionalMetadata else { return }
-
-        var sources: [VerifiedCatalogSource] = []
-        if let source = searchResult.catalogSource { sources.append(source) }
-        let selectedLanguages = MyDubListDubFilter.shared.selectedLanguages
-        let isAnimeCatalogue = isAnimeShow
-            || searchResult.isAnimeHint == true
-            || searchResult.animeIdentitySeed != nil
-        if isAnimeCatalogue {
-            if selectedLanguages.isEmpty || selectedLanguages.contains(MyDubListLanguage.english.rawValue) {
-                if !sources.contains(.aniKoto) { sources.append(.aniKoto) }
-            }
-            if selectedLanguages.isEmpty || selectedLanguages.contains(MyDubListLanguage.spanish.rawValue) {
-                if !sources.contains(.soloLatino) { sources.append(.soloLatino) }
-            }
-        } else if (selectedLanguages.isEmpty
-            || selectedLanguages.contains(MyDubListLanguage.spanish.rawValue))
-            && !sources.contains(.soloLatino) {
-            // Non-anime English-only detail pages remain TMDB-backed; only
-            // use SoloLatino as a fallback when Spanish is selected.
-            sources.append(.soloLatino)
-        }
-        guard !sources.isEmpty else { return }
-
-        var titles = [searchResult.displayTitle, searchResult.originalName ?? ""]
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-        var seenTitles = Set<String>()
-        titles = titles.filter {
-            seenTitles.insert($0.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)).inserted
-        }
-        Task { @MainActor in
-            for source in sources {
-                for title in titles {
-                    guard !Task.isCancelled,
-                          self.searchResult.stableIdentity == routeIdentity else { return }
-                    let needsSynopsis = self.synopsis.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                    let needsPoster = self.cataloguePosterURL == nil
-                        && PosterArtworkURLResolver.bestPosterURL(for: self.searchResult) == nil
-                    let needsGenres = self.detailGenres.isEmpty
-                    let needsReleaseDate = self.detailDate == nil
-                    let needsRating = self.detailVoteAverage == nil
-                    let needsRuntime = self.catalogueRuntimeMinutes == nil && (self.searchResult.isMovie
-                        ? (self.movieDetail?.runtime ?? 0) <= 0
-                        : (self.tvShowDetail?.episodeRunTime?.first ?? 0) <= 0)
-                    let needsEpisodeCount = !self.searchResult.isMovie
-                        && self.catalogueEpisodeCount == nil
-                        && (self.tvShowDetail?.numberOfEpisodes ?? 0) <= 0
-                    let needsStatus = self.catalogueStatus == nil && (self.searchResult.isMovie
-                        ? (self.movieDetail?.status?.isEmpty ?? true)
-                        : (self.tvShowDetail?.status?.isEmpty ?? true))
-                    guard needsSynopsis || needsPoster || needsGenres || needsReleaseDate
-                        || needsRating || needsRuntime || needsEpisodeCount || needsStatus else { return }
-                    guard let fallback = await VerifiedDubCatalogueService.shared.fetchFallbackMetadata(
-                        title: title,
-                        source: source
-                    ) else { continue }
-                    if needsSynopsis, let value = fallback.synopsis { self.synopsis = value }
-                    if needsPoster, let value = fallback.posterURL { self.cataloguePosterURL = value }
-                    if self.detailGenres.isEmpty, !fallback.genres.isEmpty {
-                        self.catalogueGenres = fallback.genres
-                    }
-                    if self.detailDate == nil, let value = fallback.releaseDate {
-                        self.catalogueReleaseDate = value
-                    }
-                    if self.detailVoteAverage == nil, let value = fallback.rating {
-                        self.catalogueRating = value
-                    }
-                    if needsRuntime, let value = fallback.runtimeMinutes {
-                        self.catalogueRuntimeMinutes = value
-                    }
-                    if needsEpisodeCount, let value = fallback.episodeCount {
-                        self.catalogueEpisodeCount = value
-                    }
-                    if needsStatus, let value = fallback.status {
-                        self.catalogueStatus = value
-                    }
-                    if fallback.synopsis != nil || fallback.posterURL != nil
-                        || !fallback.genres.isEmpty || fallback.releaseDate != nil
-                        || fallback.rating != nil || fallback.runtimeMinutes != nil
-                        || fallback.episodeCount != nil || fallback.status != nil {
-                        Logger.shared.log(
-                            "MediaDetail: applied missing catalogue detail metadata source=\(source.rawValue) title=\(title)",
-                            type: "TMDB"
-                        )
-                    }
-                }
-            }
-        }
-    }
-
     private func loadMediaDetails() {
         errorMessage = nil
-        cataloguePosterURL = nil
-        catalogueGenres = []
-        catalogueReleaseDate = nil
-        catalogueRating = nil
-        catalogueRuntimeMinutes = nil
-        catalogueEpisodeCount = nil
-        catalogueStatus = nil
 #if DEBUG
         posterAuditSelectorIsPending = false
         posterAuditCacheHit = false
@@ -7854,7 +7717,6 @@ struct MediaDetailContentView: View {
                 self.selectedSeason = cached.selectedSeason
                 self.seasonDetail = cached.seasonDetail
                 self.synopsis = cached.synopsis
-                self.loadVerifiedCatalogueMetadataIfNeeded(for: routeIdentity)
                 self.romajiTitle = cached.romajiTitle
                 // Older cache entries may contain a Japanese logo selected by
                 // the previous fallback. Resolve an English-only TMDB logo
@@ -7981,8 +7843,7 @@ struct MediaDetailContentView: View {
                         self.optionalPresentationCacheWritable = true
                         self.movieDetail = detail
                         self.synopsis = detail.overview ?? ""
-                        self.loadVerifiedCatalogueMetadataIfNeeded(for: routeIdentity)
-                        self.isShowingSearchResultPreview = false
+                                self.isShowingSearchResultPreview = false
 #if !os(iOS)
                         self.romajiTitle = nil
                         self.logoURL = nil
@@ -8055,8 +7916,7 @@ struct MediaDetailContentView: View {
                         self.isShowingSearchResultPreview = false
                         self.isAnimeShow = (detail.originCountry?.contains(where: { ["JP", "CN", "KR", "TW"].contains($0) }) ?? false)
                             && detail.genres.contains(where: { $0.id == 16 })
-                        self.loadVerifiedCatalogueMetadataIfNeeded(for: routeIdentity)
-                        self.selectedSeason = detail.seasons
+                                self.selectedSeason = detail.seasons
                             .filter { $0.seasonNumber > 0 && $0.episodeCount > 0 }
                             .min { $0.seasonNumber < $1.seasonNumber }
                         self.seasonDetail = nil
