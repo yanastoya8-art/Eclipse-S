@@ -2957,6 +2957,22 @@ private struct BrowseMediaView: View {
             isRankSort: sort == .rank,
             minimumRating: minimumRating
         )
+        let passesExternalBrowseFilters: (TMDBSearchResult) -> Bool = { result in
+            if !requestedYears.isEmpty {
+                guard let year = Int(result.displayDate.prefix(4)), requestedYears.contains(year) else { return false }
+            }
+            if !selectedGenreIDs.isEmpty, let ids = result.genreIds,
+               !ids.contains(where: selectedGenreIDs.contains) { return false }
+            if !excludedGenreIds.isEmpty, let ids = result.genreIds,
+               ids.contains(where: excludedGenreIds.contains) { return false }
+            if !effectiveCountries.isEmpty {
+                guard let countries = result.originCountry,
+                      countries.contains(where: effectiveCountries.contains) else { return false }
+            }
+            if upcomingOnly && !Self.hasOfficialUpcomingDate(result) { return false }
+            if let ratingFloor, (result.voteAverage ?? 0) < ratingFloor { return false }
+            return true
+        }
 
         guard !requestedYears.isEmpty || years.isEmpty else {
             return BrowsePageResult(results: [], hasMore: false)
@@ -3020,7 +3036,7 @@ private struct BrowseMediaView: View {
                     sort: catalogueSort,
                     tmdbService: tmdbService
                 )
-                results = sortedDeduplicatedResults(results + soloLatinoResults, by: sort)
+                results = sortedDeduplicatedResults(results + soloLatinoResults.filter(passesExternalBrowseFilters), by: sort)
                 hasMore = hasMore || soloLatinoResults.count >= 20
             }
             if isAnime && englishDubSelected {
@@ -3031,7 +3047,7 @@ private struct BrowseMediaView: View {
                     sort: catalogueSort,
                     tmdbService: tmdbService
                 )
-                results = sortedDeduplicatedResults(results + anikotoResults, by: sort)
+                results = sortedDeduplicatedResults(results + anikotoResults.filter(passesExternalBrowseFilters), by: sort)
                 hasMore = hasMore || anikotoResults.count >= 20
             }
 
@@ -3091,10 +3107,7 @@ private struct BrowseMediaView: View {
                 sort: catalogueSort,
                 tmdbService: tmdbService
             )
-            let yearFiltered = soloLatinoResults.filter {
-                guard let year = Int($0.displayDate.prefix(4)) else { return false }
-                return requestedYears.contains(year)
-            }
+            let yearFiltered = soloLatinoResults.filter(passesExternalBrowseFilters)
             return BrowsePageResult(results: yearFiltered, hasMore: yearFiltered.count >= 20)
         }
 
@@ -3143,7 +3156,7 @@ private struct BrowseMediaView: View {
                     sort: catalogueSort,
                     tmdbService: tmdbService
                 )
-                combined.append(contentsOf: soloLatinoResults)
+                combined.append(contentsOf: soloLatinoResults.filter(passesExternalBrowseFilters))
                 hasMore = hasMore || soloLatinoResults.count >= 20
             }
             if isAnime && englishDubSelected {
@@ -3154,7 +3167,7 @@ private struct BrowseMediaView: View {
                     sort: catalogueSort,
                     tmdbService: tmdbService
                 )
-                combined.append(contentsOf: anikotoResults)
+                combined.append(contentsOf: anikotoResults.filter(passesExternalBrowseFilters))
                 hasMore = hasMore || anikotoResults.count >= 20
             }
 
