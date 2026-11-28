@@ -3795,9 +3795,11 @@ actor VerifiedDubCatalogueService {
         func matchingResult(in values: [TMDBSearchResult]) -> TMDBSearchResult? {
             let typed = values.filter { $0.mediaType == mediaType }
             return typed.first { candidate in
-                titleMatches(candidate)
-                    && (entry.year == nil || Int(candidate.displayDate.prefix(4)) == entry.year)
-            } ?? typed.first(where: titleMatches)
+                guard titleMatches(candidate) else { return false }
+                guard let entryYear = entry.year,
+                      let candidateYear = Int(candidate.displayDate.prefix(4)) else { return true }
+                return candidateYear == entryYear
+            }
         }
         var resolved = matchingResult(in: matches)
         if resolved == nil {
