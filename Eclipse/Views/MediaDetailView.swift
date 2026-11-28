@@ -7625,7 +7625,8 @@ struct MediaDetailContentView: View {
         let synopsisIsMissing = synopsis.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let posterIsMissing = cataloguePosterURL == nil
             && PosterArtworkURLResolver.bestPosterURL(for: searchResult) == nil
-        guard synopsisIsMissing || posterIsMissing else { return }
+        let needsAdditionalMetadata = catalogueGenres.isEmpty || catalogueReleaseDate == nil
+        guard synopsisIsMissing || posterIsMissing || needsAdditionalMetadata else { return }
 
         var sources: [VerifiedCatalogSource] = []
         if let source = searchResult.catalogSource { sources.append(source) }
@@ -7660,7 +7661,9 @@ struct MediaDetailContentView: View {
                     let needsSynopsis = self.synopsis.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                     let needsPoster = self.cataloguePosterURL == nil
                         && PosterArtworkURLResolver.bestPosterURL(for: self.searchResult) == nil
-                    guard needsSynopsis || needsPoster else { return }
+                    let needsGenres = self.catalogueGenres.isEmpty
+                    let needsReleaseDate = self.catalogueReleaseDate == nil
+                    guard needsSynopsis || needsPoster || needsGenres || needsReleaseDate else { return }
                     guard let fallback = await VerifiedDubCatalogueService.shared.fetchFallbackMetadata(
                         title: title,
                         source: source
