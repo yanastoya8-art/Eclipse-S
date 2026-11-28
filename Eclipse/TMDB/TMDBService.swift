@@ -3627,27 +3627,65 @@ actor VerifiedDubCatalogueService {
         tmdbService: TMDBService
     ) async -> [TMDBSearchResult] {
         let kind = isAnime ? "animes" : (mediaType == "movie" ? "peliculas" : "series")
-        // The category route and ?page= pagination are verified. Filter-form
-        // parameter names are not yet verified, so unsupported filters are
-        // deliberately applied to resolved metadata in Eclipse instead.
-        let pagesToFetch: [Int]
-        if query?.isEmpty == false {
-            pagesToFetch = Array(1...5)
-        } else if !years.isEmpty {
-            let firstPage = (max(1, page) - 1) * 5 + 1
-            pagesToFetch = Array(firstPage...(firstPage + 4))
-        } else {
-            pagesToFetch = [max(1, page)]
-        }
         var entries: [Entry] = []
-        for requestedPage in pagesToFetch {
-            var components = URLComponents(string: "https://sololatino.net/\(kind)")
-            components?.queryItems = [URLQueryItem(name: "page", value: String(requestedPage))]
-            guard let url = components?.url else { continue }
-            if let pageEntries = await fetchEntries(url: url, source: .soloLatino) {
-                entries.append(contentsOf: pageEntries)
+
+        if let query, !query.isEmpty {
+            // SoloLatino's /buscar?q= route was confirmed for title search.
+            var components = URLComponents(string: "https://sololatino.net/buscar")
+            var items = [URLQueryItem(name: "q", value: query)]
+            if isAnime {
+                items.append(URLQueryItem(name: "tipo", value: "anime"))
+            }
+            items.append(URLQueryItem(name: "page", value: "1"))
+            components?.queryItems = items
+            if let url = components?.url,
+               let searchEntries = await fetchEntries(url: url, source: .soloLatino) {
+                entries = searchEntries
+            }
+
+            // If the site search is temporarily unavailable, fall back to a
+            // bounded set of public category pages and apply the query locally.
+            if entries.isEmpty {
+                for requestedPage in 1...5 {
+                    var fallback = URLComponents(string: "https://sololatino.net/\\(kind)")
+                    var fallbackItems = [URLQueryItem(name: "page", value: String(requestedPage))]
+                    if isAnime {
+                        fallbackItems.append(URLQueryItem(name: "tipo", value: "anime"))
+                    }
+                    fallback?.queryItems = fallbackItems
+                    guard let fallbackURL = fallback?.url else { continue }
+                    if let pageEntries = await fetchEntries(url: fallbackURL, source: .soloLatino) {
+                        entries.append(contentsOf: pageEntries)
+                    }
+                }
+            }
+        } else {
+            let yearsToFetch: [Int?] = years.isEmpty ? [nil] : years.map { Optional($0) }
+            for year in yearsToFetch {
+                var components = URLComponents(string: "https://sololatino.net/\\(kind)")
+                var items = [URLQueryItem(name: "page", value: String(max(1, page)))]
+                if isAnime {
+                    items.append(URLQueryItem(name: "tipo", value: "anime"))
+                }
+                if let year {
+                    // Confirmed native year filter; app-side year validation
+                    // remains active after the title is resolved through TMDB.
+                    items.append(URLQueryItem(name: "ano", value: String(year)))
+                }
+                let supportedRating = minimumRating >= 5
+                    ? min(9, Int(minimumRating.rounded(.up)))
+                    : 0
+                if supportedRating > 0 {
+                    items.append(URLQueryItem(name: "nota", value: String(supportedRating)))
+                }
+                components?.queryItems = items
+                guard let url = components?.url else { continue }
+                if let pageEntries = await fetchEntries(url: url, source: .soloLatino) {
+                    entries.append(contentsOf: pageEntries)
+                }
             }
         }
+
         let queryKey = query.map(Self.normalizedTitle).flatMap { $0.isEmpty ? nil : $0 }
         let requestedYears = Set(years)
         var seenEntries = Set<String>()
@@ -3657,8 +3695,9 @@ actor VerifiedDubCatalogueService {
             if !requestedYears.isEmpty {
                 guard let year = entry.year, requestedYears.contains(year) else { return false }
             }
-            return seenEntries.insert("\(Self.normalizedTitle(entry.title))|\(entry.year ?? 0)").inserted
+            return seenEntries.insert("\\(Self.normalizedTitle(entry.title))|\\(entry.year ?? 0)").inserted
         }
+
         if isAnime {
             // The Anime catalogue includes both series and feature films.
             // Resolve both TMDB media types so anime movies are not silently
