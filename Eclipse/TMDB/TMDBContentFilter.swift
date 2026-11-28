@@ -2268,7 +2268,14 @@ class TMDBContentFilter: ObservableObject {
         }
 
         if isAnime {
-            guard shouldIncludeAnimeAgeRating(result, defaults: defaults) else { return false }
+            // Anikoto's /filter request carries the selected anime maturity
+            // ratings before results reach Eclipse. Do not run a second
+            // AniList/TMDB age-rating gate on those same rows: missing
+            // cross-provider rating metadata must not hide verified English
+            // dubs. SoloLatino and non-catalogue rows retain app-side checks.
+            if result.catalogSource != .aniKoto {
+                guard shouldIncludeAnimeAgeRating(result, defaults: defaults) else { return false }
+            }
         } else {
             let hideBelowMinimum = result.isMovie
                 ? Self.ageFilterEnabled("catalogHideBelowPG13Movies", defaults: defaults)
