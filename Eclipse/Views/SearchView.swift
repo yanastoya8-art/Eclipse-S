@@ -1121,7 +1121,13 @@ struct SearchView: View {
                     // Anime is sourced from AniList/MAL and the selected
                     // language catalogues, not from TMDB's generic animation
                     // index. Keep TMDB here for movie/TV results only.
-                    results.removeAll(where: Self.isAnimeCatalogResult)
+                    results.removeAll { result in
+                        result.animeIdentitySeed != nil
+                            || result.isAnimeHint == true
+                            || (result.genreIds?.contains(16) == true
+                                && (["ja", "zh", "ko"].contains(result.originalLanguage?.lowercased() ?? "")
+                                    || result.originCountry?.contains(where: { ["JP", "CN", "KR", "TW"].contains($0) }) == true))
+                    }
                 }
 
                 // TMDB's multi-search index can omit anime or index it under
@@ -2885,14 +2891,6 @@ private struct BrowseMediaView: View {
             }
         }
         loadTask = task
-    }
-
-    private static func isAnimeCatalogResult(_ result: TMDBSearchResult) -> Bool {
-        result.animeIdentitySeed != nil
-            || result.isAnimeHint == true
-            || (result.genreIds?.contains(16) == true
-                && (["ja", "zh", "ko"].contains(result.originalLanguage?.lowercased() ?? "")
-                    || result.originCountry?.contains(where: { ["JP", "CN", "KR", "TW"].contains($0) }) == true))
     }
 
     private func selectionSummary(values: [String], emptyTitle: String) -> String {
