@@ -3110,7 +3110,7 @@ struct BrowseMediaView: View {
                             guard queryGeneration == browseQueryGeneration,
                                   mediaType == browseMediaType.tmdbValue else { return }
                             var enrichedByID: [Int: TMDBSearchResult] = [:]
-                            for result in enriched { enrichedByID[$0.id] = $0 }
+                            for result in enriched { enrichedByID[result.id] = result }
                             unfilteredResults = unfilteredResults.map { enrichedByID[$0.id] ?? $0 }
                             results = results.map { enrichedByID[$0.id] ?? $0 }
                             saveBrowseSession(for: browseMediaType)
