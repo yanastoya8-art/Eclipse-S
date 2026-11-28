@@ -3718,7 +3718,8 @@ actor VerifiedDubCatalogueService {
             // dropped by the TV-only mapping path.
             async let series = resolve(entries, mediaType: "tv", source: .soloLatino, tmdbService: tmdbService)
             async let movies = resolve(entries, mediaType: "movie", source: .soloLatino, tmdbService: tmdbService)
-            return (await (series + movies)).map { $0.withAnimeHint(true) }
+            let resolved = (await (series + movies)).map { $0.withAnimeHint(true) }
+            return await attachAnimeIdentitySeedsIfNeeded(resolved)
         }
         return await resolve(entries, mediaType: mediaType, source: .soloLatino, tmdbService: tmdbService)
     }
@@ -3791,7 +3792,44 @@ actor VerifiedDubCatalogueService {
 
         async let series = resolve(entries, mediaType: "tv", source: .aniKoto, tmdbService: tmdbService)
         async let movies = resolve(entries, mediaType: "movie", source: .aniKoto, tmdbService: tmdbService)
-        return (await (series + movies)).map { $0.withAnimeHint(true) }
+        let resolved = (await (series + movies)).map { $0.withAnimeHint(true) }
+        return await attachAnimeIdentitySeedsIfNeeded(resolved)
+    }
+
+    private func attachAnimeIdentitySeedsIfNeeded(
+        _ results: [TMDBSearchResult]
+    ) async -> [TMDBSearchResult] {
+        let defaults = ProfileSettingsStore.active
+        guard defaults.bool(forKey: "catalogHideBelowPG13Anime") else { return results }
+
+        var enriched = results
+        let candidates = Array(
+            results.enumerated()
+                .filter { $0.element.animeIdentitySeed?.anilistId == nil }
+                .prefix(12)
+        )
+        guard !candidates.isEmpty else { return results }
+
+        return await withTaskGroup(of: (Int, AnimeMediaIdentitySeed?).self) { group in
+            var iterator = candidates.makeIterator()
+            for _ in 0..<min(4, candidates.count) {
+                guard let (index, result) = iterator.next() else { continue }
+                group.addTask {
+                    (index, await AniListService.shared.searchAnimeIdentity(title: result.displayTitle))
+                }
+            }
+            while let (index, seed) = await group.next() {
+                if let seed {
+                    enriched[index] = enriched[index].withAnimeIdentitySeed(seed)
+                }
+                if let (nextIndex, nextResult) = iterator.next() {
+                    group.addTask {
+                        (nextIndex, await AniListService.shared.searchAnimeIdentity(title: nextResult.displayTitle))
+                    }
+                }
+            }
+            return enriched
+        }
     }
 
     private func fetchEntries(url: URL, source: VerifiedCatalogSource) async -> [Entry]? {
