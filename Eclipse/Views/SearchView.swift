@@ -2995,7 +2995,7 @@ private struct BrowseMediaView: View {
         kind: AniListService.AniListCatalogKind,
         page: Int
     ) async -> [TMDBSearchResult]? {
-        await AniListService.shared.fetchAnimeCatalogWithMAL(
+        await AnimeMetadataService.shared.fetchAnimeCatalogWithMAL(
             kind,
             page: page,
             limit: 20,
