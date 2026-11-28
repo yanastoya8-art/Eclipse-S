@@ -990,7 +990,7 @@ struct SearchView: View {
 
                         for await providerResults in group {
                             try? Task.checkCancellation()
-                            var known = Set(progressiveResults.map(\\.stableIdentity))
+                            var known = Set(progressiveResults.map(\.stableIdentity))
                             progressiveResults.append(contentsOf: providerResults.filter {
                                 known.insert($0.stableIdentity).inserted
                             })
