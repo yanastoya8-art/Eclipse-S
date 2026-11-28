@@ -3600,7 +3600,7 @@ actor VerifiedDubCatalogueService {
     private struct Entry: Sendable {
         let title: String
         let year: Int?
-        let detailURL: URL?
+        let detailURL: URL? = nil
     }
 
     private struct CachedPage {
@@ -4082,7 +4082,9 @@ actor VerifiedDubCatalogueService {
             let key = normalizedTitle(title)
             guard seen.insert(key).inserted else { return nil }
             let year = firstCapture(#"((?:19|20)\d{2})"#, in: block).flatMap(Int.init)
-            return Entry(title: title, year: year)
+            let href = firstCapture(#"(?is)href=["']([^"']+)["']"#, in: block)
+            let detailURL = href.flatMap { URL(string: $0, relativeTo: baseURL)?.absoluteURL }
+            return Entry(title: title, year: year, detailURL: detailURL)
         }
     }
 
