@@ -44,14 +44,18 @@ enum CatalogNativeAudioPolicy {
 }
 
 enum DubLanguageSelectionPolicy {
+    /// Eclipse always uses both supported dub catalogues. There is no
+    /// user-configurable off state.
+    static let requiredLanguages: Set<String> = [
+        MyDubListLanguage.english.rawValue,
+        MyDubListLanguage.spanish.rawValue
+    ]
+
     static func effectiveLanguages(
         selectedLanguages: Set<String>,
         requiresEnglishSpanishAudio: Bool
     ) -> Set<String> {
-        guard selectedLanguages.isEmpty, requiresEnglishSpanishAudio else {
-            return selectedLanguages
-        }
-        return [MyDubListLanguage.english.rawValue, MyDubListLanguage.spanish.rawValue]
+        requiredLanguages
     }
 }
 
@@ -220,9 +224,8 @@ final class MyDubListDubFilter: @unchecked Sendable {
     ]
 
     var selectedLanguages: Set<String> {
-        let storedLanguages = ProfileSettingsStore.active.stringArray(forKey: Self.selectedLanguagesKey)
-        let languages = storedLanguages ?? Array(Self.supportedLanguages)
-        return Set(languages.filter { Self.supportedLanguages.contains($0) })
+        // Always include English and Spanish, regardless of legacy saved settings.
+        Self.supportedLanguages
     }
 
     /// Loads the last verified language snapshot synchronously before a search or
@@ -252,8 +255,8 @@ final class MyDubListDubFilter: @unchecked Sendable {
     }
 
     func setSelectedLanguages(_ languages: Set<String>) {
-        let valid = languages.filter { Self.supportedLanguages.contains($0) }
-        ProfileSettingsStore.active.set(valid.sorted(), forKey: Self.selectedLanguagesKey)
+        // Preserve compatibility with older callers while refusing to disable either dub.
+        ProfileSettingsStore.active.set(Self.supportedLanguages.sorted(), forKey: Self.selectedLanguagesKey)
         lock.lock()
         refreshTask?.cancel()
         refreshTask = nil
@@ -1467,7 +1470,6 @@ class TMDBContentFilter: ObservableObject {
             let movieResult = movie.asSearchResult
             let movieAnime = Self.isAnimeResult(movieResult)
             guard !shouldExcludeAnimeSpecialOrOVA(movieResult) else { return false }
-            if ProfileSettingsStore.active.bool(forKey: "catalogHideAnime"), movieAnime { return false }
             if movieAnime, !shouldIncludeAnimeCategoryFilters(movie.asSearchResult) { return false }
             if ProfileSettingsStore.active.bool(forKey: "catalogHideUnder20MinuteContent") {
                 guard CatalogRuntimeFilterPolicy.shouldInclude(
@@ -1529,7 +1531,6 @@ class TMDBContentFilter: ObservableObject {
             let isAnime = tvShow.genreIds?.contains(16) == true
                 && (animeLanguages.contains(tvShow.originalLanguage?.lowercased() ?? "")
                     || tvShow.originCountry?.contains(where: { animeCountries.contains($0) }) == true)
-            if ProfileSettingsStore.active.bool(forKey: "catalogHideAnime"), isAnime { return false }
             if isAnime, !shouldIncludeAnimeCategoryFilters(tvShow.asSearchResult) { return false }
             if ProfileSettingsStore.active.bool(forKey: "catalogHideUnder20MinuteContent") {
                 guard CatalogRuntimeFilterPolicy.shouldInclude(
@@ -2259,7 +2260,6 @@ class TMDBContentFilter: ObservableObject {
     ) -> Bool {
         let defaults = ProfileSettingsStore.active
         let isAnime = Self.isAnimeResult(result)
-        if defaults.bool(forKey: "catalogHideAnime"), isAnime { return false }
         if defaults.bool(forKey: "catalogHideUnder20MinuteContent") {
             // Do not show an item while its runtime is unknown. The async
             // metadata resolver will publish a filter-change notification
