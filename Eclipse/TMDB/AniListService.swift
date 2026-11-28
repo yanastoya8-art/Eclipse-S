@@ -9195,9 +9195,12 @@ final class AniListService {
             // Genre source priority: AniList, then MAL, then the two curated
             // dub catalogues. Website requests happen only when both metadata
             // databases have no usable genre labels.
-            let malGenres = resolvedMALID.map {
-                await MALMetadataService.shared.fetchGenreLabels(malID: $0)
-            } ?? []
+            let malGenres: [String]
+            if let resolvedMALID {
+                malGenres = await MALMetadataService.shared.fetchGenreLabels(malID: resolvedMALID)
+            } else {
+                malGenres = []
+            }
             if !malGenres.isEmpty {
                 resolvedGenreLabels = malGenres
             } else if let soloMetadata = await VerifiedDubCatalogueService.shared.fetchFallbackMetadata(
