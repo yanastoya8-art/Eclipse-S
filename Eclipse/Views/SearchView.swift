@@ -3220,7 +3220,7 @@ private struct BrowseMediaView: View {
         }
 
         return try await withThrowingTaskGroup(of: BrowsePageResult.self) { group in
-            if !isAnime && !spanishOnlyNonAnime {
+            if !isAnime && !spanishOnlyNonAnime && !dualDubCatalogueMode {
                 // Spanish-only movie/TV browsing must remain exclusively on
                 // SoloLatino even when the user narrows the year range.
                 for year in requestedYears {
@@ -3259,12 +3259,12 @@ private struct BrowseMediaView: View {
 
             if spanishDubSelected {
                 let soloLatinoResults = await soloLatinoCatalogueTask.value
-                combined.append(contentsOf: soloLatinoResults.filter(passesExternalBrowseFilters))
+                combined.append(contentsOf: dualDubCatalogueMode ? soloLatinoResults : soloLatinoResults.filter(passesExternalBrowseFilters))
                 hasMore = hasMore || !soloLatinoResults.isEmpty
             }
             if isAnime && englishDubSelected {
                 let anikotoResults = await anikotoCatalogueTask.value
-                combined.append(contentsOf: anikotoResults.filter(passesExternalBrowseFilters))
+                combined.append(contentsOf: dualDubCatalogueMode ? anikotoResults : anikotoResults.filter(passesExternalBrowseFilters))
                 hasMore = hasMore || !anikotoResults.isEmpty
             }
 
