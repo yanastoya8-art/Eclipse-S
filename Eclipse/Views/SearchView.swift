@@ -2964,32 +2964,6 @@ private struct BrowseMediaView: View {
 
         guard !requestedYears.isEmpty else {
             let fetched: (results: [TMDBSearchResult], hasMore: Bool)
-            if spanishDubSelected {
-                let soloLatinoResults = await VerifiedDubCatalogueService.shared.fetchSoloLatino(
-                    mediaType: mediaType,
-                    isAnime: isAnime,
-                    page: page,
-                    years: requestedYears,
-                    genreNames: selectedKeywordNames,
-                    minimumRating: minimumRating,
-                    sort: catalogueSort,
-                    tmdbService: tmdbService
-                )
-                results = sortedDeduplicatedResults(results + soloLatinoResults, by: sort)
-                hasMore = hasMore || soloLatinoResults.count >= 20
-            }
-            if isAnime && englishDubSelected {
-                let anikotoResults = await VerifiedDubCatalogueService.shared.fetchAnikotoEnglishAnime(
-                    page: page,
-                    years: requestedYears,
-                    genreNames: selectedKeywordNames,
-                    sort: catalogueSort,
-                    tmdbService: tmdbService
-                )
-                results = sortedDeduplicatedResults(results + anikotoResults, by: sort)
-                hasMore = hasMore || anikotoResults.count >= 20
-            }
-
             if spanishOnlyNonAnime {
                 // With Spanish-only selected, SoloLatino is the catalogue
                 // source for movies and series; do not silently fall back to TMDB.
@@ -3034,6 +3008,32 @@ private struct BrowseMediaView: View {
                 ? fetched.results.filter { Self.hasOfficialUpcomingDate($0) }
                 : fetched.results
             var hasMore = fetched.hasMore
+
+            if spanishDubSelected {
+                let soloLatinoResults = await VerifiedDubCatalogueService.shared.fetchSoloLatino(
+                    mediaType: mediaType,
+                    isAnime: isAnime,
+                    page: page,
+                    years: requestedYears,
+                    genreNames: selectedKeywordNames,
+                    minimumRating: minimumRating,
+                    sort: catalogueSort,
+                    tmdbService: tmdbService
+                )
+                results = sortedDeduplicatedResults(results + soloLatinoResults, by: sort)
+                hasMore = hasMore || soloLatinoResults.count >= 20
+            }
+            if isAnime && englishDubSelected {
+                let anikotoResults = await VerifiedDubCatalogueService.shared.fetchAnikotoEnglishAnime(
+                    page: page,
+                    years: requestedYears,
+                    genreNames: selectedKeywordNames,
+                    sort: catalogueSort,
+                    tmdbService: tmdbService
+                )
+                results = sortedDeduplicatedResults(results + anikotoResults, by: sort)
+                hasMore = hasMore || anikotoResults.count >= 20
+            }
 
             if isAnime {
                 // TMDB's animation discover index is incomplete for anime and
