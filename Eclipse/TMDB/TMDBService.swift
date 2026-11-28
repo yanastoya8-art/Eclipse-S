@@ -3672,40 +3672,15 @@ actor VerifiedDubCatalogueService {
                 }
             }
         } else {
-            let yearsToFetch: [Int?] = years.isEmpty ? [nil] : years.map { Optional($0) }
-            for year in yearsToFetch {
-                var components = URLComponents(string: "https://sololatino.net/\(kind)")
-                var items = [URLQueryItem(name: "page", value: String(max(1, page)))]
-                if isAnime {
-                    items.append(URLQueryItem(name: "tipo", value: "anime"))
-                }
-                if let year {
-                    // Confirmed native year filter; app-side year validation
-                    // remains active after the title is resolved through TMDB.
-                    items.append(URLQueryItem(name: "ano", value: String(year)))
-                }
-                if let genre = Self.soloLatinoGenreSlug(for: genreNames.first) {
-                    items.append(URLQueryItem(name: "genero", value: genre))
-                }
-                let supportedRating = minimumRating >= 5
-                    ? min(9, Int(minimumRating.rounded(.up)))
-                    : 0
-                if supportedRating > 0 {
-                    items.append(URLQueryItem(name: "nota", value: String(supportedRating)))
-                }
-                let nativeSort: String
-                switch sort {
-                case "rank": nativeSort = "rating"
-                case "title": nativeSort = "az"
-                case "popularity": nativeSort = "popular"
-                default: nativeSort = "updated"
-                }
-                items.append(URLQueryItem(name: "sort", value: nativeSort))
-                components?.queryItems = items
-                guard let url = components?.url else { continue }
-                if let pageEntries = await fetchEntries(url: url, source: .soloLatino) {
-                    entries.append(contentsOf: pageEntries)
-                }
+            // The public category pages expose year/genre/rating/sort controls,
+            // but their GET field names are not stable/confirmed. Send only the
+            // confirmed pagination field and enforce all selected filters in
+            // Eclipse after resolving catalogue metadata.
+            var components = URLComponents(string: "https://sololatino.net/\(kind)")
+            components?.queryItems = [URLQueryItem(name: "page", value: String(max(1, page)))]
+            if let url = components?.url,
+               let pageEntries = await fetchEntries(url: url, source: .soloLatino) {
+                entries.append(contentsOf: pageEntries)
             }
         }
 
