@@ -3036,7 +3036,7 @@ private struct BrowseMediaView: View {
             : []
         let allKeywordNames = Array(Set(selectedKeywordNames + excludedKeywordNames + unofficialKeywordNames)).sorted()
         let keywordIDsByName: [String: Int]
-        if isAnime || spanishOnlyNonAnime {
+        if isAnime || spanishOnlyNonAnime || dualDubCatalogueMode {
             // These catalogue-only paths do not call TMDB discover, so avoid
             // an otherwise redundant keyword lookup before loading results.
             keywordIDsByName = [:]
@@ -3064,8 +3064,9 @@ private struct BrowseMediaView: View {
             sort == .rank ? .topRated : (sort == .newest ? .trending : .popular)
         // Start the AniList/MAL anime catalogue alongside the external dub
         // catalogues; Anime Browse no longer requests TMDB discover results.
+        let dualDubCatalogueMode = spanishDubSelected && englishDubSelected
         let aniListCatalogTask = Task { () -> [TMDBSearchResult]? in
-            guard isAnime && !(spanishDubSelected && !englishDubSelected) else { return nil }
+            guard isAnime && !(spanishDubSelected && !englishDubSelected) && !dualDubCatalogueMode else { return nil }
             return await fetchAnimeBrowseCatalog(kind: aniListCatalogKind, page: page)
         }
 
@@ -3125,7 +3126,14 @@ private struct BrowseMediaView: View {
 
         guard !requestedYears.isEmpty else {
             let fetched: (results: [TMDBSearchResult], hasMore: Bool)
-            if spanishOnlyNonAnime {
+            if dualDubCatalogueMode {
+                // Both selected languages are supplied by the verified catalogues.
+                // Do not wait for or merge generic TMDB/AniList catalogs.
+                let solo = await soloLatinoCatalogueTask.value
+                let anikoto = isAnime ? await anikotoCatalogueTask.value : []
+                let catalogueRows = sortedDeduplicatedResults(solo + anikoto, by: sort)
+                return BrowsePageResult(results: catalogueRows, hasMore: !catalogueRows.isEmpty)
+            } else if spanishOnlyNonAnime {
                 // With Spanish-only selected, SoloLatino is the catalogue
                 // source for movies and series; do not silently fall back to TMDB.
                 fetched = (results: [], hasMore: false)
