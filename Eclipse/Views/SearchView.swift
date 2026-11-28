@@ -1804,7 +1804,7 @@ private struct BrowseMediaView: View {
     // Keep an independent in-memory session for each Browse category. Switching
     // TV/Anime/Movies restores already-loaded pages immediately instead of
     // issuing the same catalogue requests again.
-    @State private var browseSessionCache: [BrowseMediaType: BrowseSessionSnapshot] = [:]
+    @StateObject private var browseSessionCache = BrowseSessionCache.shared
     // Keep the provider snapshot separate from the visible filtered grid.
     // Metadata notifications should re-filter these rows, not restart the query.
     @State private var unfilteredResults: [TMDBSearchResult] = []
@@ -1847,6 +1847,12 @@ private struct BrowseMediaView: View {
         let hasMorePages: Bool
     }
 
+    @MainActor
+    private final class BrowseSessionCache: ObservableObject {
+        static let shared = BrowseSessionCache()
+        var sessions: [BrowseMediaType: BrowseSessionSnapshot] = [:]
+    }
+
     private func browseSessionSignature(
         for mediaType: BrowseMediaType,
         configuration: BrowseFilterConfiguration
@@ -1869,7 +1875,7 @@ private struct BrowseMediaView: View {
         let configuration = filterConfigurations[mediaType]
             ?? Self.defaultConfiguration(for: mediaType)
         guard !results.isEmpty || !unfilteredResults.isEmpty else { return }
-        browseSessionCache[mediaType] = BrowseSessionSnapshot(
+        browseSessionCache.sessions[mediaType] = BrowseSessionSnapshot(
             signature: browseSessionSignature(for: mediaType, configuration: configuration),
             results: results,
             unfilteredResults: unfilteredResults,
@@ -1881,10 +1887,10 @@ private struct BrowseMediaView: View {
     private func restoreBrowseSession(for mediaType: BrowseMediaType) -> Bool {
         let configuration = filterConfigurations[mediaType]
             ?? Self.defaultConfiguration(for: mediaType)
-        guard let cached = browseSessionCache[mediaType],
+        guard let cached = browseSessionCache.sessions[mediaType],
               cached.signature == browseSessionSignature(for: mediaType, configuration: configuration),
               !cached.results.isEmpty else {
-            browseSessionCache.removeValue(forKey: mediaType)
+            browseSessionCache.sessions.removeValue(forKey: mediaType)
             return false
         }
 
@@ -2203,6 +2209,10 @@ private struct BrowseMediaView: View {
             }
         }
         .onDisappear {
+            // Keep every category's complete loaded session in the shared
+            // cache when leaving Browse for Details, Downloads, Settings or
+            // another root section. There is no page-count/100-item threshold.
+            saveBrowseSession(for: mediaType)
             cancelBrowseLoad()
         }
         .onChangeComp(of: mediaType) { oldMediaType, newMediaType in
