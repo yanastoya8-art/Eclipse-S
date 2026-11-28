@@ -7669,7 +7669,11 @@ struct MediaDetailContentView: View {
             if selectedLanguages.isEmpty || selectedLanguages.contains(MyDubListLanguage.spanish.rawValue) {
                 if !sources.contains(.soloLatino) { sources.append(.soloLatino) }
             }
-        } else if !sources.contains(.soloLatino) {
+        } else if (selectedLanguages.isEmpty
+            || selectedLanguages.contains(MyDubListLanguage.spanish.rawValue))
+            && !sources.contains(.soloLatino) {
+            // Non-anime English-only detail pages remain TMDB-backed; only
+            // use SoloLatino as a fallback when Spanish is selected.
             sources.append(.soloLatino)
         }
         guard !sources.isEmpty else { return }
