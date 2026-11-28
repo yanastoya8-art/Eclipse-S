@@ -1299,6 +1299,29 @@ final class AnimeMetadataService {
         try await aniListService.fetchAllAnimeCatalogs(limit: limit, tmdbService: tmdbService)
     }
 
+    func fetchAnimeCatalogWithMAL(
+        _ kind: AniListService.AniListCatalogKind,
+        page: Int = 1,
+        limit: Int = 20,
+        tmdbService: TMDBService
+    ) async -> [TMDBSearchResult] {
+        async let aniListTask: [TMDBSearchResult]? = try? await aniListService.fetchAnimeCatalog(
+            kind,
+            page: page,
+            limit: limit,
+            tmdbService: tmdbService
+        )
+        async let malTask: [TMDBSearchResult]? = try? await MALMetadataService.shared.fetchAnimeCatalog(
+            kind,
+            page: page,
+            limit: limit,
+            tmdbService: tmdbService
+        )
+        let aniListResults = await aniListTask ?? []
+        let malResults = await malTask ?? []
+        return mergeAnimeCatalogueResults(aniListResults, malResults)
+    }
+
     private func mergeAnimeCatalogueResults(
         _ primary: [TMDBSearchResult],
         _ secondary: [TMDBSearchResult]
