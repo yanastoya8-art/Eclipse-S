@@ -1688,6 +1688,7 @@ private struct BrowseMediaView: View {
     @State private var interruptedBrowseLoad: (page: Int, replacing: Bool)?
     @State private var failedBrowseLoad: (page: Int, replacing: Bool)?
     @State private var browseQueryGeneration = UUID()
+    @State private var lastBrowseCatalogSettingsSignature = ""
 
     @State private var filterOwner: UUID
 
@@ -1702,6 +1703,28 @@ private struct BrowseMediaView: View {
     private struct RestoredBrowseFilters {
         let mediaType: BrowseMediaType
         let configurations: [BrowseMediaType: BrowseFilterConfiguration]
+    }
+
+    private var browseCatalogSettingsSignature: String {
+        let defaults = ProfileSettingsStore.active
+        let keys = defaults.dictionaryRepresentation().keys
+            .filter { $0.hasPrefix("catalog") }
+            .sorted()
+        let catalogValues = keys.map { key in
+            "\(key)=\(String(describing: defaults.object(forKey: key) ?? "<unset>"))"
+        }.joined(separator: "|")
+        let dubLanguages = MyDubListDubFilter.shared.selectedLanguages.sorted().joined(separator: ",")
+        return "\(catalogValues)|myDubListSelectedLanguages=\(dubLanguages)"
+    }
+
+    private func handleBrowseCatalogSettingsChange() {
+        let signature = browseCatalogSettingsSignature
+        guard signature != lastBrowseCatalogSettingsSignature else {
+            reapplyCurrentFiltersToRetainedResults()
+            return
+        }
+        lastBrowseCatalogSettingsSignature = signature
+        reloadResults()
     }
 
     private static func defaultConfiguration(for mediaType: BrowseMediaType) -> BrowseFilterConfiguration {
@@ -1974,6 +1997,7 @@ private struct BrowseMediaView: View {
 #endif
         .eclipseBackground()
         .onAppear {
+            lastBrowseCatalogSettingsSignature = browseCatalogSettingsSignature
             if let interrupted = interruptedBrowseLoad {
                 interruptedBrowseLoad = nil
                 loadPage(interrupted.page, replacing: interrupted.replacing)
@@ -2020,7 +2044,10 @@ private struct BrowseMediaView: View {
             applyProfileChange()
         }
         .onReceive(NotificationCenter.default.publisher(for: TMDBContentFilter.catalogFiltersDidChangeNotification)) { _ in
-            reapplyCurrentFiltersToRetainedResults()
+            handleBrowseCatalogSettingsChange()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)) { _ in
+            handleBrowseCatalogSettingsChange()
         }
     }
 
