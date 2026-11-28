@@ -7625,7 +7625,7 @@ struct MediaDetailContentView: View {
                self.synopsis.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
             self.synopsis = fallback
             Logger.shared.log(
-                "MediaDetail: filled missing synopsis from verified catalogue source=\\(source.rawValue) title=\\(title)",
+                "MediaDetail: filled missing synopsis from verified catalogue source=\(source.rawValue) title=\(title)",
                 type: "TMDB"
             )
         }
