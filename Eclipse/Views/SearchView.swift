@@ -3004,6 +3004,18 @@ private struct BrowseMediaView: View {
         let effectiveLanguage = isAnime ? animeLanguage(for: effectiveCountries) : nil
         let requestedYears = years.filter { !excludedYears.contains($0) }
         let tmdbSortValue = sort.tmdbValue(for: mediaType == "tv" ? .tv : .movie)
+        let aniListCatalogKind: AniListService.AniListCatalogKind =
+            sort == .rank ? .topRated : (sort == .newest ? .trending : .popular)
+        // Start the anime fallback alongside TMDB and external catalogue
+        // requests so the first Browse page does not wait on serial providers.
+        async let aniListCatalogResults: [TMDBSearchResult]? = isAnime
+            ? (try? await AniListService.shared.fetchAnimeCatalog(
+                aniListCatalogKind,
+                page: page,
+                limit: 20,
+                tmdbService: tmdbService
+            ))
+            : nil
 
         let ratingFloor: Double? = minimumRating > 0 ? minimumRating : nil
         let voteCountFloor = BrowseDiscoverRatingPolicy.minimumVoteCount(
@@ -3111,14 +3123,7 @@ private struct BrowseMediaView: View {
                 // often omits titles that AniList still catalogs. Merge a
                 // paged AniList source into the same result pipeline so the
                 // existing dub, age, runtime, and production filters still run.
-                let catalogKind: AniListService.AniListCatalogKind =
-                    sort == .rank ? .topRated : (sort == .newest ? .trending : .popular)
-                if let aniListResults = try? await AniListService.shared.fetchAnimeCatalog(
-                    catalogKind,
-                    page: page,
-                    limit: 20,
-                    tmdbService: tmdbService
-                ) {
+                if let aniListResults = await aniListCatalogResults {
                     let selectedGenreIDs = Set(effectiveGenreIds)
                     let selectedCountrySet = Set(effectiveCountries)
                     let aniListCandidates = aniListResults.compactMap { candidate -> TMDBSearchResult? in
@@ -3231,14 +3236,7 @@ private struct BrowseMediaView: View {
                 // AniList merge existed only when no year was selected, so
                 // choosing a year silently removed the primary anime catalogue
                 // and left Browse with only TMDB's incomplete animation index.
-                let catalogKind: AniListService.AniListCatalogKind =
-                    sort == .rank ? .topRated : (sort == .newest ? .trending : .popular)
-                if let aniListResults = try? await AniListService.shared.fetchAnimeCatalog(
-                    catalogKind,
-                    page: page,
-                    limit: 20,
-                    tmdbService: tmdbService
-                ) {
+                if let aniListResults = await aniListCatalogResults {
                     let selectedGenreIDs = Set(effectiveGenreIds)
                     let selectedCountrySet = Set(effectiveCountries)
                     let aniListCandidates = aniListResults.compactMap { candidate -> TMDBSearchResult? in
