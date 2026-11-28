@@ -954,7 +954,7 @@ struct SearchView: View {
                 // Mixed Search includes anime too, so its fallback must not wait
                 // for the movie/TV requests to finish first.
                 async let aniListAnimeResults: [TMDBSearchResult] =
-                    (searchFilter == .anime || searchFilter == .all)
+                    (searchFilter == .anime || searchFilter == .all) && !spanishOnlySelection
                     ? await AniListService.shared.searchAnimeResultsWithMAL(query: query, tmdbService: tmdbService)
                     : []
                 async let localizedMultiResult: [TMDBSearchResult]? = shouldSearchTMDB
