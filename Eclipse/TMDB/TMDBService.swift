@@ -3832,8 +3832,13 @@ actor VerifiedDubCatalogueService {
     }
 
     private static func parseAnikoto(_ html: String) -> [Entry] {
-        let pattern = #"(?is)<a\b([^>]*href=["'][^"']*/watch/[^"']+["'][^>]*)>([\s\S]{0,4000}?)</a>"#
-        let matches = captureGroups(pattern, in: html, group: 0)
+        // Catalogue entries are poster anchors; do not assume a particular
+        // detail-page path, since Anikoto has changed route shapes before.
+        let pattern = #"(?is)<a\b([^>]*href=["'][^"']+["'][^>]*)>([\s\S]{0,5000}?)</a>"#
+        let matches = captureGroups(pattern, in: html, group: 0).filter {
+            $0.localizedCaseInsensitiveContains("<img")
+                && ($0.localizedCaseInsensitiveContains("title=") || $0.localizedCaseInsensitiveContains("alt="))
+        }
         var seen = Set<String>()
         return matches.compactMap { block in
             let titleAttribute = firstCapture(#"(?is)title=["']([^"']+)["']"#, in: block)
