@@ -2264,13 +2264,19 @@ class TMDBContentFilter: ObservableObject {
             let hideAllAges = result.isMovie
                 ? defaults.bool(forKey: "catalogHideAllAgesMovies")
                 : defaults.bool(forKey: "catalogHideAllAgesSeries")
-            if let rating = TMDBMaturityRatingStore.shared.rating(isMovie: result.isMovie, id: result.id) {
-                if hideAllAges && rating == .general { return false }
-                let minimum = result.isMovie ? MaturityRating.teen : .age14
-                // A missing/unknown certificate is not proof that a title is
-                // below the configured minimum. Keep it visible and let a later
-                // verified certification refine the decision.
-                if hideBelowMinimum, rating != .unknown, rating < minimum { return false }
+            if hideBelowMinimum || hideAllAges {
+                let rating = TMDBMaturityRatingStore.shared.rating(
+                    isMovie: result.isMovie,
+                    id: result.id
+                ) ?? .unknown
+                let minimum: MaturityRating? = hideBelowMinimum
+                    ? (result.isMovie ? .teen : .age14)
+                    : nil
+                guard CatalogAgeRatingFilterPolicy.shouldInclude(
+                    rating: rating,
+                    minimum: minimum,
+                    hideAllAges: hideAllAges
+                ) else { return false }
             }
         }
 
