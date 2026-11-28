@@ -3079,6 +3079,7 @@ struct MediaDetailContentView: View {
             // immediately useful instead of waiting for a separate backdrop.
             return preloadedArtworkURL
                 ?? bestPoster
+                ?? cataloguePosterURL
                 ?? searchResult.fullBackdropURL
                 ?? movieDetail?.fullBackdropURL
                 ?? tvShowDetail?.fullBackdropURL
