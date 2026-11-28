@@ -825,11 +825,13 @@ struct SearchView: View {
     }
 
     private func resolveSearchAnimeIdentities(_ results: [TMDBSearchResult]) async -> [TMDBSearchResult] {
-        let requiresAnimeAgeRating = ProfileSettingsStore.active.bool(forKey: "catalogHideBelowPG13Anime")
-            || ProfileSettingsStore.active.bool(forKey: "catalogHideAllAgesAnime")
+        let defaults = ProfileSettingsStore.active
+        let requiresAnimeIdentityMetadata = defaults.bool(forKey: "catalogHideBelowPG13Anime")
+            || defaults.bool(forKey: "catalogHideAllAgesAnime")
+            || defaults.bool(forKey: "catalogHideAnimeSpecialsAndOVAs")
         let candidates = results.enumerated().filter { _, result in
             guard result.animeIdentitySeed == nil else { return false }
-            if result.bypassesUnofficialProducerFilter && !requiresAnimeAgeRating {
+            if result.bypassesUnofficialProducerFilter && !requiresAnimeIdentityMetadata {
                 return false
             }
             // TMDB's country/original-language fields are incomplete on some
