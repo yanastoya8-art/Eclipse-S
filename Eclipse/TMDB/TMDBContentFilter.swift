@@ -1129,7 +1129,7 @@ class TMDBContentFilter: ObservableObject {
                     )
                 }
             }
-            if defaults.bool(forKey: "catalogRequireEnglishSpanishAudio"),
+            if !selectedLanguages.isEmpty,
                !nonAnimeResultsNeedingAudioVerification.isEmpty {
                 group.addTask {
                     await self.resolveCatalogAudioAvailability(for: nonAnimeResultsNeedingAudioVerification)
@@ -1840,7 +1840,7 @@ class TMDBContentFilter: ObservableObject {
     }
 
     private func scheduleCatalogAudioAvailabilityResolutionIfNeeded(for results: [TMDBSearchResult]) {
-        guard ProfileSettingsStore.active.bool(forKey: "catalogRequireEnglishSpanishAudio") else { return }
+        guard !MyDubListDubFilter.shared.selectedLanguagesIncludingCatalogAudioRequirement.isEmpty else { return }
         Task(priority: .utility) {
             await self.resolveCatalogAudioAvailability(for: results)
         }
@@ -1853,7 +1853,8 @@ class TMDBContentFilter: ObservableObject {
     /// every non-native-language movie/TV result was rejected before its dub
     /// availability could ever be checked.
     private func resolveCatalogAudioAvailability(for results: [TMDBSearchResult]) async {
-        guard ProfileSettingsStore.active.bool(forKey: "catalogRequireEnglishSpanishAudio") else { return }
+        let selectedLanguages = MyDubListDubFilter.shared.selectedLanguagesIncludingCatalogAudioRequirement
+        guard !selectedLanguages.isEmpty else { return }
         let candidates = results.filter { result in
             guard !Self.isAnimeResult(result),
                   (result.isMovie || result.isTVShow),
@@ -2287,8 +2288,8 @@ class TMDBContentFilter: ObservableObject {
             allowUpcomingContent: allowUpcomingContent
         ) { return false }
 
-        if defaults.bool(forKey: "catalogRequireEnglishSpanishAudio") {
-            let selectedLanguages = MyDubListDubFilter.shared.selectedLanguagesIncludingCatalogAudioRequirement
+        let selectedLanguages = MyDubListDubFilter.shared.selectedLanguagesIncludingCatalogAudioRequirement
+        if !selectedLanguages.isEmpty {
             let hasSelectedNativeAudio = result.originalLanguage.map {
                 ScheduleAudioLanguagePolicy.matches(
                     originalLanguage: $0.lowercased(),
