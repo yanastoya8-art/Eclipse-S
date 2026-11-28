@@ -1594,6 +1594,15 @@ class TMDBContentFilter: ObservableObject {
         allowUnresolvedOptionalMetadata: Bool = false
     ) -> Bool {
         guard !shouldExcludeAnimeSpecialOrOVA(result) else { return false }
+        let selectedDubLanguages = MyDubListDubFilter.shared.selectedLanguagesIncludingCatalogAudioRequirement
+        if result.catalogSource == .soloLatino,
+           !selectedDubLanguages.contains(MyDubListLanguage.spanish.rawValue) {
+            return false
+        }
+        if result.catalogSource == .aniKoto,
+           !selectedDubLanguages.contains(MyDubListLanguage.english.rawValue) {
+            return false
+        }
         // SoloLatino and Anikoto are curated to official-producer titles.
         // Exempt only rows explicitly tagged by those catalogue adapters;
         // ordinary TMDB/AniList/MAL results retain the normal producer filter.
