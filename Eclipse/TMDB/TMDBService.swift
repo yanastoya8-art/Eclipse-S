@@ -3731,9 +3731,8 @@ actor VerifiedDubCatalogueService {
         sort: String = "newest",
         tmdbService: TMDBService
     ) async -> [TMDBSearchResult] {
-        // Use Anikoto's verified native Dub filter. The site preserves
-        // language[0]=dub when paginating; the card-level Dub label is also
-        // checked by the parser before a row can be marked English.
+        // Prefer Anikoto's native keyword/Dub/year/sort filters. The parser
+        // independently verifies the card's Dub label before accepting it.
         var items: [URLQueryItem] = [
             URLQueryItem(name: "keyword", value: query ?? ""),
             URLQueryItem(name: "type", value: Self.anikotoSortType(sort)),
@@ -3743,14 +3742,53 @@ actor VerifiedDubCatalogueService {
             URLQueryItem(name: "sort", value: "default"),
             URLQueryItem(name: "page", value: String(max(1, page)))
         ]
-        // year[] is also present in Anikoto's public filtered-catalogue URLs.
         for year in years {
             items.append(URLQueryItem(name: "year[]", value: String(year)))
         }
         var components = URLComponents(string: "https://anikoto.cz/filter")
         components?.queryItems = items
-        guard let url = components?.url,
-              let entries = await fetchEntries(url: url, source: .aniKoto) else { return [] }
+
+        var entries: [Entry] = []
+        if let url = components?.url,
+           let filteredEntries = await fetchEntries(url: url, source: .aniKoto) {
+            entries = filteredEntries
+        }
+
+        // If the filtered endpoint is blocked or changes, fall back to the
+        // supplied latest-updated catalogue. Only cards with the explicit Dub
+        // label survive parseAnikoto, then app-side query/year checks run.
+        if entries.isEmpty {
+            let pagesToFetch: [Int]
+            if query?.isEmpty == false {
+                pagesToFetch = Array(1...5)
+            } else if !years.isEmpty {
+                let firstPage = (max(1, page) - 1) * 5 + 1
+                pagesToFetch = Array(firstPage...(firstPage + 4))
+            } else {
+                pagesToFetch = [max(1, page)]
+            }
+            for requestedPage in pagesToFetch {
+                var fallback = URLComponents(string: "https://anikoto.cz/latest-updated")
+                fallback?.queryItems = [URLQueryItem(name: "page", value: String(requestedPage))]
+                guard let fallbackURL = fallback?.url else { continue }
+                if let pageEntries = await fetchEntries(url: fallbackURL, source: .aniKoto) {
+                    entries.append(contentsOf: pageEntries)
+                }
+            }
+        }
+
+        let queryKey = query.map(Self.normalizedTitle).flatMap { $0.isEmpty ? nil : $0 }
+        let requestedYears = Set(years)
+        var seenEntries = Set<String>()
+        entries = entries.filter { entry in
+            if let queryKey,
+               !Self.normalizedTitle(entry.title).contains(queryKey) { return false }
+            if !requestedYears.isEmpty {
+                guard let year = entry.year, requestedYears.contains(year) else { return false }
+            }
+            return seenEntries.insert("\(Self.normalizedTitle(entry.title))|\(entry.year ?? 0)").inserted
+        }
+
         async let series = resolve(entries, mediaType: "tv", source: .aniKoto, tmdbService: tmdbService)
         async let movies = resolve(entries, mediaType: "movie", source: .aniKoto, tmdbService: tmdbService)
         return (await (series + movies)).map { $0.withAnimeHint(true) }
