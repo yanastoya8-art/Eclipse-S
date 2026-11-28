@@ -3168,7 +3168,9 @@ private struct BrowseMediaView: View {
                 tmdbService: tmdbService
             )
             let yearFiltered = soloLatinoResults.filter(passesExternalBrowseFilters)
-            return BrowsePageResult(results: yearFiltered, hasMore: !yearFiltered.isEmpty)
+            // Keep paging while the source returns rows even if this page's
+            // app-side filters reject every one of them.
+            return BrowsePageResult(results: yearFiltered, hasMore: !soloLatinoResults.isEmpty)
         }
 
         return try await withThrowingTaskGroup(of: BrowsePageResult.self) { group in
