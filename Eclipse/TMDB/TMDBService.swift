@@ -3589,3 +3589,721 @@ actor FanartTVLogoService {
         }
     }
 }
+
+
+/// Read-only catalogue adapters for the two verified dub catalogues.
+/// These adapters only return TMDB-backed metadata rows; they never expose
+/// episode, player, iframe, or stream URLs to Eclipse.
+
+struct VerifiedCatalogueDetailMetadata: Sendable {
+    let synopsis: String?
+    let posterURL: String?
+    let genres: [String]
+    let releaseDate: String?
+    let rating: Double?
+    let runtimeMinutes: Int?
+    let episodeCount: Int?
+    let status: String?
+}
+
+actor VerifiedDubCatalogueService {
+    static let shared = VerifiedDubCatalogueService()
+
+    private struct Entry: Sendable {
+        let title: String
+        let year: Int?
+        let detailURL: URL?
+    }
+
+    private struct CachedPage {
+        let storedAt: Date
+        let entries: [Entry]
+    }
+
+    private var pageCache: [String: CachedPage] = [:]
+    private struct CachedTMDBSearch {
+        let storedAt: Date
+        let results: [TMDBSearchResult]
+    }
+    private var tmdbSearchCache: [String: CachedTMDBSearch] = [:]
+    private var tmdbSearchTasks: [String: Task<[TMDBSearchResult], Never>] = [:]
+    private let cacheLifetime: TimeInterval = 10 * 60
+
+    func fetchSoloLatino(
+        mediaType: String,
+        isAnime: Bool = false,
+        page: Int,
+        query: String? = nil,
+        years: [Int] = [],
+        genreNames: [String] = [],
+        minimumRating: Double = 0,
+        sort: String = "newest",
+        tmdbService: TMDBService
+    ) async -> [TMDBSearchResult] {
+        let kind = isAnime ? "animes" : (mediaType == "movie" ? "peliculas" : "series")
+        var entries: [Entry] = []
+        var usedSiteSearch = false
+
+        if let query, !query.isEmpty {
+            // Try SoloLatino's public search page; if its query field changes,
+            // bounded category-page fallback below still keeps Search usable.
+            var components = URLComponents(string: "https://sololatino.net/buscar")
+            // The public search route's query field is confirmed; type
+            // selection is applied by the media-type resolver in Eclipse.
+            var items = [
+                URLQueryItem(name: "q", value: query),
+                URLQueryItem(name: "page", value: "1")
+            ]
+            components?.queryItems = items
+            if let url = components?.url,
+               let searchEntries = await fetchEntries(url: url, source: .soloLatino) {
+                entries = searchEntries
+                usedSiteSearch = !searchEntries.isEmpty
+            }
+
+            // If the site search is temporarily unavailable, fall back to a
+            // bounded set of public category pages and apply the query locally.
+            if entries.isEmpty {
+                for requestedPage in 1...5 {
+                    var fallback = URLComponents(string: "https://sololatino.net/\(kind)")
+                    fallback?.queryItems = [URLQueryItem(name: "page", value: String(requestedPage))]
+                    guard let fallbackURL = fallback?.url else { continue }
+                    if let pageEntries = await fetchEntries(url: fallbackURL, source: .soloLatino) {
+                        entries.append(contentsOf: pageEntries)
+                    }
+                }
+            }
+        } else {
+            // The public category pages expose year/genre/rating/sort controls,
+            // but their GET field names are not stable/confirmed. Send only the
+            // confirmed pagination field and enforce all selected filters in
+            // Eclipse after resolving catalogue metadata.
+            var components = URLComponents(string: "https://sololatino.net/\(kind)")
+            components?.queryItems = [URLQueryItem(name: "page", value: String(max(1, page)))]
+            if let url = components?.url,
+               let pageEntries = await fetchEntries(url: url, source: .soloLatino) {
+                entries.append(contentsOf: pageEntries)
+            }
+        }
+
+        let queryKey = query.map(Self.normalizedTitle).flatMap { $0.isEmpty ? nil : $0 }
+        var seenEntries = Set<String>()
+        entries = entries.filter { entry in
+            if let queryKey, !usedSiteSearch,
+               !Self.normalizedTitle(entry.title).contains(queryKey) { return false }
+            // Missing card years are checked against the resolved TMDB date
+            // in Browse instead of discarding otherwise valid catalogue rows.
+            return seenEntries.insert("\(Self.normalizedTitle(entry.title))|\(entry.year ?? 0)").inserted
+        }
+
+        if isAnime {
+            // The Anime catalogue includes both series and feature films.
+            // Resolve both TMDB media types so anime movies are not silently
+            // dropped by the TV-only mapping path.
+            async let series = resolve(entries, mediaType: "tv", source: .soloLatino, tmdbService: tmdbService)
+            async let movies = resolve(entries, mediaType: "movie", source: .soloLatino, tmdbService: tmdbService)
+            let resolved = (await (series + movies)).map { $0.withAnimeHint(true) }
+            return await attachAnimeIdentitySeedsIfNeeded(resolved)
+        }
+        return await resolve(entries, mediaType: mediaType, source: .soloLatino, tmdbService: tmdbService)
+    }
+
+    func fetchAnikotoEnglishAnime(
+        page: Int,
+        query: String? = nil,
+        years: [Int] = [],
+        genreNames: [String] = [],
+        sort: String = "newest",
+        tmdbService: TMDBService
+    ) async -> [TMDBSearchResult] {
+        // Anikoto's public filter supports multi-value language/year/genre
+        // controls. Dub is English; Eclipse repeats all filters after mapping.
+        var items: [URLQueryItem] = [
+            URLQueryItem(name: "keyword", value: query ?? ""),
+            URLQueryItem(name: "language[]", value: "dub"),
+            URLQueryItem(name: "page", value: String(max(1, page)))
+        ]
+        for year in years {
+            items.append(URLQueryItem(name: "year[]", value: String(year)))
+        }
+        for genre in genreNames {
+            if let slug = Self.anikotoGenreSlug(for: genre) {
+                items.append(URLQueryItem(name: "genre[]", value: slug))
+            }
+        }
+        let defaults = ProfileSettingsStore.active
+        if defaults.bool(forKey: "catalogHideBelowPG13Anime") {
+            for rating in ["pg_13", "r", "r+", "rx"] {
+                items.append(URLQueryItem(name: "rating[]", value: rating))
+            }
+        } else if defaults.bool(forKey: "catalogHideAllAgesAnime") {
+            for rating in ["pg", "pg_13", "r", "r+", "rx"] {
+                items.append(URLQueryItem(name: "rating[]", value: rating))
+            }
+        }
+        let sortValue: String
+        switch sort {
+        case "rank": sortValue = "score"
+        case "title": sortValue = "name-az"
+        case "popularity": sortValue = "most-viewed"
+        case "oldest": sortValue = "release-date"
+        default: sortValue = "latest-updated"
+        }
+        items.append(URLQueryItem(name: "sort", value: sortValue))
+        var components = URLComponents(string: "https://anikoto.cz/filter")
+        components?.queryItems = items
+
+        var entries: [Entry] = []
+        if let url = components?.url,
+           let filteredEntries = await fetchEntries(url: url, source: .aniKoto) {
+            entries = filteredEntries
+        }
+
+        // If the filtered endpoint is unavailable, the public latest-updated
+        // catalogue remains a safe fallback because parseAnikoto accepts only
+        // cards carrying an explicit Dub badge.
+        if entries.isEmpty {
+            let pagesToFetch: [Int]
+            if query?.isEmpty == false {
+                pagesToFetch = Array(1...5)
+            } else if !years.isEmpty {
+                let firstPage = (max(1, page) - 1) * 5 + 1
+                pagesToFetch = Array(firstPage...(firstPage + 4))
+            } else {
+                pagesToFetch = [max(1, page)]
+            }
+            for requestedPage in pagesToFetch {
+                var fallback = URLComponents(string: "https://anikoto.cz/latest-updated")
+                fallback?.queryItems = [URLQueryItem(name: "page", value: String(requestedPage))]
+                guard let fallbackURL = fallback?.url else { continue }
+                if let pageEntries = await fetchEntries(url: fallbackURL, source: .aniKoto) {
+                    entries.append(contentsOf: pageEntries)
+                }
+            }
+        }
+
+        let queryKey = query.map(Self.normalizedTitle).flatMap { $0.isEmpty ? nil : $0 }
+        var seenEntries = Set<String>()
+        entries = entries.filter { entry in
+            if let queryKey,
+               !Self.normalizedTitle(entry.title).contains(queryKey) { return false }
+            return seenEntries.insert("\(Self.normalizedTitle(entry.title))|\(entry.year ?? 0)").inserted
+        }
+
+        async let series = resolve(entries, mediaType: "tv", source: .aniKoto, tmdbService: tmdbService)
+        async let movies = resolve(entries, mediaType: "movie", source: .aniKoto, tmdbService: tmdbService)
+        let resolved = (await (series + movies)).map { $0.withAnimeHint(true) }
+        return await attachAnimeIdentitySeedsIfNeeded(resolved)
+    }
+
+    private static func anikotoGenreSlug(for value: String) -> String? {
+        let key = normalizedTitle(value)
+        let slugs = [
+            "action": "action", "adventure": "adventure",
+            "animation": "animation", "comedy": "comedy",
+            "drama": "drama", "ecchi": "ecchi",
+            "fantasy": "fantasy", "horror": "horror",
+            "mystery": "mystery", "romance": "romance",
+            "science fiction": "sci-fi", "sci fi": "sci-fi",
+            "slice of life": "slice-of-life", "sports": "sports",
+            "supernatural": "supernatural", "thriller": "thriller",
+            "boys love": "shounen-ai", "girls love": "shoujo-ai",
+            "hentai": "hentai", "yuri": "shoujo-ai", "yaoi": "shounen-ai"
+        ]
+        return slugs[key]
+    }
+
+    private func attachAnimeIdentitySeedsIfNeeded(
+        _ results: [TMDBSearchResult]
+    ) async -> [TMDBSearchResult] {
+        let defaults = ProfileSettingsStore.active
+        let requiresIdentity = defaults.bool(forKey: "catalogHideBelowPG13Anime")
+            || defaults.bool(forKey: "catalogHideAllAgesAnime")
+            || defaults.bool(forKey: "catalogHideAnimeSpecialsAndOVAs")
+        guard requiresIdentity else { return results }
+
+        var enriched = results
+        let candidates = Array(
+            results.enumerated()
+                .filter { $0.element.animeIdentitySeed?.anilistId == nil }
+                .prefix(12)
+        )
+        guard !candidates.isEmpty else { return results }
+
+        return await withTaskGroup(of: (Int, AnimeMediaIdentitySeed?).self) { group in
+            var iterator = candidates.makeIterator()
+            for _ in 0..<min(4, candidates.count) {
+                guard let (index, result) = iterator.next() else { continue }
+                group.addTask {
+                    (index, await AniListService.shared.searchAnimeIdentity(title: result.displayTitle))
+                }
+            }
+            while let (index, seed) = await group.next() {
+                if let seed {
+                    enriched[index] = enriched[index].withAnimeIdentitySeed(seed)
+                }
+                if let (nextIndex, nextResult) = iterator.next() {
+                    group.addTask {
+                        (nextIndex, await AniListService.shared.searchAnimeIdentity(title: nextResult.displayTitle))
+                    }
+                }
+            }
+            return enriched
+        }
+    }
+
+
+    /// Fetches descriptive metadata from a matching title page only. It never
+    /// follows episode, player, iframe, or stream links.
+    func fetchFallbackMetadata(title: String, source: VerifiedCatalogSource) async -> VerifiedCatalogueDetailMetadata? {
+        var components: URLComponents?
+        switch source {
+        case .soloLatino:
+            components = URLComponents(string: "https://sololatino.net/buscar")
+            components?.queryItems = [URLQueryItem(name: "q", value: title), URLQueryItem(name: "page", value: "1")]
+        case .aniKoto:
+            components = URLComponents(string: "https://anikoto.cz/filter")
+            components?.queryItems = [
+                URLQueryItem(name: "keyword", value: title),
+                URLQueryItem(name: "language[]", value: "dub"),
+                URLQueryItem(name: "page", value: "1")
+            ]
+        }
+        guard let searchURL = components?.url,
+              let entries = await fetchEntries(url: searchURL, source: source),
+              let entry = entries.first(where: { Self.normalizedTitle($0.title) == Self.normalizedTitle(title) })
+                ?? entries.first(where: {
+                    Self.normalizedTitle($0.title).contains(Self.normalizedTitle(title))
+                        || Self.normalizedTitle(title).contains(Self.normalizedTitle($0.title))
+                }),
+              let detailURL = entry.detailURL,
+              Self.isAllowedCatalogueDetailURL(detailURL, source: source) else { return nil }
+        do {
+            var request = URLRequest(url: detailURL)
+            request.timeoutInterval = 12
+            request.setValue("text/html,application/xhtml+xml,*/*;q=0.8", forHTTPHeaderField: "Accept")
+            request.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1", forHTTPHeaderField: "User-Agent")
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let response = response as? HTTPURLResponse,
+                  (200..<300).contains(response.statusCode),
+                  let finalURL = response.url,
+                  Self.isAllowedCatalogueDetailURL(finalURL, source: source),
+                  data.count <= 2_000_000,
+                  let html = String(data: data, encoding: .utf8) else { return nil }
+
+            let descriptions = [
+                Self.firstCapture(#"(?is)<meta[^>]+(?:property|name)=["'](?:og:description|description)["'][^>]+content=["']([^"']+)["']"#, in: html),
+                Self.firstCapture(#"(?is)<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["'](?:og:description|description)["']"#, in: html),
+                Self.firstCapture(#"(?is)<p[^>]*class=["'][^"']*(?:description|synopsis|overview)[^"']*["'][^>]*>([\s\S]{20,2000}?)</p>"#, in: html)
+            ]
+            let synopsis = descriptions.compactMap { $0 }
+                .map { Self.cleanText(Self.decodeHTML(Self.stripTags($0))) }
+                .first { !$0.isEmpty && $0.count > 30 && $0.count < 2500 }
+            let rawPoster = Self.firstCapture(#"(?is)<meta[^>]+(?:property|name)=["']og:image["'][^>]+content=["']([^"']+)["']"#, in: html)
+                ?? Self.firstCapture(#"(?is)<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["']og:image["']"#, in: html)
+            let posterURL = rawPoster.flatMap { value -> String? in
+                guard let url = URL(string: Self.decodeHTML(value)),
+                      url.scheme?.lowercased() == "https",
+                      url.host != nil else { return nil }
+                return url.absoluteString
+            }
+            let rawGenres = Self.captureGroups(
+                #"(?is)<(?:a|span|li)[^>]*(?:itemprop=["']genre["']|class=["'][^"']*(?:genre|categoria)[^"']*["'])[^>]*>([\s\S]{1,100}?)</(?:a|span|li)>"#,
+                in: html,
+                group: 1
+            ) + (Self.firstCapture(#"(?is)<meta[^>]+name=["']keywords["'][^>]+content=["']([^"']+)["']"#, in: html) ?? "").components(separatedBy: ",")
+            var seenGenres = Set<String>()
+            let genres = rawGenres
+                .map { Self.cleanText(Self.decodeHTML(Self.stripTags($0))) }
+                .filter { !$0.isEmpty && $0.count < 50 }
+                .filter { seenGenres.insert($0.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)).inserted }
+                .prefix(12)
+            let rawDate = Self.firstCapture(#"(?is)(?:itemprop=["']datePublished["'][^>]*content=["']|<meta[^>]+property=["']article:published_time["'][^>]+content=["'])([^"']{4,30})["']"#, in: html)
+                ?? Self.firstCapture(#"(?is)<time[^>]+datetime=["']([^"']{4,30})["']"#, in: html)
+            let releaseDate = entry.year.map(String.init) ?? rawDate.flatMap { value -> String? in
+                let candidate = String(value.prefix(10))
+                guard candidate.range(of: #"^\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) != nil else { return nil }
+                return candidate
+            }
+            let rawRating = Self.firstCapture(
+                #"(?is)(?:itemprop|property)=["'](?:ratingValue|rating)["'][^>]*(?:content|value)=["']([0-9]+(?:\.[0-9]+)?)[\"']"#,
+                in: html
+            ) ?? Self.firstCapture(
+                #"(?is)(?:content|value)=["']([0-9]+(?:\.[0-9]+)?)[\"'][^>]*(?:itemprop|property)=["'](?:ratingValue|rating)["']"#,
+                in: html
+            )
+            let rating = rawRating.flatMap(Double.init).flatMap { value in
+                (0.0...10.0).contains(value) ? value : nil
+            }
+            let runtimeSource = Self.firstCapture(
+                #"(?is)(?:itemprop=["']duration["'][^>]*content=["']|class=["'][^"']*(?:runtime|duration)[^"']*["'][^>]*>)([^<]{1,60})"#,
+                in: html
+            ) ?? ""
+            let runtimeMinutes = Self.firstCapture(#"(?i)(\d{1,3})\s*(?:min|mins|minutes)\b"#, in: runtimeSource)
+                .flatMap(Int.init)
+                ?? {
+                    let hours = Self.firstCapture(#"(?i)PT(\d+)H"#, in: runtimeSource).flatMap(Int.init) ?? 0
+                    let minutes = Self.firstCapture(#"(?i)T(?:\d+H)?(\d+)M"#, in: runtimeSource).flatMap(Int.init) ?? 0
+                    let total = hours * 60 + minutes
+                    return total > 0 && total <= 600 ? total : nil
+                }()
+            let episodeSource = Self.firstCapture(
+                #"(?is)(?:itemprop=["']numberOfEpisodes["'][^>]*content=["']|class=["'][^"']*(?:episodes|episode-count)[^"']*["'][^>]*>)([^<]{1,60})"#,
+                in: html
+            ) ?? ""
+            let episodeCount = Self.firstCapture(#"(?i)(\d{1,4})\s*(?:episodes|episode|eps)\b"#, in: episodeSource).flatMap(Int.init)
+            let rawStatus = Self.firstCapture(
+                #"(?is)(?:itemprop=["']availability["'][^>]*content=["']|class=["'][^"']*status[^"']*["'][^>]*>)([^<]{1,80})"#,
+                in: html
+            ).map { Self.cleanText(Self.decodeHTML(Self.stripTags($0))) }
+            let knownStatuses = ["ongoing", "completed", "ended", "returning series", "canceled", "cancelled", "released", "upcoming", "in production"]
+            let status = rawStatus.flatMap { value in
+                knownStatuses.first(where: { value.localizedCaseInsensitiveContains($0) })
+            }.map { $0.capitalized }
+            guard synopsis != nil || posterURL != nil || !genres.isEmpty || releaseDate != nil
+                || rating != nil || runtimeMinutes != nil || episodeCount != nil || status != nil else { return nil }
+            return VerifiedCatalogueDetailMetadata(
+                synopsis: synopsis,
+                posterURL: posterURL,
+                genres: Array(genres),
+                releaseDate: releaseDate,
+                rating: rating,
+                runtimeMinutes: runtimeMinutes,
+                episodeCount: episodeCount,
+                status: status
+            )
+        } catch {
+            Logger.shared.log("VerifiedDubCatalogueService: detail metadata fallback failed: \(error.localizedDescription)", type: "TMDB")
+            return nil
+        }
+    }
+
+    private static func isAllowedCatalogueDetailURL(_ url: URL, source: VerifiedCatalogSource) -> Bool {
+        guard url.scheme?.lowercased() == "https",
+              let host = url.host?.lowercased() else { return false }
+        let allowedHost = source == .soloLatino
+            ? (host == "sololatino.net" || host == "www.sololatino.net")
+            : (host == "anikoto.cz" || host == "www.anikoto.cz")
+        guard allowedHost else { return false }
+        return !["watch", "episode", "player", "stream", "play"].contains {
+            url.path.localizedCaseInsensitiveContains($0)
+        }
+    }
+
+    private func fetchEntries(url: URL, source: VerifiedCatalogSource) async -> [Entry]? {
+        let key = url.absoluteString
+        if let cached = pageCache[key], Date().timeIntervalSince(cached.storedAt) < cacheLifetime {
+            return cached.entries
+        }
+        do {
+            var request = URLRequest(url: url)
+            request.timeoutInterval = 14
+            request.setValue("text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", forHTTPHeaderField: "Accept")
+            request.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1", forHTTPHeaderField: "User-Agent")
+            request.setValue(source == .soloLatino ? "https://sololatino.net/" : "https://anikoto.cz/", forHTTPHeaderField: "Referer")
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let response = response as? HTTPURLResponse,
+                  (200..<300).contains(response.statusCode),
+                  data.count <= 3_000_000,
+                  let html = String(data: data, encoding: .utf8),
+                  !html.localizedCaseInsensitiveContains("cf-chl-"),
+                  !html.localizedCaseInsensitiveContains("Just a moment...") else {
+                return nil
+            }
+            let entries = source == .soloLatino
+                ? Self.parseSoloLatino(html, baseURL: url)
+                : Self.parseAnikoto(html, baseURL: url)
+            guard !entries.isEmpty else { return nil }
+            pageCache[key] = CachedPage(storedAt: Date(), entries: entries)
+            if pageCache.count > 80 {
+                pageCache = pageCache.filter { Date().timeIntervalSince($0.value.storedAt) < cacheLifetime }
+            }
+            return entries
+        } catch {
+            Logger.shared.log("VerifiedDubCatalogueService: catalogue request failed: \(error.localizedDescription)", type: "Browse")
+            return nil
+        }
+    }
+
+    private func resolve(
+        _ entries: [Entry],
+        mediaType: String,
+        source: VerifiedCatalogSource,
+        tmdbService: TMDBService
+    ) async -> [TMDBSearchResult] {
+        let candidates = Array(entries.prefix(30))
+        return await withTaskGroup(of: (Int, TMDBSearchResult?).self) { group in
+            var iterator = candidates.enumerated().makeIterator()
+            for _ in 0..<min(5, candidates.count) {
+                guard let (index, entry) = iterator.next() else { continue }
+                group.addTask {
+                    (index, await self.resolveEntry(entry, mediaType: mediaType, source: source, tmdbService: tmdbService))
+                }
+            }
+            var output: [Int: TMDBSearchResult] = [:]
+            while let (index, result) = await group.next() {
+                if let result { output[index] = result }
+                if let (nextIndex, nextEntry) = iterator.next() {
+                    group.addTask {
+                        (nextIndex, await self.resolveEntry(nextEntry, mediaType: mediaType, source: source, tmdbService: tmdbService))
+                    }
+                }
+            }
+            return output.keys.sorted().compactMap { output[$0] }
+        }
+    }
+
+    private func resolveEntry(
+        _ entry: Entry,
+        mediaType: String,
+        source: VerifiedCatalogSource,
+        tmdbService: TMDBService
+    ) async -> TMDBSearchResult? {
+        let key = Self.normalizedTitle(entry.title)
+        var matches = await fetchTMDBMatches(
+            title: entry.title,
+            locale: nil,
+            cacheKey: key,
+            tmdbService: tmdbService
+        )
+        func titleMatches(_ candidate: TMDBSearchResult) -> Bool {
+            let aliases = [candidate.displayTitle, candidate.originalName ?? ""]
+                .map(Self.normalizedTitle)
+            aliases.contains(key)
+        }
+        func matchingResult(in values: [TMDBSearchResult]) -> TMDBSearchResult? {
+            let typed = values.filter { $0.mediaType == mediaType }
+            return typed.first { candidate in
+                guard titleMatches(candidate) else { return false }
+                guard let entryYear = entry.year,
+                      let candidateYear = Int(candidate.displayDate.prefix(4)) else { return true }
+                return candidateYear == entryYear
+            }
+        }
+        var resolved = matchingResult(in: matches)
+        if resolved == nil {
+            // Search alternate display locales because SoloLatino titles are
+            // commonly Spanish-localized while Anikoto entries use English or
+            // Japanese romanized titles. Detail resolution still stays TMDB.
+            for locale in ["es-MX", "es-ES", "en-US"] {
+                let localized = await fetchTMDBMatches(
+                    title: entry.title,
+                    locale: locale,
+                    cacheKey: key,
+                    tmdbService: tmdbService
+                )
+                matches.append(contentsOf: localized)
+                resolved = matchingResult(in: localized)
+                if resolved != nil { break }
+            }
+        }
+        return resolved?.withCatalogSource(source)
+    }
+
+    /// Coalesces concurrent lookups for the same title/locale. SoloLatino's
+    /// anime catalogue is resolved against both TMDB media types, so without
+    /// this in-flight cache the same title could trigger duplicate network
+    /// searches for its TV and movie candidates.
+    private func fetchTMDBMatches(
+        title: String,
+        locale: String?,
+        cacheKey: String,
+        tmdbService: TMDBService
+    ) async -> [TMDBSearchResult] {
+        let requestKey = cacheKey + "|" + (locale ?? "default")
+        if let cached = tmdbSearchCache[requestKey],
+           Date().timeIntervalSince(cached.storedAt) < cacheLifetime {
+            return cached.results
+        }
+        if let task = tmdbSearchTasks[requestKey] {
+            return await task.value
+        }
+
+        let task = Task<[TMDBSearchResult], Never> {
+            do {
+                return try await tmdbService.searchMulti(
+                    query: title,
+                    languageOverride: locale,
+                    maxPages: 1
+                )
+            } catch {
+                return []
+            }
+        }
+        tmdbSearchTasks[requestKey] = task
+        let results = await task.value
+        tmdbSearchTasks[requestKey] = nil
+        if !results.isEmpty {
+            tmdbSearchCache[requestKey] = CachedTMDBSearch(storedAt: Date(), results: results)
+        }
+        if tmdbSearchCache.count > 500 {
+            tmdbSearchCache = tmdbSearchCache.filter {
+                Date().timeIntervalSince($0.value.storedAt) < cacheLifetime
+            }
+        }
+        return results
+    }
+
+    private static func parseSoloLatino(_ html: String, baseURL: URL) -> [Entry] {
+        let pattern = #"(?is)<a\b([^>]*href=["'][^"']+["'][^>]*)>([\s\S]{0,6000}?)</a>"#
+        let blocks = captureGroups(pattern, in: html, group: 0).filter {
+            $0.localizedCaseInsensitiveContains("<img")
+                || $0.localizedCaseInsensitiveContains("card__title")
+        }
+        var seen = Set<String>()
+        return blocks.compactMap { block in
+            let title = firstCapture(#"(?is)<span[^>]*class=["'][^"']*card__title[^"']*["'][^>]*>(.*?)</span>"#, in: block)
+                ?? firstCapture(#"(?is)<img[^>]*alt=["']([^"']+)["']"#, in: block)
+                ?? firstCapture(#"(?is)title=["']([^"']+)["']"#, in: block)
+            guard let title = title.map(decodeHTML).map(cleanText),
+                  !title.isEmpty, title.count < 180 else { return nil }
+            let key = normalizedTitle(title)
+            guard seen.insert(key).inserted else { return nil }
+            let yearText = firstCapture(#"(?is)(?:card__year|year)[^>]*>(.*?)</"#, in: block)
+                ?? firstCapture(#"(?is)((?:19|20)\d{2})"#, in: block)
+            let year = yearText.flatMap { value -> Int? in
+                let digits = firstCapture(#"((?:19|20)\d{2})"#, in: value) ?? value
+                return Int(cleanText(decodeHTML(digits)))
+            }
+            let href = firstCapture(#"(?is)href=["']([^"']+)["']"#, in: block)
+            let detailURL = href.flatMap { URL(string: $0, relativeTo: baseURL)?.absoluteURL }
+            return Entry(title: title, year: year, detailURL: detailURL)
+        }
+    }
+
+    private static func parseAnikoto(_ html: String, baseURL: URL) -> [Entry] {
+        // Anikoto cards commonly place the Dub badge and year beside (rather
+        // than inside) the poster anchor. Parse the whole card first so the
+        // language label and year stay associated with the correct title.
+        let cardPattern = #"(?is)<div[^>]*class=["'][^"']*\b(?:flw-item|film-item|anime-item|item-card)\b[^"']*["'][^>]*>([\s\S]{0,12000}?)(?=<div[^>]*class=["'][^"']*\b(?:flw-item|film-item|anime-item|item-card)\b|</main>|</section>)"#
+        let cardBlocks = captureGroups(cardPattern, in: html, group: 1)
+        if !cardBlocks.isEmpty {
+            var seenCards = Set<String>()
+            let parsedCards = cardBlocks.compactMap { block -> Entry? in
+                guard block.range(of: #"\bDub\b"#, options: [.regularExpression, .caseInsensitive]) != nil else {
+                    return nil
+                }
+                let heading = firstCapture(#"(?is)<h[1-6][^>]*class=["'][^"']*(?:film-name|film-title|item-title|title)[^"']*["'][^>]*>([\s\S]*?)</h[1-6]>"#, in: block)
+                let imageAlt = firstCapture(#"(?is)<img[^>]*alt=["']([^"']+)["']"#, in: block)
+                let titleAttribute = firstCapture(#"(?is)title=["']([^"']+)["']"#, in: block)
+                let title = [heading, imageAlt, titleAttribute].compactMap { $0 }
+                    .map { cleanText(decodeHTML(stripTags($0))) }
+                    .first { !$0.isEmpty && $0.count < 180 && !$0.localizedCaseInsensitiveContains("episode") }
+                guard let title else { return nil }
+                let key = normalizedTitle(title)
+                guard seenCards.insert(key).inserted else { return nil }
+                let year = firstCapture(#"((?:19|20)\d{2})"#, in: block).flatMap(Int.init)
+            let href = firstCapture(#"(?is)href=["']([^"']+)["']"#, in: block)
+            let detailURL = href.flatMap { URL(string: $0, relativeTo: baseURL)?.absoluteURL }
+            return Entry(title: title, year: year, detailURL: detailURL)
+            }
+            if !parsedCards.isEmpty { return parsedCards }
+        }
+
+        // Fallback for page variants where the poster anchor contains its own
+        // Dub badge. Still reject every card without an explicit Dub label.
+        let pattern = #"(?is)<a\b([^>]*href=["'][^"']+["'][^>]*)>([\s\S]{0,5000}?)</a>"#
+        let matches = captureGroups(pattern, in: html, group: 0).filter { block in
+            block.localizedCaseInsensitiveContains("<img")
+                && block.range(of: #"\bDub\b"#, options: [.regularExpression, .caseInsensitive]) != nil
+        }
+        var seen = Set<String>()
+        return matches.compactMap { block in
+            let titleAttribute = firstCapture(#"(?is)title=["']([^"']+)["']"#, in: block)
+            let heading = firstCapture(#"(?is)<(?:h[1-6]|span|div)[^>]*class=["'][^"']*(?:film-name|film-title|item-title|title)[^"']*["'][^>]*>([\s\S]*?)</(?:h[1-6]|span|div)>"#, in: block)
+            let imageAlt = firstCapture(#"(?is)<img[^>]*alt=["']([^"']+)["']"#, in: block)
+            let title = [heading, imageAlt, titleAttribute].compactMap { $0 }
+                .map { cleanText(decodeHTML(stripTags($0))) }
+                .first { !$0.isEmpty && $0.count < 180 && !$0.localizedCaseInsensitiveContains("episode") }
+            guard let title else { return nil }
+            let key = normalizedTitle(title)
+            guard seen.insert(key).inserted else { return nil }
+            let year = firstCapture(#"((?:19|20)\d{2})"#, in: block).flatMap(Int.init)
+            let href = firstCapture(#"(?is)href=["']([^"']+)["']"#, in: block)
+            let detailURL = href.flatMap { URL(string: $0, relativeTo: baseURL)?.absoluteURL }
+            return Entry(title: title, year: year, detailURL: detailURL)
+        }
+    }
+
+    private static func captureGroups(_ pattern: String, in text: String, group: Int) -> [String] {
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
+        let nsText = text as NSString
+        return regex.matches(in: text, range: NSRange(location: 0, length: nsText.length)).compactMap { match in
+            guard group < match.numberOfRanges else { return nil }
+            let range = match.range(at: group)
+            guard range.location != NSNotFound else { return nil }
+            return nsText.substring(with: range)
+        }
+    }
+
+    private static func firstCapture(_ pattern: String, in text: String) -> String? {
+        captureGroups(pattern, in: text, group: 1).first
+    }
+
+    private static func stripTags(_ value: String) -> String {
+        (try? NSRegularExpression(pattern: #"(?is)<[^>]+>"#))
+            .map { $0.stringByReplacingMatches(in: value, range: NSRange(value.startIndex..., in: value), withTemplate: " ") }
+            ?? value
+    }
+
+    private static func cleanText(_ value: String) -> String {
+        value.replacingOccurrences(of: "\u{00a0}", with: " ")
+            .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func decodeHTML(_ value: String) -> String {
+        value.replacingOccurrences(of: "&amp;", with: "&")
+            .replacingOccurrences(of: "&quot;", with: "\"")
+            .replacingOccurrences(of: "&#39;", with: "'")
+            .replacingOccurrences(of: "&#039;", with: "'")
+            .replacingOccurrences(of: "&apos;", with: "'")
+            .replacingOccurrences(of: "&lt;", with: "<")
+            .replacingOccurrences(of: "&gt;", with: ">")
+            .replacingOccurrences(of: "&nbsp;", with: " ")
+            .replacingOccurrences(of: "&aacute;", with: "á")
+            .replacingOccurrences(of: "&eacute;", with: "é")
+            .replacingOccurrences(of: "&iacute;", with: "í")
+            .replacingOccurrences(of: "&oacute;", with: "ó")
+            .replacingOccurrences(of: "&uacute;", with: "ú")
+            .replacingOccurrences(of: "&ntilde;", with: "ñ")
+            .replacingOccurrences(of: "&uuml;", with: "ü")
+            .replacingOccurrences(of: "&Aacute;", with: "Á")
+            .replacingOccurrences(of: "&Eacute;", with: "É")
+            .replacingOccurrences(of: "&Iacute;", with: "Í")
+            .replacingOccurrences(of: "&Oacute;", with: "Ó")
+            .replacingOccurrences(of: "&Uacute;", with: "Ú")
+            .replacingOccurrences(of: "&Ntilde;", with: "Ñ")
+            .replacingOccurrences(of: "&rsquo;", with: "’")
+            .replacingOccurrences(of: "&lsquo;", with: "‘")
+            .replacingOccurrences(of: "&ndash;", with: "–")
+            .replacingOccurrences(of: "&mdash;", with: "—")
+            .replacingOccurrences(of: "&#8217;", with: "’")
+            .replacingOccurrences(of: "&#8211;", with: "–")
+            .replacingOccurrences(of: "&#8212;", with: "—")
+    }
+
+    private static func normalizedTitle(_ value: String) -> String {
+        value.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+            .lowercased()
+            .components(separatedBy: CharacterSet.alphanumerics.inverted)
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+    }
+
+    private static func soloLatinoGenreSlug(for value: String?) -> String? {
+        guard let value else { return nil }
+        let key = normalizedTitle(value)
+        let map = [
+            "action": "accion", "animation": "animacion", "anime": "anime",
+            "adventure": "aventura", "war": "belica", "science fiction": "ciencia-ficcion",
+            "sci fi": "ciencia-ficcion", "comedy": "comedia", "crime": "crimen",
+            "documentary": "documental", "drama": "drama", "family": "familia",
+            "fantasy": "fantasia", "history": "historia", "mystery": "misterio",
+            "music": "musica", "romance": "romance", "suspense": "suspense",
+            "thriller": "suspense", "horror": "terror", "western": "western"
+        ]
+        return map[key]
+    }
+
+}

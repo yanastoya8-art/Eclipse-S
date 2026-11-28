@@ -158,6 +158,27 @@ final class MaturityRatingRegionTests: XCTestCase {
         ))
     }
 
+    func testCatalogMinimumAgePolicyRejectsMissingAndUnknownRatings() {
+        XCTAssertFalse(CatalogAgeRatingFilterPolicy.shouldInclude(
+            rating: nil, minimum: .age14, hideAllAges: false
+        ))
+        XCTAssertFalse(CatalogAgeRatingFilterPolicy.shouldInclude(
+            rating: .unknown, minimum: .age14, hideAllAges: false
+        ))
+        XCTAssertFalse(CatalogAgeRatingFilterPolicy.shouldInclude(
+            rating: .teen, minimum: .age14, hideAllAges: false
+        ))
+        XCTAssertTrue(CatalogAgeRatingFilterPolicy.shouldInclude(
+            rating: .age14, minimum: .age14, hideAllAges: false
+        ))
+        XCTAssertFalse(CatalogAgeRatingFilterPolicy.shouldInclude(
+            rating: .general, minimum: nil, hideAllAges: true
+        ))
+        XCTAssertTrue(CatalogAgeRatingFilterPolicy.shouldInclude(
+            rating: .unknown, minimum: nil, hideAllAges: true
+        ))
+    }
+
     func testScheduleUnknownRatingsRemainVisibleForMinimumAgeRules() {
         XCTAssertFalse(ScheduleAllAgesPolicy.shouldExclude(
             rating: nil, minimum: .teen, hideAllAges: false
@@ -794,6 +815,42 @@ final class MaturityRatingRegionTests: XCTestCase {
         XCTAssertEqual(MaturityRating.classify(certification: "A", region: "ES"), .general)
         XCTAssertEqual(MaturityRating.classify(certification: "R", region: "US"), .age17)
         XCTAssertEqual(MaturityRating.classify(certification: "R", region: "CA"), .adult)
+    }
+
+
+    func testVerifiedDubCatalogueProvenanceSurvivesCopiesAndCodableRoundTrip() throws {
+        let base = TMDBSearchResult(
+            id: 9001,
+            mediaType: "tv",
+            title: "Catalogue Test Anime",
+            name: nil,
+            overview: "A test entry",
+            posterPath: nil,
+            backdropPath: nil,
+            releaseDate: nil,
+            firstAirDate: "2024-01-01",
+            voteAverage: 8.0,
+            popularity: 1.0,
+            adult: false,
+            genreIds: [16]
+        )
+
+        XCTAssertFalse(base.bypassesUnofficialProducerFilter)
+
+        let soloLatino = base.withCatalogSource(.soloLatino).withAnimeHint(true)
+        let anikoto = base.withCatalogSource(.aniKoto).withAnimeHint(true)
+        XCTAssertTrue(soloLatino.bypassesUnofficialProducerFilter)
+        XCTAssertTrue(anikoto.bypassesUnofficialProducerFilter)
+
+        let mergedIdentity = AnimeMediaIdentitySeed(anilistId: 12345, format: "TV")
+            .merging(AnimeMediaIdentitySeed(anilistId: -67890, malId: 67890, format: "TV"))
+        XCTAssertEqual(mergedIdentity.anilistId, 12345)
+        XCTAssertEqual(mergedIdentity.malId, 67890)
+
+        let data = try JSONEncoder().encode(soloLatino)
+        let decoded = try JSONDecoder().decode(TMDBSearchResult.self, from: data)
+        XCTAssertEqual(decoded.catalogSource, .soloLatino)
+        XCTAssertTrue(decoded.bypassesUnofficialProducerFilter)
     }
 
 }
