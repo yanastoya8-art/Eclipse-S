@@ -5558,6 +5558,18 @@ private struct LanguageFiltersSettingsView: View {
 
         }
 
+        .onAppear {
+            let bothLanguages: Set<String> = [
+                MyDubListLanguage.english.rawValue,
+                MyDubListLanguage.spanish.rawValue
+            ]
+            // Migrate old single-language selections to the new combined
+            // catalogue switch: only both enabled or neither enabled remain.
+            if !selectedDubLanguages.isEmpty && selectedDubLanguages != bothLanguages {
+                selectedDubLanguages = []
+                saveDubLanguages([])
+            }
+        }
         .eclipsePageTitle("Language Filters")
         .eclipseSettingsStyle()
         .tint(accentColorManager.currentAccentColor)
