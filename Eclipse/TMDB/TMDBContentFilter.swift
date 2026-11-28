@@ -1872,7 +1872,6 @@ class TMDBContentFilter: ObservableObject {
         }
         guard !candidates.isEmpty else { return }
 
-        let selectedLanguages = MyDubListDubFilter.shared.selectedLanguagesIncludingCatalogAudioRequirement
         await withTaskGroup(of: (String, Bool?).self) { group in
             var iterator = candidates.makeIterator()
             let concurrencyLimit = 4
