@@ -3594,6 +3594,11 @@ actor FanartTVLogoService {
 /// Read-only catalogue adapters for the two verified dub catalogues.
 /// These adapters only return TMDB-backed metadata rows; they never expose
 /// episode, player, iframe, or stream URLs to Eclipse.
+struct VerifiedCatalogueDetailMetadata: Sendable {
+    let synopsis: String?
+    let posterURL: String?
+}
+
 actor VerifiedDubCatalogueService {
     static let shared = VerifiedDubCatalogueService()
 
@@ -3841,7 +3846,7 @@ actor VerifiedDubCatalogueService {
 
     /// Reads descriptive metadata from the matching catalogue title page only.
     /// No player, episode, iframe, or stream links are followed or extracted.
-    func fetchFallbackSynopsis(title: String, source: VerifiedCatalogSource) async -> String? {
+    func fetchFallbackMetadata(title: String, source: VerifiedCatalogSource) async -> VerifiedCatalogueDetailMetadata? {
         var components: URLComponents?
         switch source {
         case .soloLatino:
@@ -3883,9 +3888,19 @@ actor VerifiedDubCatalogueService {
                 Self.firstCapture(#"(?is)<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["'](?:og:description|description)["']"#, in: html),
                 Self.firstCapture(#"(?is)<p[^>]*class=["'][^"']*(?:description|synopsis|overview)[^"']*["'][^>]*>([\s\S]{20,2000}?)</p>"#, in: html)
             ]
-            return candidates.compactMap { $0 }
+            let synopsis = candidates.compactMap { $0 }
                 .map { Self.cleanText(Self.decodeHTML(Self.stripTags($0))) }
                 .first { !$0.isEmpty && $0.count > 30 && $0.count < 2500 }
+            let rawPoster = Self.firstCapture(#"(?is)<meta[^>]+(?:property|name)=["']og:image["'][^>]+content=["']([^"']+)["']"#, in: html)
+                ?? Self.firstCapture(#"(?is)<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["']og:image["']"#, in: html)
+            let posterURL = rawPoster.flatMap { value -> String? in
+                guard let url = URL(string: Self.decodeHTML(value)),
+                      url.scheme?.lowercased() == "https",
+                      url.host != nil else { return nil }
+                return url.absoluteString
+            }
+            guard synopsis != nil || posterURL != nil else { return nil }
+            return VerifiedCatalogueDetailMetadata(synopsis: synopsis, posterURL: posterURL)
         } catch {
             Logger.shared.log("VerifiedDubCatalogueService: detail metadata fallback failed: \(error.localizedDescription)", type: "TMDB")
             return nil
