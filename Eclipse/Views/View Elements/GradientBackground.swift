@@ -955,7 +955,7 @@ struct EclipseAmbientMotionBackground: View {
             // This motif belongs to the app-wide background, not the current
             // reader/page scope. Resolve the app palette explicitly so opening
             // Browse, Settings, Downloads, or a detail page cannot retint it.
-            .color(accent: theme.scopedPalette(isReaderMode: false).topWash, custom: customParticleColor)
+            .color(accent: theme.settingsGradientColor, custom: customParticleColor)
     }
 
     private var quality: HomeAnimatedBackgroundQuality {
@@ -1829,7 +1829,10 @@ struct GlobalGradientBackground: View {
                     EclipseIsolatedAmbientMotionBackground(
                         topClearance: animatedBackgroundTopClearance,
                         ambientColor: overrideColor,
-                        accentColor: gradientColor,
+                        // Keep the animated motif tied to the app-wide
+                        // appearance colour; page-scoped palette changes must
+                        // not retint it when switching between Browse sections.
+                        accentColor: theme.settingsGradientColor,
                         motionEnabled: !reduceMotion && scenePhase == .active && isVisible
                     )
                 }
