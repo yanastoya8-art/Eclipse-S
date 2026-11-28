@@ -950,6 +950,27 @@ struct SearchView: View {
                 // without the old four ten-page serial wait.
                 let shouldSearchTVEndpoint = shouldSearchTMDB && searchFilter != .movies
                 let shouldSearchEnglish = selectedLanguage.caseInsensitiveCompare("en-US") != .orderedSame
+                let wantsMovies = searchFilter == .all || searchFilter == .movies
+                let wantsSeries = searchFilter == .all || searchFilter == .tvShows
+                let wantsAnime = searchFilter == .all || searchFilter == .anime
+
+                // Start every selected source together with TMDB and AniList.
+                async let soloMovies: [TMDBSearchResult] = spanishDubSelected && wantsMovies
+                    ? await VerifiedDubCatalogueService.shared.fetchSoloLatino(
+                        mediaType: "movie", page: 1, query: query, tmdbService: tmdbService
+                    ) : []
+                async let soloSeries: [TMDBSearchResult] = spanishDubSelected && wantsSeries
+                    ? await VerifiedDubCatalogueService.shared.fetchSoloLatino(
+                        mediaType: "tv", page: 1, query: query, tmdbService: tmdbService
+                    ) : []
+                async let soloAnime: [TMDBSearchResult] = spanishDubSelected && wantsAnime
+                    ? await VerifiedDubCatalogueService.shared.fetchSoloLatino(
+                        mediaType: "tv", isAnime: true, page: 1, query: query, tmdbService: tmdbService
+                    ) : []
+                async let anikotoAnime: [TMDBSearchResult] = englishDubSelected && wantsAnime
+                    ? await VerifiedDubCatalogueService.shared.fetchAnikotoEnglishAnime(
+                        page: 1, query: query, tmdbService: tmdbService
+                    ) : []
                 // Start AniList in parallel with TMDB and the dub catalogues.
                 // Mixed Search includes anime too, so its fallback must not wait
                 // for the movie/TV requests to finish first.
@@ -1065,34 +1086,10 @@ struct SearchView: View {
                     }
                 }
 
-                if spanishDubSelected {
-                    let wantsMovies = searchFilter == .all || searchFilter == .movies
-                    let wantsSeries = searchFilter == .all || searchFilter == .tvShows
-                    let wantsAnime = searchFilter == .all || searchFilter == .anime
-                    async let soloMovies = wantsMovies
-                        ? VerifiedDubCatalogueService.shared.fetchSoloLatino(
-                            mediaType: "movie", page: 1, query: query, tmdbService: tmdbService
-                        ) : []
-                    async let soloSeries = wantsSeries
-                        ? VerifiedDubCatalogueService.shared.fetchSoloLatino(
-                            mediaType: "tv", page: 1, query: query, tmdbService: tmdbService
-                        ) : []
-                    async let soloAnime = wantsAnime
-                        ? VerifiedDubCatalogueService.shared.fetchSoloLatino(
-                            mediaType: "tv", isAnime: true, page: 1, query: query, tmdbService: tmdbService
-                        ) : []
-                    let (spanishMovies, spanishSeries, spanishAnime) = await (soloMovies, soloSeries, soloAnime)
-                    results.append(contentsOf: spanishMovies + spanishSeries + spanishAnime)
-                }
-
-                if englishDubSelected && (searchFilter == .all || searchFilter == .anime) {
-                    let anikotoResults = await VerifiedDubCatalogueService.shared.fetchAnikotoEnglishAnime(
-                        page: 1,
-                        query: query,
-                        tmdbService: tmdbService
-                    )
-                    results.append(contentsOf: anikotoResults)
-                }
+                let (spanishMovies, spanishSeries, spanishAnime, englishAnime) = await (
+                    soloMovies, soloSeries, soloAnime, anikotoAnime
+                )
+                results.append(contentsOf: spanishMovies + spanishSeries + spanishAnime + englishAnime)
                 var deduplicatedSearchResults: [TMDBSearchResult] = []
                 var searchResultIndexes: [String: Int] = [:]
                 for result in results {
