@@ -2264,20 +2264,15 @@ class TMDBContentFilter: ObservableObject {
             let hideAllAges = result.isMovie
                 ? defaults.bool(forKey: "catalogHideAllAgesMovies")
                 : defaults.bool(forKey: "catalogHideAllAgesSeries")
-            if hideBelowMinimum || hideAllAges {
-                let rating = TMDBMaturityRatingStore.shared.rating(
-                    isMovie: result.isMovie,
-                    id: result.id
-                ) ?? .unknown
-                let minimum: MaturityRating? = hideBelowMinimum
-                    ? (result.isMovie ? .teen : .age14)
-                    : nil
-                guard CatalogAgeRatingFilterPolicy.shouldInclude(
-                    rating: rating,
-                    minimum: minimum,
-                    hideAllAges: hideAllAges
-                ) else { return false }
-            }
+            let minimum: MaturityRating? = hideBelowMinimum
+                ? (result.isMovie ? .teen : .age14)
+                : nil
+            let rating = TMDBMaturityRatingStore.shared.rating(isMovie: result.isMovie, id: result.id)
+            guard CatalogAgeRatingFilterPolicy.shouldInclude(
+                rating: rating,
+                minimum: minimum,
+                hideAllAges: hideAllAges
+            ) else { return false }
         }
 
         if Self.shouldHideForReleaseDate(
@@ -2288,40 +2283,33 @@ class TMDBContentFilter: ObservableObject {
 
         if defaults.bool(forKey: "catalogRequireEnglishSpanishAudio") {
             let selectedLanguages = MyDubListDubFilter.shared.selectedLanguagesIncludingCatalogAudioRequirement
-            // Search/discover payloads can omit original_language even when the
-            // title has a verified English or Spanish dub. Treat missing native
-            // language as "not confirmed native audio" and continue through the
-            // provider-audio verification below instead of rejecting the title.
             let hasSelectedNativeAudio = result.originalLanguage.map {
                 ScheduleAudioLanguagePolicy.matches(
                     originalLanguage: $0.lowercased(),
                     selectedLanguages: selectedLanguages
                 )
             } ?? false
-            let hasVerifiedCatalogueAudio =
+            let hasSelectedVerifiedCatalogueAudio =
                 (result.catalogSource == .soloLatino
                     && selectedLanguages.contains(MyDubListLanguage.spanish.rawValue))
                 || (result.catalogSource == .aniKoto
                     && selectedLanguages.contains(MyDubListLanguage.english.rawValue))
-            if !hasSelectedNativeAudio && !hasVerifiedCatalogueAudio {
+            if !hasSelectedNativeAudio && !hasSelectedVerifiedCatalogueAudio {
                 if isAnime {
                     guard let anilistID = result.animeIdentitySeed?.anilistId,
                           anilistID > 0 else { return false }
                     animeEligibilityLock.lock()
                     let hasVerifiedDub = animeAudioEligibleIDs.contains(anilistID)
                     animeEligibilityLock.unlock()
-                    // Fail closed while anime dub metadata is loading or unavailable.
                     guard hasVerifiedDub else { return false }
                 } else if !hasVerifiedCatalogAudio(for: result) {
-                    // Preserve Search discoverability while canonical language
-                    // metadata is being fetched or is temporarily unavailable.
-                    // A confirmed negative result remains excluded.
                     guard allowUnresolvedOptionalMetadata && !hasResolvedCatalogAudio(for: result) else {
                         return false
                     }
                 }
             }
         }
+
         return true
     }
 
