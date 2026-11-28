@@ -7615,30 +7615,63 @@ struct MediaDetailContentView: View {
 
     /// Uses the originating verified catalogue only when the regular detail
     /// provider has no synopsis. This fetch reads descriptive metadata only.
+    /// Uses the originating verified catalogue first, then the selected-language
+    /// catalogue(s), only to fill detail fields that regular providers left empty.
+    /// This path reads descriptive title-page metadata only.
     private func loadVerifiedCatalogueSynopsisIfNeeded(for routeIdentity: String) {
         let synopsisIsMissing = synopsis.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let posterIsMissing = cataloguePosterURL == nil
             && PosterArtworkURLResolver.bestPosterURL(for: searchResult) == nil
-        guard synopsisIsMissing || posterIsMissing,
-              let source = searchResult.catalogSource else { return }
+        guard synopsisIsMissing || posterIsMissing else { return }
+
+        var sources: [VerifiedCatalogSource] = []
+        if let originatingSource = searchResult.catalogSource {
+            sources.append(originatingSource)
+        }
+        let selectedLanguages = MyDubListDubFilter.shared.selectedLanguages
+        let isAnimeCatalogue = isAnimeShow
+            || searchResult.isAnimeHint == true
+            || searchResult.animeIdentitySeed != nil
+        if isAnimeCatalogue {
+            if selectedLanguages.isEmpty || selectedLanguages.contains(MyDubListLanguage.english.rawValue) {
+                if !sources.contains(.aniKoto) { sources.append(.aniKoto) }
+            }
+            if selectedLanguages.isEmpty || selectedLanguages.contains(MyDubListLanguage.spanish.rawValue) {
+                if !sources.contains(.soloLatino) { sources.append(.soloLatino) }
+            }
+        } else if !sources.contains(.soloLatino) {
+            // SoloLatino also indexes movies and series, so it is the descriptive
+            // fallback for non-anime details even when TMDB supplied the catalogue row.
+            sources.append(.soloLatino)
+        }
+        guard !sources.isEmpty else { return }
+
         let title = searchResult.displayTitle
         Task { @MainActor in
-            guard let fallback = await VerifiedDubCatalogueService.shared.fetchFallbackMetadata(
-                title: title,
-                source: source
-            ), self.searchResult.stableIdentity == routeIdentity else { return }
-            if self.synopsis.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-               let fallbackSynopsis = fallback.synopsis {
-                self.synopsis = fallbackSynopsis
+            for source in sources {
+                guard !Task.isCancelled,
+                      self.searchResult.stableIdentity == routeIdentity else { return }
+                let needsSynopsis = self.synopsis.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                let needsPoster = self.cataloguePosterURL == nil
+                    && PosterArtworkURLResolver.bestPosterURL(for: self.searchResult) == nil
+                guard needsSynopsis || needsPoster else { return }
+                guard let fallback = await VerifiedDubCatalogueService.shared.fetchFallbackMetadata(
+                    title: title,
+                    source: source
+                ) else { continue }
+                if needsSynopsis, let fallbackSynopsis = fallback.synopsis {
+                    self.synopsis = fallbackSynopsis
+                }
+                if needsPoster, let fallbackPoster = fallback.posterURL {
+                    self.cataloguePosterURL = fallbackPoster
+                }
+                if fallback.synopsis != nil || fallback.posterURL != nil {
+                    Logger.shared.log(
+                        "MediaDetail: applied missing catalogue detail metadata source=\(source.rawValue) title=\(title)",
+                        type: "TMDB"
+                    )
+                }
             }
-            if self.cataloguePosterURL == nil,
-               PosterArtworkURLResolver.bestPosterURL(for: self.searchResult) == nil {
-                self.cataloguePosterURL = fallback.posterURL
-            }
-            Logger.shared.log(
-                "MediaDetail: applied missing catalogue detail metadata source=\(source.rawValue) title=\(title)",
-                type: "TMDB"
-            )
         }
     }
 
