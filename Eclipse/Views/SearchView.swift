@@ -3094,7 +3094,7 @@ private struct BrowseMediaView: View {
                     tmdbService: tmdbService
                 )
                 results = sortedDeduplicatedResults(results + soloLatinoResults.filter(passesExternalBrowseFilters), by: sort)
-                hasMore = hasMore || soloLatinoResults.count >= 20
+                hasMore = hasMore || !soloLatinoResults.isEmpty
             }
             if isAnime && englishDubSelected {
                 let anikotoResults = await VerifiedDubCatalogueService.shared.fetchAnikotoEnglishAnime(
@@ -3105,7 +3105,7 @@ private struct BrowseMediaView: View {
                     tmdbService: tmdbService
                 )
                 results = sortedDeduplicatedResults(results + anikotoResults.filter(passesExternalBrowseFilters), by: sort)
-                hasMore = hasMore || anikotoResults.count >= 20
+                hasMore = hasMore || !anikotoResults.isEmpty
             }
 
             if isAnime {
@@ -3165,7 +3165,7 @@ private struct BrowseMediaView: View {
                 tmdbService: tmdbService
             )
             let yearFiltered = soloLatinoResults.filter(passesExternalBrowseFilters)
-            return BrowsePageResult(results: yearFiltered, hasMore: yearFiltered.count >= 20)
+            return BrowsePageResult(results: yearFiltered, hasMore: !yearFiltered.isEmpty)
         }
 
         return try await withThrowingTaskGroup(of: BrowsePageResult.self) { group in
