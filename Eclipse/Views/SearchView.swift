@@ -3312,10 +3312,14 @@ private struct BrowseMediaView: View {
                 || (result.genreIds?.contains(16) == true
                     && (["ja", "zh", "ko"].contains(baseLanguage)
                         || result.originCountry?.contains(where: { ["JP", "CN", "KR", "TW"].contains($0) }) == true))
-            // Taizen's fanart.tv poster is preferred for anime even when TMDB
-            // already supplied an image. AniList remains the fallback.
+            let needsSpecialFormatIdentity = ProfileSettingsStore.active.bool(forKey: "catalogHideAnimeSpecialsAndOVAs")
+            // Verified catalogue rows do not need a second per-title dub
+            // lookup. Resolve identity only when another active filter needs
+            // it (age/special format) or the result has no usable artwork.
+            let needsArtworkIdentity = !verifiedCatalogueAudio
+                && (likelyAnime || result.fullPosterURL == nil)
             guard needsDubIdentity || needsAudioIdentity || needsAgeIdentity
-                || likelyAnime || result.fullPosterURL == nil else {
+                || needsSpecialFormatIdentity || needsArtworkIdentity else {
                 return nil
             }
             return (index, result, likelyAnime)
