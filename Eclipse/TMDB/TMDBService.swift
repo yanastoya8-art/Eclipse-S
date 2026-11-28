@@ -3627,40 +3627,50 @@ actor VerifiedDubCatalogueService {
         tmdbService: TMDBService
     ) async -> [TMDBSearchResult] {
         let kind = isAnime ? "animes" : (mediaType == "movie" ? "peliculas" : "series")
-        // Use the verified GET form controls; Search terms are matched locally
-        // because the category form has no keyword field.
-        let pagesToFetch = query?.isEmpty == false ? Array(1...3) : [max(1, page)]
+        // SoloLatino's Search route is /buscar?q=<title>; Browse uses the
+        // dedicated category pages. Keep the website's own pagination and
+        // supported native filters in the request, then apply remaining
+        // Eclipse-only filters after TMDB identity matching.
+        let path = (query?.isEmpty == false) ? "buscar" : kind
         let yearsToFetch: [Int?] = years.isEmpty ? [nil] : years.map { Optional($0) }
         var entries: [Entry] = []
-        for requestedPage in pagesToFetch {
-            for year in yearsToFetch {
-                var components = URLComponents(string: "https://sololatino.net/\(kind)")
-                var items: [URLQueryItem] = []
-                items.append(URLQueryItem(name: "genero", value: Self.soloLatinoGenreSlug(for: genreNames.first) ?? ""))
-                items.append(URLQueryItem(name: "año", value: year.map(String.init) ?? "0"))
-                let supportedRating = minimumRating >= 5 ? min(9, Int(minimumRating.rounded(.up))) : 0
-                items.append(URLQueryItem(name: "nota", value: String(supportedRating)))
-                let soloSort: String
-                switch sort {
-                case "rank": soloSort = "rating"
-                case "title": soloSort = "az"
-                case "popularity": soloSort = "popular"
-                default: soloSort = "updated"
-                }
-                items.append(URLQueryItem(name: "sort", value: soloSort))
-                items.append(URLQueryItem(name: "page", value: String(requestedPage)))
-                components?.queryItems = items
-                guard let url = components?.url else { continue }
-                if let pageEntries = await fetchEntries(url: url, source: .soloLatino) {
-                    entries.append(contentsOf: pageEntries)
-                }
+        for year in yearsToFetch {
+            var components = URLComponents(string: "https://sololatino.net/\\(path)")
+            var items: [URLQueryItem] = []
+            if let query, !query.isEmpty {
+                items.append(URLQueryItem(name: "q", value: query))
+            }
+            if isAnime {
+                items.append(URLQueryItem(name: "tipo", value: "anime"))
+            }
+            if let year {
+                items.append(URLQueryItem(name: "ano", value: String(year)))
+            }
+            if let genre = Self.soloLatinoGenreSlug(for: genreNames.first) {
+                items.append(URLQueryItem(name: "genero", value: genre))
+            }
+            let supportedRating = minimumRating >= 5
+                ? min(9, Int(minimumRating.rounded(.up)))
+                : 0
+            items.append(URLQueryItem(name: "nota", value: String(supportedRating)))
+            let soloSort: String
+            switch sort {
+            case "rank": soloSort = "rating"
+            case "title": soloSort = "az"
+            case "popularity": soloSort = "popular"
+            default: soloSort = "updated"
+            }
+            items.append(URLQueryItem(name: "sort", value: soloSort))
+            items.append(URLQueryItem(name: "page", value: String(max(1, page))))
+            components?.queryItems = items
+            guard let url = components?.url else { continue }
+            if let pageEntries = await fetchEntries(url: url, source: .soloLatino) {
+                entries.append(contentsOf: pageEntries)
             }
         }
         var seenEntries = Set<String>()
-        entries = entries.filter { seenEntries.insert("\(Self.normalizedTitle($0.title))|\($0.year ?? 0)").inserted }
-        if let query, !query.isEmpty {
-            let needle = Self.normalizedTitle(query)
-            entries = entries.filter { Self.normalizedTitle($0.title).contains(needle) }
+        entries = entries.filter {
+            seenEntries.insert("\\(Self.normalizedTitle($0.title))|\\($0.year ?? 0)").inserted
         }
         let resolved = await resolve(entries, mediaType: mediaType, source: .soloLatino, tmdbService: tmdbService)
         return isAnime ? resolved.map { $0.withAnimeHint(true) } : resolved
