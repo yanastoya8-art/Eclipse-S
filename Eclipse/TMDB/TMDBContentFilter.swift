@@ -1584,9 +1584,15 @@ class TMDBContentFilter: ObservableObject {
     ) -> Bool {
         // Dub-language requirements apply only to anime.
         guard Self.isAnimeResult(result) else { return true }
+        let selectedLanguages = MyDubListDubFilter.shared.selectedLanguagesIncludingCatalogAudioRequirement
+        // The curated catalogue itself is the language verification: Anikoto
+        // "Dub" is English, while SoloLatino is Spanish Latino/Castellano.
+        if result.catalogSource == .soloLatino,
+           selectedLanguages.contains(MyDubListLanguage.spanish.rawValue) { return true }
+        if result.catalogSource == .aniKoto,
+           selectedLanguages.contains(MyDubListLanguage.english.rawValue) { return true }
         if MyDubListDubFilter.shared.shouldInclude(result) { return true }
         guard let anilistID = result.animeIdentitySeed?.anilistId, anilistID > 0 else { return false }
-        let selectedLanguages = MyDubListDubFilter.shared.selectedLanguagesIncludingCatalogAudioRequirement
         guard !selectedLanguages.isEmpty else { return true }
 
         animeEligibilityLock.lock()
