@@ -1063,6 +1063,20 @@ class TMDBContentFilter: ObservableObject {
         let nonAnimeResults = results.filter { !Self.isAnimeResult($0) }
         let dubFilter = MyDubListDubFilter.shared
         let selectedLanguages = dubFilter.selectedLanguagesIncludingCatalogAudioRequirement
+        let animeResultsNeedingDubVerification = animeResults.filter { result in
+            if result.catalogSource == .aniKoto,
+               selectedLanguages.contains(MyDubListLanguage.english.rawValue) { return false }
+            if result.catalogSource == .soloLatino,
+               selectedLanguages.contains(MyDubListLanguage.spanish.rawValue) { return false }
+            return true
+        }
+        let nonAnimeResultsNeedingAudioVerification = nonAnimeResults.filter {
+            $0.catalogSource != .soloLatino
+                || !selectedLanguages.contains(MyDubListLanguage.spanish.rawValue)
+        }
+        let resultsNeedingProducerVerification = results.filter {
+            !$0.bypassesUnofficialProducerFilter
+        }
         let needsAnimeAge = requiresAnimeAgeRating
             || defaults.bool(forKey: "catalogHideBelowPG13Anime")
             || defaults.bool(forKey: "catalogHideAllAgesAnime")
@@ -1089,7 +1103,7 @@ class TMDBContentFilter: ObservableObject {
             }
         }
 
-        if !selectedLanguages.isEmpty, !animeResults.isEmpty {
+        if !selectedLanguages.isEmpty, !animeResultsNeedingDubVerification.isEmpty {
             prepareAnimeAudioEligibilitySelection(selectedLanguages)
         }
 
@@ -1102,23 +1116,23 @@ class TMDBContentFilter: ObservableObject {
                 group.addTask { await self.resolveRuntimeMetadata(for: results) }
             }
             if defaults.bool(forKey: "catalogHideUnofficialContent") {
-                group.addTask { await self.resolveProductionMetadata(for: results) }
+                group.addTask { await self.resolveProductionMetadata(for: resultsNeedingProducerVerification) }
             }
             if needsAnimeAge, !animeResults.isEmpty {
                 group.addTask { await self.resolveAnimeAgeRatings(for: animeResults) }
             }
-            if !selectedLanguages.isEmpty, !animeResults.isEmpty {
+            if !selectedLanguages.isEmpty, !animeResultsNeedingDubVerification.isEmpty {
                 group.addTask {
                     await self.resolveAnimeAudioMetadata(
-                        for: animeResults,
+                        for: animeResultsNeedingDubVerification,
                         selectedLanguages: selectedLanguages
                     )
                 }
             }
             if defaults.bool(forKey: "catalogRequireEnglishSpanishAudio"),
-               !nonAnimeResults.isEmpty {
+               !nonAnimeResultsNeedingAudioVerification.isEmpty {
                 group.addTask {
-                    await self.resolveCatalogAudioAvailability(for: nonAnimeResults)
+                    await self.resolveCatalogAudioAvailability(for: nonAnimeResultsNeedingAudioVerification)
                 }
             }
             if !tmdbRatingResults.isEmpty {
