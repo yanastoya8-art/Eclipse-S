@@ -3208,7 +3208,9 @@ private struct BrowseMediaView: View {
         }
 
         return try await withThrowingTaskGroup(of: BrowsePageResult.self) { group in
-            if !isAnime {
+            if !isAnime && !spanishOnlyNonAnime {
+                // Spanish-only movie/TV browsing must remain exclusively on
+                // SoloLatino even when the user narrows the year range.
                 for year in requestedYears {
                     group.addTask {
                         let fetched = try await tmdbService.discoverMedia(
