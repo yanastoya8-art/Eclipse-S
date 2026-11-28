@@ -3731,8 +3731,9 @@ actor VerifiedDubCatalogueService {
         sort: String = "newest",
         tmdbService: TMDBService
     ) async -> [TMDBSearchResult] {
-        // Prefer Anikoto's native keyword/Dub/year/sort filters. The parser
-        // independently verifies the card's Dub label before accepting it.
+        // Anikoto's native filter supports keyword, Dub language, year and
+        // sorting. Keep the explicit card-level Dub check as a second
+        // safeguard so Sub-only rows can never satisfy English.
         var items: [URLQueryItem] = [
             URLQueryItem(name: "keyword", value: query ?? ""),
             URLQueryItem(name: "type", value: Self.anikotoSortType(sort)),
@@ -3754,9 +3755,9 @@ actor VerifiedDubCatalogueService {
             entries = filteredEntries
         }
 
-        // If the filtered endpoint is blocked or changes, fall back to the
-        // supplied latest-updated catalogue. Only cards with the explicit Dub
-        // label survive parseAnikoto, then app-side query/year checks run.
+        // If the filtered endpoint is unavailable, the public latest-updated
+        // catalogue remains a safe fallback because parseAnikoto accepts only
+        // cards carrying an explicit Dub badge.
         if entries.isEmpty {
             let pagesToFetch: [Int]
             if query?.isEmpty == false {
@@ -3783,10 +3784,9 @@ actor VerifiedDubCatalogueService {
         entries = entries.filter { entry in
             if let queryKey,
                !Self.normalizedTitle(entry.title).contains(queryKey) { return false }
-            if !requestedYears.isEmpty {
-                guard let year = entry.year, requestedYears.contains(year) else { return false }
-            }
-            return seenEntries.insert("\(Self.normalizedTitle(entry.title))|\(entry.year ?? 0)").inserted
+            if !requestedYears.isEmpty, let entryYear = entry.year,
+               !requestedYears.contains(entryYear) { return false }
+            return seenEntries.insert("\\(Self.normalizedTitle(entry.title))|\\(entry.year ?? 0)").inserted
         }
 
         async let series = resolve(entries, mediaType: "tv", source: .aniKoto, tmdbService: tmdbService)
