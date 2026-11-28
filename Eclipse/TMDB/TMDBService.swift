@@ -3791,7 +3791,7 @@ actor VerifiedDubCatalogueService {
         sort: String = "newest",
         tmdbService: TMDBService
     ) async -> [TMDBSearchResult] {
-        await fetchSoloLatinoPage(
+        (await fetchSoloLatinoPage(
             mediaType: mediaType,
             isAnime: isAnime,
             page: page,
@@ -3801,7 +3801,7 @@ actor VerifiedDubCatalogueService {
             minimumRating: minimumRating,
             sort: sort,
             tmdbService: tmdbService
-        ).results
+        )).results
     }
 
     func fetchAnikotoEnglishAnimePage(
@@ -3907,14 +3907,14 @@ actor VerifiedDubCatalogueService {
         sort: String = "newest",
         tmdbService: TMDBService
     ) async -> [TMDBSearchResult] {
-        await fetchAnikotoEnglishAnimePage(
+        (await fetchAnikotoEnglishAnimePage(
             page: page,
             query: query,
             years: years,
             genreNames: genreNames,
             sort: sort,
             tmdbService: tmdbService
-        ).results
+        )).results
     }
 
     private static func sortEntries(_ entries: [Entry], sort: String) -> [Entry] {
