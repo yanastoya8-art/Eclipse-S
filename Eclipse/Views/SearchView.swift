@@ -3309,7 +3309,10 @@ private struct BrowseMediaView: View {
             return await VerifiedDubCatalogueService.shared.fetchAnikotoEnglishAnime(
                 page: page,
                 years: requestedYears,
-                genreNames: selectedKeywordNames,
+                // Anikoto's /filter expects its own genre slugs. BrowseGenre
+                // keyword values are TMDB search keywords and are nil for the
+                // standard TMDB genre choices, so pass the visible genre names.
+                genreNames: genres.map(\.name),
                 sort: catalogueSort,
                 tmdbService: tmdbService
             )
