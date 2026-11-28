@@ -3206,7 +3206,7 @@ private struct BrowseMediaView: View {
                 // Do not wait for or merge generic TMDB/AniList catalogs.
                 let solo = await soloLatinoCatalogueTask.value
                 let anikoto = isAnime ? await anikotoCatalogueTask.value : []
-                let catalogueRows = sortedDeduplicatedResults(solo + anikoto, by: sort)
+                let catalogueRows = sortedDeduplicatedResults((solo + anikoto).filter(passesExternalBrowseFilters), by: sort)
                 return BrowsePageResult(results: catalogueRows, hasMore: !catalogueRows.isEmpty)
             } else if spanishOnlyNonAnime {
                 // With Spanish-only selected, SoloLatino is the catalogue
@@ -3334,12 +3334,12 @@ private struct BrowseMediaView: View {
 
             if spanishDubSelected {
                 let soloLatinoResults = await soloLatinoCatalogueTask.value
-                combined.append(contentsOf: dualDubCatalogueMode ? soloLatinoResults : soloLatinoResults.filter(passesExternalBrowseFilters))
+                combined.append(contentsOf: soloLatinoResults.filter(passesExternalBrowseFilters))
                 hasMore = hasMore || !soloLatinoResults.isEmpty
             }
             if isAnime && englishDubSelected {
                 let anikotoResults = await anikotoCatalogueTask.value
-                combined.append(contentsOf: dualDubCatalogueMode ? anikotoResults : anikotoResults.filter(passesExternalBrowseFilters))
+                combined.append(contentsOf: anikotoResults.filter(passesExternalBrowseFilters))
                 hasMore = hasMore || !anikotoResults.isEmpty
             }
 
