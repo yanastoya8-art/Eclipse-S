@@ -3595,6 +3595,14 @@ actor FanartTVLogoService {
 /// These adapters only return TMDB-backed metadata rows; they never expose
 /// episode, player, iframe, or stream URLs to Eclipse.
 
+struct VerifiedCatalogueEpisodeMetadata: Sendable {
+    let episodeNumber: Int
+    let seasonNumber: Int?
+    let title: String?
+    let synopsis: String?
+    let airDate: String?
+}
+
 struct VerifiedCatalogueDetailMetadata: Sendable {
     let synopsis: String?
     let posterURL: String?
@@ -3603,6 +3611,7 @@ struct VerifiedCatalogueDetailMetadata: Sendable {
     let rating: Double?
     let runtimeMinutes: Int?
     let episodeCount: Int?
+    let episodes: [VerifiedCatalogueEpisodeMetadata]
     let status: String?
 }
 
@@ -3621,6 +3630,11 @@ actor VerifiedDubCatalogueService {
     }
 
     private var pageCache: [String: CachedPage] = [:]
+    private struct CachedDetailMetadata {
+        let storedAt: Date
+        let value: VerifiedCatalogueDetailMetadata
+    }
+    private var detailMetadataCache: [String: CachedDetailMetadata] = [:]
     private struct CachedTMDBSearch {
         let storedAt: Date
         let results: [TMDBSearchResult]
@@ -3882,6 +3896,11 @@ actor VerifiedDubCatalogueService {
     /// Fetches descriptive metadata from a matching title page only. It never
     /// follows episode, player, iframe, or stream links.
     func fetchFallbackMetadata(title: String, source: VerifiedCatalogSource) async -> VerifiedCatalogueDetailMetadata? {
+        let cacheKey = "\(source == .soloLatino ? "solo" : "anikoto")|\(Self.normalizedTitle(title))"
+        if let cached = detailMetadataCache[cacheKey],
+           Date().timeIntervalSince(cached.storedAt) < cacheLifetime {
+            return cached.value
+        }
         var components: URLComponents?
         switch source {
         case .soloLatino:
@@ -3978,6 +3997,9 @@ actor VerifiedDubCatalogueService {
                 in: html
             ) ?? ""
             let episodeCount = Self.firstCapture(#"(?i)(\d{1,4})\s*(?:episodes|episode|eps)\b"#, in: episodeSource).flatMap(Int.init)
+            let episodeMetadata = source == .soloLatino
+                ? Self.parseSoloLatinoEpisodeMetadata(html)
+                : []
             let rawStatus = Self.firstCapture(
                 #"(?is)(?:itemprop=["']availability["'][^>]*content=["']|class=["'][^"']*status[^"']*["'][^>]*>)([^<]{1,80})"#,
                 in: html
@@ -3988,7 +4010,7 @@ actor VerifiedDubCatalogueService {
             }.map { $0.capitalized }
             guard synopsis != nil || posterURL != nil || !genres.isEmpty || releaseDate != nil
                 || rating != nil || runtimeMinutes != nil || episodeCount != nil || status != nil else { return nil }
-            return VerifiedCatalogueDetailMetadata(
+            let metadata = VerifiedCatalogueDetailMetadata(
                 synopsis: synopsis,
                 posterURL: posterURL,
                 genres: Array(genres),
@@ -3996,8 +4018,16 @@ actor VerifiedDubCatalogueService {
                 rating: rating,
                 runtimeMinutes: runtimeMinutes,
                 episodeCount: episodeCount,
+                episodes: episodeMetadata,
                 status: status
             )
+            detailMetadataCache[cacheKey] = CachedDetailMetadata(storedAt: Date(), value: metadata)
+            if detailMetadataCache.count > 300 {
+                detailMetadataCache = detailMetadataCache.filter {
+                    Date().timeIntervalSince($0.value.storedAt) < cacheLifetime
+                }
+            }
+            return metadata
         } catch {
             Logger.shared.log("VerifiedDubCatalogueService: detail metadata fallback failed: \(error.localizedDescription)", type: "TMDB")
             return nil
