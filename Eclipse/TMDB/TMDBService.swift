@@ -3904,7 +3904,7 @@ actor VerifiedDubCatalogueService {
                 return url.absoluteString
             }
             let rawGenres = Self.captureGroups(
-                #"(?is)<(?:a|span|li)[^>]*(?:itemprop=["']genre["']|class=["'][^"']*(?:genre|categoria)[^"']*["'])[^>]*>([\\s\\S]{1,100}?)</(?:a|span|li)>"#,
+                #"(?is)<(?:a|span|li)[^>]*(?:itemprop=["']genre["']|class=["'][^"']*(?:genre|categoria)[^"']*["'])[^>]*>([\s\\S]{1,100}?)</(?:a|span|li)>"#,
                 in: html,
                 group: 1
             ) + (Self.firstCapture(#"(?is)<meta[^>]+name=["']keywords["'][^>]+content=["']([^"']+)["']"#, in: html) ?? "").components(separatedBy: ",")
@@ -3918,7 +3918,7 @@ actor VerifiedDubCatalogueService {
                 ?? Self.firstCapture(#"(?is)<time[^>]+datetime=["']([^"']{4,30})["']"#, in: html)
             let releaseDate = rawDate.flatMap { value -> String? in
                 let candidate = String(value.prefix(10))
-                guard candidate.range(of: #"^\\d{4}-\\d{2}-\\d{2}$"#, options: .regularExpression) != nil else { return nil }
+                guard candidate.range(of: #"^\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) != nil else { return nil }
                 return candidate
             }
             guard synopsis != nil || posterURL != nil || !genres.isEmpty || releaseDate != nil else { return nil }
@@ -4158,7 +4158,7 @@ actor VerifiedDubCatalogueService {
 
     private static func cleanText(_ value: String) -> String {
         value.replacingOccurrences(of: "\u{00a0}", with: " ")
-            .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+            .replacingOccurrences(of: "\s+", with: " ", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
