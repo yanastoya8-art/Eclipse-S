@@ -1110,7 +1110,8 @@ struct SearchView: View {
                 // those filters are applied to anime candidates already found
                 // in TMDB results, while the dedicated Anime filter performs
                 // the broader AniList lookup.
-                if searchFilter == .anime || results.isEmpty || (spanishDubSelected && searchFilter == .all) {
+                if searchFilter == .anime || results.isEmpty
+                    || ((spanishDubSelected || englishDubSelected) && searchFilter == .all) {
                     // TMDB multi-search can return unrelated movie/TV matches
                     // for an anime title. Search AniList when no title-level
                     // match exists, but do not make every ordinary Search query
@@ -3013,8 +3014,10 @@ private struct BrowseMediaView: View {
             if !requestedYears.isEmpty {
                 guard let year = Int(result.displayDate.prefix(4)), requestedYears.contains(year) else { return false }
             }
-            if !selectedGenreIDs.isEmpty, let ids = result.genreIds,
-               !ids.contains(where: selectedGenreIDs.contains) { return false }
+            if !selectedGenreIDs.isEmpty {
+                guard let ids = result.genreIds,
+                      ids.contains(where: selectedGenreIDs.contains) else { return false }
+            }
             if !excludedGenreIds.isEmpty, let ids = result.genreIds,
                ids.contains(where: excludedGenreIds.contains) { return false }
             if !effectiveCountries.isEmpty {
