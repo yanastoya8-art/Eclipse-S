@@ -7155,7 +7155,30 @@ final class AniListService {
             tmdbService: tmdbService
         )
         let (aniList, mal) = await (aniListResults, malResults)
-        return mergeAnimeCatalogueResults(aniList, mal)
+        return mergeSearchAnimeResults(aniList, mal)
+    }
+
+    private func mergeSearchAnimeResults(
+        _ primary: [TMDBSearchResult],
+        _ secondary: [TMDBSearchResult]
+    ) -> [TMDBSearchResult] {
+        var merged = primary.map { $0.withAnimeHint(true) }
+        var indexes: [String: Int] = [:]
+        for (index, result) in merged.enumerated() {
+            indexes[result.stableIdentity] = index
+        }
+        for candidate in secondary.map({ $0.withAnimeHint(true) }) {
+            if let index = indexes[candidate.stableIdentity] {
+                let existing = merged[index]
+                merged[index] = existing.withAnimeIdentitySeed(
+                    existing.animeIdentitySeed ?? candidate.animeIdentitySeed
+                )
+            } else {
+                indexes[candidate.stableIdentity] = merged.count
+                merged.append(candidate)
+            }
+        }
+        return merged
     }
 
     /// Resolves a TMDB animation result that has no AniMap entry using an exact
