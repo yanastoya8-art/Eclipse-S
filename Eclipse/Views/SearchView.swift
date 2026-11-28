@@ -3164,24 +3164,22 @@ private struct BrowseMediaView: View {
                     let selectedCountrySet = Set(effectiveCountries)
                     let aniListCandidates = aniListResults.compactMap { candidate -> TMDBSearchResult? in
                         let anime = candidate.withAnimeHint(true)
-                        if let ids = anime.genreIds, !selectedGenreIDs.isEmpty,
-                           !ids.contains(where: selectedGenreIDs.contains) {
-                            return nil
+                        if !selectedGenreIDs.isEmpty {
+                            guard let ids = anime.genreIds,
+                                  ids.contains(where: selectedGenreIDs.contains) else { return nil }
                         }
                         if upcomingOnly && !Self.hasOfficialUpcomingDate(anime) { return nil }
-                        if let year = Int(anime.displayDate.prefix(4)),
-                           !requestedYears.isEmpty, !requestedYears.contains(year) {
-                            return nil
+                        if !requestedYears.isEmpty {
+                            guard let year = Int(anime.displayDate.prefix(4)),
+                                  requestedYears.contains(year) else { return nil }
                         }
-                        if !selectedCountrySet.isEmpty,
-                           let countries = anime.originCountry,
-                           !countries.contains(where: selectedCountrySet.contains) {
-                            return nil
+                        if !selectedCountrySet.isEmpty {
+                            guard let countries = anime.originCountry,
+                                  countries.contains(where: selectedCountrySet.contains) else { return nil }
                         }
-                        if let effectiveLanguage,
-                           let language = anime.originalLanguage?.lowercased(),
-                           language != effectiveLanguage.lowercased() {
-                            return nil
+                        if let effectiveLanguage {
+                            guard let language = anime.originalLanguage?.lowercased(),
+                                  language == effectiveLanguage.lowercased() else { return nil }
                         }
                         if let ratingFloor, (anime.voteAverage ?? 0) < ratingFloor { return nil }
                         return anime
@@ -3281,24 +3279,22 @@ private struct BrowseMediaView: View {
                     let selectedCountrySet = Set(effectiveCountries)
                     let aniListCandidates = aniListResults.compactMap { candidate -> TMDBSearchResult? in
                         let anime = candidate.withAnimeHint(true)
-                        if let ids = anime.genreIds, !selectedGenreIDs.isEmpty,
-                           !ids.contains(where: selectedGenreIDs.contains) {
-                            return nil
+                        if !selectedGenreIDs.isEmpty {
+                            guard let ids = anime.genreIds,
+                                  ids.contains(where: selectedGenreIDs.contains) else { return nil }
                         }
                         if upcomingOnly && !Self.hasOfficialUpcomingDate(anime) { return nil }
-                        if let year = Int(anime.displayDate.prefix(4)),
-                           !requestedYears.contains(year) {
-                            return nil
+                        if !requestedYears.isEmpty {
+                            guard let year = Int(anime.displayDate.prefix(4)),
+                                  requestedYears.contains(year) else { return nil }
                         }
-                        if !selectedCountrySet.isEmpty,
-                           let countries = anime.originCountry,
-                           !countries.contains(where: selectedCountrySet.contains) {
-                            return nil
+                        if !selectedCountrySet.isEmpty {
+                            guard let countries = anime.originCountry,
+                                  countries.contains(where: selectedCountrySet.contains) else { return nil }
                         }
-                        if let effectiveLanguage,
-                           let language = anime.originalLanguage?.lowercased(),
-                           language != effectiveLanguage.lowercased() {
-                            return nil
+                        if let effectiveLanguage {
+                            guard let language = anime.originalLanguage?.lowercased(),
+                                  language == effectiveLanguage.lowercased() else { return nil }
                         }
                         if let ratingFloor, (anime.voteAverage ?? 0) < ratingFloor { return nil }
                         return anime
