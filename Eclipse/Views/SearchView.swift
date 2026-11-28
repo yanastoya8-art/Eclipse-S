@@ -1788,7 +1788,8 @@ private struct BrowseCountry: Identifiable, Hashable {
     ]
 }
 
-private struct BrowseMediaView: View {
+struct BrowseMediaView: View {
+    private let settingsOnly: Bool
     @AppStorage("mediaColumnsPortrait") private var mediaColumnsPortrait: Int = 3
     @AppStorage("mediaColumnsLandscape") private var mediaColumnsLandscape: Int = 5
 #if os(tvOS)
@@ -2036,7 +2037,8 @@ private struct BrowseMediaView: View {
         )
     }
 
-    init() {
+    init(settingsOnly: Bool = false) {
+        self.settingsOnly = settingsOnly
         let owner = ProfileManager.shared.activeProfileID
         let restored = Self.restoredFilters(for: owner)
 
@@ -2165,28 +2167,27 @@ private struct BrowseMediaView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-#if os(tvOS)
-                filterPanel
-#else
-                VStack(alignment: .leading, spacing: 12) {
-                    mediaTypeSelector
-                    filterButton
-                }
-#endif
-
-                if isLoading && results.isEmpty {
-                    loadingState
-                } else if let errorMessage, results.isEmpty {
-                    errorState(errorMessage)
-                } else if results.isEmpty {
-                    emptyState
+                if settingsOnly {
+                    filterPanel
                 } else {
-                    resultsGrid
+                    mediaTypeSelector
+                }
+
+                if !settingsOnly {
+                    if isLoading && results.isEmpty {
+                        loadingState
+                    } else if let errorMessage, results.isEmpty {
+                        errorState(errorMessage)
+                    } else if results.isEmpty {
+                        emptyState
+                    } else {
+                        resultsGrid
+                    }
                 }
             }
             .padding()
         }
-        .navigationTitle("Browse")
+        .navigationTitle(settingsOnly ? "Browsing Filters" : "Browse")
 #if os(iOS)
         .navigationBarTitleDisplayMode(.large)
 #endif
@@ -2198,6 +2199,7 @@ private struct BrowseMediaView: View {
         .eclipseBackground()
         .onAppear {
             lastBrowseCatalogSettingsSignature = browseCatalogSettingsSignature
+            guard !settingsOnly else { return }
             if let interrupted = interruptedBrowseLoad {
                 interruptedBrowseLoad = nil
                 loadPage(interrupted.page, replacing: interrupted.replacing)
@@ -2216,6 +2218,10 @@ private struct BrowseMediaView: View {
             cancelBrowseLoad()
         }
         .onChangeComp(of: mediaType) { oldMediaType, newMediaType in
+            if settingsOnly {
+                persistFilters(filterConfigurations)
+                return
+            }
             // Snapshot the category being left before changing the active
             // selection. Completed pages remain available in memory.
             if let oldMediaType {
@@ -2747,7 +2753,7 @@ private struct BrowseMediaView: View {
         nextConfigurations[mediaType] = updated
         filterConfigurations = nextConfigurations
         persistFilters(nextConfigurations)
-        reloadResults()
+        if !settingsOnly { reloadResults() }
     }
 
     private func resetFilters() {
@@ -2755,7 +2761,7 @@ private struct BrowseMediaView: View {
         nextConfigurations[mediaType] = Self.defaultConfiguration(for: mediaType)
         filterConfigurations = nextConfigurations
         persistFilters(nextConfigurations)
-        reloadResults()
+        if !settingsOnly { reloadResults() }
     }
 
     private func applyProfileChange() {
