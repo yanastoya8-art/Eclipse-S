@@ -7649,10 +7649,11 @@ struct MediaDetailContentView: View {
         let needsAdditionalMetadata = detailGenres.isEmpty || detailDate == nil
             || detailVoteAverage == nil
             || (searchResult.isMovie
-                ? ((movieDetail?.runtime ?? 0) <= 0 || (movieDetail?.status?.isEmpty ?? true))
-                : (((tvShowDetail?.episodeRunTime?.first ?? 0) <= 0)
-                    || (tvShowDetail?.numberOfEpisodes ?? 0) <= 0
-                    || (tvShowDetail?.status?.isEmpty ?? true)))
+                ? (((movieDetail?.runtime ?? 0) <= 0 && catalogueRuntimeMinutes == nil)
+                    || ((movieDetail?.status?.isEmpty ?? true) && catalogueStatus == nil))
+                : ((((tvShowDetail?.episodeRunTime?.first ?? 0) <= 0) && catalogueRuntimeMinutes == nil)
+                    || ((tvShowDetail?.numberOfEpisodes ?? 0) <= 0 && catalogueEpisodeCount == nil)
+                    || ((tvShowDetail?.status?.isEmpty ?? true) && catalogueStatus == nil)))
         guard synopsisIsMissing || posterIsMissing || needsAdditionalMetadata else { return }
 
         var sources: [VerifiedCatalogSource] = []
@@ -7691,14 +7692,15 @@ struct MediaDetailContentView: View {
                     let needsGenres = self.detailGenres.isEmpty
                     let needsReleaseDate = self.detailDate == nil
                     let needsRating = self.detailVoteAverage == nil
-                    let needsRuntime = self.searchResult.isMovie
+                    let needsRuntime = self.catalogueRuntimeMinutes == nil && (self.searchResult.isMovie
                         ? (self.movieDetail?.runtime ?? 0) <= 0
-                        : (self.tvShowDetail?.episodeRunTime?.first ?? 0) <= 0
+                        : (self.tvShowDetail?.episodeRunTime?.first ?? 0) <= 0)
                     let needsEpisodeCount = !self.searchResult.isMovie
+                        && self.catalogueEpisodeCount == nil
                         && (self.tvShowDetail?.numberOfEpisodes ?? 0) <= 0
-                    let needsStatus = self.searchResult.isMovie
+                    let needsStatus = self.catalogueStatus == nil && (self.searchResult.isMovie
                         ? (self.movieDetail?.status?.isEmpty ?? true)
-                        : (self.tvShowDetail?.status?.isEmpty ?? true)
+                        : (self.tvShowDetail?.status?.isEmpty ?? true))
                     guard needsSynopsis || needsPoster || needsGenres || needsReleaseDate
                         || needsRating || needsRuntime || needsEpisodeCount || needsStatus else { return }
                     guard let fallback = await VerifiedDubCatalogueService.shared.fetchFallbackMetadata(
