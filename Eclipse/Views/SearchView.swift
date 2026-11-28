@@ -950,6 +950,13 @@ struct SearchView: View {
                 // without the old four ten-page serial wait.
                 let shouldSearchTVEndpoint = shouldSearchTMDB && searchFilter != .movies
                 let shouldSearchEnglish = selectedLanguage.caseInsensitiveCompare("en-US") != .orderedSame
+                // Start AniList in parallel with TMDB and the dub catalogues.
+                // Mixed Search includes anime too, so its fallback must not wait
+                // for the movie/TV requests to finish first.
+                async let aniListAnimeResults: [TMDBSearchResult] =
+                    (searchFilter == .anime || searchFilter == .all)
+                    ? await AniListService.shared.searchAnimeResults(query: query, tmdbService: tmdbService)
+                    : []
                 async let localizedMultiResult: [TMDBSearchResult]? = shouldSearchTMDB
                     ? (try? await tmdbService.searchMulti(query: query, maxPages: 3))
                     : []
@@ -1112,21 +1119,12 @@ struct SearchView: View {
                 // those filters are applied to anime candidates already found
                 // in TMDB results, while the dedicated Anime filter performs
                 // the broader AniList lookup.
-                if searchFilter == .anime || searchFilter == .all || results.isEmpty {
-                    // TMDB multi-search can return unrelated movie/TV matches
-                    // for an anime title. Search AniList when no title-level
-                    // match exists, but do not make every ordinary Search query
-                    // wait for a second catalogue provider.
-                    let animeResults = await AniListService.shared.searchAnimeResults(
-                        query: query,
-                        tmdbService: tmdbService
-                    )
-                    try Task.checkCancellation()
-                    var seen = Set(results.map(\.stableIdentity))
-                    results.append(contentsOf: animeResults.filter {
-                        seen.insert($0.stableIdentity).inserted
-                    })
-                }
+                let animeResults = await aniListAnimeResults
+                try Task.checkCancellation()
+                var seen = Set(results.map(\.stableIdentity))
+                results.append(contentsOf: animeResults.filter {
+                    seen.insert($0.stableIdentity).inserted
+                })
                 let needsAnimeIdentity = searchFilter == .anime
                     || !selectedDubLanguages.isEmpty
                     || requiresGlobalAnimeAgeRating
