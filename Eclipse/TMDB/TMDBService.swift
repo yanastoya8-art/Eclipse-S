@@ -3600,7 +3600,6 @@ actor VerifiedDubCatalogueService {
     private struct Entry: Sendable {
         let title: String
         let year: Int?
-        let detailURL: URL? = nil
     }
 
     private struct CachedPage {
@@ -3838,55 +3837,6 @@ actor VerifiedDubCatalogueService {
 
     /// Fetches only descriptive catalogue metadata. This deliberately does not
     /// inspect player, iframe, episode, or stream links.
-    func fetchFallbackSynopsis(title: String, source: VerifiedCatalogSource) async -> String? {
-        var components: URLComponents?
-        switch source {
-        case .soloLatino:
-            components = URLComponents(string: "https://sololatino.net/buscar")
-            components?.queryItems = [URLQueryItem(name: "q", value: title)]
-        case .aniKoto:
-            components = URLComponents(string: "https://anikoto.cz/filter")
-            components?.queryItems = [
-                URLQueryItem(name: "keyword", value: title),
-                URLQueryItem(name: "language[0]", value: "dub"),
-                URLQueryItem(name: "sort", value: "default"),
-                URLQueryItem(name: "page", value: "1")
-            ]
-        }
-        guard let searchURL = components?.url,
-              let entries = await fetchEntries(url: searchURL, source: source),
-              let normalizedTitle = entries.first(where: {
-                  Self.normalizedTitle($0.title) == Self.normalizedTitle(title)
-              }) ?? entries.first(where: {
-                  Self.normalizedTitle($0.title).contains(Self.normalizedTitle(title))
-                      || Self.normalizedTitle(title).contains(Self.normalizedTitle($0.title))
-              }),
-              let detailURL = normalizedTitle.detailURL else { return nil }
-        do {
-            var request = URLRequest(url: detailURL)
-            request.timeoutInterval = 12
-            request.setValue("text/html,application/xhtml+xml,*/*;q=0.8", forHTTPHeaderField: "Accept")
-            request.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1", forHTTPHeaderField: "User-Agent")
-            request.setValue(source == .soloLatino ? "https://sololatino.net/" : "https://anikoto.cz/", forHTTPHeaderField: "Referer")
-            let (data, response) = try await URLSession.shared.data(for: request)
-            guard let response = response as? HTTPURLResponse,
-                  (200..<300).contains(response.statusCode),
-                  data.count <= 2_000_000,
-                  let html = String(data: data, encoding: .utf8) else { return nil }
-            let candidates = [
-                Self.firstCapture(#"(?is)<meta[^>]+(?:property|name)=["'](?:og:description|description)["'][^>]+content=["']([^"']+)["']"#, in: html),
-                Self.firstCapture(#"(?is)<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["'](?:og:description|description)["']"#, in: html),
-                Self.firstCapture(#"(?is)<p[^>]*class=["'][^"']*(?:description|synopsis|overview)[^"']*["'][^>]*>([\s\S]{20,2000}?)</p>"#, in: html)
-            ]
-            return candidates.compactMap { $0 }
-                .map { Self.cleanText(Self.decodeHTML(Self.stripTags($0))) }
-                .first { !$0.isEmpty && $0.count > 30 && $0.count < 2500 }
-        } catch {
-            Logger.shared.log("VerifiedDubCatalogueService: detail metadata fallback failed: \(error.localizedDescription)", type: "TMDB")
-            return nil
-        }
-    }
-
     private func fetchEntries(url: URL, source: VerifiedCatalogSource) async -> [Entry]? {
         let key = url.absoluteString
         if let cached = pageCache[key], Date().timeIntervalSince(cached.storedAt) < cacheLifetime {
@@ -3908,8 +3858,8 @@ actor VerifiedDubCatalogueService {
                 return nil
             }
             let entries = source == .soloLatino
-                ? Self.parseSoloLatino(html, baseURL: url)
-                : Self.parseAnikoto(html, baseURL: url)
+                ? Self.parseSoloLatino(html)
+                : Self.parseAnikoto(html)
             guard !entries.isEmpty else { return nil }
             pageCache[key] = CachedPage(storedAt: Date(), entries: entries)
             if pageCache.count > 80 {
@@ -4007,7 +3957,7 @@ actor VerifiedDubCatalogueService {
         return resolved?.withCatalogSource(source)
     }
 
-    private static func parseSoloLatino(_ html: String, baseURL: URL) -> [Entry] {
+    private static func parseSoloLatino(_ html: String) -> [Entry] {
         let pattern = #"(?is)<a\b([^>]*href=["'][^"']+["'][^>]*)>([\s\S]{0,6000}?)</a>"#
         let blocks = captureGroups(pattern, in: html, group: 0).filter {
             $0.localizedCaseInsensitiveContains("<img")
@@ -4028,13 +3978,11 @@ actor VerifiedDubCatalogueService {
                 let digits = firstCapture(#"((?:19|20)\d{2})"#, in: value) ?? value
                 return Int(cleanText(decodeHTML(digits)))
             }
-            let href = firstCapture(#"(?is)href=["']([^"']+)["']"#, in: block)
-            let detailURL = href.flatMap { URL(string: $0, relativeTo: baseURL)?.absoluteURL }
-            return Entry(title: title, year: year, detailURL: detailURL)
+            return Entry(title: title, year: year)
         }
     }
 
-    private static func parseAnikoto(_ html: String, baseURL: URL) -> [Entry] {
+    private static func parseAnikoto(_ html: String) -> [Entry] {
         // Anikoto cards commonly place the Dub badge and year beside (rather
         // than inside) the poster anchor. Parse the whole card first so the
         // language label and year stay associated with the correct title.
@@ -4056,9 +4004,7 @@ actor VerifiedDubCatalogueService {
                 let key = normalizedTitle(title)
                 guard seenCards.insert(key).inserted else { return nil }
                 let year = firstCapture(#"((?:19|20)\d{2})"#, in: block).flatMap(Int.init)
-                let href = firstCapture(#"(?is)href=["']([^"']+)["']"#, in: block)
-                let detailURL = href.flatMap { URL(string: $0, relativeTo: baseURL)?.absoluteURL }
-                return Entry(title: title, year: year, detailURL: detailURL)
+                return Entry(title: title, year: year)
             }
             if !parsedCards.isEmpty { return parsedCards }
         }
@@ -4082,9 +4028,7 @@ actor VerifiedDubCatalogueService {
             let key = normalizedTitle(title)
             guard seen.insert(key).inserted else { return nil }
             let year = firstCapture(#"((?:19|20)\d{2})"#, in: block).flatMap(Int.init)
-            let href = firstCapture(#"(?is)href=["']([^"']+)["']"#, in: block)
-            let detailURL = href.flatMap { URL(string: $0, relativeTo: baseURL)?.absoluteURL }
-            return Entry(title: title, year: year, detailURL: detailURL)
+            return Entry(title: title, year: year)
         }
     }
 
