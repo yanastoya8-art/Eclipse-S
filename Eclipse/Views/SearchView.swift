@@ -3095,6 +3095,7 @@ private struct BrowseMediaView: View {
         let spanishDubSelected = selectedDubLanguages.contains(MyDubListLanguage.spanish.rawValue)
         let englishDubSelected = selectedDubLanguages.contains(MyDubListLanguage.english.rawValue)
         let spanishOnlyNonAnime = spanishDubSelected && !englishDubSelected && !isAnime
+        let dualDubCatalogueMode = spanishDubSelected && englishDubSelected
         let catalogueSort: String = {
             if sort == .rank { return "rank" }
             if sort == .title { return "title" }
@@ -3139,7 +3140,6 @@ private struct BrowseMediaView: View {
             sort == .rank ? .topRated : (sort == .newest ? .trending : .popular)
         // Start the AniList/MAL anime catalogue alongside the external dub
         // catalogues; Anime Browse no longer requests TMDB discover results.
-        let dualDubCatalogueMode = spanishDubSelected && englishDubSelected
         let aniListCatalogTask = Task { () -> [TMDBSearchResult]? in
             guard isAnime && !(spanishDubSelected && !englishDubSelected) && !dualDubCatalogueMode else { return nil }
             return await fetchAnimeBrowseCatalog(kind: aniListCatalogKind, page: page)
