@@ -3250,7 +3250,7 @@ private struct BrowseMediaView: View {
                     tmdbService: tmdbService
                 )
                 combined.append(contentsOf: soloLatinoResults.filter(passesExternalBrowseFilters))
-                hasMore = hasMore || soloLatinoResults.count >= 20
+                hasMore = hasMore || !soloLatinoResults.isEmpty
             }
             if isAnime && englishDubSelected {
                 let anikotoResults = await VerifiedDubCatalogueService.shared.fetchAnikotoEnglishAnime(
@@ -3261,7 +3261,7 @@ private struct BrowseMediaView: View {
                     tmdbService: tmdbService
                 )
                 combined.append(contentsOf: anikotoResults.filter(passesExternalBrowseFilters))
-                hasMore = hasMore || anikotoResults.count >= 20
+                hasMore = hasMore || !anikotoResults.isEmpty
             }
 
             if isAnime {
