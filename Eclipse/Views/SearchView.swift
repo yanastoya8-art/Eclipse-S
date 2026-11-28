@@ -3063,10 +3063,10 @@ private struct BrowseMediaView: View {
             sort == .rank ? .topRated : (sort == .newest ? .trending : .popular)
         // Start the AniList/MAL anime catalogue alongside the external dub
         // catalogues; Anime Browse no longer requests TMDB discover results.
-        async let aniListCatalogResults: [TMDBSearchResult]? =
-            isAnime && !(spanishDubSelected && !englishDubSelected)
-            ? await fetchAnimeBrowseCatalog(kind: aniListCatalogKind, page: page)
-            : nil
+        let aniListCatalogTask = Task { () -> [TMDBSearchResult]? in
+            guard isAnime && !(spanishDubSelected && !englishDubSelected) else { return nil }
+            return await fetchAnimeBrowseCatalog(kind: aniListCatalogKind, page: page)
+        }
 
         let ratingFloor: Double? = minimumRating > 0 ? minimumRating : nil
         let voteCountFloor = BrowseDiscoverRatingPolicy.minimumVoteCount(
@@ -3094,8 +3094,9 @@ private struct BrowseMediaView: View {
 
         // Start all selected catalogue providers together. In particular,
         // SoloLatino and Anikoto must not wait on each other or on AniList/MAL.
-        async let soloLatinoCatalogueResults: [TMDBSearchResult] = spanishDubSelected
-            ? await VerifiedDubCatalogueService.shared.fetchSoloLatino(
+        let soloLatinoCatalogueTask = Task { () -> [TMDBSearchResult] in
+            guard spanishDubSelected else { return [] }
+            return await VerifiedDubCatalogueService.shared.fetchSoloLatino(
                 mediaType: mediaType,
                 isAnime: isAnime,
                 page: page,
@@ -3105,16 +3106,17 @@ private struct BrowseMediaView: View {
                 sort: catalogueSort,
                 tmdbService: tmdbService
             )
-            : []
-        async let anikotoCatalogueResults: [TMDBSearchResult] = isAnime && englishDubSelected
-            ? await VerifiedDubCatalogueService.shared.fetchAnikotoEnglishAnime(
+        }
+        let anikotoCatalogueTask = Task { () -> [TMDBSearchResult] in
+            guard isAnime && englishDubSelected else { return [] }
+            return await VerifiedDubCatalogueService.shared.fetchAnikotoEnglishAnime(
                 page: page,
                 years: requestedYears,
                 genreNames: selectedKeywordNames,
                 sort: catalogueSort,
                 tmdbService: tmdbService
             )
-            : []
+        }
 
         guard !requestedYears.isEmpty || years.isEmpty else {
             return BrowsePageResult(results: [], hasMore: false)
@@ -3153,12 +3155,12 @@ private struct BrowseMediaView: View {
             var hasMore = fetched.hasMore
 
             if spanishDubSelected {
-                let soloLatinoResults = await soloLatinoCatalogueResults
+                let soloLatinoResults = await soloLatinoCatalogueTask.value
                 results = sortedDeduplicatedResults(results + soloLatinoResults.filter(passesExternalBrowseFilters), by: sort)
                 hasMore = hasMore || !soloLatinoResults.isEmpty
             }
             if isAnime && englishDubSelected {
-                let anikotoResults = await anikotoCatalogueResults
+                let anikotoResults = await anikotoCatalogueTask.value
                 results = sortedDeduplicatedResults(results + anikotoResults.filter(passesExternalBrowseFilters), by: sort)
                 hasMore = hasMore || !anikotoResults.isEmpty
             }
@@ -3168,7 +3170,7 @@ private struct BrowseMediaView: View {
                 // often omits titles that AniList still catalogs. Merge a
                 // paged AniList source into the same result pipeline so the
                 // existing dub, age, runtime, and production filters still run.
-                if let aniListResults = await aniListCatalogResults {
+                if let aniListResults = await aniListCatalogTask.value {
                     let selectedGenreIDs = Set(effectiveGenreIds)
                     let selectedCountrySet = Set(effectiveCountries)
                     let aniListCandidates = aniListResults.compactMap { candidate -> TMDBSearchResult? in
@@ -3201,7 +3203,7 @@ private struct BrowseMediaView: View {
         }
 
         if spanishOnlyNonAnime {
-            let soloLatinoResults = await soloLatinoCatalogueResults
+            let soloLatinoResults = await soloLatinoCatalogueTask.value
             let yearFiltered = soloLatinoResults.filter(passesExternalBrowseFilters)
             // Keep paging while the source returns rows even if this page's
             // app-side filters reject every one of them.
@@ -3247,12 +3249,12 @@ private struct BrowseMediaView: View {
             }
 
             if spanishDubSelected {
-                let soloLatinoResults = await soloLatinoCatalogueResults
+                let soloLatinoResults = await soloLatinoCatalogueTask.value
                 combined.append(contentsOf: soloLatinoResults.filter(passesExternalBrowseFilters))
                 hasMore = hasMore || !soloLatinoResults.isEmpty
             }
             if isAnime && englishDubSelected {
-                let anikotoResults = await anikotoCatalogueResults
+                let anikotoResults = await anikotoCatalogueTask.value
                 combined.append(contentsOf: anikotoResults.filter(passesExternalBrowseFilters))
                 hasMore = hasMore || !anikotoResults.isEmpty
             }
@@ -3262,7 +3264,7 @@ private struct BrowseMediaView: View {
                 // AniList merge existed only when no year was selected, so
                 // choosing a year silently removed the primary anime catalogue
                 // and left Browse with only TMDB's incomplete animation index.
-                if let aniListResults = await aniListCatalogResults {
+                if let aniListResults = await aniListCatalogTask.value {
                     let selectedGenreIDs = Set(effectiveGenreIds)
                     let selectedCountrySet = Set(effectiveCountries)
                     let aniListCandidates = aniListResults.compactMap { candidate -> TMDBSearchResult? in

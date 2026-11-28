@@ -13853,7 +13853,7 @@ final class MALMetadataService {
             let mapped = await mapMALAnimeToTMDB(details, tmdbService: tmdbService)
             return details.compactMap { mapped[$0.id] }.map { $0.withAnimeHint(true) }
         } catch {
-            recordMALFailure(error)
+            AnimeProviderHealthCenter.shared.recordMALFailure(error)
             return []
         }
     }
