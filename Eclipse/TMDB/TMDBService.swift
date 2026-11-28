@@ -3916,7 +3916,7 @@ actor VerifiedDubCatalogueService {
                 .prefix(12)
             let rawDate = Self.firstCapture(#"(?is)(?:itemprop=["']datePublished["'][^>]*content=["']|<meta[^>]+property=["']article:published_time["'][^>]+content=["'])([^"']{4,30})["']"#, in: html)
                 ?? Self.firstCapture(#"(?is)<time[^>]+datetime=["']([^"']{4,30})["']"#, in: html)
-            let releaseDate = rawDate.flatMap { value -> String? in
+            let releaseDate = entry.year.map(String.init) ?? rawDate.flatMap { value -> String? in
                 let candidate = String(value.prefix(10))
                 guard candidate.range(of: #"^\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) != nil else { return nil }
                 return candidate
