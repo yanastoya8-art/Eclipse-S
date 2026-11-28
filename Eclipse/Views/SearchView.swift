@@ -3902,7 +3902,7 @@ private struct BrowseMediaView: View {
                     merged = merged.withAnimeHint(true)
                 }
                 merged = merged.withAnimeIdentitySeed(
-                    result.animeIdentitySeed ?? existing.animeIdentitySeed
+                    existing.animeIdentitySeed?.merging(result.animeIdentitySeed) ?? result.animeIdentitySeed
                 )
                 uniqueResults[existingIndex] = merged
             } else {
