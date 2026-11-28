@@ -4158,7 +4158,7 @@ actor VerifiedDubCatalogueService {
 
     private static func cleanText(_ value: String) -> String {
         value.replacingOccurrences(of: "\u{00a0}", with: " ")
-            .replacingOccurrences(of: "\s+", with: " ", options: .regularExpression)
+            .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
