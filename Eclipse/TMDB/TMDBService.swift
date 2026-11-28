@@ -3630,7 +3630,9 @@ actor VerifiedDubCatalogueService {
         // The category route and ?page= pagination are verified. Filter-form
         // parameter names are not yet verified, so unsupported filters are
         // deliberately applied to resolved metadata in Eclipse instead.
-        let pagesToFetch = query?.isEmpty == false ? Array(1...5) : [max(1, page)]
+        let pagesToFetch = (query?.isEmpty == false || !years.isEmpty)
+            ? Array(1...5)
+            : [max(1, page)]
         var entries: [Entry] = []
         for requestedPage in pagesToFetch {
             var components = URLComponents(string: "https://sololatino.net/\(kind)")
