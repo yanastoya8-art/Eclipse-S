@@ -943,7 +943,8 @@ struct SearchView: View {
                 let spanishOnlySelection = spanishDubSelected && !englishDubSelected
                 // Spanish-only Search is sourced from SoloLatino rather than
                 // TMDB. English-only movie/TV Search remains TMDB-backed.
-                let shouldSearchTMDB = !spanishOnlySelection && searchFilter != .anime
+                let dualDubCatalogueMode = spanishDubSelected && englishDubSelected
+                let shouldSearchTMDB = !spanishOnlySelection && !dualDubCatalogueMode && searchFilter != .anime
                 // Search localized and English TMDB indexes concurrently.
                 // Structured child tasks are cancelled with this query when the
                 // user changes text, and five pages keep the result window broad
@@ -975,7 +976,7 @@ struct SearchView: View {
                 // Mixed Search includes anime too, so its fallback must not wait
                 // for the movie/TV requests to finish first.
                 async let aniListAnimeResults: [TMDBSearchResult] =
-                    (searchFilter == .anime || searchFilter == .all) && !spanishOnlySelection
+                    (searchFilter == .anime || searchFilter == .all) && !spanishOnlySelection && !dualDubCatalogueMode
                     ? await AniListService.shared.searchAnimeResultsWithMAL(query: query, tmdbService: tmdbService)
                     : []
                 async let localizedMultiResult: [TMDBSearchResult]? = shouldSearchTMDB
