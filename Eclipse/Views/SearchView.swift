@@ -3064,7 +3064,8 @@ private struct BrowseMediaView: View {
             sort == .rank ? .topRated : (sort == .newest ? .trending : .popular)
         // Start the AniList/MAL anime catalogue alongside the external dub
         // catalogues; Anime Browse no longer requests TMDB discover results.
-        async let aniListCatalogResults: [TMDBSearchResult]? = isAnime
+        async let aniListCatalogResults: [TMDBSearchResult]? =
+            isAnime && !(spanishDubSelected && !englishDubSelected)
             ? await fetchAnimeBrowseCatalog(kind: aniListCatalogKind, page: page)
             : nil
 
