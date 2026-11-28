@@ -3685,15 +3685,10 @@ actor VerifiedDubCatalogueService {
         }
 
         let queryKey = query.map(Self.normalizedTitle).flatMap { $0.isEmpty ? nil : $0 }
-        let requestedYears = Set(years)
         var seenEntries = Set<String>()
         entries = entries.filter { entry in
             if let queryKey, !usedSiteSearch,
                !Self.normalizedTitle(entry.title).contains(queryKey) { return false }
-            if !requestedYears.isEmpty, let entryYear = entry.year,
-               !requestedYears.contains(entryYear) {
-                return false
-            }
             // Missing card years are checked against the resolved TMDB date
             // in Browse instead of discarding otherwise valid catalogue rows.
             return seenEntries.insert("\(Self.normalizedTitle(entry.title))|\(entry.year ?? 0)").inserted
@@ -3788,13 +3783,10 @@ actor VerifiedDubCatalogueService {
         }
 
         let queryKey = query.map(Self.normalizedTitle).flatMap { $0.isEmpty ? nil : $0 }
-        let requestedYears = Set(years)
         var seenEntries = Set<String>()
         entries = entries.filter { entry in
             if let queryKey, !usedNativeFilter,
                !Self.normalizedTitle(entry.title).contains(queryKey) { return false }
-            if !requestedYears.isEmpty, let entryYear = entry.year,
-               !requestedYears.contains(entryYear) { return false }
             return seenEntries.insert("\(Self.normalizedTitle(entry.title))|\(entry.year ?? 0)").inserted
         }
 
