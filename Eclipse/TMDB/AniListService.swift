@@ -1299,6 +1299,53 @@ final class AnimeMetadataService {
         try await aniListService.fetchAllAnimeCatalogs(limit: limit, tmdbService: tmdbService)
     }
 
+    /// Search/Browse catalogue path: merge AniList and MAL rows while keeping
+    /// Home's existing AniList-only catalogue behavior unchanged.
+    func fetchAnimeCatalogWithMAL(
+        _ kind: AniListCatalogKind,
+        page: Int = 1,
+        limit: Int = 20,
+        tmdbService: TMDBService
+    ) async -> [TMDBSearchResult] {
+        async let aniListTask: [TMDBSearchResult]? = try? await fetchAnimeCatalog(
+            kind,
+            page: page,
+            limit: limit,
+            tmdbService: tmdbService
+        )
+        async let malTask: [TMDBSearchResult]? = try? await MALMetadataService.shared.fetchAnimeCatalog(
+            kind,
+            page: page,
+            limit: limit,
+            tmdbService: tmdbService
+        )
+        let aniListResults = await aniListTask ?? []
+        let malResults = await malTask ?? []
+        return mergeAnimeCatalogueResults(aniListResults, malResults)
+    }
+
+    private func mergeAnimeCatalogueResults(
+        _ primary: [TMDBSearchResult],
+        _ secondary: [TMDBSearchResult]
+    ) -> [TMDBSearchResult] {
+        var merged = primary.map { $0.withAnimeHint(true) }
+        var indexes: [String: Int] = [:]
+        for (index, result) in merged.enumerated() {
+            indexes[result.stableIdentity] = index
+        }
+        for candidate in secondary.map({ $0.withAnimeHint(true) }) {
+            if let index = indexes[candidate.stableIdentity] {
+                let existing = merged[index]
+                let seed = existing.animeIdentitySeed ?? candidate.animeIdentitySeed
+                merged[index] = existing.withAnimeIdentitySeed(seed)
+            } else {
+                indexes[candidate.stableIdentity] = merged.count
+                merged.append(candidate)
+            }
+        }
+        return merged
+    }
+
     func fetchAiringSchedule(daysAhead: Int = 7, perPage: Int = 50) async throws -> [AniListAiringScheduleEntry] {
         try await aniListService.fetchAiringSchedule(daysAhead: daysAhead, perPage: perPage)
     }
@@ -7093,6 +7140,22 @@ final class AniListService {
             tmdbService: tmdbService,
             maxTMDBPages: 10
         )
+    }
+
+    /// Search/Browse fallback that combines AniList and MAL without changing
+    /// the provider behavior of Home or the Schedule system.
+    func searchAnimeResultsWithMAL(
+        query: String,
+        tmdbService: TMDBService
+    ) async -> [TMDBSearchResult] {
+        async let aniListResults = searchAnimeResults(query: query, tmdbService: tmdbService)
+        async let malResults = MALMetadataService.shared.searchAnimeCatalog(
+            query: query,
+            limit: 10,
+            tmdbService: tmdbService
+        )
+        let (aniList, mal) = await (aniListResults, malResults)
+        return mergeAnimeCatalogueResults(aniList, mal)
     }
 
     /// Resolves a TMDB animation result that has no AniMap entry using an exact
@@ -13691,6 +13754,47 @@ final class MALMetadataService {
         return Self.parseMaturityRating(rawRating)
     }
 
+    func fetchAnimeCatalog(
+        _ kind: AniListService.AniListCatalogKind,
+        page: Int,
+        limit: Int,
+        tmdbService: TMDBService
+    ) async throws -> [TMDBSearchResult] {
+        guard isConfigured else { return [] }
+        let rankingType: String
+        switch kind {
+        case .trending, .airing:
+            rankingType = "airing"
+        case .popular:
+            rankingType = "bypopularity"
+        case .topRated:
+            rankingType = "all"
+        }
+        let details = try await fetchRanking(type: rankingType, limit: limit, page: page)
+        let mapped = await mapMALAnimeToTMDB(details, tmdbService: tmdbService)
+        return details.compactMap { mapped[$0.id] }.map { $0.withAnimeHint(true) }
+    }
+
+    func searchAnimeCatalog(
+        query: String,
+        limit: Int,
+        tmdbService: TMDBService
+    ) async -> [TMDBSearchResult] {
+        guard isConfigured else { return [] }
+        do {
+            let nodes = try await searchAnime(query: query, limit: min(max(limit, 1), 20))
+            let ids = Array(Set(nodes.map(\.id)))
+            guard !ids.isEmpty else { return [] }
+            let batch = try await fetchMALDetailBatch(ids: ids)
+            let details = nodes.compactMap { batch.detailsByID[$0.id] }
+            let mapped = await mapMALAnimeToTMDB(details, tmdbService: tmdbService)
+            return details.compactMap { mapped[$0.id] }.map { $0.withAnimeHint(true) }
+        } catch {
+            recordMALFailure(error)
+            return []
+        }
+    }
+
     func fetchAllAnimeCatalogs(
         limit: Int,
         tmdbService: TMDBService
@@ -15328,14 +15432,15 @@ final class MALMetadataService {
         }
     }
 
-    private func fetchRanking(type: String, limit: Int) async throws -> [MALAnimeDetails] {
-        guard (1...100).contains(limit) else {
-            throw NSError(domain: "MALMetadata", code: -4, userInfo: [NSLocalizedDescriptionKey: "MAL ranking limit is outside the supported range."])
+    private func fetchRanking(type: String, limit: Int, page: Int = 1) async throws -> [MALAnimeDetails] {
+        guard (1...100).contains(limit), (1...1000).contains(page) else {
+            throw NSError(domain: "MALMetadata", code: -4, userInfo: [NSLocalizedDescriptionKey: "MAL ranking request is outside the supported range."])
         }
         var components = URLComponents(url: apiBase.appendingPathComponent("anime/ranking"), resolvingAgainstBaseURL: false)!
         components.queryItems = [
             URLQueryItem(name: "ranking_type", value: type),
             URLQueryItem(name: "limit", value: String(limit)),
+            URLQueryItem(name: "offset", value: String((page - 1) * limit)),
             URLQueryItem(name: "fields", value: detailFields)
         ]
         let response: MALListResponse = try await fetch(components.url!)
