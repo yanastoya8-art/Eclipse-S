@@ -1615,13 +1615,14 @@ class TMDBContentFilter: ObservableObject {
     ) -> Bool {
         guard !shouldExcludeAnimeSpecialOrOVA(result) else { return false }
         let selectedDubLanguages = MyDubListDubFilter.shared.selectedLanguagesIncludingCatalogAudioRequirement
-        if result.catalogSource == .soloLatino,
-           !selectedDubLanguages.contains(MyDubListLanguage.spanish.rawValue) {
-            return false
-        }
-        if result.catalogSource == .aniKoto,
-           !selectedDubLanguages.contains(MyDubListLanguage.english.rawValue) {
-            return false
+        // The combined English+Spanish catalogue mode is an explicit opt-in.
+        // SoloLatino and Anikoto are themselves the dub verification, so do
+        // not run another language gate against their results.
+        if result.catalogSource == nil {
+            if !shouldIncludeSelectedAnimeDub(
+                result,
+                allowUnresolvedOptionalMetadata: allowUnresolvedOptionalMetadata
+            ) { return false }
         }
         // SoloLatino and Anikoto are curated to official-producer titles.
         // Exempt only rows explicitly tagged by those catalogue adapters;
@@ -1634,10 +1635,6 @@ class TMDBContentFilter: ObservableObject {
                 allowUnresolvedMetadata: allowUnresolvedOptionalMetadata
             ) else { return false }
         }
-        guard shouldIncludeSelectedAnimeDub(
-            result,
-            allowUnresolvedOptionalMetadata: allowUnresolvedOptionalMetadata
-        ) else { return false }
         guard result.adult != true else { return false }
         if Self.isAnimeResult(result), !shouldIncludeAnimeCategoryFilters(result) { return false }
         guard shouldIncludeForConfiguredAgeAndAudio(
