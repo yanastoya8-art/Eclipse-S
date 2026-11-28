@@ -9186,11 +9186,24 @@ final class AniListService {
         } else {
             aggregateStatus = anime.status ?? "UNKNOWN"
         }
+        let resolvedMALID = anime.idMal ?? aniMapSeedPlan.mapping(for: anime.id)?.malId
+        let primaryGenreLabels = anime.detailGenreLabels
+        let resolvedGenreLabels: [String]
+        if !primaryGenreLabels.isEmpty {
+            resolvedGenreLabels = primaryGenreLabels
+        } else if let resolvedMALID {
+            // AniList remains the primary anime metadata source. Only request
+            // MAL when AniList has no usable genre labels, avoiding an extra
+            // network request for the normal case.
+            resolvedGenreLabels = await MALMetadataService.shared.fetchGenreLabels(malID: resolvedMALID)
+        } else {
+            resolvedGenreLabels = []
+        }
         let animeWithSeasons = AniListAnimeWithSeasons(
             id: anime.id,
-            malId: anime.idMal ?? aniMapSeedPlan.mapping(for: anime.id)?.malId,
+            malId: resolvedMALID,
             title: title,
-            genres: anime.detailGenreLabels,
+            genres: resolvedGenreLabels,
             seasons: seasons,
             totalEpisodes: totalEpisodes,
             status: aggregateStatus,
@@ -13815,6 +13828,24 @@ final class MALMetadataService {
             return nil
         }
         return Self.parseMaturityRating(rawRating)
+    }
+
+    func fetchGenreLabels(malID: Int) async -> [String] {
+        guard isConfigured, malID > 0,
+              let details = try? await fetchAnimeDetails(id: malID) else {
+            return []
+        }
+        var seen = Set<String>()
+        return (details.genres ?? []).compactMap { genre in
+            guard let rawName = genre.name?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !rawName.isEmpty else { return nil }
+            let key = rawName.folding(
+                options: [.caseInsensitive, .diacriticInsensitive],
+                locale: Locale(identifier: "en_US_POSIX")
+            )
+            guard seen.insert(key).inserted else { return nil }
+            return rawName
+        }
     }
 
     func fetchAnimeCatalog(
