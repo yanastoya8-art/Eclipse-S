@@ -3672,12 +3672,23 @@ actor VerifiedDubCatalogueService {
                     // remains active after the title is resolved through TMDB.
                     items.append(URLQueryItem(name: "ano", value: String(year)))
                 }
+                if let genre = Self.soloLatinoGenreSlug(for: genreNames.first) {
+                    items.append(URLQueryItem(name: "genero", value: genre))
+                }
                 let supportedRating = minimumRating >= 5
                     ? min(9, Int(minimumRating.rounded(.up)))
                     : 0
                 if supportedRating > 0 {
                     items.append(URLQueryItem(name: "nota", value: String(supportedRating)))
                 }
+                let nativeSort: String
+                switch sort {
+                case "rank": nativeSort = "rating"
+                case "title": nativeSort = "az"
+                case "popularity": nativeSort = "popular"
+                default: nativeSort = "updated"
+                }
+                items.append(URLQueryItem(name: "sort", value: nativeSort))
                 components?.queryItems = items
                 guard let url = components?.url else { continue }
                 if let pageEntries = await fetchEntries(url: url, source: .soloLatino) {
