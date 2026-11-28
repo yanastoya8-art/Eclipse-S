@@ -3088,24 +3088,9 @@ private struct BrowseMediaView: View {
                 // source for movies and series; do not silently fall back to TMDB.
                 fetched = (results: [], hasMore: false)
             } else if isAnime {
-                // AniList is an independent primary source for Anime Browse.
-                // A transient TMDB discover failure must not prevent the
-                // subsequent AniList merge from populating the page.
-                fetched = (try? await tmdbService.discoverMedia(
-                    mediaType: mediaType,
-                    genreIds: effectiveGenreIds,
-                    requiredGenreIds: requiredGenreIds,
-                    excludedGenreIds: excludedGenreIds,
-                    keywordIds: selectedKeywordIDs,
-                    excludedKeywordIds: excludedKeywordIDs,
-                    dateGte: upcomingOnly ? Self.todayDateString() : nil,
-                    originCountries: effectiveCountries,
-                    originalLanguage: effectiveLanguage,
-                    sortBy: tmdbSortValue,
-                    minimumVoteCount: voteCountFloor,
-                    voteAverageGte: ratingFloor,
-                    page: page
-                )) ?? (results: [], hasMore: false)
+                // Anime Browse is sourced from AniList/MAL and the selected
+                // SoloLatino/Anikoto catalogues, not TMDB's generic animation index.
+                fetched = (results: [], hasMore: false)
             } else {
                 fetched = try await tmdbService.discoverMedia(
                     mediaType: mediaType,
@@ -3210,9 +3195,10 @@ private struct BrowseMediaView: View {
         }
 
         return try await withThrowingTaskGroup(of: BrowsePageResult.self) { group in
-            for year in requestedYears {
-                group.addTask {
-                    let fetched = try await tmdbService.discoverMedia(
+            if !isAnime {
+                for year in requestedYears {
+                    group.addTask {
+                        let fetched = try await tmdbService.discoverMedia(
                         mediaType: mediaType,
                         genreIds: effectiveGenreIds,
                         requiredGenreIds: requiredGenreIds,
@@ -3232,6 +3218,7 @@ private struct BrowseMediaView: View {
                         ? fetched.results.filter { Self.hasOfficialUpcomingDate($0) }
                         : fetched.results
                     return BrowsePageResult(results: results, hasMore: fetched.hasMore)
+                    }
                 }
             }
 
