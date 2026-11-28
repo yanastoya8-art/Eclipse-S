@@ -762,7 +762,7 @@ struct SettingsView: View {
                         .tint(.blue)
                         .padding(.horizontal, 16)
                         .padding(.vertical, 10)
-                        .onChange(of: hideDownloadsTabWhenEmpty) { _, _ in
+                        .onChangeComp(of: hideDownloadsTabWhenEmpty) { _, _ in
                             MainTabConfiguration.shared.reload()
                         }
                         .id("settings-downloads-empty-visibility")
