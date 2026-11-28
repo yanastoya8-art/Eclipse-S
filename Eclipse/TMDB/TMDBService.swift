@@ -1152,8 +1152,53 @@ class TMDBService: ObservableObject {
                       seasonDetail.seasonNumber == seasonNumber else {
                     throw TMDBError.decodingError
                 }
-                detailCache.set(key: cacheKey, value: seasonDetail)
-                return seasonDetail
+
+                // SoloLatino's title pages include episode titles, synopses and
+                // air dates. Use those descriptive fields when a matching
+                // episode row is available; TMDB remains the fallback for every
+                // missing field and for seasons the site does not list.
+                var resolvedSeasonDetail = seasonDetail
+                if seasonNumber > 0,
+                   let show = try? await getTVShowDetails(id: tvShowId),
+                   let sourceMetadata = await VerifiedDubCatalogueService.shared.fetchFallbackMetadata(
+                    title: show.name,
+                    source: .soloLatino
+                   ) {
+                    let sourceEpisodes = sourceMetadata.episodes.filter { episode in
+                        episode.seasonNumber == seasonNumber
+                            || (episode.seasonNumber == nil && seasonNumber == 1)
+                    }
+                    if !sourceEpisodes.isEmpty {
+                        let enrichedEpisodes = seasonDetail.episodes.map { episode in
+                            guard let sourceEpisode = sourceEpisodes.first(where: {
+                                $0.episodeNumber == episode.episodeNumber
+                            }) else { return episode }
+                            return TMDBEpisode(
+                                id: episode.id,
+                                name: sourceEpisode.title ?? episode.name,
+                                overview: sourceEpisode.synopsis ?? episode.overview,
+                                stillPath: episode.stillPath,
+                                episodeNumber: episode.episodeNumber,
+                                seasonNumber: episode.seasonNumber,
+                                airDate: sourceEpisode.airDate ?? episode.airDate,
+                                runtime: episode.runtime,
+                                voteAverage: episode.voteAverage,
+                                voteCount: episode.voteCount
+                            )
+                        }
+                        resolvedSeasonDetail = TMDBSeasonDetail(
+                            id: seasonDetail.id,
+                            name: seasonDetail.name,
+                            overview: seasonDetail.overview,
+                            posterPath: seasonDetail.posterPath,
+                            seasonNumber: seasonDetail.seasonNumber,
+                            airDate: seasonDetail.airDate,
+                            episodes: enrichedEpisodes
+                        )
+                    }
+                }
+                detailCache.set(key: cacheKey, value: resolvedSeasonDetail)
+                return resolvedSeasonDetail
             } catch {
                 throw TMDBError.wrapping(error)
             }
@@ -4009,7 +4054,8 @@ actor VerifiedDubCatalogueService {
                 knownStatuses.first(where: { value.localizedCaseInsensitiveContains($0) })
             }.map { $0.capitalized }
             guard synopsis != nil || posterURL != nil || !genres.isEmpty || releaseDate != nil
-                || rating != nil || runtimeMinutes != nil || episodeCount != nil || status != nil else { return nil }
+                || rating != nil || runtimeMinutes != nil || episodeCount != nil
+                || !episodeMetadata.isEmpty || status != nil else { return nil }
             let metadata = VerifiedCatalogueDetailMetadata(
                 synopsis: synopsis,
                 posterURL: posterURL,
