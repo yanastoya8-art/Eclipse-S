@@ -1101,13 +1101,16 @@ struct SearchView: View {
                         // AniList identity seed from a duplicate so anime age
                         // filters can still resolve their authoritative rating.
                         let existing = deduplicatedSearchResults[existingIndex]
-                        if existing.catalogSource == nil, result.catalogSource != nil {
-                            deduplicatedSearchResults[existingIndex] = result.withAnimeIdentitySeed(
-                                result.animeIdentitySeed ?? existing.animeIdentitySeed
-                            )
-                        } else if existing.animeIdentitySeed == nil, result.animeIdentitySeed != nil {
-                            deduplicatedSearchResults[existingIndex] = existing.withAnimeIdentitySeed(result.animeIdentitySeed)
+                        var merged = existing.catalogSource == nil && result.catalogSource != nil
+                            ? result
+                            : existing
+                        if existing.isAnimeHint == true || result.isAnimeHint == true {
+                            merged = merged.withAnimeHint(true)
                         }
+                        merged = merged.withAnimeIdentitySeed(
+                            result.animeIdentitySeed ?? existing.animeIdentitySeed
+                        )
+                        deduplicatedSearchResults[existingIndex] = merged
                     } else {
                         searchResultIndexes[result.stableIdentity] = deduplicatedSearchResults.count
                         deduplicatedSearchResults.append(result)
@@ -1125,10 +1128,25 @@ struct SearchView: View {
                 // the broader AniList lookup.
                 let animeResults = await aniListAnimeResults
                 try Task.checkCancellation()
-                var seen = Set(results.map(\.stableIdentity))
-                results.append(contentsOf: animeResults.filter {
-                    seen.insert($0.stableIdentity).inserted
-                })
+                for animeResult in animeResults {
+                    if let existingIndex = results.firstIndex(where: {
+                        $0.stableIdentity == animeResult.stableIdentity
+                    }) {
+                        let existing = results[existingIndex]
+                        var merged = existing.catalogSource == nil && animeResult.catalogSource != nil
+                            ? animeResult
+                            : existing
+                        if existing.isAnimeHint == true || animeResult.isAnimeHint == true {
+                            merged = merged.withAnimeHint(true)
+                        }
+                        merged = merged.withAnimeIdentitySeed(
+                            animeResult.animeIdentitySeed ?? existing.animeIdentitySeed
+                        )
+                        results[existingIndex] = merged
+                    } else {
+                        results.append(animeResult)
+                    }
+                }
                 let needsAnimeIdentity = searchFilter == .anime
                     || !selectedDubLanguages.isEmpty
                     || requiresGlobalAnimeAgeRating
@@ -3861,13 +3879,16 @@ private struct BrowseMediaView: View {
         for result in fetched {
             if let existingIndex = indexes[result.stableIdentity] {
                 let existing = uniqueResults[existingIndex]
-                if existing.catalogSource == nil, result.catalogSource != nil {
-                    uniqueResults[existingIndex] = result.withAnimeIdentitySeed(
-                        result.animeIdentitySeed ?? existing.animeIdentitySeed
-                    )
-                } else if existing.animeIdentitySeed == nil, result.animeIdentitySeed != nil {
-                    uniqueResults[existingIndex] = existing.withAnimeIdentitySeed(result.animeIdentitySeed)
+                var merged = existing.catalogSource == nil && result.catalogSource != nil
+                    ? result
+                    : existing
+                if existing.isAnimeHint == true || result.isAnimeHint == true {
+                    merged = merged.withAnimeHint(true)
                 }
+                merged = merged.withAnimeIdentitySeed(
+                    result.animeIdentitySeed ?? existing.animeIdentitySeed
+                )
+                uniqueResults[existingIndex] = merged
             } else {
                 indexes[result.stableIdentity] = uniqueResults.count
                 uniqueResults.append(result)
