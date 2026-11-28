@@ -955,7 +955,7 @@ struct SearchView: View {
                 // for the movie/TV requests to finish first.
                 async let aniListAnimeResults: [TMDBSearchResult] =
                     (searchFilter == .anime || searchFilter == .all)
-                    ? await AniListService.shared.searchAnimeResults(query: query, tmdbService: tmdbService)
+                    ? await AniListService.shared.searchAnimeResultsWithMAL(query: query, tmdbService: tmdbService)
                     : []
                 async let localizedMultiResult: [TMDBSearchResult]? = shouldSearchTMDB
                     ? (try? await tmdbService.searchMulti(query: query, maxPages: 3))
