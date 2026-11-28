@@ -1614,7 +1614,6 @@ class TMDBContentFilter: ObservableObject {
         allowUnresolvedOptionalMetadata: Bool = false
     ) -> Bool {
         guard !shouldExcludeAnimeSpecialOrOVA(result) else { return false }
-        let selectedDubLanguages = MyDubListDubFilter.shared.selectedLanguagesIncludingCatalogAudioRequirement
         // The combined English+Spanish catalogue mode is an explicit opt-in.
         // SoloLatino and Anikoto are themselves the dub verification, so do
         // not run another language gate against their results.
@@ -2298,7 +2297,10 @@ class TMDBContentFilter: ObservableObject {
         ) { return false }
 
         let selectedLanguages = MyDubListDubFilter.shared.selectedLanguagesIncludingCatalogAudioRequirement
-        if !selectedLanguages.isEmpty {
+        // Curated catalogue membership already guarantees the requested dub.
+        // Do not invoke MyDubList/Taizen audio verification a second time for
+        // SoloLatino or Anikoto; retain the app-side age/runtime checks above.
+        if result.catalogSource == nil, !selectedLanguages.isEmpty {
             let hasSelectedNativeAudio = result.originalLanguage.map {
                 ScheduleAudioLanguagePolicy.matches(
                     originalLanguage: $0.lowercased(),
