@@ -3249,8 +3249,6 @@ struct MediaDetailContentView: View {
             }
             if let status = tvShowDetail?.status, !status.isEmpty {
                 values.append(status)
-            } else if let catalogueStatus, !catalogueStatus.isEmpty {
-                values.append(catalogueStatus)
             }
         }
 
