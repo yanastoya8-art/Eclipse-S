@@ -3788,8 +3788,9 @@ actor VerifiedDubCatalogueService {
             matches = cached.results
         } else {
             do {
-                matches = try await tmdbService.searchMulti(query: entry.title, maxPages: 1)
-                tmdbSearchCache[key] = CachedTMDBSearch(storedAt: Date(), results: matches)
+                let localized = try await tmdbService.searchMulti(query: entry.title, maxPages: 1)
+                matches = localized
+                tmdbSearchCache[key] = CachedTMDBSearch(storedAt: Date(), results: localized)
                 if tmdbSearchCache.count > 500 {
                     tmdbSearchCache = tmdbSearchCache.filter {
                         Date().timeIntervalSince($0.value.storedAt) < cacheLifetime
@@ -3799,15 +3800,35 @@ actor VerifiedDubCatalogueService {
                 return nil
             }
         }
+        func titleMatches(_ candidate: TMDBSearchResult) -> Bool {
+            let aliases = [candidate.displayTitle, candidate.originalName ?? ""]
+                .map(Self.normalizedTitle)
+            return aliases.contains(key)
+        }
         let typed = matches.filter { $0.mediaType == mediaType }
         let exact = typed.first { candidate in
-            Self.normalizedTitle(candidate.displayTitle) == key
+            titleMatches(candidate)
                 && (entry.year == nil || Int(candidate.displayDate.prefix(4)) == entry.year)
         }
-        let relaxed = exact ?? typed.first {
-            Self.normalizedTitle($0.displayTitle) == key
+        var resolved = exact ?? typed.first(where: titleMatches)
+        if resolved == nil {
+            // Search TMDB's English index when the current UI language uses a
+            // translated title that does not match the catalogue's display name.
+            let englishMatches = (try? await tmdbService.searchMulti(
+                query: entry.title,
+                languageOverride: "en-US",
+                maxPages: 1
+            )) ?? []
+            resolved = englishMatches.first { candidate in
+                candidate.mediaType == mediaType
+                    && titleMatches(candidate)
+                    && (entry.year == nil || Int(candidate.displayDate.prefix(4)) == entry.year)
+            } ?? englishMatches.first { $0.mediaType == mediaType && titleMatches($0) }
+            if !englishMatches.isEmpty {
+                tmdbSearchCache[key] = CachedTMDBSearch(storedAt: Date(), results: englishMatches)
+            }
         }
-        return relaxed?.withCatalogSource(source)
+        return resolved?.withCatalogSource(source)
     }
 
     private static func parseSoloLatino(_ html: String) -> [Entry] {
