@@ -4034,6 +4034,66 @@ actor VerifiedDubCatalogueService {
         }
     }
 
+    private static func parseSoloLatinoEpisodeMetadata(_ html: String) -> [VerifiedCatalogueEpisodeMetadata] {
+        let patterns = [
+            #"(?is)<(?:li|article|div)[^>]*(?:class|id)=["'][^"']*(?:episode|episodio|ep-item|ep-link)[^"']*["'][^>]*>([\\s\\S]{0,8000}?)</(?:li|article|div)>"#,
+            #"(?is)<a\\b[^>]*href=["'][^"']*(?:episode|episodio)[^"']*["'][^>]*>([\\s\\S]{0,5000}?)</a>"#
+        ]
+        let blocks = patterns.flatMap { captureGroups($0, in: html, group: 1) }
+        var seen = Set<String>()
+        let parsed = blocks.compactMap { block -> VerifiedCatalogueEpisodeMetadata? in
+            guard let rawNumber = firstCapture(#"(?i)\\bE\\s*(\\d{1,3})\\b"#, in: block)
+                ?? firstCapture(#"(?i)data-episode(?:-number)?=["'](\\d{1,3})["']"#, in: block),
+                  let episodeNumber = Int(rawNumber),
+                  (1...2_000).contains(episodeNumber) else { return nil }
+
+            let rawTitle = firstCapture(
+                #"(?is)<(?:h[1-6]|span|a|div)[^>]*class=["'][^"']*(?:episode-title|episode-name|title|name|titulo)[^"']*["'][^>]*>([\\s\\S]{1,500}?)</(?:h[1-6]|span|a|div)>"#,
+                in: block
+            ) ?? firstCapture(#"(?is)title=["']([^"']{1,300})["']"#, in: block)
+            let title = rawTitle.map {
+                cleanText(decodeHTML(stripTags($0)))
+            }.flatMap { $0.isEmpty ? nil : String($0.prefix(180)) }
+
+            let rawSynopsis = firstCapture(
+                #"(?is)<(?:p|div|span)[^>]*class=["'][^"']*(?:description|overview|sinopsis|summary)[^"']*["'][^>]*>([\\s\\S]{1,2000}?)</(?:p|div|span)>"#,
+                in: block
+            )
+            let synopsis = rawSynopsis.map {
+                cleanText(decodeHTML(stripTags($0)))
+            }.flatMap { $0.isEmpty ? nil : String($0.prefix(2_000)) }
+
+            let rawDate = firstCapture(#"(?i)(\\d{2}/\\d{2}/\\d{4}|\\d{4}-\\d{2}-\\d{2})"#, in: block)
+            let airDate: String? = rawDate.flatMap { value in
+                if value.range(of: #"^\\d{4}-\\d{2}-\\d{2}$"#, options: .regularExpression) != nil {
+                    return value
+                }
+                let parts = value.split(separator: "/")
+                guard parts.count == 3 else { return nil }
+                return "\\(parts[2])-\\(parts[1])-\\(parts[0])"
+            }
+            let seasonNumber = firstCapture(
+                #"(?i)(?:temporada|season)\\s*(\\d{1,2})"#,
+                in: block
+            ).flatMap(Int.init)
+            let identity = "\\(seasonNumber ?? 1):\\(episodeNumber)"
+            guard seen.insert(identity).inserted else { return nil }
+            return VerifiedCatalogueEpisodeMetadata(
+                episodeNumber: episodeNumber,
+                seasonNumber: seasonNumber,
+                title: title,
+                synopsis: synopsis,
+                airDate: airDate
+            )
+        }
+        return parsed.sorted {
+            if $0.seasonNumber != $1.seasonNumber {
+                return ($0.seasonNumber ?? 1) < ($1.seasonNumber ?? 1)
+            }
+            return $0.episodeNumber < $1.episodeNumber
+        }
+    }
+
     private static func isAllowedCatalogueDetailURL(_ url: URL, source: VerifiedCatalogSource) -> Bool {
         guard url.scheme?.lowercased() == "https",
               let host = url.host?.lowercased() else { return false }
