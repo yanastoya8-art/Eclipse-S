@@ -976,11 +976,9 @@ struct SearchView: View {
                             }
                         }
                         if wantsAnime {
-                            group.addTask {
-                                await VerifiedDubCatalogueService.shared.fetchSoloLatino(
-                                    mediaType: "tv", isAnime: true, page: 1, query: query, tmdbService: tmdbService
-                                )
-                            }
+                            // Anikoto is the primary anime catalogue. AniList
+                            // identity/metadata is attached by its adapter;
+                            // SoloLatino is requested only if Anikoto is empty.
                             group.addTask {
                                 await VerifiedDubCatalogueService.shared.fetchAnikotoEnglishAnime(
                                     page: 1, query: query, tmdbService: tmdbService
@@ -1004,6 +1002,26 @@ struct SearchView: View {
                                     allowUnresolvedOptionalMetadata: true
                                 )
                             }
+                        }
+                    }
+
+                    if wantsAnime && !progressiveResults.contains(where: { $0.catalogSource == .aniKoto }) {
+                        let fallbackAnime = await VerifiedDubCatalogueService.shared.fetchSoloLatino(
+                            mediaType: "tv", isAnime: true, page: 1, query: query, tmdbService: tmdbService
+                        )
+                        var known = Set(progressiveResults.map(\.stableIdentity))
+                        progressiveResults.append(contentsOf: fallbackAnime.filter {
+                            known.insert($0.stableIdentity).inserted
+                        })
+                        let snapshot = progressiveResults
+                        await MainActor.run {
+                            guard serial == searchRequestSerial else { return }
+                            self.searchResults = snapshot
+                            self.cachedCatalogResults = contentFilter.filterSearchResults(
+                                snapshot,
+                                resolveMetadataInBackground: true,
+                                allowUnresolvedOptionalMetadata: true
+                            )
                         }
                     }
 
