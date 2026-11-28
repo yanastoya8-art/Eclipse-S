@@ -3628,35 +3628,43 @@ actor VerifiedDubCatalogueService {
     ) async -> [TMDBSearchResult] {
         let kind = isAnime ? "animes" : (mediaType == "movie" ? "peliculas" : "series")
         let path = (query?.isEmpty == false) ? "buscar" : kind
-        var components = URLComponents(string: "https://sololatino.net/\(path)")
-        var items: [URLQueryItem] = []
-        if let query, !query.isEmpty {
-            // SoloLatino's Explore page uses the same GET filter form as its
-            // category pages; query is supplied only when a site search term
-            // is requested.
-            items.append(URLQueryItem(name: "q", value: query))
+        let yearsToFetch: [Int?] = years.isEmpty ? [nil] : years.prefix(5).map { Optional($0) }
+        var entries: [Entry] = []
+        for year in yearsToFetch {
+            var components = URLComponents(string: "https://sololatino.net/\\(path)")
+            var items: [URLQueryItem] = []
+            if let query, !query.isEmpty {
+                // SoloLatino's confirmed search route is /buscar?q=<title>.
+                items.append(URLQueryItem(name: "q", value: query))
+            }
+            if let year {
+                items.append(URLQueryItem(name: "año", value: String(year)))
+            }
+            if let genre = Self.soloLatinoGenreSlug(for: genreNames.first), !genre.isEmpty {
+                items.append(URLQueryItem(name: "genero", value: genre))
+            }
+            if minimumRating > 0 {
+                items.append(URLQueryItem(name: "nota", value: String(Int(minimumRating.rounded(.up)))))
+            }
+            let soloSort: String
+            switch sort {
+            case "rank": soloSort = "rating"
+            case "title": soloSort = "az"
+            case "popularity": soloSort = "popular"
+            default: soloSort = "updated"
+            }
+            items.append(URLQueryItem(name: "sort", value: soloSort))
+            items.append(URLQueryItem(name: "page", value: String(max(1, page))))
+            components?.queryItems = items
+            guard let url = components?.url else { continue }
+            if let pageEntries = await fetchEntries(url: url, source: .soloLatino) {
+                entries.append(contentsOf: pageEntries)
+            }
         }
-        if let year = years.first {
-            items.append(URLQueryItem(name: "año", value: String(year)))
+        var seenEntries = Set<String>()
+        entries = entries.filter {
+            seenEntries.insert("\\(Self.normalizedTitle($0.title))|\\($0.year ?? 0)").inserted
         }
-        if let genre = Self.soloLatinoGenreSlug(for: genreNames.first), !genre.isEmpty {
-            items.append(URLQueryItem(name: "genero", value: genre))
-        }
-        if minimumRating > 0 {
-            items.append(URLQueryItem(name: "nota", value: String(Int(minimumRating.rounded(.up)))))
-        }
-        let soloSort: String
-        switch sort {
-        case "rank": soloSort = "rating"
-        case "title": soloSort = "az"
-        case "popularity": soloSort = "popular"
-        default: soloSort = "updated"
-        }
-        items.append(URLQueryItem(name: "sort", value: soloSort))
-        items.append(URLQueryItem(name: "page", value: String(max(1, page))))
-        components?.queryItems = items
-        guard let url = components?.url,
-              let entries = await fetchEntries(url: url, source: .soloLatino) else { return [] }
         let resolved = await resolve(entries, mediaType: mediaType, source: .soloLatino, tmdbService: tmdbService)
         return isAnime ? resolved.map { $0.withAnimeHint(true) } : resolved
     }
