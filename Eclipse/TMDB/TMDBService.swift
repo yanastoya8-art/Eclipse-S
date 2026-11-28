@@ -3627,15 +3627,13 @@ actor VerifiedDubCatalogueService {
         tmdbService: TMDBService
     ) async -> [TMDBSearchResult] {
         let kind = isAnime ? "animes" : (mediaType == "movie" ? "peliculas" : "series")
-        // SoloLatino's Search route is /buscar?q=<title>; Browse uses the
-        // dedicated category pages. Keep the website's own pagination and
-        // supported native filters in the request, then apply remaining
-        // Eclipse-only filters after TMDB identity matching.
+        // The site's Search route accepts q directly; Browse uses its
+        // category-specific page and keeps pagination in the native URL.
         let path = (query?.isEmpty == false) ? "buscar" : kind
         let yearsToFetch: [Int?] = years.isEmpty ? [nil] : years.map { Optional($0) }
         var entries: [Entry] = []
         for year in yearsToFetch {
-            var components = URLComponents(string: "https://sololatino.net/\(path)")
+            var components = URLComponents(string: "https://sololatino.net/\\(path)")
             var items: [URLQueryItem] = []
             if let query, !query.isEmpty {
                 items.append(URLQueryItem(name: "q", value: query))
@@ -3644,6 +3642,7 @@ actor VerifiedDubCatalogueService {
                 items.append(URLQueryItem(name: "tipo", value: "anime"))
             }
             if let year {
+                // SoloLatino's confirmed year parameter is "ano" (without ñ).
                 items.append(URLQueryItem(name: "ano", value: String(year)))
             }
             if let genre = Self.soloLatinoGenreSlug(for: genreNames.first) {
@@ -3670,7 +3669,7 @@ actor VerifiedDubCatalogueService {
         }
         var seenEntries = Set<String>()
         entries = entries.filter {
-            seenEntries.insert("\(Self.normalizedTitle($0.title))|\($0.year ?? 0)").inserted
+            seenEntries.insert("\\(Self.normalizedTitle($0.title))|\\($0.year ?? 0)").inserted
         }
         let resolved = await resolve(entries, mediaType: mediaType, source: .soloLatino, tmdbService: tmdbService)
         return isAnime ? resolved.map { $0.withAnimeHint(true) } : resolved
