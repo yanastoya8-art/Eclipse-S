@@ -3038,7 +3038,9 @@ private struct BrowseMediaView: View {
             : []
         let allKeywordNames = Array(Set(selectedKeywordNames + excludedKeywordNames + unofficialKeywordNames)).sorted()
         let keywordIDsByName: [String: Int]
-        if isAnime {
+        if isAnime || spanishOnlyNonAnime {
+            // These catalogue-only paths do not call TMDB discover, so avoid
+            // an otherwise redundant keyword lookup before loading results.
             keywordIDsByName = [:]
         } else {
             keywordIDsByName = await tmdbService.keywordIDs(for: allKeywordNames)
@@ -3093,6 +3095,30 @@ private struct BrowseMediaView: View {
             return true
         }
 
+        // Start all selected catalogue providers together. In particular,
+        // SoloLatino and Anikoto must not wait on each other or on AniList/MAL.
+        async let soloLatinoCatalogueResults: [TMDBSearchResult] = spanishDubSelected
+            ? await VerifiedDubCatalogueService.shared.fetchSoloLatino(
+                mediaType: mediaType,
+                isAnime: isAnime,
+                page: page,
+                years: requestedYears,
+                genreNames: selectedKeywordNames,
+                minimumRating: minimumRating,
+                sort: catalogueSort,
+                tmdbService: tmdbService
+            )
+            : []
+        async let anikotoCatalogueResults: [TMDBSearchResult] = isAnime && englishDubSelected
+            ? await VerifiedDubCatalogueService.shared.fetchAnikotoEnglishAnime(
+                page: page,
+                years: requestedYears,
+                genreNames: selectedKeywordNames,
+                sort: catalogueSort,
+                tmdbService: tmdbService
+            )
+            : []
+
         guard !requestedYears.isEmpty || years.isEmpty else {
             return BrowsePageResult(results: [], hasMore: false)
         }
@@ -3130,27 +3156,12 @@ private struct BrowseMediaView: View {
             var hasMore = fetched.hasMore
 
             if spanishDubSelected {
-                let soloLatinoResults = await VerifiedDubCatalogueService.shared.fetchSoloLatino(
-                    mediaType: mediaType,
-                    isAnime: isAnime,
-                    page: page,
-                    years: requestedYears,
-                    genreNames: selectedKeywordNames,
-                    minimumRating: minimumRating,
-                    sort: catalogueSort,
-                    tmdbService: tmdbService
-                )
+                let soloLatinoResults = await soloLatinoCatalogueResults
                 results = sortedDeduplicatedResults(results + soloLatinoResults.filter(passesExternalBrowseFilters), by: sort)
                 hasMore = hasMore || !soloLatinoResults.isEmpty
             }
             if isAnime && englishDubSelected {
-                let anikotoResults = await VerifiedDubCatalogueService.shared.fetchAnikotoEnglishAnime(
-                    page: page,
-                    years: requestedYears,
-                    genreNames: selectedKeywordNames,
-                    sort: catalogueSort,
-                    tmdbService: tmdbService
-                )
+                let anikotoResults = await anikotoCatalogueResults
                 results = sortedDeduplicatedResults(results + anikotoResults.filter(passesExternalBrowseFilters), by: sort)
                 hasMore = hasMore || !anikotoResults.isEmpty
             }
@@ -3193,15 +3204,7 @@ private struct BrowseMediaView: View {
         }
 
         if spanishOnlyNonAnime {
-            let soloLatinoResults = await VerifiedDubCatalogueService.shared.fetchSoloLatino(
-                mediaType: mediaType,
-                page: page,
-                years: requestedYears,
-                genreNames: selectedKeywordNames,
-                minimumRating: minimumRating,
-                sort: catalogueSort,
-                tmdbService: tmdbService
-            )
+            let soloLatinoResults = await soloLatinoCatalogueResults
             let yearFiltered = soloLatinoResults.filter(passesExternalBrowseFilters)
             // Keep paging while the source returns rows even if this page's
             // app-side filters reject every one of them.
@@ -3247,27 +3250,12 @@ private struct BrowseMediaView: View {
             }
 
             if spanishDubSelected {
-                let soloLatinoResults = await VerifiedDubCatalogueService.shared.fetchSoloLatino(
-                    mediaType: mediaType,
-                    isAnime: isAnime,
-                    page: page,
-                    years: requestedYears,
-                    genreNames: selectedKeywordNames,
-                    minimumRating: minimumRating,
-                    sort: catalogueSort,
-                    tmdbService: tmdbService
-                )
+                let soloLatinoResults = await soloLatinoCatalogueResults
                 combined.append(contentsOf: soloLatinoResults.filter(passesExternalBrowseFilters))
                 hasMore = hasMore || !soloLatinoResults.isEmpty
             }
             if isAnime && englishDubSelected {
-                let anikotoResults = await VerifiedDubCatalogueService.shared.fetchAnikotoEnglishAnime(
-                    page: page,
-                    years: requestedYears,
-                    genreNames: selectedKeywordNames,
-                    sort: catalogueSort,
-                    tmdbService: tmdbService
-                )
+                let anikotoResults = await anikotoCatalogueResults
                 combined.append(contentsOf: anikotoResults.filter(passesExternalBrowseFilters))
                 hasMore = hasMore || !anikotoResults.isEmpty
             }
