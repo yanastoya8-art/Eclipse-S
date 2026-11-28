@@ -1859,8 +1859,13 @@ class TMDBContentFilter: ObservableObject {
             guard !Self.isAnimeResult(result),
                   (result.isMovie || result.isTVShow),
                   result.id > 0 else { return false }
-            let language = result.originalLanguage?.lowercased() ?? ""
-            guard !(language.hasPrefix("en") || language.hasPrefix("es")) else { return false }
+            let hasSelectedNativeAudio = result.originalLanguage.map {
+                ScheduleAudioLanguagePolicy.matches(
+                    originalLanguage: $0.lowercased(),
+                    selectedLanguages: selectedLanguages
+                )
+            } ?? false
+            guard !hasSelectedNativeAudio else { return false }
             let key = catalogAudioAvailabilityKey(for: result)
             animeEligibilityLock.lock()
             defer { animeEligibilityLock.unlock() }
