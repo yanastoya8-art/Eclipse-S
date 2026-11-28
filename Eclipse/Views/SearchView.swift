@@ -1071,9 +1071,20 @@ struct SearchView: View {
                     results.append(contentsOf: anikotoResults)
                 }
                 var deduplicatedSearchResults: [TMDBSearchResult] = []
-                var seenCatalogueResults = Set<String>()
-                for result in results where seenCatalogueResults.insert(result.stableIdentity).inserted {
-                    deduplicatedSearchResults.append(result)
+                var searchResultIndexes: [String: Int] = [:]
+                for result in results {
+                    if let existingIndex = searchResultIndexes[result.stableIdentity] {
+                        // Prefer the verified dub catalogue's provenance over
+                        // an ordinary TMDB duplicate so its language and
+                        // official-producer guarantees remain attached.
+                        if deduplicatedSearchResults[existingIndex].catalogSource == nil,
+                           result.catalogSource != nil {
+                            deduplicatedSearchResults[existingIndex] = result
+                        }
+                    } else {
+                        searchResultIndexes[result.stableIdentity] = deduplicatedSearchResults.count
+                        deduplicatedSearchResults.append(result)
+                    }
                 }
                 results = deduplicatedSearchResults
 
@@ -3787,9 +3798,18 @@ private struct BrowseMediaView: View {
     }
 
     private func sortedDeduplicatedResults(_ fetched: [TMDBSearchResult], by sort: BrowseSort) -> [TMDBSearchResult] {
-        var seen = Set<String>()
-        let uniqueResults = fetched.filter { result in
-            seen.insert(result.stableIdentity).inserted
+        var indexes: [String: Int] = [:]
+        var uniqueResults: [TMDBSearchResult] = []
+        for result in fetched {
+            if let existingIndex = indexes[result.stableIdentity] {
+                if uniqueResults[existingIndex].catalogSource == nil,
+                   result.catalogSource != nil {
+                    uniqueResults[existingIndex] = result
+                }
+            } else {
+                indexes[result.stableIdentity] = uniqueResults.count
+                uniqueResults.append(result)
+            }
         }
 
         return uniqueResults.sorted { lhs, rhs in
