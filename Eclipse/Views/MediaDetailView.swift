@@ -7616,7 +7616,10 @@ struct MediaDetailContentView: View {
     /// Uses the originating verified catalogue only when the regular detail
     /// provider has no synopsis. This fetch reads descriptive metadata only.
     private func loadVerifiedCatalogueSynopsisIfNeeded(for routeIdentity: String) {
-        guard synopsis.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+        let synopsisIsMissing = synopsis.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let posterIsMissing = cataloguePosterURL == nil
+            && PosterArtworkURLResolver.bestPosterURL(for: searchResult) == nil
+        guard synopsisIsMissing || posterIsMissing,
               let source = searchResult.catalogSource else { return }
         let title = searchResult.displayTitle
         Task { @MainActor in
@@ -7641,6 +7644,7 @@ struct MediaDetailContentView: View {
 
     private func loadMediaDetails() {
         errorMessage = nil
+        cataloguePosterURL = nil
 #if DEBUG
         posterAuditSelectorIsPending = false
         posterAuditCacheHit = false
