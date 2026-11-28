@@ -3630,9 +3630,15 @@ actor VerifiedDubCatalogueService {
         // The category route and ?page= pagination are verified. Filter-form
         // parameter names are not yet verified, so unsupported filters are
         // deliberately applied to resolved metadata in Eclipse instead.
-        let pagesToFetch = (query?.isEmpty == false || !years.isEmpty)
-            ? Array(1...5)
-            : [max(1, page)]
+        let pagesToFetch: [Int]
+        if query?.isEmpty == false {
+            pagesToFetch = Array(1...5)
+        } else if !years.isEmpty {
+            let firstPage = (max(1, page) - 1) * 5 + 1
+            pagesToFetch = Array(firstPage...(firstPage + 4))
+        } else {
+            pagesToFetch = [max(1, page)]
+        }
         var entries: [Entry] = []
         for requestedPage in pagesToFetch {
             var components = URLComponents(string: "https://sololatino.net/\(kind)")
@@ -3675,9 +3681,15 @@ actor VerifiedDubCatalogueService {
         // Use the publicly supplied latest-updated catalogue and its verified
         // page query. Only cards explicitly marked "Dub" are accepted as
         // English audio; Sub-only cards are never tagged as English.
-        let pagesToFetch = (query?.isEmpty == false || !years.isEmpty)
-            ? Array(1...5)
-            : [max(1, page)]
+        let pagesToFetch: [Int]
+        if query?.isEmpty == false {
+            pagesToFetch = Array(1...5)
+        } else if !years.isEmpty {
+            let firstPage = (max(1, page) - 1) * 5 + 1
+            pagesToFetch = Array(firstPage...(firstPage + 4))
+        } else {
+            pagesToFetch = [max(1, page)]
+        }
         var entries: [Entry] = []
         for requestedPage in pagesToFetch {
             var components = URLComponents(string: "https://anikoto.cz/latest-updated")
