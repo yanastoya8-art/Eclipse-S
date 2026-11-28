@@ -500,6 +500,7 @@ struct MediaDetailContentView: View {
     @State private var showFullSynopsis: Bool = false
     @State private var showFullMetadata: Bool = true
     @State private var synopsis: String = ""
+    @State private var cataloguePosterURL: String?
     @State private var isBookmarked: Bool = false
     @State private var showingSearchResults = false
     @State private var nextEpisodePlaybackContextOverride: EpisodePlaybackContext?
@@ -3084,6 +3085,7 @@ struct MediaDetailContentView: View {
         }
         return preloadedArtworkURL
             ?? bestPoster
+            ?? cataloguePosterURL
             ?? searchResult.fullBackdropURL
             ?? movieDetail?.fullBackdropURL
             ?? tvShowDetail?.fullBackdropURL
@@ -7617,15 +7619,20 @@ struct MediaDetailContentView: View {
               let source = searchResult.catalogSource else { return }
         let title = searchResult.displayTitle
         Task { @MainActor in
-            guard let fallback = await VerifiedDubCatalogueService.shared.fetchFallbackSynopsis(
+            guard let fallback = await VerifiedDubCatalogueService.shared.fetchFallbackMetadata(
                 title: title,
                 source: source
-            ), !fallback.isEmpty,
-               self.searchResult.stableIdentity == routeIdentity,
-               self.synopsis.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-            self.synopsis = fallback
+            ), self.searchResult.stableIdentity == routeIdentity else { return }
+            if self.synopsis.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+               let fallbackSynopsis = fallback.synopsis {
+                self.synopsis = fallbackSynopsis
+            }
+            if self.cataloguePosterURL == nil,
+               PosterArtworkURLResolver.bestPosterURL(for: self.searchResult) == nil {
+                self.cataloguePosterURL = fallback.posterURL
+            }
             Logger.shared.log(
-                "MediaDetail: filled missing synopsis from verified catalogue source=\(source.rawValue) title=\(title)",
+                "MediaDetail: applied missing catalogue detail metadata source=\(source.rawValue) title=\(title)",
                 type: "TMDB"
             )
         }
