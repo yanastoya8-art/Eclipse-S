@@ -3799,7 +3799,10 @@ actor VerifiedDubCatalogueService {
         _ results: [TMDBSearchResult]
     ) async -> [TMDBSearchResult] {
         let defaults = ProfileSettingsStore.active
-        guard defaults.bool(forKey: "catalogHideBelowPG13Anime") else { return results }
+        let requiresIdentity = defaults.bool(forKey: "catalogHideBelowPG13Anime")
+            || defaults.bool(forKey: "catalogHideAllAgesAnime")
+            || defaults.bool(forKey: "catalogHideAnimeSpecialsAndOVAs")
+        guard requiresIdentity else { return results }
 
         var enriched = results
         let candidates = Array(
