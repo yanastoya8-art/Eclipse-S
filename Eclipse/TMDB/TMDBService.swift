@@ -3628,9 +3628,11 @@ actor VerifiedDubCatalogueService {
     ) async -> [TMDBSearchResult] {
         let kind = isAnime ? "animes" : (mediaType == "movie" ? "peliculas" : "series")
         var entries: [Entry] = []
+        var usedSiteSearch = false
 
         if let query, !query.isEmpty {
-            // SoloLatino's /buscar?q= route was confirmed for title search.
+            // Try SoloLatino's public search page; if its query field changes,
+            // bounded category-page fallback below still keeps Search usable.
             var components = URLComponents(string: "https://sololatino.net/buscar")
             // The public search route's query field is confirmed; type
             // selection is applied by the media-type resolver in Eclipse.
@@ -3642,6 +3644,7 @@ actor VerifiedDubCatalogueService {
             if let url = components?.url,
                let searchEntries = await fetchEntries(url: url, source: .soloLatino) {
                 entries = searchEntries
+                usedSiteSearch = !searchEntries.isEmpty
             }
 
             // If the site search is temporarily unavailable, fall back to a
@@ -3673,7 +3676,7 @@ actor VerifiedDubCatalogueService {
         let requestedYears = Set(years)
         var seenEntries = Set<String>()
         entries = entries.filter { entry in
-            if let queryKey,
+            if let queryKey, !usedSiteSearch,
                !Self.normalizedTitle(entry.title).contains(queryKey) { return false }
             if !requestedYears.isEmpty, let entryYear = entry.year,
                !requestedYears.contains(entryYear) {
@@ -3742,9 +3745,11 @@ actor VerifiedDubCatalogueService {
         components?.queryItems = items
 
         var entries: [Entry] = []
+        var usedNativeFilter = false
         if let url = components?.url,
            let filteredEntries = await fetchEntries(url: url, source: .aniKoto) {
             entries = filteredEntries
+            usedNativeFilter = !filteredEntries.isEmpty
         }
 
         // If the filtered endpoint is unavailable, the public latest-updated
@@ -3774,7 +3779,7 @@ actor VerifiedDubCatalogueService {
         let requestedYears = Set(years)
         var seenEntries = Set<String>()
         entries = entries.filter { entry in
-            if let queryKey,
+            if let queryKey, !usedNativeFilter,
                !Self.normalizedTitle(entry.title).contains(queryKey) { return false }
             if !requestedYears.isEmpty, let entryYear = entry.year,
                !requestedYears.contains(entryYear) { return false }
