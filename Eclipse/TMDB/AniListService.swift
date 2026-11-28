@@ -1299,31 +1299,6 @@ final class AnimeMetadataService {
         try await aniListService.fetchAllAnimeCatalogs(limit: limit, tmdbService: tmdbService)
     }
 
-    /// Search/Browse catalogue path: merge AniList and MAL rows while keeping
-    /// Home's existing AniList-only catalogue behavior unchanged.
-    func fetchAnimeCatalogWithMAL(
-        _ kind: AniListCatalogKind,
-        page: Int = 1,
-        limit: Int = 20,
-        tmdbService: TMDBService
-    ) async -> [TMDBSearchResult] {
-        async let aniListTask: [TMDBSearchResult]? = try? await fetchAnimeCatalog(
-            kind,
-            page: page,
-            limit: limit,
-            tmdbService: tmdbService
-        )
-        async let malTask: [TMDBSearchResult]? = try? await MALMetadataService.shared.fetchAnimeCatalog(
-            kind,
-            page: page,
-            limit: limit,
-            tmdbService: tmdbService
-        )
-        let aniListResults = await aniListTask ?? []
-        let malResults = await malTask ?? []
-        return mergeAnimeCatalogueResults(aniListResults, malResults)
-    }
-
     private func mergeAnimeCatalogueResults(
         _ primary: [TMDBSearchResult],
         _ secondary: [TMDBSearchResult]
