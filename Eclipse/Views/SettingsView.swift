@@ -33,6 +33,7 @@ struct SettingsView: View {
     }
 
     @AppStorage("githubReleaseAutoCheckEnabled", store: .standard) private var autoCheckGitHubReleases = true
+    @AppStorage("hideDownloadsTabWhenEmpty", store: ProfileSettingsStore.active) private var hideDownloadsTabWhenEmpty = false
     @AppStorage("githubReleaseUpdateAvailable", store: .standard) private var githubReleaseUpdateAvailable = false
     @AppStorage("githubReleaseLatestVersion", store: .standard) private var githubReleaseLatestVersion = ""
     @AppStorage("githubReleaseURL", store: .standard) private var githubReleaseURL = ""
@@ -293,6 +294,7 @@ struct SettingsView: View {
             .init(id: "download-hls-concurrency", title: "Concurrent HLS Downloads", location: "Downloads", icon: "film", color: .gray, keywords: ["parallel", "simultaneous", "HLS", "playlist"], action: .destination(.downloads)),
             .init(id: "download-poster-size", title: "Downloaded Show Poster Size", location: "Downloads", icon: "photo", color: .purple, keywords: ["poster", "image", "downloads library", "size"], action: .destination(.downloads)),
             .init(id: "download-skip-filler", title: "Skip Filler in Download All", location: "Downloads", icon: "forward.end.fill", color: .yellow, keywords: ["anime", "batch", "filler"], action: .destination(.downloads)),
+            .init(id: "hide-empty-downloads-tab", title: "Hide Downloads Tab When Empty", location: "Downloads", icon: "eye.slash", color: .blue, keywords: ["hide downloads", "empty downloads page", "downloads tab visibility"], action: .anchor("settings-downloads-empty-visibility")),
             .init(id: "backup", title: "Backup & Restore", location: "Data", icon: "arrow.triangle.2.circlepath", color: .teal, keywords: ["export", "import", "settings"], action: .destination(.backup)),
             .init(id: "logger", title: "Logger", location: "Data", icon: "doc.text", color: .yellow, keywords: ["logs", "diagnostics", "errors", "export"], action: .destination(.logger)),
             .init(id: "legal", title: "Legal & Source", location: "Others", icon: "scroll.fill", color: .cyan, keywords: ["privacy", "license", "GitHub", "source code"], action: .destination(.legal))
@@ -751,6 +753,19 @@ struct SettingsView: View {
                             GlassSettingsRow(icon: "arrow.down.circle.fill", iconColor: .blue, title: "Downloads")
                         }
                         .buttonStyle(.plain)
+
+                        GlassDivider()
+
+                        Toggle(isOn: $hideDownloadsTabWhenEmpty) {
+                            GlassSettingsRow(icon: "eye.slash", iconColor: .blue, title: "Hide Downloads Tab When Empty")
+                        }
+                        .tint(.blue)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
+                        .onChange(of: hideDownloadsTabWhenEmpty) { _, _ in
+                            MainTabConfiguration.shared.reload()
+                        }
+                        .id("settings-downloads-empty-visibility")
 
                         GlassDivider()
 
