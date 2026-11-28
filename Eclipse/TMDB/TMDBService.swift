@@ -3597,6 +3597,8 @@ actor FanartTVLogoService {
 struct VerifiedCatalogueDetailMetadata: Sendable {
     let synopsis: String?
     let posterURL: String?
+    let genres: [String]
+    let releaseDate: String?
 }
 
 actor VerifiedDubCatalogueService {
@@ -3901,8 +3903,31 @@ actor VerifiedDubCatalogueService {
                       url.host != nil else { return nil }
                 return url.absoluteString
             }
-            guard synopsis != nil || posterURL != nil else { return nil }
-            return VerifiedCatalogueDetailMetadata(synopsis: synopsis, posterURL: posterURL)
+            let rawGenres = Self.captureGroups(
+                #"(?is)<(?:a|span|li)[^>]*(?:itemprop=["']genre["']|class=["'][^"']*(?:genre|categoria)[^"']*["'])[^>]*>([\\s\\S]{1,100}?)</(?:a|span|li)>"#,
+                in: html,
+                group: 1
+            ) + (Self.firstCapture(#"(?is)<meta[^>]+name=["']keywords["'][^>]+content=["']([^"']+)["']"#, in: html) ?? "").components(separatedBy: ",")
+            var seenGenres = Set<String>()
+            let genres = rawGenres
+                .map { Self.cleanText(Self.decodeHTML(Self.stripTags($0))) }
+                .filter { !$0.isEmpty && $0.count < 50 }
+                .filter { seenGenres.insert($0.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)).inserted }
+                .prefix(12)
+            let rawDate = Self.firstCapture(#"(?is)(?:itemprop=["']datePublished["'][^>]*content=["']|<meta[^>]+property=["']article:published_time["'][^>]+content=["'])([^"']{4,30})["']"#, in: html)
+                ?? Self.firstCapture(#"(?is)<time[^>]+datetime=["']([^"']{4,30})["']"#, in: html)
+            let releaseDate = rawDate.flatMap { value -> String? in
+                let candidate = String(value.prefix(10))
+                guard candidate.range(of: #"^\\d{4}-\\d{2}-\\d{2}$"#, options: .regularExpression) != nil else { return nil }
+                return candidate
+            }
+            guard synopsis != nil || posterURL != nil || !genres.isEmpty || releaseDate != nil else { return nil }
+            return VerifiedCatalogueDetailMetadata(
+                synopsis: synopsis,
+                posterURL: posterURL,
+                genres: Array(genres),
+                releaseDate: releaseDate
+            )
         } catch {
             Logger.shared.log("VerifiedDubCatalogueService: detail metadata fallback failed: \(error.localizedDescription)", type: "TMDB")
             return nil
