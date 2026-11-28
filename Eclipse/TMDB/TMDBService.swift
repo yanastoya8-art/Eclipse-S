@@ -3644,11 +3644,12 @@ actor VerifiedDubCatalogueService {
         if let query, !query.isEmpty {
             // SoloLatino's /buscar?q= route was confirmed for title search.
             var components = URLComponents(string: "https://sololatino.net/buscar")
-            var items = [URLQueryItem(name: "q", value: query)]
-            if isAnime {
-                items.append(URLQueryItem(name: "tipo", value: "anime"))
-            }
-            items.append(URLQueryItem(name: "page", value: "1"))
+            // The public search route's query field is confirmed; type
+            // selection is applied by the media-type resolver in Eclipse.
+            var items = [
+                URLQueryItem(name: "q", value: query),
+                URLQueryItem(name: "page", value: "1")
+            ]
             components?.queryItems = items
             if let url = components?.url,
                let searchEntries = await fetchEntries(url: url, source: .soloLatino) {
@@ -3660,11 +3661,7 @@ actor VerifiedDubCatalogueService {
             if entries.isEmpty {
                 for requestedPage in 1...5 {
                     var fallback = URLComponents(string: "https://sololatino.net/\(kind)")
-                    var fallbackItems = [URLQueryItem(name: "page", value: String(requestedPage))]
-                    if isAnime {
-                        fallbackItems.append(URLQueryItem(name: "tipo", value: "anime"))
-                    }
-                    fallback?.queryItems = fallbackItems
+                    fallback?.queryItems = [URLQueryItem(name: "page", value: String(requestedPage))]
                     guard let fallbackURL = fallback?.url else { continue }
                     if let pageEntries = await fetchEntries(url: fallbackURL, source: .soloLatino) {
                         entries.append(contentsOf: pageEntries)
