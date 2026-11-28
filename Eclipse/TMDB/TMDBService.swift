@@ -3638,7 +3638,7 @@ actor VerifiedDubCatalogueService {
                 items.append(URLQueryItem(name: "q", value: query))
             }
             if let year {
-                items.append(URLQueryItem(name: "año", value: String(year)))
+                items.append(URLQueryItem(name: "ano", value: String(year)))
             }
             if let genre = Self.soloLatinoGenreSlug(for: genreNames.first), !genre.isEmpty {
                 items.append(URLQueryItem(name: "genero", value: genre))
