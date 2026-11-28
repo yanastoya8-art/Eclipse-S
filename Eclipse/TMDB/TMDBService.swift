@@ -3696,6 +3696,7 @@ actor VerifiedDubCatalogueService {
             return seenEntries.insert("\(Self.normalizedTitle(entry.title))|\(entry.year ?? 0)").inserted
         }
 
+        entries = Self.sortEntries(entries, sort: sort)
         if isAnime {
             // The Anime catalogue includes both series and feature films.
             // Resolve both TMDB media types so anime movies are not silently
@@ -3746,8 +3747,10 @@ actor VerifiedDubCatalogueService {
         case "rank": sortValue = "score"
         case "title": sortValue = "name-az"
         case "popularity": sortValue = "most-viewed"
-        case "oldest": sortValue = "release-date"
-        default: sortValue = "latest-updated"
+        // "Latest Updated" is site activity, not the title's release date.
+        // Use the site's dedicated Release Date ordering for newest as well.
+        case "oldest", "newest": sortValue = "release-date"
+        default: sortValue = "release-date"
         }
         items.append(URLQueryItem(name: "sort", value: sortValue))
         var components = URLComponents(string: "https://anikoto.cz/filter")
@@ -3790,19 +3793,36 @@ actor VerifiedDubCatalogueService {
             return seenEntries.insert("\(Self.normalizedTitle(entry.title))|\(entry.year ?? 0)").inserted
         }
 
+        entries = Self.sortEntries(entries, sort: sort)
         async let series = resolve(entries, mediaType: "tv", source: .aniKoto, tmdbService: tmdbService)
         async let movies = resolve(entries, mediaType: "movie", source: .aniKoto, tmdbService: tmdbService)
         let resolved = (await (series + movies)).map { $0.withAnimeHint(true) }
         return await attachAnimeIdentitySeedsIfNeeded(resolved)
     }
 
+    private static func sortEntries(_ entries: [Entry], sort: String) -> [Entry] {
+        guard sort == "newest" || sort == "oldest" else { return entries }
+        return entries.enumerated().sorted { lhs, rhs in
+            switch (lhs.element.year, rhs.element.year) {
+            case let (left?, right?) where left != right:
+                return sort == "newest" ? left > right : left < right
+            case (_?, nil): return true
+            case (nil, _?): return false
+            default: return lhs.offset < rhs.offset
+            }
+        }.map(\\.element)
+    }
+
     private static func anikotoGenreSlug(for value: String) -> String? {
         let key = normalizedTitle(value)
         let slugs = [
-            "action": "action", "adventure": "adventure",
-            "animation": "animation", "comedy": "comedy",
-            "drama": "drama", "ecchi": "ecchi",
-            "fantasy": "fantasy", "horror": "horror",
+            "action": "action", "action adventure": "action-adventure",
+            "adventure": "adventure", "animation": "animation",
+            "boys love": "boys-love", "girls love": "girls-love",
+            "comedy": "comedy", "cars": "cars", "drama": "drama",
+            "ecchi": "ecchi", "fantasy": "fantasy",
+            "sci fi fantasy": "sci-fi-fantasy", "sci fi": "sci-fi",
+            "science fiction": "sci-fi", "horror": "horror",
             "mystery": "mystery", "romance": "romance",
             "science fiction": "sci-fi", "sci fi": "sci-fi",
             "slice of life": "slice-of-life", "sports": "sports",
@@ -4098,7 +4118,7 @@ actor VerifiedDubCatalogueService {
                 if resolved != nil { break }
             }
         }
-        return resolved?.withCatalogSource(source)
+        return resolved?.withCatalogSource(source, releaseYear: entry.year)
     }
 
     /// Coalesces concurrent lookups for the same title/locale. SoloLatino's
