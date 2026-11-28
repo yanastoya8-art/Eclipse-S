@@ -612,7 +612,11 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         return components.url?.absoluteString
     }
 
-    func withCatalogSource(_ source: VerifiedCatalogSource) -> TMDBSearchResult {
+    func withCatalogSource(
+        _ source: VerifiedCatalogSource,
+        releaseYear: Int? = nil
+    ) -> TMDBSearchResult {
+        let catalogueYearDate = releaseYear.map { String(format: "%04d-01-01", $0) }
         TMDBSearchResult(
             id: id,
             mediaType: mediaType,
@@ -622,8 +626,8 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             overview: overview,
             posterPath: posterPath,
             backdropPath: backdropPath,
-            releaseDate: releaseDate,
-            firstAirDate: firstAirDate,
+            releaseDate: releaseDate ?? (mediaType == "movie" ? catalogueYearDate : nil),
+            firstAirDate: firstAirDate ?? (mediaType == "tv" ? catalogueYearDate : nil),
             voteAverage: voteAverage,
             popularity: popularity,
             adult: adult,
