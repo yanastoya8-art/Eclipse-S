@@ -3646,8 +3646,9 @@ actor VerifiedDubCatalogueService {
         entries = entries.filter { entry in
             if let queryKey,
                !Self.normalizedTitle(entry.title).contains(queryKey) { return false }
-            if !requestedYears.isEmpty,
-               !entry.year.map(requestedYears.contains).isSomeTrue { return false }
+            if !requestedYears.isEmpty {
+                guard let year = entry.year, requestedYears.contains(year) else { return false }
+            }
             return seenEntries.insert("\(Self.normalizedTitle(entry.title))|\(entry.year ?? 0)").inserted
         }
         if isAnime {
