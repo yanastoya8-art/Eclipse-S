@@ -497,16 +497,19 @@ struct DiscoverDetailView: View {
         let generation = UUID()
         loadGeneration = generation
         Task { @MainActor in
-            // Skip a bounded number of pages removed by strict filters, but
-            // never treat a network failure as an empty page.
+            // One user-visible pagination trigger should produce a useful
+            // batch even when strict dub, age, runtime or production filters
+            // reject most provider rows. Keep fetching provider pages until we
+            // have enough newly visible titles, while retaining every unique raw
+            // row so a later filter change can reveal it without refetching.
+            let targetVisibleItems = 12
+            let maximumPagesPerTrigger = 6
             var scannedPages = 0
-            // Bound each automatic pagination burst. If strict filters hide
-            // several valid provider pages, retain those raw rows and let the
-            // next sentinel appearance continue instead of scanning the entire
-            // catalog in one main-actor task.
+            var visibleItemsAdded = 0
             while paginationCursor.hasMorePages,
                   paginationCursor.consecutiveEmptyPages < DiscoverPaginationCursor.maximumConsecutiveEmptyPages,
-                  scannedPages < 6 {
+                  scannedPages < maximumPagesPerTrigger,
+                  visibleItemsAdded < targetVisibleItems {
                 scannedPages += 1
                 let requestedPage = paginationCursor.nextPage
                 do {
@@ -532,11 +535,14 @@ struct DiscoverDetailView: View {
                                 resolveMetadataInBackground: false
                             ).map { $0.stableIdentity }
                         )
-                        let addedVisibleItems = unique.contains { visibleIDs.contains($0.stableIdentity) }
-                        // Empty-page detection describes provider output, not the
-                        // current filter result. Metadata can arrive after this page
-                        // is published, so retain every unique row for re-filtering.
-                        if addedVisibleItems { break }
+                        visibleItemsAdded += unique.reduce(into: 0) { count, item in
+                            if visibleIDs.contains(item.stableIdentity) { count += 1 }
+                        }
+                        // Do not stop after the first eligible item. Sparse pages
+                        // are common when the selected audio languages are required;
+                        // fill a normal grid-sized batch in this same pagination run.
+                        // Empty-page detection still describes provider output,
+                        // never the current filter projection.
                     } else {
                         paginationCursor.didLoadPage(hasUniqueItems: false)
                     }
