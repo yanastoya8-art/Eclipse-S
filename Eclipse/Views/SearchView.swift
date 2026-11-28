@@ -3542,7 +3542,8 @@ private struct BrowseMediaView: View {
                             animeArtworkURL: artworkURL,
                             animeLogoURL: nextResult.animeLogoURL,
                             tvMazePosterURL: nextResult.tvMazePosterURL,
-                            fanartTVPosterURL: nextResult.fanartTVPosterURL
+                            fanartTVPosterURL: nextResult.fanartTVPosterURL,
+                            catalogSource: nextResult.catalogSource
                         ))
                     }
                 }
