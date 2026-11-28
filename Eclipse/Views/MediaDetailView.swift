@@ -3240,14 +3240,11 @@ struct MediaDetailContentView: View {
             if let status = movieDetail?.status, !status.isEmpty {
                 values.append(status)
             }
-        } else {
-            if let episodes = tvShowDetail?.numberOfEpisodes, episodes > 0 {
+        } else if let tvShowDetail {
+            if let episodes = tvShowDetail.numberOfEpisodes, episodes > 0 {
                 values.append("\(episodes) EPS")
             }
-            if let runtime = tvShowDetail?.episodeRunTime?.first, runtime > 0 {
-                values.append("\(runtime) min/ep")
-            }
-            if let status = tvShowDetail?.status, !status.isEmpty {
+            if let status = tvShowDetail.status, !status.isEmpty {
                 values.append(status)
             }
         }
@@ -7841,7 +7838,7 @@ struct MediaDetailContentView: View {
                         self.optionalPresentationCacheWritable = true
                         self.movieDetail = detail
                         self.synopsis = detail.overview ?? ""
-                                self.isShowingSearchResultPreview = false
+                        self.isShowingSearchResultPreview = false
 #if !os(iOS)
                         self.romajiTitle = nil
                         self.logoURL = nil
@@ -7914,7 +7911,7 @@ struct MediaDetailContentView: View {
                         self.isShowingSearchResultPreview = false
                         self.isAnimeShow = (detail.originCountry?.contains(where: { ["JP", "CN", "KR", "TW"].contains($0) }) ?? false)
                             && detail.genres.contains(where: { $0.id == 16 })
-                                self.selectedSeason = detail.seasons
+                        self.selectedSeason = detail.seasons
                             .filter { $0.seasonNumber > 0 && $0.episodeCount > 0 }
                             .min { $0.seasonNumber < $1.seasonNumber }
                         self.seasonDetail = nil
