@@ -3608,7 +3608,11 @@ actor VerifiedDubCatalogueService {
     }
 
     private var pageCache: [String: CachedPage] = [:]
-    private var resolvedCache: [String: TMDBSearchResult] = [:]
+    private struct CachedTMDBSearch {
+        let storedAt: Date
+        let results: [TMDBSearchResult]
+    }
+    private var tmdbSearchCache: [String: CachedTMDBSearch] = [:]
     private let cacheLifetime: TimeInterval = 10 * 60
 
     func fetchSoloLatino(
@@ -3747,23 +3751,7 @@ actor VerifiedDubCatalogueService {
             for _ in 0..<min(5, candidates.count) {
                 guard let (index, entry) = iterator.next() else { continue }
                 group.addTask {
-                    let cacheKey = "\(source.rawValue)|\(mediaType)|\(Self.normalizedTitle(entry.title))|\(entry.year ?? 0)"
-                    let matches: [TMDBSearchResult]
-                    do {
-                        matches = try await tmdbService.searchMulti(query: entry.title, maxPages: 1)
-                    } catch {
-                        return (index, nil)
-                    }
-                    let typed = matches.filter { $0.mediaType == mediaType }
-                    let exact = typed.first { candidate in
-                        Self.normalizedTitle(candidate.displayTitle) == Self.normalizedTitle(entry.title)
-                            && (entry.year == nil || Int(candidate.displayDate.prefix(4)) == entry.year)
-                    }
-                    let relaxed = exact ?? typed.first { candidate in
-                        Self.normalizedTitle(candidate.displayTitle) == Self.normalizedTitle(entry.title)
-                    }
-                    guard let match = relaxed else { return (index, nil) }
-                    return (index, match.withCatalogSource(source))
+                    (index, await self.resolveEntry(entry, mediaType: mediaType, source: source, tmdbService: tmdbService))
                 }
             }
             var output: [Int: TMDBSearchResult] = [:]
@@ -3771,21 +3759,47 @@ actor VerifiedDubCatalogueService {
                 if let result { output[index] = result }
                 if let (nextIndex, nextEntry) = iterator.next() {
                     group.addTask {
-                        let matches = (try? await tmdbService.searchMulti(query: nextEntry.title, maxPages: 1)) ?? []
-                        let typed = matches.filter { $0.mediaType == mediaType }
-                        let exact = typed.first { candidate in
-                            Self.normalizedTitle(candidate.displayTitle) == Self.normalizedTitle(nextEntry.title)
-                                && (nextEntry.year == nil || Int(candidate.displayDate.prefix(4)) == nextEntry.year)
-                        }
-                        let relaxed = exact ?? typed.first {
-                            Self.normalizedTitle($0.displayTitle) == Self.normalizedTitle(nextEntry.title)
-                        }
-                        return (nextIndex, relaxed?.withCatalogSource(source))
+                        (nextIndex, await self.resolveEntry(nextEntry, mediaType: mediaType, source: source, tmdbService: tmdbService))
                     }
                 }
             }
             return output.keys.sorted().compactMap { output[$0] }
         }
+    }
+
+    private func resolveEntry(
+        _ entry: Entry,
+        mediaType: String,
+        source: VerifiedCatalogSource,
+        tmdbService: TMDBService
+    ) async -> TMDBSearchResult? {
+        let key = Self.normalizedTitle(entry.title)
+        let matches: [TMDBSearchResult]
+        if let cached = tmdbSearchCache[key],
+           Date().timeIntervalSince(cached.storedAt) < cacheLifetime {
+            matches = cached.results
+        } else {
+            do {
+                matches = try await tmdbService.searchMulti(query: entry.title, maxPages: 1)
+                tmdbSearchCache[key] = CachedTMDBSearch(storedAt: Date(), results: matches)
+                if tmdbSearchCache.count > 500 {
+                    tmdbSearchCache = tmdbSearchCache.filter {
+                        Date().timeIntervalSince($0.value.storedAt) < cacheLifetime
+                    }
+                }
+            } catch {
+                return nil
+            }
+        }
+        let typed = matches.filter { $0.mediaType == mediaType }
+        let exact = typed.first { candidate in
+            Self.normalizedTitle(candidate.displayTitle) == key
+                && (entry.year == nil || Int(candidate.displayDate.prefix(4)) == entry.year)
+        }
+        let relaxed = exact ?? typed.first {
+            Self.normalizedTitle($0.displayTitle) == key
+        }
+        return relaxed?.withCatalogSource(source)
     }
 
     private static func parseSoloLatino(_ html: String) -> [Entry] {
