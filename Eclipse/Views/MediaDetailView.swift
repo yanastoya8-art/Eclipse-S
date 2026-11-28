@@ -7642,7 +7642,7 @@ struct MediaDetailContentView: View {
 
     /// Fills missing detail-page synopsis/artwork from the originating or
     /// selected-language catalogue(s). Only descriptive page metadata is read.
-    private func loadVerifiedCatalogueSynopsisIfNeeded(for routeIdentity: String) {
+    private func loadVerifiedCatalogueMetadataIfNeeded(for routeIdentity: String) {
         let synopsisIsMissing = synopsis.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let posterIsMissing = cataloguePosterURL == nil
             && PosterArtworkURLResolver.bestPosterURL(for: searchResult) == nil
@@ -7850,7 +7850,7 @@ struct MediaDetailContentView: View {
                 self.selectedSeason = cached.selectedSeason
                 self.seasonDetail = cached.seasonDetail
                 self.synopsis = cached.synopsis
-                self.loadVerifiedCatalogueSynopsisIfNeeded(for: routeIdentity)
+                self.loadVerifiedCatalogueMetadataIfNeeded(for: routeIdentity)
                 self.romajiTitle = cached.romajiTitle
                 // Older cache entries may contain a Japanese logo selected by
                 // the previous fallback. Resolve an English-only TMDB logo
@@ -7977,7 +7977,7 @@ struct MediaDetailContentView: View {
                         self.optionalPresentationCacheWritable = true
                         self.movieDetail = detail
                         self.synopsis = detail.overview ?? ""
-                        self.loadVerifiedCatalogueSynopsisIfNeeded(for: routeIdentity)
+                        self.loadVerifiedCatalogueMetadataIfNeeded(for: routeIdentity)
                         self.isShowingSearchResultPreview = false
 #if !os(iOS)
                         self.romajiTitle = nil
@@ -8048,11 +8048,11 @@ struct MediaDetailContentView: View {
                               self.selectedLanguage == detailLanguage else { return }
                         self.tvShowDetail = detail
                         self.synopsis = detail.overview ?? ""
-                        self.loadVerifiedCatalogueSynopsisIfNeeded(for: routeIdentity)
+                        self.loadVerifiedCatalogueMetadataIfNeeded(for: routeIdentity)
                         self.isShowingSearchResultPreview = false
                         self.isAnimeShow = (detail.originCountry?.contains(where: { ["JP", "CN", "KR", "TW"].contains($0) }) ?? false)
                             && detail.genres.contains(where: { $0.id == 16 })
-                        self.loadVerifiedCatalogueSynopsisIfNeeded(for: routeIdentity)
+                        self.loadVerifiedCatalogueMetadataIfNeeded(for: routeIdentity)
                         self.selectedSeason = detail.seasons
                             .filter { $0.seasonNumber > 0 && $0.episodeCount > 0 }
                             .min { $0.seasonNumber < $1.seasonNumber }
