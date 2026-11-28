@@ -1122,11 +1122,16 @@ struct SearchView: View {
                     // language catalogues, not from TMDB's generic animation
                     // index. Keep TMDB here for movie/TV results only.
                     results.removeAll { result in
-                        result.animeIdentitySeed != nil
-                            || result.isAnimeHint == true
-                            || (result.genreIds?.contains(16) == true
-                                && (["ja", "zh", "ko"].contains(result.originalLanguage?.lowercased() ?? "")
-                                    || result.originCountry?.contains(where: { ["JP", "CN", "KR", "TW"].contains($0) }) == true))
+                        // Keep rows supplied by SoloLatino/Anikoto. Remove only
+                        // generic TMDB anime so AniList/MAL remains the normal
+                        // fallback catalogue when Search is set to All.
+                        result.catalogSource == nil && (
+                            result.animeIdentitySeed != nil
+                                || result.isAnimeHint == true
+                                || (result.genreIds?.contains(16) == true
+                                    && (["ja", "zh", "ko"].contains(result.originalLanguage?.lowercased() ?? "")
+                                        || result.originCountry?.contains(where: { ["JP", "CN", "KR", "TW"].contains($0) }) == true))
+                        )
                     }
                 }
 
