@@ -3383,6 +3383,20 @@ private struct BrowseMediaView: View {
                 let anikotoResults = await anikotoCatalogueTask.value
                 combined.append(contentsOf: anikotoResults.filter(passesExternalBrowseFilters))
                 hasMore = hasMore || !anikotoResults.isEmpty
+                if dualDubCatalogueMode && anikotoResults.isEmpty {
+                    let soloLatinoFallback = await VerifiedDubCatalogueService.shared.fetchSoloLatino(
+                        mediaType: "tv",
+                        isAnime: true,
+                        page: page,
+                        years: requestedYears,
+                        genreNames: selectedKeywordNames,
+                        minimumRating: minimumRating,
+                        sort: catalogueSort,
+                        tmdbService: tmdbService
+                    )
+                    combined.append(contentsOf: soloLatinoFallback.filter(passesExternalBrowseFilters))
+                    hasMore = hasMore || !soloLatinoFallback.isEmpty
+                }
             }
 
             if isAnime {
