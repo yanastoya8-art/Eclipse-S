@@ -3818,17 +3818,25 @@ actor VerifiedDubCatalogueService {
         let slugs = [
             "action": "action", "action adventure": "action-adventure",
             "adventure": "adventure", "animation": "animation",
-            "boys love": "boys-love", "girls love": "girls-love",
-            "comedy": "comedy", "cars": "cars", "drama": "drama",
-            "ecchi": "ecchi", "fantasy": "fantasy",
-            "sci fi fantasy": "sci-fi-fantasy", "sci fi": "sci-fi",
-            "science fiction": "sci-fi", "horror": "horror",
-            "mystery": "mystery", "romance": "romance",
-            "science fiction": "sci-fi", "sci fi": "sci-fi",
-            "slice of life": "slice-of-life", "sports": "sports",
-            "supernatural": "supernatural", "thriller": "thriller",
-            "boys love": "shounen-ai", "girls love": "shoujo-ai",
-            "hentai": "hentai", "yuri": "shoujo-ai", "yaoi": "shounen-ai"
+            "avant garde": "avant-garde", "award winning": "award-winning",
+            "boys love": "boys-love", "cars": "cars", "comedy": "comedy",
+            "dementia": "dementia", "demons": "demons", "drama": "drama",
+            "ecchi": "ecchi", "erotica": "erotica", "fantasy": "fantasy",
+            "game": "game", "girls love": "girls-love", "gourmet": "gourmet",
+            "harem": "harem", "hentai": "hentai", "historical": "historical",
+            "horror": "horror", "isekai": "isekai", "josei": "josei",
+            "kids": "kids", "magic": "magic", "mahou shoujo": "mahou-shoujo",
+            "martial arts": "martial-arts", "mecha": "mecha",
+            "military": "military", "music": "music", "mystery": "mystery",
+            "parody": "parody", "police": "police", "psychological": "psychological",
+            "romance": "romance", "samurai": "samurai", "school": "school",
+            "sci fi": "sci-fi", "sci fi fantasy": "sci-fi-fantasy",
+            "seinen": "seinen", "shoujo": "shoujo", "shoujo ai": "shoujo-ai",
+            "shounen": "shounen", "shounen ai": "shounen-ai",
+            "slice of life": "slice-of-life", "space": "space", "sports": "sports",
+            "super power": "super-power", "supernatural": "supernatural",
+            "suspense": "suspense", "thriller": "thriller", "unknown": "unknown",
+            "vampire": "vampire", "yuri": "shoujo-ai", "yaoi": "shounen-ai"
         ]
         return slugs[key]
     }
