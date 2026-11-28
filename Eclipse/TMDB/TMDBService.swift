@@ -3637,6 +3637,10 @@ actor VerifiedDubCatalogueService {
                 // SoloLatino's confirmed search route is /buscar?q=<title>.
                 items.append(URLQueryItem(name: "q", value: query))
             }
+            items.append(URLQueryItem(
+                name: "tipo",
+                value: isAnime ? "anime" : (mediaType == "movie" ? "movie" : "tv")
+            ))
             if let year {
                 items.append(URLQueryItem(name: "ano", value: String(year)))
             }
