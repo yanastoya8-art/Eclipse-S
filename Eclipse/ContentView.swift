@@ -122,7 +122,17 @@ final class MainTabConfiguration: ObservableObject {
     }
 
     var tabsForDisplay: [MainAppSection] {
-        orderedSections.filter { visibleSections.contains($0) }
+        let hidesEmptyDownloads = ProfileSettingsStore.active.bool(forKey: "hideDownloadsTabWhenEmpty")
+        let hasRelevantDownloads = DownloadManager.shared.downloads.contains {
+            $0.status == .queued || $0.status == .downloading || $0.status == .paused || $0.status == .completed
+        }
+        return orderedSections.filter { section in
+            guard visibleSections.contains(section) else { return false }
+            if section == .downloads && hidesEmptyDownloads && !hasRelevantDownloads {
+                return false
+            }
+            return true
+        }
     }
 }
 
