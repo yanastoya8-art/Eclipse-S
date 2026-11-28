@@ -2991,6 +2991,17 @@ private struct BrowseMediaView: View {
         let hasMore: Bool
     }
 
+    private func fetchAnimeBrowseCatalog(
+        kind: AniListService.AniListCatalogKind
+    ) async -> [TMDBSearchResult]? {
+        let catalogs = try? await AniListService.shared.fetchAnimeCatalogs(
+            kinds: Set([kind]),
+            limit: 20,
+            tmdbService: tmdbService
+        )
+        return catalogs?[kind]
+    }
+
     private func fetchDiscoverPage(
         mediaType: String,
         isAnime: Bool,
@@ -3053,12 +3064,7 @@ private struct BrowseMediaView: View {
         // Start the AniList/MAL anime catalogue alongside the external dub
         // catalogues; Anime Browse no longer requests TMDB discover results.
         async let aniListCatalogResults: [TMDBSearchResult]? = isAnime
-            ? (try? await AniListService.shared.fetchAnimeCatalog(
-                aniListCatalogKind,
-                page: page,
-                limit: 20,
-                tmdbService: tmdbService
-            ))
+            ? await fetchAnimeBrowseCatalog(kind: aniListCatalogKind)
             : nil
 
         let ratingFloor: Double? = minimumRating > 0 ? minimumRating : nil
