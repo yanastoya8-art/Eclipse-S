@@ -1919,6 +1919,10 @@ struct BrowseMediaView: View {
     }
 
     private func handleBrowseCatalogSettingsChange() {
+        guard !settingsOnly else {
+            lastBrowseCatalogSettingsSignature = browseCatalogSettingsSignature
+            return
+        }
         let signature = browseCatalogSettingsSignature
         guard signature != lastBrowseCatalogSettingsSignature else {
             reapplyCurrentFiltersToRetainedResults()
@@ -2767,7 +2771,7 @@ struct BrowseMediaView: View {
     private func applyProfileChange() {
         let owner = ProfileManager.shared.activeProfileID
         guard owner != filterOwner else {
-            reloadResults()
+            if !settingsOnly { reloadResults() }
             return
         }
         filterOwner = owner
@@ -2777,7 +2781,7 @@ struct BrowseMediaView: View {
             profileAppliedMediaType = restored.mediaType
             mediaType = restored.mediaType
         }
-        reloadResults()
+        if !settingsOnly { reloadResults() }
     }
 
     private func persistFilters(_ configurations: [BrowseMediaType: BrowseFilterConfiguration]) {
