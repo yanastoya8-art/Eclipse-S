@@ -500,7 +500,6 @@ struct MediaDetailContentView: View {
     @State private var showFullSynopsis: Bool = false
     @State private var showFullMetadata: Bool = true
     @State private var synopsis: String = ""
-    @State private var cataloguePosterURL: String?
     @State private var isBookmarked: Bool = false
     @State private var showingSearchResults = false
     @State private var nextEpisodePlaybackContextOverride: EpisodePlaybackContext?
@@ -3079,14 +3078,12 @@ struct MediaDetailContentView: View {
             // immediately useful instead of waiting for a separate backdrop.
             return preloadedArtworkURL
                 ?? bestPoster
-                ?? cataloguePosterURL
                 ?? searchResult.fullBackdropURL
                 ?? movieDetail?.fullBackdropURL
                 ?? tvShowDetail?.fullBackdropURL
         }
         return preloadedArtworkURL
             ?? bestPoster
-            ?? cataloguePosterURL
             ?? searchResult.fullBackdropURL
             ?? movieDetail?.fullBackdropURL
             ?? tvShowDetail?.fullBackdropURL
@@ -7613,68 +7610,8 @@ struct MediaDetailContentView: View {
         return try await tmdbService.getTVShowImages(id: id, preferredLanguage: language)
     }
 
-    /// Fills missing detail-page synopsis/artwork from the originating or
-    /// selected-language catalogue(s). Only descriptive page metadata is read.
-    private func loadVerifiedCatalogueSynopsisIfNeeded(for routeIdentity: String) {
-        let synopsisIsMissing = synopsis.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        let posterIsMissing = cataloguePosterURL == nil
-            && PosterArtworkURLResolver.bestPosterURL(for: searchResult) == nil
-        guard synopsisIsMissing || posterIsMissing else { return }
-
-        var sources: [VerifiedCatalogSource] = []
-        if let source = searchResult.catalogSource { sources.append(source) }
-        let selectedLanguages = MyDubListDubFilter.shared.selectedLanguages
-        let isAnimeCatalogue = isAnimeShow
-            || searchResult.isAnimeHint == true
-            || searchResult.animeIdentitySeed != nil
-        if isAnimeCatalogue {
-            if selectedLanguages.isEmpty || selectedLanguages.contains(MyDubListLanguage.english.rawValue) {
-                if !sources.contains(.aniKoto) { sources.append(.aniKoto) }
-            }
-            if selectedLanguages.isEmpty || selectedLanguages.contains(MyDubListLanguage.spanish.rawValue) {
-                if !sources.contains(.soloLatino) { sources.append(.soloLatino) }
-            }
-        } else if !sources.contains(.soloLatino) {
-            sources.append(.soloLatino)
-        }
-        guard !sources.isEmpty else { return }
-
-        var titles = [searchResult.displayTitle, searchResult.originalName ?? ""]
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-        var seenTitles = Set<String>()
-        titles = titles.filter {
-            seenTitles.insert($0.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)).inserted
-        }
-        Task { @MainActor in
-            for source in sources {
-                for title in titles {
-                    guard !Task.isCancelled,
-                          self.searchResult.stableIdentity == routeIdentity else { return }
-                    let needsSynopsis = self.synopsis.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                    let needsPoster = self.cataloguePosterURL == nil
-                        && PosterArtworkURLResolver.bestPosterURL(for: self.searchResult) == nil
-                    guard needsSynopsis || needsPoster else { return }
-                    guard let fallback = await VerifiedDubCatalogueService.shared.fetchFallbackMetadata(
-                        title: title,
-                        source: source
-                    ) else { continue }
-                    if needsSynopsis, let value = fallback.synopsis { self.synopsis = value }
-                    if needsPoster, let value = fallback.posterURL { self.cataloguePosterURL = value }
-                    if fallback.synopsis != nil || fallback.posterURL != nil {
-                        Logger.shared.log(
-                            "MediaDetail: applied missing catalogue detail metadata source=\(source.rawValue) title=\(title)",
-                            type: "TMDB"
-                        )
-                    }
-                }
-            }
-        }
-    }
-
     private func loadMediaDetails() {
         errorMessage = nil
-        cataloguePosterURL = nil
 #if DEBUG
         posterAuditSelectorIsPending = false
         posterAuditCacheHit = false
@@ -7775,7 +7712,6 @@ struct MediaDetailContentView: View {
                 self.selectedSeason = cached.selectedSeason
                 self.seasonDetail = cached.seasonDetail
                 self.synopsis = cached.synopsis
-                self.loadVerifiedCatalogueSynopsisIfNeeded(for: routeIdentity)
                 self.romajiTitle = cached.romajiTitle
                 // Older cache entries may contain a Japanese logo selected by
                 // the previous fallback. Resolve an English-only TMDB logo
@@ -7902,7 +7838,6 @@ struct MediaDetailContentView: View {
                         self.optionalPresentationCacheWritable = true
                         self.movieDetail = detail
                         self.synopsis = detail.overview ?? ""
-                        self.loadVerifiedCatalogueSynopsisIfNeeded(for: routeIdentity)
                         self.isShowingSearchResultPreview = false
 #if !os(iOS)
                         self.romajiTitle = nil
@@ -7976,7 +7911,6 @@ struct MediaDetailContentView: View {
                         self.isShowingSearchResultPreview = false
                         self.isAnimeShow = (detail.originCountry?.contains(where: { ["JP", "CN", "KR", "TW"].contains($0) }) ?? false)
                             && detail.genres.contains(where: { $0.id == 16 })
-                        self.loadVerifiedCatalogueSynopsisIfNeeded(for: routeIdentity)
                         self.selectedSeason = detail.seasons
                             .filter { $0.seasonNumber > 0 && $0.episodeCount > 0 }
                             .min { $0.seasonNumber < $1.seasonNumber }
