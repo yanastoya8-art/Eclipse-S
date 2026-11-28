@@ -655,6 +655,17 @@ struct SettingsView: View {
                             GlassSettingsRow(icon: "magnifyingglass", iconColor: .cyan, title: "Search History")
                         }
                         .buttonStyle(.plain)
+
+                        GlassDivider()
+
+                        NavigationLink(destination: settingsSearchableContent(BrowseMediaView(settingsOnly: true))) {
+                            GlassSettingsRow(icon: "slider.horizontal.3", iconColor: .cyan, title: "Browsing Filters") {
+                                Text("Anime · TV Shows · Movies")
+                                    .font(.subheadline)
+                                    .foregroundColor(.white.opacity(0.5))
+                            }
+                        }
+                        .buttonStyle(.plain)
                     }
                 }
 
