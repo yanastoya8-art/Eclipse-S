@@ -3940,17 +3940,43 @@ actor VerifiedDubCatalogueService {
     }
 
     private static func parseAnikoto(_ html: String) -> [Entry] {
-        // The catalogue uses separate Sub/Dub labels. A card is accepted only
-        // when its own anchor contains the explicit Dub badge/text.
-        let pattern = #"(?is)<a\b([^>]*href=["'][^"']+["'][^>]*)>([\s\S]{0,5000}?)</a>"#
+        // Anikoto cards commonly place the Dub badge and year beside (rather
+        // than inside) the poster anchor. Parse the whole card first so the
+        // language label and year stay associated with the correct title.
+        let cardPattern = #"(?is)<div[^>]*class=["'][^"']*\\b(?:flw-item|film-item|anime-item|item-card)\\b[^"']*["'][^>]*>([\\s\\S]{0,12000}?)(?=<div[^>]*class=["'][^"']*\\b(?:flw-item|film-item|anime-item|item-card)\\b|</main>|</section>)"#
+        let cardBlocks = captureGroups(cardPattern, in: html, group: 1)
+        if !cardBlocks.isEmpty {
+            var seenCards = Set<String>()
+            let parsedCards = cardBlocks.compactMap { block -> Entry? in
+                guard block.range(of: #"\\bDub\\b"#, options: [.regularExpression, .caseInsensitive]) != nil else {
+                    return nil
+                }
+                let heading = firstCapture(#"(?is)<h[1-6][^>]*class=["'][^"']*(?:film-name|film-title|item-title|title)[^"']*["'][^>]*>([\\s\\S]*?)</h[1-6]>"#, in: block)
+                let imageAlt = firstCapture(#"(?is)<img[^>]*alt=["']([^"']+)["']"#, in: block)
+                let titleAttribute = firstCapture(#"(?is)title=["']([^"']+)["']"#, in: block)
+                let title = [heading, imageAlt, titleAttribute].compactMap { $0 }
+                    .map { cleanText(decodeHTML(stripTags($0))) }
+                    .first { !$0.isEmpty && $0.count < 180 && !$0.localizedCaseInsensitiveContains("episode") }
+                guard let title else { return nil }
+                let key = normalizedTitle(title)
+                guard seenCards.insert(key).inserted else { return nil }
+                let year = firstCapture(#"((?:19|20)\\d{2})"#, in: block).flatMap(Int.init)
+                return Entry(title: title, year: year)
+            }
+            if !parsedCards.isEmpty { return parsedCards }
+        }
+
+        // Fallback for page variants where the poster anchor contains its own
+        // Dub badge. Still reject every card without an explicit Dub label.
+        let pattern = #"(?is)<a\\b([^>]*href=["'][^"']+["'][^>]*)>([\\s\\S]{0,5000}?)</a>"#
         let matches = captureGroups(pattern, in: html, group: 0).filter { block in
             block.localizedCaseInsensitiveContains("<img")
-                && block.range(of: #"\bDub\b"#, options: [.regularExpression, .caseInsensitive]) != nil
+                && block.range(of: #"\\bDub\\b"#, options: [.regularExpression, .caseInsensitive]) != nil
         }
         var seen = Set<String>()
         return matches.compactMap { block in
             let titleAttribute = firstCapture(#"(?is)title=["']([^"']+)["']"#, in: block)
-            let heading = firstCapture(#"(?is)<(?:h[1-6]|span|div)[^>]*class=["'][^"']*(?:film-name|film-title|item-title|title)[^"']*["'][^>]*>([\s\S]*?)</(?:h[1-6]|span|div)>"#, in: block)
+            let heading = firstCapture(#"(?is)<(?:h[1-6]|span|div)[^>]*class=["'][^"']*(?:film-name|film-title|item-title|title)[^"']*["'][^>]*>([\\s\\S]*?)</(?:h[1-6]|span|div)>"#, in: block)
             let imageAlt = firstCapture(#"(?is)<img[^>]*alt=["']([^"']+)["']"#, in: block)
             let title = [heading, imageAlt, titleAttribute].compactMap { $0 }
                 .map { cleanText(decodeHTML(stripTags($0))) }
@@ -3958,8 +3984,7 @@ actor VerifiedDubCatalogueService {
             guard let title else { return nil }
             let key = normalizedTitle(title)
             guard seen.insert(key).inserted else { return nil }
-            let year = firstCapture(#"(?is)(?:year|release)[^0-9]{0,12}((?:19|20)\d{2})"#, in: block)
-                .flatMap(Int.init)
+            let year = firstCapture(#"((?:19|20)\\d{2})"#, in: block).flatMap(Int.init)
             return Entry(title: title, year: year)
         }
     }
