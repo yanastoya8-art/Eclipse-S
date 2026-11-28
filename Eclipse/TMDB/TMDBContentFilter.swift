@@ -245,7 +245,7 @@ final class MyDubListDubFilter: @unchecked Sendable {
     var selectedLanguagesIncludingCatalogAudioRequirement: Set<String> {
         DubLanguageSelectionPolicy.effectiveLanguages(
             selectedLanguages: selectedLanguages,
-            requiresEnglishSpanishAudio: ProfileSettingsStore.active.bool(forKey: "catalogRequireEnglishSpanishAudio")
+            requiresEnglishSpanishAudio: true
         )
     }
 
@@ -805,7 +805,7 @@ class TMDBContentFilter: ObservableObject {
 
         let hideBelowAnime = defaults.bool(forKey: "catalogHideBelowPG13Anime")
         let hideAllAgesAnime = defaults.bool(forKey: "catalogHideAllAgesAnime")
-        let requireVerifiedAudio = defaults.bool(forKey: "catalogRequireEnglishSpanishAudio")
+        let requireVerifiedAudio = true
         if requireVerifiedAudio {
             scheduleCatalogAudioAvailabilityResolutionIfNeeded(for: results)
         }
@@ -1456,7 +1456,7 @@ class TMDBContentFilter: ObservableObject {
         if ProfileSettingsStore.active.bool(forKey: "catalogHideUnofficialContent") {
             Task(priority: .utility) { await self.resolveProductionMetadata(for: searchResults) }
         }
-        if ProfileSettingsStore.active.bool(forKey: "catalogRequireEnglishSpanishAudio") {
+        if true {
             scheduleAnimeAudioMetadataResolutionIfNeeded(for: movies.map(\.asSearchResult))
         }
         return movies.filter { movie in
@@ -1482,7 +1482,7 @@ class TMDBContentFilter: ObservableObject {
                 isMovie: true,
                 defaults: ProfileSettingsStore.active
             ) else { return false }
-            if ProfileSettingsStore.active.bool(forKey: "catalogRequireEnglishSpanishAudio") {
+            if true {
                 // Native audio only qualifies when it matches the user's selected
                 // language(s); English must not satisfy a Spanish-only selection.
                 guard shouldIncludeForConfiguredAgeAndAudio(movieResult) else { return false }
@@ -1513,7 +1513,7 @@ class TMDBContentFilter: ObservableObject {
         if ProfileSettingsStore.active.bool(forKey: "catalogHideUnofficialContent") {
             Task(priority: .utility) { await self.resolveProductionMetadata(for: searchResults) }
         }
-        if ProfileSettingsStore.active.bool(forKey: "catalogRequireEnglishSpanishAudio") {
+        if true {
             scheduleAnimeAudioMetadataResolutionIfNeeded(for: tvShows.map(\.asSearchResult))
         }
         return tvShows.filter { tvShow in
@@ -1543,7 +1543,7 @@ class TMDBContentFilter: ObservableObject {
                 isMovie: false,
                 defaults: ProfileSettingsStore.active
             ) else { return false }
-            if ProfileSettingsStore.active.bool(forKey: "catalogRequireEnglishSpanishAudio") {
+            if true {
                 // Apply the same selected-language check to native-language
                 // titles and titles that need verified dub metadata.
                 guard shouldIncludeForConfiguredAgeAndAudio(tvResult) else { return false }
