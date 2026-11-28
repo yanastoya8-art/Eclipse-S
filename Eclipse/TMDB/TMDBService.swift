@@ -3640,6 +3640,11 @@ actor FanartTVLogoService {
 /// These adapters only return TMDB-backed metadata rows; they never expose
 /// episode, player, iframe, or stream URLs to Eclipse.
 
+struct VerifiedCataloguePageResult: Sendable {
+    let results: [TMDBSearchResult]
+    let hasMore: Bool
+}
+
 struct VerifiedCatalogueEpisodeMetadata: Sendable {
     let episodeNumber: Int
     let seasonNumber: Int?
@@ -3688,7 +3693,7 @@ actor VerifiedDubCatalogueService {
     private var tmdbSearchTasks: [String: Task<[TMDBSearchResult], Never>] = [:]
     private let cacheLifetime: TimeInterval = 10 * 60
 
-    func fetchSoloLatino(
+    func fetchSoloLatinoPage(
         mediaType: String,
         isAnime: Bool = false,
         page: Int,
@@ -3698,7 +3703,7 @@ actor VerifiedDubCatalogueService {
         minimumRating: Double = 0,
         sort: String = "newest",
         tmdbService: TMDBService
-    ) async -> [TMDBSearchResult] {
+    ) async -> VerifiedCataloguePageResult {
         let kind = isAnime ? "animes" : (mediaType == "movie" ? "peliculas" : "series")
         var entries: [Entry] = []
         var usedSiteSearch = false
@@ -3756,6 +3761,7 @@ actor VerifiedDubCatalogueService {
         }
 
         entries = Self.sortEntries(entries, sort: sort)
+        let sourceHadEntries = !entries.isEmpty
         if isAnime {
             // The Anime catalogue includes both series and feature films.
             // Resolve both TMDB media types so anime movies are not silently
@@ -3763,19 +3769,49 @@ actor VerifiedDubCatalogueService {
             async let series = resolve(entries, mediaType: "tv", source: .soloLatino, tmdbService: tmdbService)
             async let movies = resolve(entries, mediaType: "movie", source: .soloLatino, tmdbService: tmdbService)
             let resolved = (await (series + movies)).map { $0.withAnimeHint(true) }
-            return await attachAnimeIdentitySeedsIfNeeded(resolved)
+            return VerifiedCataloguePageResult(
+                results: await attachAnimeIdentitySeedsIfNeeded(resolved),
+                hasMore: sourceHadEntries
+            )
         }
-        return await resolve(entries, mediaType: mediaType, source: .soloLatino, tmdbService: tmdbService)
+        return VerifiedCataloguePageResult(
+            results: await resolve(entries, mediaType: mediaType, source: .soloLatino, tmdbService: tmdbService),
+            hasMore: sourceHadEntries
+        )
     }
 
-    func fetchAnikotoEnglishAnime(
+    func fetchSoloLatino(
+        mediaType: String,
+        isAnime: Bool = false,
+        page: Int,
+        query: String? = nil,
+        years: [Int] = [],
+        genreNames: [String] = [],
+        minimumRating: Double = 0,
+        sort: String = "newest",
+        tmdbService: TMDBService
+    ) async -> [TMDBSearchResult] {
+        await fetchSoloLatinoPage(
+            mediaType: mediaType,
+            isAnime: isAnime,
+            page: page,
+            query: query,
+            years: years,
+            genreNames: genreNames,
+            minimumRating: minimumRating,
+            sort: sort,
+            tmdbService: tmdbService
+        ).results
+    }
+
+    func fetchAnikotoEnglishAnimePage(
         page: Int,
         query: String? = nil,
         years: [Int] = [],
         genreNames: [String] = [],
         sort: String = "newest",
         tmdbService: TMDBService
-    ) async -> [TMDBSearchResult] {
+    ) async -> VerifiedCataloguePageResult {
         // Anikoto's public filter supports multi-value language/year/genre
         // controls. Dub is English; Eclipse repeats all filters after mapping.
         var items: [URLQueryItem] = [
@@ -3853,10 +3889,32 @@ actor VerifiedDubCatalogueService {
         }
 
         entries = Self.sortEntries(entries, sort: sort)
+        let sourceHadEntries = !entries.isEmpty
         async let series = resolve(entries, mediaType: "tv", source: .aniKoto, tmdbService: tmdbService)
         async let movies = resolve(entries, mediaType: "movie", source: .aniKoto, tmdbService: tmdbService)
         let resolved = (await (series + movies)).map { $0.withAnimeHint(true) }
-        return await attachAnimeIdentitySeedsIfNeeded(resolved)
+        return VerifiedCataloguePageResult(
+            results: await attachAnimeIdentitySeedsIfNeeded(resolved),
+            hasMore: sourceHadEntries
+        )
+    }
+
+    func fetchAnikotoEnglishAnime(
+        page: Int,
+        query: String? = nil,
+        years: [Int] = [],
+        genreNames: [String] = [],
+        sort: String = "newest",
+        tmdbService: TMDBService
+    ) async -> [TMDBSearchResult] {
+        await fetchAnikotoEnglishAnimePage(
+            page: page,
+            query: query,
+            years: years,
+            genreNames: genreNames,
+            sort: sort,
+            tmdbService: tmdbService
+        ).results
     }
 
     private static func sortEntries(_ entries: [Entry], sort: String) -> [Entry] {
