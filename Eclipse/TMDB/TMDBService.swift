@@ -3625,6 +3625,7 @@ actor VerifiedDubCatalogueService {
         let results: [TMDBSearchResult]
     }
     private var tmdbSearchCache: [String: CachedTMDBSearch] = [:]
+    private var tmdbSearchTasks: [String: Task<[TMDBSearchResult], Never>] = [:]
     private let cacheLifetime: TimeInterval = 10 * 60
 
     func fetchSoloLatino(
@@ -4059,17 +4060,12 @@ actor VerifiedDubCatalogueService {
         tmdbService: TMDBService
     ) async -> TMDBSearchResult? {
         let key = Self.normalizedTitle(entry.title)
-        var matches: [TMDBSearchResult]
-        if let cached = tmdbSearchCache[key],
-           Date().timeIntervalSince(cached.storedAt) < cacheLifetime {
-            matches = cached.results
-        } else {
-            do {
-                matches = try await tmdbService.searchMulti(query: entry.title, maxPages: 1)
-            } catch {
-                return nil
-            }
-        }
+        var matches = await fetchTMDBMatches(
+            title: entry.title,
+            locale: nil,
+            cacheKey: key,
+            tmdbService: tmdbService
+        )
         func titleMatches(_ candidate: TMDBSearchResult) -> Bool {
             let aliases = [candidate.displayTitle, candidate.originalName ?? ""]
                 .map(Self.normalizedTitle)
@@ -4090,23 +4086,62 @@ actor VerifiedDubCatalogueService {
             // commonly Spanish-localized while Anikoto entries use English or
             // Japanese romanized titles. Detail resolution still stays TMDB.
             for locale in ["es-MX", "es-ES", "en-US"] {
-                let localized = (try? await tmdbService.searchMulti(
-                    query: entry.title,
-                    languageOverride: locale,
-                    maxPages: 1
-                )) ?? []
+                let localized = await fetchTMDBMatches(
+                    title: entry.title,
+                    locale: locale,
+                    cacheKey: key,
+                    tmdbService: tmdbService
+                )
                 matches.append(contentsOf: localized)
                 resolved = matchingResult(in: localized)
                 if resolved != nil { break }
             }
         }
-        tmdbSearchCache[key] = CachedTMDBSearch(storedAt: Date(), results: matches)
+        return resolved?.withCatalogSource(source)
+    }
+
+    /// Coalesces concurrent lookups for the same title/locale. SoloLatino's
+    /// anime catalogue is resolved against both TMDB media types, so without
+    /// this in-flight cache the same title could trigger duplicate network
+    /// searches for its TV and movie candidates.
+    private func fetchTMDBMatches(
+        title: String,
+        locale: String?,
+        cacheKey: String,
+        tmdbService: TMDBService
+    ) async -> [TMDBSearchResult] {
+        let requestKey = cacheKey + "|" + (locale ?? "default")
+        if let cached = tmdbSearchCache[requestKey],
+           Date().timeIntervalSince(cached.storedAt) < cacheLifetime {
+            return cached.results
+        }
+        if let task = tmdbSearchTasks[requestKey] {
+            return await task.value
+        }
+
+        let task = Task<[TMDBSearchResult], Never> {
+            do {
+                return try await tmdbService.searchMulti(
+                    query: title,
+                    languageOverride: locale,
+                    maxPages: 1
+                )
+            } catch {
+                return []
+            }
+        }
+        tmdbSearchTasks[requestKey] = task
+        let results = await task.value
+        tmdbSearchTasks[requestKey] = nil
+        if !results.isEmpty {
+            tmdbSearchCache[requestKey] = CachedTMDBSearch(storedAt: Date(), results: results)
+        }
         if tmdbSearchCache.count > 500 {
             tmdbSearchCache = tmdbSearchCache.filter {
                 Date().timeIntervalSince($0.value.storedAt) < cacheLifetime
             }
         }
-        return resolved?.withCatalogSource(source)
+        return results
     }
 
     private static func parseSoloLatino(_ html: String, baseURL: URL) -> [Entry] {
