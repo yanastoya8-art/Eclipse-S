@@ -1319,7 +1319,48 @@ final class AnimeMetadataService {
         )
         let aniListResults = await aniListTask ?? []
         let malResults = await malTask ?? []
-        return mergeAnimeCatalogueResults(aniListResults, malResults)
+        let merged = mergeAnimeCatalogueResults(aniListResults, malResults)
+        return await enrichAnimeIdentitiesForActiveFilters(merged)
+    }
+
+    private func enrichAnimeIdentitiesForActiveFilters(
+        _ results: [TMDBSearchResult]
+    ) async -> [TMDBSearchResult] {
+        let defaults = ProfileSettingsStore.active
+        let needsIdentity = defaults.bool(forKey: "catalogHideBelowPG13Anime")
+            || defaults.bool(forKey: "catalogHideAllAgesAnime")
+            || defaults.bool(forKey: "catalogHideAnimeSpecialsAndOVAs")
+        guard needsIdentity else { return results }
+
+        var enriched = results
+        let candidates = Array(
+            results.enumerated()
+                .filter { $0.element.animeIdentitySeed?.anilistId == nil || $0.element.animeIdentitySeed?.anilistId == 0 }
+                .prefix(12)
+        )
+        guard !candidates.isEmpty else { return results }
+
+        return await withTaskGroup(of: (Int, AnimeMediaIdentitySeed?).self) { group in
+            var iterator = candidates.makeIterator()
+            for _ in 0..<min(4, candidates.count) {
+                guard let (index, result) = iterator.next() else { continue }
+                group.addTask {
+                    (index, await AniListService.shared.searchAnimeIdentity(title: result.displayTitle))
+                }
+            }
+            while let (index, seed) = await group.next() {
+                if let seed {
+                    let existing = enriched[index].animeIdentitySeed
+                    enriched[index] = enriched[index].withAnimeIdentitySeed(existing?.merging(seed) ?? seed)
+                }
+                if let (nextIndex, nextResult) = iterator.next() {
+                    group.addTask {
+                        (nextIndex, await AniListService.shared.searchAnimeIdentity(title: nextResult.displayTitle))
+                    }
+                }
+            }
+            return enriched
+        }
     }
 
     private func mergeAnimeCatalogueResults(
