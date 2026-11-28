@@ -45,7 +45,6 @@ struct SettingsView: View {
     @AppStorage("catalogHideAllAgesMovies", store: .standard) private var hideAllAgesMovies = true
     @AppStorage("catalogHideAllAgesSeries", store: .standard) private var hideAllAgesSeries = true
     @AppStorage("catalogHideAllAgesAnime", store: .standard) private var hideAllAgesAnime = true
-    @AppStorage("catalogRequireEnglishSpanishAudio", store: .standard) private var requireEnglishSpanishAudio = true
 #if !os(tvOS)
     @State private var settingsSearchText = ""
 #if os(macOS) && arch(x86_64)
@@ -247,8 +246,6 @@ struct SettingsView: View {
             .init(id: "appearance-similar-titles", title: "Similar Titles", location: "Appearance > Media Detail Layout", icon: "rectangle.stack", color: .purple, keywords: ["recommendations", "related media", "similar movies", "similar shows"], action: .destination(.appearanceTarget(.similarTitles))),
             .init(id: "appearance-library-bookmarks", title: "Show Bookmarks", location: "Appearance > Library", icon: "bookmark", color: .purple, keywords: ["hide bookmarks", "library sections", "collections only"], action: .destination(.appearanceTarget(.libraryBookmarks))),
             .init(id: "appearance-library-layout", title: "Collection Layout", location: "Appearance > Library", icon: "rectangle.grid.1x2", color: .purple, keywords: ["library collections", "horizontal", "vertical", "grid"], action: .destination(.appearanceTarget(.libraryCollectionLayout))),
-            .init(id: "language-filters", title: "Language Filters", location: "Content Filters", icon: "globe", color: .cyan, keywords: ["Spanish dub AI research", "Gemini", "OpenAI", "repository secrets", "dub release date", "audio language"], action: .destination(.languageFilters)),
-            .init(id: "filter-audio-language-requirement", title: "Require English/Spanish Audio", location: "Content Filters > Language Filters", icon: "waveform", color: .cyan, keywords: ["original audio", "native audio", "English audio", "Spanish audio", "English/Spanish", "verified anime dub", "audio requirement", "dub filter"], action: .destination(.languageFilters)),
             .init(id: "schedule", title: "Schedule", location: "Basic", icon: "calendar", color: .red, keywords: ["calendar", "anime", "western", "default tab", "range", "days"], action: .destination(.schedule)),
             .init(id: "schedule-range", title: "Schedule Range", location: "Schedule", icon: "calendar.badge.clock", color: .red, keywords: ["7 days", "14 days", "21 days", "30 days", "window", "performance", "upcoming episodes"], action: .destination(.schedule)),
             .init(id: "notifications", title: "Notifications", location: "Basic", icon: "bell.badge.fill", color: .orange, keywords: ["alerts", "reminders", "episodes", "airing", "seasons", "local"], action: .destination(.notifications)),
@@ -335,7 +332,6 @@ struct SettingsView: View {
 #endif
 
         entries.append(contentsOf: [
-            .init(id: "filter-hide-anime", title: "Hide Anime", location: "Content Filters > Anime Filters", icon: "sparkles", color: .pink, keywords: ["anime", "exclude", "hide anime"], action: .destination(.animeFilters)),
             .init(id: "filter-hide-hentai", title: "Exclude Hentai", location: "Content Filters > Anime Filters", icon: "eye.slash", color: .pink, keywords: ["hentai", "adult anime", "18+", "exclude"], action: .destination(.animeFilters)),
             .init(id: "filter-hide-yuri", title: "Exclude Yuri", location: "Content Filters > Anime Filters", icon: "eye.slash", color: .pink, keywords: ["yuri", "girls love", "shoujo ai", "exclude"], action: .destination(.animeFilters)),
             .init(id: "filter-hide-yaoi", title: "Exclude Yaoi", location: "Content Filters > Anime Filters", icon: "eye.slash", color: .pink, keywords: ["yaoi", "boys love", "shounen ai", "exclude"], action: .destination(.animeFilters)),
@@ -620,15 +616,6 @@ struct SettingsView: View {
                             hideAllAgesAnime: $hideAllAgesAnime
                         ))) {
                             GlassSettingsRow(icon: "person.crop.circle.badge.checkmark", iconColor: .orange, title: "Age Filters")
-                        }
-                        .buttonStyle(.plain)
-
-                        GlassDivider()
-
-                        NavigationLink(destination: settingsSearchableContent(LanguageFiltersSettingsView(
-                            requireEnglishSpanishAudio: $requireEnglishSpanishAudio
-                        ))) {
-                            GlassSettingsRow(icon: "globe", iconColor: .cyan, title: "Language Filters")
                         }
                         .buttonStyle(.plain)
 
@@ -1042,10 +1029,6 @@ struct SettingsView: View {
             return AnyView(settingsSearchableContent(ProductionsSettingsView()))
         case .releaseDateFilters:
             return AnyView(settingsSearchableContent(ReleaseDateFiltersSettingsView()))
-        case .languageFilters:
-            return AnyView(settingsSearchableContent(LanguageFiltersSettingsView(
-                requireEnglishSpanishAudio: $requireEnglishSpanishAudio
-            )))
         case .ageFilters:
             return AnyView(settingsSearchableContent(AgeFiltersSettingsView(
                 hideBelowPG13Movies: $hideBelowPG13Movies,
@@ -1110,11 +1093,6 @@ struct SettingsView: View {
                     hideAllAgesAnime: $hideAllAgesAnime
                 )) {
                     Text("Age Filters")
-                }
-                NavigationLink(destination: LanguageFiltersSettingsView(
-                    requireEnglishSpanishAudio: $requireEnglishSpanishAudio
-                )) {
-                    Text("Language Filters")
                 }
                 NavigationLink(destination: AnimeFiltersSettingsView()) {
                     Text("Anime Filters")
@@ -2004,7 +1982,6 @@ private enum SettingsSearchDestination: Hashable {
     case runtimeFilters
     case productions
     case releaseDateFilters
-    case languageFilters
     case ageFilters
     case schedule
     case notifications
@@ -5516,83 +5493,6 @@ private struct AgeFiltersSettingsView: View {
     }
 }
 
-private struct LanguageFiltersSettingsView: View {
-    @StateObject private var accentColorManager = AccentColorManager.shared
-    @Binding var requireEnglishSpanishAudio: Bool
-    @State private var selectedDubLanguages = MyDubListDubFilter.shared.selectedLanguages
-
-    private func saveDubLanguages(_ languages: Set<String>) {
-        MyDubListDubFilter.shared.setSelectedLanguages(languages)
-        NotificationCenter.default.post(name: TMDBContentFilter.catalogFiltersDidChangeNotification, object: nil)
-        NotificationCenter.default.post(name: Notification.Name("scheduleContentFiltersDidChange"), object: nil)
-        Task {
-            _ = await MyDubListDubFilter.shared.refresh()
-            NotificationCenter.default.post(name: MyDubListDubFilter.didRefreshNotification, object: nil)
-        }
-    }
-
-    var body: some View {
-        List {
-            Section {
-                Toggle("Require English/Spanish original audio or verified anime dub", isOn: $requireEnglishSpanishAudio)
-                    .onChange(of: requireEnglishSpanishAudio) { _ in
-                        NotificationCenter.default.post(name: TMDBContentFilter.catalogFiltersDidChangeNotification, object: nil)
-                        NotificationCenter.default.post(name: Notification.Name("scheduleContentFiltersDidChange"), object: nil)
-                        Task {
-                            _ = await MyDubListDubFilter.shared.refresh()
-                            NotificationCenter.default.post(name: MyDubListDubFilter.didRefreshNotification, object: nil)
-                        }
-                    }
-                    .accessibilityIdentifier("settings.contentFilters.audioLanguages")
-            } footer: {
-                Text("For movies and non-anime TV, public metadata verifies original language only. Anime can also qualify through verified episode-level English or Spanish dub data.")
-            }
-
-            Section {
-                Toggle("English + Spanish dubs", isOn: Binding(
-                    get: {
-                        selectedDubLanguages.contains(MyDubListLanguage.english.rawValue)
-                            && selectedDubLanguages.contains(MyDubListLanguage.spanish.rawValue)
-                    },
-                    set: { enabled in
-                        let updated: Set<String> = enabled
-                            ? [MyDubListLanguage.english.rawValue, MyDubListLanguage.spanish.rawValue]
-                            : []
-                        selectedDubLanguages = updated
-                        saveDubLanguages(updated)
-                    }
-                ))
-                .accessibilityIdentifier("settings.contentFilters.englishSpanishDubs")
-            } header: {
-                Text("Dub Catalogues")
-            } footer: {
-                Text("When enabled, Browse and Search use SoloLatino for movies and TV, and Anikoto for English-dub anime. AniList/MAL provide anime metadata; SoloLatino is the anime catalogue fallback. These catalogues already enforce dub availability, so Eclipse does not repeat language or unofficial-production checks.")
-            }
-
-
-
-        }
-
-        .onAppear {
-            let bothLanguages: Set<String> = [
-                MyDubListLanguage.english.rawValue,
-                MyDubListLanguage.spanish.rawValue
-            ]
-            // Migrate old single-language selections to the new combined
-            // catalogue switch: only both enabled or neither enabled remain.
-            if !selectedDubLanguages.isEmpty && selectedDubLanguages != bothLanguages {
-                selectedDubLanguages = []
-                saveDubLanguages([])
-            }
-        }
-        .eclipsePageTitle("Language Filters")
-        .eclipseSettingsStyle()
-        .tint(accentColorManager.currentAccentColor)
-        .preferredColorScheme(.dark)
-    }
-}
-
-
 private struct ReleaseDateFiltersSettingsView: View {
     @StateObject private var accentColorManager = AccentColorManager.shared
     @AppStorage("catalogHidePre1994Anime", store: .standard) private var hidePre1994Anime = true
@@ -5665,7 +5565,6 @@ private struct ProductionsSettingsView: View {
 
 private struct AnimeFiltersSettingsView: View {
     @StateObject private var accentColorManager = AccentColorManager.shared
-    @AppStorage("catalogHideAnime", store: .standard) private var hideAnime = false
     @AppStorage("catalogHideHentai", store: .standard) private var hideHentai = true
     @AppStorage("catalogHideYuri", store: .standard) private var hideYuri = true
     @AppStorage("catalogHideYaoi", store: .standard) private var hideYaoi = true
@@ -5679,8 +5578,6 @@ private struct AnimeFiltersSettingsView: View {
     var body: some View {
         List {
             Section {
-                Toggle("Hide anime", isOn: $hideAnime)
-                    .accessibilityIdentifier("settings.contentFilters.hideAnime")
                 Toggle("Exclude Hentai", isOn: $hideHentai)
                     .accessibilityIdentifier("settings.contentFilters.hideHentai")
                 Toggle("Exclude Yuri", isOn: $hideYuri)
@@ -5688,7 +5585,7 @@ private struct AnimeFiltersSettingsView: View {
                 Toggle("Exclude Yaoi", isOn: $hideYaoi)
                     .accessibilityIdentifier("settings.contentFilters.hideYaoi")
             } footer: {
-                Text("Hides identified anime and, independently, titles whose available metadata identifies them as Hentai, Yuri or Yaoi.")
+                Text("Excludes titles whose available metadata identifies them as Hentai, Yuri or Yaoi.")
             }
 
             Section {
@@ -5699,7 +5596,6 @@ private struct AnimeFiltersSettingsView: View {
                 Text("Hides anime catalog entries identified as SPECIAL or OVA by AniList, and removes the separate Specials & OVAs section from anime detail pages. Regular TV episodes remain available.")
             }
         }
-        .onChange(of: hideAnime) { _ in filtersDidChange() }
         .onChange(of: hideHentai) { _ in filtersDidChange() }
         .onChange(of: hideYuri) { _ in filtersDidChange() }
         .onChange(of: hideYaoi) { _ in filtersDidChange() }
