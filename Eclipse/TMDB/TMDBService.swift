@@ -3595,8 +3595,6 @@ actor FanartTVLogoService {
 /// These adapters only return TMDB-backed metadata rows; they never expose
 /// episode, player, iframe, or stream URLs to Eclipse.
 
-
-
 struct VerifiedCatalogueDetailMetadata: Sendable {
     let synopsis: String?
     let posterURL: String?
@@ -4173,7 +4171,7 @@ actor VerifiedDubCatalogueService {
         }
     }
 
-    private static func parseAnikoto(_ html: String, baseURL: URL) -> [Entry]
+    private static func parseAnikoto(_ html: String, baseURL: URL) -> [Entry] {
         // Anikoto cards commonly place the Dub badge and year beside (rather
         // than inside) the poster anchor. Parse the whole card first so the
         // language label and year stay associated with the correct title.
