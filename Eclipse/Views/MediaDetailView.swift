@@ -7625,7 +7625,7 @@ struct MediaDetailContentView: View {
         let synopsisIsMissing = synopsis.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let posterIsMissing = cataloguePosterURL == nil
             && PosterArtworkURLResolver.bestPosterURL(for: searchResult) == nil
-        let needsAdditionalMetadata = catalogueGenres.isEmpty || catalogueReleaseDate == nil
+        let needsAdditionalMetadata = detailGenres.isEmpty || detailDate == nil
         guard synopsisIsMissing || posterIsMissing || needsAdditionalMetadata else { return }
 
         var sources: [VerifiedCatalogSource] = []
@@ -7661,8 +7661,8 @@ struct MediaDetailContentView: View {
                     let needsSynopsis = self.synopsis.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                     let needsPoster = self.cataloguePosterURL == nil
                         && PosterArtworkURLResolver.bestPosterURL(for: self.searchResult) == nil
-                    let needsGenres = self.catalogueGenres.isEmpty
-                    let needsReleaseDate = self.catalogueReleaseDate == nil
+                    let needsGenres = self.detailGenres.isEmpty
+                    let needsReleaseDate = self.detailDate == nil
                     guard needsSynopsis || needsPoster || needsGenres || needsReleaseDate else { return }
                     guard let fallback = await VerifiedDubCatalogueService.shared.fetchFallbackMetadata(
                         title: title,
@@ -7670,10 +7670,10 @@ struct MediaDetailContentView: View {
                     ) else { continue }
                     if needsSynopsis, let value = fallback.synopsis { self.synopsis = value }
                     if needsPoster, let value = fallback.posterURL { self.cataloguePosterURL = value }
-                    if self.catalogueGenres.isEmpty, !fallback.genres.isEmpty {
+                    if self.detailGenres.isEmpty, !fallback.genres.isEmpty {
                         self.catalogueGenres = fallback.genres
                     }
-                    if self.catalogueReleaseDate == nil, let value = fallback.releaseDate {
+                    if self.detailDate == nil, let value = fallback.releaseDate {
                         self.catalogueReleaseDate = value
                     }
                     if fallback.synopsis != nil || fallback.posterURL != nil
