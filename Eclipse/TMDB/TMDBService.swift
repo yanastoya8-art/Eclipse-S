@@ -3647,7 +3647,7 @@ actor VerifiedDubCatalogueService {
             // bounded set of public category pages and apply the query locally.
             if entries.isEmpty {
                 for requestedPage in 1...5 {
-                    var fallback = URLComponents(string: "https://sololatino.net/\\(kind)")
+                    var fallback = URLComponents(string: "https://sololatino.net/\(kind)")
                     var fallbackItems = [URLQueryItem(name: "page", value: String(requestedPage))]
                     if isAnime {
                         fallbackItems.append(URLQueryItem(name: "tipo", value: "anime"))
@@ -3662,7 +3662,7 @@ actor VerifiedDubCatalogueService {
         } else {
             let yearsToFetch: [Int?] = years.isEmpty ? [nil] : years.map { Optional($0) }
             for year in yearsToFetch {
-                var components = URLComponents(string: "https://sololatino.net/\\(kind)")
+                var components = URLComponents(string: "https://sololatino.net/\(kind)")
                 var items = [URLQueryItem(name: "page", value: String(max(1, page)))]
                 if isAnime {
                     items.append(URLQueryItem(name: "tipo", value: "anime"))
@@ -3695,7 +3695,7 @@ actor VerifiedDubCatalogueService {
             if !requestedYears.isEmpty {
                 guard let year = entry.year, requestedYears.contains(year) else { return false }
             }
-            return seenEntries.insert("\\(Self.normalizedTitle(entry.title))|\\(entry.year ?? 0)").inserted
+            return seenEntries.insert("\(Self.normalizedTitle(entry.title))|\(entry.year ?? 0)").inserted
         }
 
         if isAnime {
