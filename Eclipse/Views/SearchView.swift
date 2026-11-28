@@ -2994,7 +2994,6 @@ private struct BrowseMediaView: View {
                     // identity seed instead of repeating TMDB→AniList lookups.
                     unfilteredResults = sortedDeduplicatedResults(browseTypeFiltered, by: sort)
                     results = sortedDeduplicatedResults(filtered, by: sort)
-                    saveBrowseSession(for: browseMediaType)
 
                     // Warm the shared logo cache as soon as a page arrives.
                     // Visible cards can reuse in-flight/cached artwork rather
@@ -3005,6 +3004,7 @@ private struct BrowseMediaView: View {
 
                     currentPage = page
                     hasMorePages = pageResult.hasMore && !filterDataUnavailable
+                    saveBrowseSession(for: browseMediaType)
                     isLoading = false
 
                     if filterRefreshPending && !filterDataUnavailable {
@@ -3036,6 +3036,7 @@ private struct BrowseMediaView: View {
                             for result in enriched { enrichedByID[result.id] = result }
                             unfilteredResults = unfilteredResults.map { enrichedByID[$0.id] ?? $0 }
                             results = results.map { enrichedByID[$0.id] ?? $0 }
+                            saveBrowseSession(for: browseMediaType)
                         }
                     } else if !browseMediaType.isAnime {
                         // Browse used to resolve Fanart.tv/TVMaze artwork only
@@ -3050,6 +3051,7 @@ private struct BrowseMediaView: View {
                             for result in enriched { enrichedByID[result.id] = result }
                             unfilteredResults = unfilteredResults.map { enrichedByID[$0.id] ?? $0 }
                             results = results.map { enrichedByID[$0.id] ?? $0 }
+                            saveBrowseSession(for: browseMediaType)
                         }
                     }
                 }
