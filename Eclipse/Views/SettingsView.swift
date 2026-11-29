@@ -5709,9 +5709,17 @@ private struct RuntimeFiltersSettingsView: View {
 /// complete any site-provided verification themselves. Cookies are copied
 /// into the app's shared HTTP cookie store for subsequent first-party requests.
 struct SoloLatinoSessionBrowserView: View {
-    var onSessionSaved: (() -> Void)? = nil
+    var initialURL: URL?
+    var onSessionSaved: (() -> Void)?
+
     @State private var webView: WKWebView?
-    @State private var address = "https://sololatino.net/"
+    @State private var address: String
+
+    init(initialURL: URL? = nil, onSessionSaved: (() -> Void)? = nil) {
+        self.initialURL = initialURL
+        self.onSessionSaved = onSessionSaved
+        _address = State(initialValue: initialURL?.absoluteString ?? "https://sololatino.net/")
+    }
     @State private var status = "Open SoloLatino or paste the affected player URL, complete any verification, then save the session."
     @State private var isSyncing = false
 
@@ -5741,7 +5749,7 @@ struct SoloLatinoSessionBrowserView: View {
             }
             .padding(.horizontal)
 
-            SoloLatinoInteractiveWebView(webView: $webView)
+            SoloLatinoInteractiveWebView(webView: $webView, initialURL: initialURL)
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
 
             Button {
@@ -5810,6 +5818,7 @@ struct SoloLatinoSessionBrowserView: View {
 #if os(iOS)
 private struct SoloLatinoInteractiveWebView: UIViewRepresentable {
     @Binding var webView: WKWebView?
+    let initialURL: URL?
 
     func makeUIView(context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
@@ -5818,7 +5827,7 @@ private struct SoloLatinoInteractiveWebView: UIViewRepresentable {
         view.isOpaque = false
         view.backgroundColor = .black
         view.scrollView.backgroundColor = .black
-        view.load(URLRequest(url: URL(string: "https://sololatino.net/")!))
+        view.load(URLRequest(url: initialURL ?? URL(string: "https://sololatino.net/")!))
         DispatchQueue.main.async { webView = view }
         return view
     }
