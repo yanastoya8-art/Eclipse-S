@@ -1530,27 +1530,44 @@ struct ModulesSearchResultsSheet: View {
             .filter { seen.insert(normalizeTitleForRanking($0)).inserted }
     }
 
+    private var soloLatinoSearchStatusIsActive: Bool {
+#if (os(iOS) && !targetEnvironment(macCatalyst))
+        soloLatinoIsSearching
+#else
+        false
+#endif
+    }
+
+    private var soloLatinoCompletedSearchCount: Int {
+#if (os(iOS) && !targetEnvironment(macCatalyst))
+        soloLatinoHasSearched ? 1 : 0
+#else
+        0
+#endif
+    }
+
+    private var soloLatinoTotalSearchCount: Int {
+#if (os(iOS) && !targetEnvironment(macCatalyst))
+        1
+#else
+        0
+#endif
+    }
+
     private var searchStatusText: String {
         let anySearching = viewModel.isSearching || !viewModel.pendingServiceRankings.isEmpty || viewModel.isSearchingStremio || isSearchingSkyStream
-            || isSearchingNuvio
-#if os(iOS)
-            || soloLatinoIsSearching
-#endif
+            || isSearchingNuvio || soloLatinoSearchStatusIsActive
         if anySearching {
             let completed = viewModel.searchedServices.count
                 + viewModel.stremioSearchedAddons.count
                 + searchedSkyStreamSourceCount
                 + searchedNuvioSourceCount
-#if os(iOS)
-                + (soloLatinoHasSearched ? 1 : 0)
-#endif
+                + soloLatinoCompletedSearchCount
             let total = viewModel.totalServicesCount
                 + stremioManager.activeAddons.count
                 + activeSkyStreamSourceCount
                 + activeNuvioSourceCount
-#if os(iOS)
-                + 1
-#endif
+                + soloLatinoTotalSearchCount
             return "Searching... (\(completed)/\(total))"
         }
         if isResolvingStremioStyleServiceStreams {
@@ -1631,11 +1648,7 @@ struct ModulesSearchResultsSheet: View {
 
             Spacer()
 
-            if viewModel.isSearching || !viewModel.pendingServiceRankings.isEmpty || viewModel.isSearchingStremio || isSearchingSkyStream || isSearchingNuvio
-#if os(iOS)
-                || soloLatinoIsSearching
-#endif
-            {
+            if viewModel.isSearching || !viewModel.pendingServiceRankings.isEmpty || viewModel.isSearchingStremio || isSearchingSkyStream || isSearchingNuvio || soloLatinoSearchStatusIsActive {
                 LazyHStack(spacing: 8) {
                     EclipseLoadingIndicator()
                         .scaleEffect(0.8)
@@ -2014,10 +2027,17 @@ struct ModulesSearchResultsSheet: View {
             || viewModel.isSearchingStremio
             || isSearchingSkyStream
             || isSearchingNuvio
-#if os(iOS)
-            || ((selectedStremioStyleSourceId == nil || selectedStremioStyleSourceId == Self.soloLatinoSourceID) && soloLatinoIsSearching)
-#endif
+            || soloLatinoIsCurrentSourceSearching
             || isResolvingStremioStyleServiceStreams
+    }
+
+    private var soloLatinoIsCurrentSourceSearching: Bool {
+#if (os(iOS) && !targetEnvironment(macCatalyst))
+        (selectedStremioStyleSourceId == nil || selectedStremioStyleSourceId == Self.soloLatinoSourceID)
+            && soloLatinoIsSearching
+#else
+        false
+#endif
     }
 
     private func stremioStyleServiceNeedsResolvedStreams(_ service: Service) -> Bool {
