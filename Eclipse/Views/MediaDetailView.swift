@@ -7193,268 +7193,33 @@ struct MediaDetailContentView: View {
         metadata: ResolvedAnimeDetailMetadata,
         detailCacheKey: String
     ) {
-        guard let animeData = metadata.anime else { return }
-        if trackerPlaybackIntent != nil {
-            trackerPlaybackGeneration = UUID()
-            trackerPlaybackPresentationGeneration = UUID()
-            trackerPlaybackTask?.cancel()
-            trackerPlaybackTask = nil
-            trackerPlaybackLoading = false
-            trackerPlaybackEpisode = nil
-            trackerPlaybackSpecial = nil
-            trackerPlaybackContext = nil
-            trackerPlaybackMovieCaughtUp = false
-            trackerPlaybackResolvedAt = nil
-            trackerPlaybackSnapshot = nil
-            trackerPlaybackWaitingForMetadata = false
-            trackerPlaybackNotice = nil
-        }
-        Logger.shared.log(
-            "MediaDetailView: applying revalidated anime structure tmdbId=\(detail.id) seasons=\(animeData.seasons.count)",
-            type: "AniList"
-        )
+        guard self.searchResult.id == detail.id,
+              let candidate = metadata.anime,
+              let primary = self.animeMetadata else { return }
 
-        let aniSeasons: [TMDBSeason] = animeData.seasons.map { aniSeason in
-            var posterPath: String?
-            if let posterUrl = aniSeason.posterUrl {
-                if posterUrl.contains("image.tmdb.org") {
-                    if let range = posterUrl.range(of: "/original") {
-                        posterPath = String(posterUrl[range.lowerBound...]).replacingOccurrences(of: "/original", with: "")
-                    }
-                } else {
-                    posterPath = posterUrl
-                }
-            } else {
-                posterPath = detail.posterPath
-            }
-
-            return TMDBSeason(
-                id: RemoteMediaNumericBoundary.syntheticIdentifier([
-                    (detail.id, 1_000),
-                    (aniSeason.seasonNumber, 1)
-                ]),
-                name: aniSeason.title,
-                overview: "",
-                posterPath: posterPath,
-                seasonNumber: aniSeason.seasonNumber,
-                episodeCount: aniSeason.episodes.count,
-                airDate: nil
+        // Revalidation may race AniList and MAL again, but the detail page's
+        // original winner remains authoritative. Never replace its ID, season
+        // graph, episode numbering, or episode list with a later response.
+        let sameAniListIdentity = primary.id > 0 && candidate.id == primary.id
+        let sameMALIdentity = primary.malId.map { $0 > 0 && candidate.malId == $0 } ?? false
+        guard sameAniListIdentity || sameMALIdentity else {
+            Logger.shared.log(
+                "MediaDetailView: ignored revalidation from a different anime identity tmdbId=\\(detail.id)",
+                type: "AniList"
             )
+            return
         }
 
-        let detailWithAniSeasons = TMDBTVShowWithSeasons(
-            id: detail.id,
-            name: detail.name,
-            overview: detail.overview,
-            posterPath: detail.posterPath,
-            backdropPath: detail.backdropPath,
-            firstAirDate: detail.firstAirDate,
-            lastAirDate: detail.lastAirDate,
-            voteAverage: detail.voteAverage,
-            popularity: detail.popularity,
-            genres: Self.mergedAnimeDetailGenres(
-                tmdbGenres: detail.genres,
-                animeGenres: animeData.genres ?? []
-            ),
-            tagline: detail.tagline,
-            status: detail.status,
-            originalLanguage: detail.originalLanguage,
-            originalName: detail.originalName,
-            adult: detail.adult,
-            voteCount: detail.voteCount,
-            numberOfSeasons: animeData.seasons.count,
-            numberOfEpisodes: animeData.totalEpisodes,
-            episodeRunTime: detail.episodeRunTime,
-            inProduction: detail.inProduction,
-            languages: detail.languages,
-            originCountry: detail.originCountry,
-            type: detail.type,
-            seasons: aniSeasons,
-            contentRatings: detail.contentRatings,
-            externalIds: detail.externalIds
-        )
-
-        self.tvShowDetail = detailWithAniSeasons
-        self.animeMetadata = animeData
-        if let rating = metadata.rating {
-            self.animeRating = rating
-        }
-
-        var seasonTitles: [Int: String] = [:]
-        var seasonRomajiTitles: [Int: String] = [:]
-        var seasonAniListIds: [Int: Int] = [:]
-        var seasonKitsuIds: [Int: Int] = [:]
-        var allEpisodes: [AniListEpisode] = []
-        var canonicalEpisodeContexts: [EpisodePlaybackContext] = []
-        var absoluteEpisodeOffset = 0
-        for season in animeData.seasons {
-            seasonTitles[season.seasonNumber] = season.title
-            if let romaji = season.romajiTitle?.trimmingCharacters(in: .whitespacesAndNewlines),
-               !romaji.isEmpty {
-                seasonRomajiTitles[season.seasonNumber] = romaji
-            }
-            seasonAniListIds[season.seasonNumber] = season.anilistId
-            if let kitsuId = season.kitsuId, kitsuId > 0 {
-                seasonKitsuIds[season.seasonNumber] = kitsuId
-            }
-            allEpisodes.append(contentsOf: season.episodes)
-            canonicalEpisodeContexts.append(contentsOf: season.episodes.map { episode in
-                EpisodePlaybackContext(
-                    localSeasonNumber: season.seasonNumber,
-                    localEpisodeNumber: episode.number,
-                    anilistMediaId: season.anilistId,
-                    canonicalAniListMediaId: season.canonicalAniListId
-                        ?? (season.anilistId > 0 ? season.anilistId : nil),
-                    malMediaId: season.malId,
-                    kitsuMediaId: season.kitsuId,
-                    tmdbSeasonNumber: episode.tmdbSeasonNumber,
-                    tmdbEpisodeNumber: episode.tmdbEpisodeNumber,
-                    tmdbEpisodeOffset: nil,
-                    animeAbsoluteEpisodeNumber: RemoteMediaNumericBoundary.adding(
-                        absoluteEpisodeOffset,
-                        episode.number
-                    ),
-                    animeSeasonEpisodeCount: season.episodes.count,
-                    isSpecial: false,
-                    titleOnlySearch: episode.unitProjection?.edition == .feature,
-                    unitProjection: episode.unitProjection
-                )
-            })
-            absoluteEpisodeOffset = RemoteMediaNumericBoundary.adding(
-                absoluteEpisodeOffset,
-                season.episodes.count
-            ) ?? RemoteMediaNumericBoundary.maximumTotalEpisodeCount
-        }
-        self.animeSeasonTitles = seasonTitles
-        self.animeSeasonRomajiTitles = seasonRomajiTitles
-        self.animeSeasonAniListIds = seasonAniListIds
-        self.animeSeasonKitsuIds = seasonKitsuIds
-        self.anilistEpisodes = allEpisodes
-
-        let currentSpecialEntries = self.animeSpecialEntries
-        let canonicalProviderIDByStoredID = Self.animeProviderAliasMap(
-            seasons: animeData.seasons,
-            specials: currentSpecialEntries
-        )
-        self.animeProviderAliases = canonicalProviderIDByStoredID
-        let regularSeasonByAniListID = animeData.seasons.reduce(
-            into: [Int: Int]()
-        ) { result, season in
-            result[season.anilistId] = season.seasonNumber
-            if let canonicalID = season.canonicalAniListId {
-                result[canonicalID] = season.seasonNumber
-            }
-            if let providerID = RemoteMediaNumericBoundary.negativeProviderIdentifier(
-                season.malId
-            ) {
-                result[providerID] = season.seasonNumber
-            }
-        }
-        let specialSeasonByAniListID = currentSpecialEntries.reduce(
-            into: [Int: Int]()
-        ) { result, entry in
-            if let context = SpecialEpisodeListContext(
-                entry: entry,
-                tmdbShowId: detail.id
-            ) {
-                result[entry.id] = context.localSeasonNumber
-                if let canonicalID = entry.canonicalAniListId {
-                    result[canonicalID] = context.localSeasonNumber
-                }
-                if let providerID = RemoteMediaNumericBoundary.negativeProviderIdentifier(
-                    entry.malId
-                ) {
-                    result[providerID] = context.localSeasonNumber
-                }
-            }
-        }
-        for entry in currentSpecialEntries {
-            guard let context = SpecialEpisodeListContext(
-                entry: entry,
-                tmdbShowId: detail.id
-            ) else { continue }
-            canonicalEpisodeContexts.append(contentsOf: context.episodes.map {
-                context.playbackContext(for: $0)
-            })
-        }
-#if !os(tvOS)
-        DownloadManager.shared.reconcileAnimeStructuralContexts(
-            tmdbId: detail.id,
-            canonicalContexts: canonicalEpisodeContexts,
-            canonicalProviderIDByStoredID: canonicalProviderIDByStoredID
-        )
-#endif
-        ProgressManager.shared.reconcileAnimeStructuralCoordinates(
-            showId: detail.id,
-            regularSeasonByAniListID: regularSeasonByAniListID,
-            specialSeasonByAniListID: specialSeasonByAniListID,
-            canonicalEpisodeContexts: canonicalEpisodeContexts,
-            canonicalProviderIDByStoredID: canonicalProviderIDByStoredID
-        )
-#if !os(tvOS)
-        LocalNotificationManager.shared.reconcileAnimeStructuralRoles(
-            tmdbID: detail.id,
-            regularMediaIDs: Set(regularSeasonByAniListID.keys),
-            specialMediaIDs: Set(specialSeasonByAniListID.keys),
-            canonicalProviderIDByStoredID: canonicalProviderIDByStoredID
-        )
-#endif
-
-        if let initialSeasonNumber = metadata.initialSeasonNumber,
-           let initialSeason = aniSeasons.first(where: {
-               $0.seasonNumber == initialSeasonNumber
-           }) {
-            self.selectedSpecialEpisodeContext = nil
-            self.selectedSeason = initialSeason
-            self.seasonDetail = metadata.initialSeasonDetail
-            self.selectedEpisodeForSearch = metadata.initialSeasonDetail?.episodes.first
-        } else {
-            self.selectedSeason = nil
-            self.seasonDetail = nil
-            self.selectedEpisodeForSearch = nil
-        }
-
-        if self.initialNotificationSelection == nil {
-            self.optionalPresentationCacheWritable = true
-            MediaDetailCacheStore.shared.set(key: detailCacheKey, detail: .init(
-                movieDetail: nil,
-                tvShowDetail: self.tvShowDetail,
-                selectedSeason: self.selectedSeason,
-                seasonDetail: self.seasonDetail,
-                synopsis: self.synopsis,
-                romajiTitle: self.romajiTitle,
-                logoURL: self.logoURL,
-                alternatePosterURL: self.alternatePosterURL,
-                optionalPresentationIsComplete: self.optionalPresentationIsComplete,
-                alternatePosterWasResolved: self.alternatePosterWasResolved,
-                isAnimeShow: self.isAnimeShow,
-                animeRating: self.animeRating,
-                anilistEpisodes: self.anilistEpisodes,
-                animeSeasonTitles: self.animeSeasonTitles,
-                animeSeasonRomajiTitles: self.animeSeasonRomajiTitles,
-                animeSeasonAniListIds: self.animeSeasonAniListIds,
-                animeSeasonKitsuIds: self.animeSeasonKitsuIds,
-                animeProviderAliases: self.animeProviderAliases,
-                animeSpecialEntries: self.animeSpecialEntries,
-
-                animeSpecialsAreComplete: false,
-                castMembers: self.castMembers,
-                timestamp: Date()
-            ))
+        let enriched = primary.enrichingMissingMetadata(from: candidate)
+        self.animeMetadata = enriched
+        if self.animeRating == nil {
+            self.animeRating = metadata.rating ?? enriched.rating
         }
 
         Logger.shared.log(
-            "AnimeDetailTiming: tmdbId=\(detail.id) stage=revalidated-structure-applied seasons=\(animeData.seasons.count)",
+            "MediaDetailView: enriched missing anime metadata without changing primary provider structure tmdbId=\\(detail.id) cacheKey=\\(detailCacheKey)",
             type: "AniList"
         )
-
-        self.startAnimeSpecialsLoad(
-            tmdbShowId: detail.id,
-            fallbackPosterURL: detail.fullPosterURL,
-            baseAniListIds: animeData.seasons.map(\.anilistId),
-            detailCacheKey: detailCacheKey
-        )
-        startTrackerPlaybackPreparation(force: true)
     }
 
     private func formattedTraktDate(_ raw: String?) -> String? {
