@@ -545,7 +545,6 @@ struct HomeView: View {
     @Environment(\.eclipseStartupOverlayVisible) private var startupOverlayVisible
 
     private let isActive: Bool
-    private let preloadingEnabled: Bool
     private let onStartupReady: () -> Void
     @State private var showingSettings = false
     @State private var isViewVisible = false
@@ -619,9 +618,8 @@ struct HomeView: View {
 #endif
     @StateObject private var layoutStore = HomeCatalogLayoutStore.shared
 
-    init(isActive: Bool = true, preloadingEnabled: Bool = true, onStartupReady: @escaping () -> Void = {}) {
+    init(isActive: Bool = true, onStartupReady: @escaping () -> Void = {}) {
         self.isActive = isActive
-        self.preloadingEnabled = preloadingEnabled
         self.onStartupReady = onStartupReady
     }
 
@@ -814,18 +812,6 @@ struct HomeView: View {
                 errorView(errorMessage)
             } else {
                 mainScrollView
-            }
-        }
-        .background {
-            if preloadingEnabled && scenePhase == .active {
-                HStack(spacing: 0) {
-                    BrowseMediaView(preloadMediaType: "TV Shows")
-                    BrowseMediaView(preloadMediaType: "Anime")
-                }
-                .frame(width: 1, height: 1)
-                .opacity(0.001)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
             }
         }
         .navigationBarHidden(true)
