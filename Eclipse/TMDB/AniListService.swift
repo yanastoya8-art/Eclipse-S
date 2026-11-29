@@ -9250,9 +9250,9 @@ final class AniListService {
         if !primaryGenreLabels.isEmpty {
             resolvedGenreLabels = primaryGenreLabels
         } else {
-            // Genre source priority: AniList, then MAL, then the two curated
-            // dub catalogues. Website requests happen only when both metadata
-            // databases have no usable genre labels.
+            // Genre source priority: AniList, then MAL, then Anikoto.
+            // Avoid an extra catalogue request when the metadata databases
+            // already provide genre labels.
             let malGenres: [String]
             if let resolvedMALID {
                 malGenres = await MALMetadataService.shared.fetchGenreLabels(malID: resolvedMALID)
@@ -9261,18 +9261,10 @@ final class AniListService {
             }
             if !malGenres.isEmpty {
                 resolvedGenreLabels = malGenres
-            } else if let soloMetadata = await VerifiedDubCatalogueService.shared.fetchFallbackMetadata(
-                title: title,
-                source: .soloLatino
-            ), !soloMetadata.genres.isEmpty {
-                resolvedGenreLabels = soloMetadata.genres
             } else if let anikotoMetadata = await VerifiedDubCatalogueService.shared.fetchFallbackMetadata(
                 title: title,
                 source: .aniKoto
             ), !anikotoMetadata.genres.isEmpty {
-                // Anikoto is a final genre fallback only. Its title pages can
-                // expose mixed Sub/Dub episode listings, so never use its
-                // unfiltered episode list as authoritative episode metadata.
                 resolvedGenreLabels = anikotoMetadata.genres
             } else {
                 resolvedGenreLabels = []
