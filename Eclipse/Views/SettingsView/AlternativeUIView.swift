@@ -278,17 +278,6 @@ struct AlternativeUIView: View {
     private var layoutAndDetailsSection: some View {
         Section {
             NavigationLink {
-                HomeLayoutView()
-            } label: {
-                appearanceCategoryLabel(
-                    title: "Home Layout",
-                    description: "Size and orientation of home rows, globally or per catalog.",
-                    systemImage: "rectangle.grid.1x2"
-                )
-            }
-            .accessibilityIdentifier("tv.appearance.homeLayout")
-
-            NavigationLink {
                 AppearanceSettingsSubpage(title: "Detail Pages", sectionKey: "details", initialSearchTarget: initialSearchTarget) {
                     detailPagesSection
                         .eclipseExperimentalSettingsRows()
