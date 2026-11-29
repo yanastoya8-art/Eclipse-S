@@ -507,6 +507,7 @@ struct MediaDetailContentView: View {
     @State private var soloLatinoPlaybackError: String?
     @State private var isLoadingSoloLatinoPlayback = false
     @State private var showingSoloLatinoSessionBrowser = false
+    @State private var soloLatinoSessionChallengeURL: URL?
     @State private var nextEpisodePlaybackContextOverride: EpisodePlaybackContext?
     @State private var nextEpisodeResolvedTargetOverride: ResolvedNextEpisodeTarget?
     @State private var nextEpisodeNotificationRoute = UUID()
@@ -5812,7 +5813,13 @@ struct MediaDetailContentView: View {
                 soloLatinoPlaybackOptions = options
                 showingSoloLatinoPlaybackOptions = true
             } catch {
-                soloLatinoPlaybackError = error.localizedDescription
+                if let playbackError = error as? VerifiedSoloLatinoPlaybackError,
+                   case .verificationRequired(let challengeURL) = playbackError {
+                    soloLatinoSessionChallengeURL = challengeURL
+                    soloLatinoPlaybackError = "Embed69 requires browser verification. Complete the check in the browser; Eclipse will retry playback and subtitle discovery after you save the session."
+                } else {
+                    soloLatinoPlaybackError = error.localizedDescription
+                }
             }
         }
     }
@@ -5871,7 +5878,7 @@ struct MediaDetailContentView: View {
         }
         .sheet(isPresented: $showingSoloLatinoSessionBrowser) {
             NavigationStack {
-                SoloLatinoSessionBrowserView(onSessionSaved: {
+                SoloLatinoSessionBrowserView(initialURL: soloLatinoSessionChallengeURL, onSessionSaved: {
                     showingSoloLatinoSessionBrowser = false
                     loadSoloLatinoPlaybackOptions()
                 })
