@@ -20,6 +20,7 @@ struct SearchView: View {
     @AppStorage("tvCardDensity") private var tvCardDensity = "standard"
 #endif
     @AppStorage("tmdbLanguage") private var selectedLanguage = "en-US"
+    @AppStorage("hideMoviesBrowsingSection") private var hideMoviesBrowsingSection = false
     @AppStorage("searchHistory") private var searchHistoryData: Data = Data()
     @AppStorage("searchHistorySavingEnabled") private var searchHistorySavingEnabled = false
 
@@ -2267,6 +2268,10 @@ struct BrowseMediaView: View {
         .onChangeComp(of: selectedLanguage) { _, _ in
             reloadResults()
         }
+        .onChangeComp(of: hideMoviesBrowsingSection) { _, hidden in
+            guard !settingsOnly, hidden, mediaType == .movie else { return }
+            mediaType = .tv
+        }
         .onReceive(NotificationCenter.default.publisher(for: .activeProfileDidChange)) { _ in
             applyProfileChange()
         }
@@ -2280,7 +2285,7 @@ struct BrowseMediaView: View {
 
     private var mediaTypeSelector: some View {
         Picker("Type", selection: $mediaType) {
-            ForEach(BrowseMediaType.allCases) { type in
+            ForEach(BrowseMediaType.allCases.filter { settingsOnly || !hideMoviesBrowsingSection || $0 != .movie }) { type in
                 Text(type.rawValue).tag(type)
             }
         }
