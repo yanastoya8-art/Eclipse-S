@@ -54,7 +54,7 @@ struct DownloadedShowDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
 #endif
         .background(SettingsGradientBackground(
-            allowsAnimatedBackground: ProfileSettingsStore.active.object(forKey: HomeAnimatedBackgroundSettings.downloadsBackgroundKey) == nil ? true : ProfileSettingsStore.active.bool(forKey: HomeAnimatedBackgroundSettings.downloadsBackgroundKey),
+            allowsAnimatedBackground: ProfileSettingsStore.active.object(forKey: HomeAnimatedBackgroundSettings.downloadsBackgroundKey) == nil ? true : ProfileSettingsStore.active.bool(forKey: HomeAnimatedBackgroundSettings.downloadsBackgroundKey)
         ).ignoresSafeArea())
         .onAppear { refreshKidsAccess() }
         .onDisappear {
