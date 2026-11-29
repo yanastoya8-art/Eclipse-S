@@ -3735,8 +3735,10 @@ actor VerifiedDubCatalogueService {
                     languageOverride: "es-MX",
                     maxPages: 1
                 )
-                let aliases = (await englishMatches ?? []) + (await spanishMatches ?? [])
-                for candidate in aliases {
+                let englishResults = await englishMatches ?? []
+                let spanishResults = await spanishMatches ?? []
+                let aliases = englishResults + spanishResults
+                for candidate in aliases.prefix(4) {
                     for title in [candidate.displayTitle, candidate.originalName ?? ""] {
                         let cleaned = title.trimmingCharacters(in: .whitespacesAndNewlines)
                         if !cleaned.isEmpty { searchQueries.append(cleaned) }
@@ -3744,18 +3746,29 @@ actor VerifiedDubCatalogueService {
                 }
 
                 var seenQueries = Set([Self.normalizedTitle(query)])
-                for searchQuery in searchQueries {
-                    let key = Self.normalizedTitle(searchQuery)
-                    guard !key.isEmpty, seenQueries.insert(key).inserted else { continue }
-                    var aliasURL = URLComponents(string: "https://sololatino.net/buscar")
-                    aliasURL?.queryItems = [
-                        URLQueryItem(name: "q", value: searchQuery),
-                        URLQueryItem(name: "page", value: "1")
-                    ]
-                    guard let url = aliasURL?.url,
-                          let aliasEntries = await fetchEntries(url: url, source: .soloLatino) else { continue }
-                    entries.append(contentsOf: aliasEntries)
+                let aliasQueries = Array(searchQueries.filter {
+                    let key = Self.normalizedTitle($0)
+                    return !key.isEmpty && seenQueries.insert(key).inserted
+                }.prefix(6))
+                let aliasResults = await withTaskGroup(of: [Entry].self) { group in
+                    for searchQuery in aliasQueries {
+                        group.addTask {
+                            var aliasURL = URLComponents(string: "https://sololatino.net/buscar")
+                            aliasURL?.queryItems = [
+                                URLQueryItem(name: "q", value: searchQuery),
+                                URLQueryItem(name: "page", value: "1")
+                            ]
+                            guard let url = aliasURL?.url else { return [] }
+                            return await self.fetchEntries(url: url, source: .soloLatino) ?? []
+                        }
+                    }
+                    var collected: [[Entry]] = []
+                    for await result in group {
+                        collected.append(result)
+                    }
+                    return collected
                 }
+                entries.append(contentsOf: aliasResults.flatMap { $0 })
             }
             usedSiteSearch = !entries.isEmpty
         } else {
