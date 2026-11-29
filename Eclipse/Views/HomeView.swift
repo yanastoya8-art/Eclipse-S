@@ -2341,25 +2341,95 @@ struct HomeView: View {
         }
 
         do {
-            let mapped = try await AniListService.shared.fetchAnimeCatalog(
-                kind,
-                page: boundedPage,
-                limit: pageSize,
-                tmdbService: tmdbService
-            ).map { $0.withAnimeHint(true) }
-            guard !mapped.isEmpty else {
+            let aniDubSort: String
+            let anikotoSort: String
+            switch kind {
+            case .trending, .popular:
+                aniDubSort = "popularity"
+                anikotoSort = "popularity"
+            case .topRated:
+                aniDubSort = "score"
+                anikotoSort = "rank"
+            case .airing:
+                aniDubSort = "recent_dub"
+                anikotoSort = "newest"
+            }
+
+            // Start the three independent catalogue providers together. The
+            // first completed provider establishes the visible ordering;
+            // slower providers append only identities that have not appeared
+            // already. Matching AniList/MAL IDs enrich the first row without
+            // replacing its original metadata.
+            let merged = await withTaskGroup(of: [TMDBSearchResult].self) { group in
+                group.addTask {
+                    (try? await AniListService.shared.fetchAnimeCatalog(
+                        kind,
+                        page: boundedPage,
+                        limit: pageSize,
+                        tmdbService: tmdbService
+                    ).map { $0.withAnimeHint(true) }) ?? []
+                }
+                group.addTask {
+                    (await VerifiedDubCatalogueService.shared.fetchAnikotoEnglishAnimePage(
+                        page: boundedPage,
+                        sort: anikotoSort,
+                        tmdbService: tmdbService
+                    )).results
+                }
+                group.addTask {
+                    (await VerifiedDubCatalogueService.shared.fetchAniDubAnimePage(
+                        page: boundedPage,
+                        sort: aniDubSort,
+                        tmdbService: tmdbService
+                    )).results
+                }
+
+                var output: [TMDBSearchResult] = []
+                var stableIndexes: [String: Int] = [:]
+                var aniListIndexes: [Int: Int] = [:]
+                var malIndexes: [Int: Int] = [:]
+
+                for await providerPage in group {
+                    for candidate in providerPage {
+                        let seed = candidate.animeIdentitySeed
+                        let existingIndex = stableIndexes[candidate.stableIdentity]
+                            ?? seed.flatMap { aniListIndexes[$0.anilistId] }
+                            ?? seed?.malId.flatMap { malIndexes[$0] }
+
+                        if let existingIndex {
+                            let existing = output[existingIndex]
+                            let mergedSeed = existing.animeIdentitySeed?.merging(seed) ?? seed
+                            output[existingIndex] = existing.withAnimeIdentitySeed(mergedSeed)
+                            continue
+                        }
+
+                        let index = output.count
+                        output.append(candidate.withAnimeHint(true))
+                        stableIndexes[candidate.stableIdentity] = index
+                        if let seed {
+                            aniListIndexes[seed.anilistId] = index
+                            if let malID = seed.malId {
+                                malIndexes[malID] = index
+                            }
+                        }
+                    }
+                }
+                return output
+            }
+
+            guard !merged.isEmpty else {
                 Logger.shared.log(
-                    "HomeView: AniList page \(boundedPage) for \(catalogId) had no TMDB matches; using cached TMDB anime catalog",
+                    "HomeView: AniList, Anikoto and AniDub returned no mapped titles for page \(boundedPage) of \(catalogId); using cached TMDB anime catalog",
                     type: "AniList"
                 )
                 return try await tmdbFallbackPage()
             }
-            return mapped
+            return merged
         } catch is CancellationError {
             throw CancellationError()
         } catch {
             Logger.shared.log(
-                "HomeView: AniList page \(boundedPage) for \(catalogId) failed; trying TMDB anime fallback: \(error.localizedDescription)",
+                "HomeView: anime catalogue providers failed for page \(boundedPage) of \(catalogId); trying TMDB fallback: \(error.localizedDescription)",
                 type: "AniList"
             )
             return try await tmdbFallbackPage()
