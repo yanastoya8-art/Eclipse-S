@@ -21,6 +21,35 @@ extension Notification.Name {
     static let requestNextEpisode = Notification.Name("requestNextEpisode")
 }
 
+// Legacy stream URL exclusions are persisted as exact URLs. An empty list keeps
+// all streams visible, while retaining compatibility with existing preferences.
+enum StreamURLBlocklistSettings {
+    private static let storageKey = "streamURLBlocklist"
+
+    static func contains(_ rawURL: String) -> Bool {
+        let candidate = normalized(rawURL)
+        guard !candidate.isEmpty else { return false }
+        let blocked = UserDefaults.standard.stringArray(forKey: storageKey) ?? []
+        return blocked.contains { normalized($0) == candidate }
+    }
+
+    private static func normalized(_ rawURL: String) -> String {
+        guard let components = URLComponents(string: rawURL.trimmingCharacters(in: .whitespacesAndNewlines)),
+              let scheme = components.scheme?.lowercased(),
+              let host = components.host?.lowercased() else {
+            return rawURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        var normalized = URLComponents()
+        normalized.scheme = scheme
+        normalized.host = host
+        normalized.port = components.port
+        normalized.path = components.path.isEmpty ? "/" : components.path
+        normalized.query = components.query
+        normalized.fragment = nil
+        return normalized.string ?? rawURL
+    }
+}
+
 #if os(tvOS)
 private extension UIViewController {
     func topmostViewController() -> UIViewController {
