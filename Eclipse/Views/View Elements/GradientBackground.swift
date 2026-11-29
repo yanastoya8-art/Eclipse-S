@@ -1043,7 +1043,11 @@ struct EclipseAmbientMotionBackground: View {
                             quality: quality
                         )
                     }
-                    .blendMode(.screen)
+                    // Screen blending mixes this animation with whatever
+                    // page happens to be behind it. That changes its apparent
+                    // hue while navigating between differently coloured pages.
+                    // Normal compositing keeps the selected animation colour stable.
+                    .blendMode(.normal)
                     // Keep the approved creature artwork outside the particle
                     // compositing pass so its transparent SVG canvas stays clear.
                     creatureOverlay(size: canvasSize, date: date, motionEnabled: motionEnabled)
