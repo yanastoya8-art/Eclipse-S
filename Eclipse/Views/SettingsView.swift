@@ -5710,7 +5710,8 @@ private struct RuntimeFiltersSettingsView: View {
 /// into the app's shared HTTP cookie store for subsequent first-party requests.
 private struct SoloLatinoSessionBrowserView: View {
     @State private var webView: WKWebView?
-    @State private var status = "Open SoloLatino and complete any verification shown by the website."
+    @State private var address = "https://sololatino.net/"
+    @State private var status = "Open SoloLatino or paste the affected player URL, complete any verification, then save the session."
     @State private var isSyncing = false
 
     var body: some View {
@@ -5722,6 +5723,20 @@ private struct SoloLatinoSessionBrowserView: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(.horizontal)
+
+            HStack(spacing: 8) {
+                TextField("SoloLatino or player URL", text: $address)
+                    .textInputAutocapitalization(.never)
+                    .keyboardType(.URL)
+                    .autocorrectionDisabled()
+                    .textFieldStyle(.roundedBorder)
+                Button("Open") {
+                    openAddress()
+                }
+                .buttonStyle(.bordered)
+                .disabled(URL(string: address)?.scheme?.lowercased() != "https")
             }
             .padding(.horizontal)
 
@@ -5746,6 +5761,21 @@ private struct SoloLatinoSessionBrowserView: View {
         .background(Color.black.ignoresSafeArea())
         .navigationTitle("SoloLatino Session")
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func openAddress() {
+        guard let webView,
+              let url = URL(string: address.trimmingCharacters(in: .whitespacesAndNewlines)),
+              url.scheme?.lowercased() == "https",
+              let host = url.host?.lowercased(),
+              host == "sololatino.net" || host.hasSuffix(".sololatino.net")
+                || host == "embed69.org" || host.hasSuffix(".embed69.org") else {
+            status = "Enter an HTTPS SoloLatino or Embed69 page address."
+            return
+        }
+        address = url.absoluteString
+        status = "Complete any verification shown on this page, then save the website session."
+        webView.load(URLRequest(url: url))
     }
 
     private func syncCookies() {
