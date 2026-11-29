@@ -3709,9 +3709,7 @@ actor VerifiedDubCatalogueService {
     }()
 
     private func prepareSoloLatinoSession(referer: URL) async -> Bool {
-        guard var components = URLComponents(string: "https://sololatino.net/sanctum/csrf-cookie"),
-              let url = components.url else { return false }
-        components = URLComponents(url: url, resolvingAgainstBaseURL: false) ?? components
+        guard let url = URL(string: "https://sololatino.net/sanctum/csrf-cookie") else { return false }
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
         request.timeoutInterval = 10
