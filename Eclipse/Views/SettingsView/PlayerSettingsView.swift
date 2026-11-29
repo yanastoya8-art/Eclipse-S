@@ -1341,6 +1341,8 @@ struct PlayerSettingsView: View {
                             VStack(spacing: 0) {
                                 PlayerSubtitleDefaultsGroup(expandedGroups: $expandedGroups, usesMPVSettings: usesMPVSettings)
                                 GlassDivider()
+                                PlayerAutoAudioGroup(expandedGroups: $expandedGroups)
+                                GlassDivider()
                                 PlayerSubtitleAppearanceGroup(store: store, expandedGroups: $expandedGroups, usesMPVSettings: usesMPVSettings)
                                 GlassDivider()
                                 PlayerRemoteControlsGroup(store: store, expandedGroups: $expandedGroups)
@@ -1630,6 +1632,42 @@ private struct PlayerSettingsValueChevron: View {
 }
 
 
+
+private struct PlayerAutoAudioGroup: View {
+    @Binding var expandedGroups: Set<String>
+    @AppStorage("preferredAutoAudioLanguage") private var preferredAutoAudioLanguage = "eng"
+    @AppStorage("preferredAnimeAudioLanguage") private var preferredAnimeAudioLanguage = "jpn"
+
+    var body: some View {
+        disclosureHeader("Auto audio", icon: "waveform", iconColor: .mint, key: "autoAudio")
+            .id(PlayerSettingsSearchTarget.autoAudioLanguage.anchorID)
+        if expandedGroups.contains("autoAudio") {
+            GlassDivider(leadingInset: 16)
+            NavigationLink(destination: PlayerLanguageSelectionView(
+                title: "Auto Audio Language",
+                selectedLanguage: $preferredAutoAudioLanguage
+            )) {
+                GlassDetailRow(title: "Auto Audio Language", subtitle: "Preferred audio language for movies and non-anime shows.") {
+                    valueChevron(MediaLanguageCatalog.displayName(for: preferredAutoAudioLanguage))
+                }
+            }
+            .playerSettingsRowButtonStyle()
+            .id(PlayerSettingsSearchTarget.autoAudioLanguage.anchorID)
+            GlassDivider(leadingInset: 16)
+            NavigationLink(destination: PlayerLanguageSelectionView(
+                title: "Preferred Anime Audio",
+                selectedLanguage: $preferredAnimeAudioLanguage
+            )) {
+                GlassDetailRow(title: "Preferred Anime Audio", subtitle: "Preferred audio language for anime.") {
+                    valueChevron(MediaLanguageCatalog.displayName(for: preferredAnimeAudioLanguage))
+                }
+            }
+            .playerSettingsRowButtonStyle()
+            .id(PlayerSettingsSearchTarget.preferredAnimeAudio.anchorID)
+        }
+    }
+}
+
 private struct PlayerSubtitleDefaultsGroup: View {
     @Binding var expandedGroups: Set<String>
     let usesMPVSettings: Bool
@@ -1700,29 +1738,6 @@ private struct PlayerSubtitleDefaultsGroup: View {
 
             GlassDivider(leadingInset: 16)
 
-            NavigationLink(destination: PlayerLanguageSelectionView(
-                title: "Auto Audio Language",
-                selectedLanguage: $preferredAutoAudioLanguage
-            )) {
-                GlassDetailRow(title: "Auto Audio Language", subtitle: "Preferred audio language for movies and non-anime shows.") {
-                    valueChevron(getLanguageName(preferredAutoAudioLanguage))
-                }
-            }
-            .playerSettingsRowButtonStyle()
-            .id(PlayerSettingsSearchTarget.autoAudioLanguage.anchorID)
-
-            GlassDivider(leadingInset: 16)
-
-            NavigationLink(destination: PlayerLanguageSelectionView(
-                title: "Preferred Anime Audio",
-                selectedLanguage: $preferredAnimeAudioLanguage
-            )) {
-                GlassDetailRow(title: "Preferred Anime Audio", subtitle: "Audio language for anime content.") {
-                    valueChevron(getLanguageName(preferredAnimeAudioLanguage))
-                }
-            }
-            .playerSettingsRowButtonStyle()
-            .id(PlayerSettingsSearchTarget.preferredAnimeAudio.anchorID)
         }
     }
 
