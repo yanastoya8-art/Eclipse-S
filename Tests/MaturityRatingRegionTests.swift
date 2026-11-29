@@ -790,6 +790,17 @@ final class MaturityRatingRegionTests: XCTestCase {
         XCTAssertEqual(MaturityRating.classify(certification: "R21", region: "SG"), .adult)
     }
 
+    func testSoloLatinoMexicanAgeClassificationsUseTheirIssuingBoard() {
+        XCTAssertEqual(MaturityRating.classify(certification: "AA", region: "MX"), .general)
+        XCTAssertEqual(MaturityRating.classify(certification: "A", region: "MX"), .general)
+        XCTAssertEqual(MaturityRating.classify(certification: "B", region: "MX"), .age12)
+        XCTAssertEqual(MaturityRating.classify(certification: "B-15", region: "MX"), .mature)
+        XCTAssertEqual(MaturityRating.classify(certification: "C", region: "MX"), .adult)
+        XCTAssertEqual(MaturityRating.classify(certification: "D", region: "MX"), .adult)
+        XCTAssertEqual(MaturityRating.classify(certification: "TV-MA", region: "MX"), .age17)
+        XCTAssertEqual(MaturityRating.classify(certification: "TV-14", region: "MX"), .age14)
+    }
+
     func testBulgarianNationalAgeCategoriesAreMappedCorrectly() {
         XCTAssertEqual(MaturityRating.classify(certification: "A", region: "BG"), .general)
         XCTAssertEqual(MaturityRating.classify(certification: "B", region: "BG"), .general)
