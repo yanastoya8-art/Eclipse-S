@@ -1496,12 +1496,14 @@ struct ModulesSearchResultsSheet: View {
     }
 
     private var hasAnyActiveSources: Bool {
-        !serviceManager.activeServices.isEmpty
+#if os(iOS) && !targetEnvironment(macCatalyst)
+        // SoloLatino is built in, so the results sheet always has one available source.
+        return true
+#else
+        return !serviceManager.activeServices.isEmpty
             || !stremioManager.activeAddons.isEmpty
             || activeSkyStreamSourceCount > 0
             || activeNuvioSourceCount > 0
-#if os(iOS)
-            || true // SoloLatino is a built-in source and does not require installation.
 #endif
     }
 
