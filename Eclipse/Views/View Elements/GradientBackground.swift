@@ -710,7 +710,6 @@ private struct EclipseAmbientMotionHostingBoundary: UIViewControllerRepresentabl
             ambientColor: ambientColor,
             accentColor: accentColor,
             motionEnabled: motionEnabled,
-            allowsAnimatedShape: allowsAnimatedShape
         )
     }
 
@@ -761,7 +760,6 @@ struct EclipseAmbientMotionBackground: View {
     let ambientColor: Color?
     let accentColor: Color
     let motionEnabled: Bool
-    var allowsAnimatedShape: Bool = true
     @ObservedObject private var theme = EclipseTheme.shared
     @AppStorage(HomeAnimatedBackgroundQuality.storageKey, store: ProfileSettingsStore.active) private var qualityRawValue = HomeAnimatedBackgroundQuality.defaultValue.rawValue
     @AppStorage(HomeAnimatedBackgroundFrameRate.storageKey, store: ProfileSettingsStore.active) private var frameRateRawValue = HomeAnimatedBackgroundFrameRate.defaultValue.rawValue
