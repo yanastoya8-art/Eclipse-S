@@ -268,6 +268,9 @@ enum AnimeSpecialFormatPolicy {
 }
 
 enum VerifiedCatalogSource: String, Codable, Sendable {
+    // Decode legacy persisted results without retaining any SoloLatino
+    // network, catalogue, metadata, or playback integration.
+    case soloLatino
     case aniKoto
 }
 
