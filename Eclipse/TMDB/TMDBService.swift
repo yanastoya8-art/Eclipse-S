@@ -3827,6 +3827,8 @@ actor VerifiedDubCatalogueService {
                                 mediaType: mediaType,
                                 isAnime: isAnime,
                                 page: page,
+                                years: years,
+                                genreNames: genreNames,
                                 sort: sort
                             ) else { return [] }
                             return await self.fetchEntries(url: url, source: .soloLatino) ?? []
@@ -3871,12 +3873,13 @@ actor VerifiedDubCatalogueService {
 
         entries = Self.sortEntries(entries, sort: sort)
         let sourceHadEntries = !entries.isEmpty
+        let entriesToResolve = entries
         if isAnime {
             // The Anime catalogue includes both series and feature films.
             // Resolve both TMDB media types so anime movies are not silently
             // dropped by the TV-only mapping path.
-            async let series = resolve(entries, mediaType: "tv", source: .soloLatino, tmdbService: tmdbService)
-            async let movies = resolve(entries, mediaType: "movie", source: .soloLatino, tmdbService: tmdbService)
+            async let series = resolve(entriesToResolve, mediaType: "tv", source: .soloLatino, tmdbService: tmdbService)
+            async let movies = resolve(entriesToResolve, mediaType: "movie", source: .soloLatino, tmdbService: tmdbService)
             let resolved = Self.sortResolvedCatalogueResults(
                 (await (series + movies)).map { $0.withAnimeHint(true) },
                 sort: sort
@@ -4003,8 +4006,9 @@ actor VerifiedDubCatalogueService {
 
         entries = Self.sortEntries(entries, sort: sort)
         let sourceHadEntries = !entries.isEmpty
-        async let series = resolve(entries, mediaType: "tv", source: .aniKoto, tmdbService: tmdbService)
-        async let movies = resolve(entries, mediaType: "movie", source: .aniKoto, tmdbService: tmdbService)
+        let entriesToResolve = entries
+        async let series = resolve(entriesToResolve, mediaType: "tv", source: .aniKoto, tmdbService: tmdbService)
+        async let movies = resolve(entriesToResolve, mediaType: "movie", source: .aniKoto, tmdbService: tmdbService)
         let resolved = Self.sortResolvedCatalogueResults(
             (await (series + movies)).map { $0.withAnimeHint(true) },
             sort: sort
