@@ -5440,7 +5440,7 @@ private struct SoloLatinoSettingsView: View {
     @AppStorage("soloLatinoScrapingEnabled") private var scrapingEnabled = false
     @AppStorage("soloLatinoSelectedQualities") private var selectedQualitiesRaw = "1080p,720p"
 
-    private let qualities = ["4K", "2160p", "1080p", "720p", "480p", "360p"]
+    private let qualities = ["4K", "1080p", "720p", "480p", "360p"]
 
     private var selectedQualities: Set<String> {
         Set(selectedQualitiesRaw.split(separator: ",").map(String.init))
