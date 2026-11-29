@@ -3916,7 +3916,7 @@ actor VerifiedDubCatalogueService {
     private func scrapeSoloLatinoSubtitles(from playerURL: URL, referer: URL) async -> [VerifiedSoloLatinoSubtitle] {
         do {
             let html = try await soloLatinoHTML(at: playerURL, referer: referer)
-            let trackPattern = #"(?is)<track\\b([^>]+)>"#
+            let trackPattern = #"(?is)<track\b([^>]+)>"#
             var tracks: [VerifiedSoloLatinoSubtitle] = []
             for match in Self.captureGroups(trackPattern, in: html, group: 1) {
                 guard let rawURL = Self.firstCapture(#"(?i)(?:src|href)\s*=\s*["']([^"']+)["']"#, in: match),
