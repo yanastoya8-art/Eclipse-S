@@ -4006,11 +4006,13 @@ actor VerifiedDubCatalogueService {
     ) async -> VerifiedCataloguePageResult {
         async let english = fetchAniDubRecords(language: "en", page: page, sort: sort)
         async let latino = fetchAniDubRecords(language: "es-419", page: page, sort: sort)
-        async let castilian: (records: [AniDubCatalogueRecord], hasMore: Bool) =
-            page == 1
-                ? fetchAniDubRecords(language: "es-es", page: page, sort: sort)
-                : ([], false)
-        let (englishPage, latinoPage, castilianPage) = await (english, latino, castilian)
+        let (englishPage, latinoPage) = await (english, latino)
+        let castilianPage: (records: [AniDubCatalogueRecord], hasMore: Bool)
+        if page == 1 {
+            castilianPage = await fetchAniDubRecords(language: "es-es", page: page, sort: sort)
+        } else {
+            castilianPage = (records: [], hasMore: false)
+        }
 
         var seenIDs = Set<Int>()
         var seenTitles = Set<String>()
