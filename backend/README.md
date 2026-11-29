@@ -18,6 +18,19 @@ This is the Vercel Functions project used by Eclipse. It provides the Spanish-la
 
 No Cloudflare account, Worker, R2 bucket, Cloudflare API token, admin token, or encryption key is used.
 
+
+## Server-side catalogue and metadata cache
+
+The iOS client can use three read-only backend routes:
+
+- `GET /api/anime/anilist` forwards bounded public AniList GraphQL reads and caches successful responses for five minutes, with a fifteen-minute stale-while-revalidate window.
+- `GET /api/catalog/anikoto?url=...` fetches only allowlisted Anikoto catalogue pages (`/filter`, `/latest-updated`) and descriptive `/watch/<slug>/ep-<n>` pages. It never follows player, iframe, episode-stream, or media URLs. The app keeps the existing Anikoto card parser and filtering logic.
+- `GET /api/catalog/tmdb?path=...&params=...` forwards allowlisted public TMDB catalogue and metadata reads. The app sends its existing TMDB API key in the `x-tmdb-api-key` header; the key is not placed in the URL or stored by the backend. Successful public responses are cached for five minutes, with a fifteen-minute stale-while-revalidate window.
+
+The iOS client uses the existing **Settings → Storage → Internet Share Links** backend URL as its base URL and falls back to direct provider requests if a proxy is unavailable. The backend does not solve CAPTCHAs, imitate challenge tokens, or bypass provider access controls. A provider challenge is treated as an unavailable source.
+
+These caches reduce repeated network round trips and help warm pages return quickly. They do not guarantee that a cold request from an external provider will finish within five seconds. The five-second page target still depends on network conditions, provider response times, and the number of results that survive the user's filters.
+
 ## Internet download sharing
 
 Completed downloads use a short-lived Vercel Blob client upload token from `POST /api/share/upload-token`; the iOS app uploads the local file directly to Vercel Blob. Direct and HLS stream links use `POST /api/share/create` and an AES-GCM encrypted capability. The capability is encrypted with a key derived from the server-side `BLOB_READ_WRITE_TOKEN`; provider headers and upstream URLs are never exposed in the share URL. The Vercel read/write token remains server-side and is never embedded in the app.
