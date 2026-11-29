@@ -3700,7 +3700,6 @@ actor VerifiedDubCatalogueService {
         page: Int,
         years: [Int],
         genreNames: [String],
-        minimumRating: Double,
         sort: String
     ) -> URL? {
         let type = isAnime ? "anime" : (mediaType == "movie" ? "movie" : "series")
@@ -3764,8 +3763,7 @@ actor VerifiedDubCatalogueService {
                 page: 1,
                 years: years,
                 genreNames: genreNames,
-                minimumRating: minimumRating,
-                sort: sort
+                                sort: sort
             ), let directEntries = await fetchEntries(url: url, source: .soloLatino) {
                 entries.append(contentsOf: directEntries)
             }
@@ -3806,8 +3804,7 @@ actor VerifiedDubCatalogueService {
                                 page: 1,
                                 years: years,
                                 genreNames: genreNames,
-                                minimumRating: minimumRating,
-                                sort: sort
+                                                                sort: sort
                             ) else { return [] }
                             return await self.fetchEntries(url: url, source: .soloLatino) ?? []
                         }
@@ -3833,8 +3830,7 @@ actor VerifiedDubCatalogueService {
                 page: page,
                 years: years,
                 genreNames: genreNames,
-                minimumRating: minimumRating,
-                sort: sort
+                                sort: sort
             ), let pageEntries = await fetchEntries(url: url, source: .soloLatino) {
                 entries.append(contentsOf: pageEntries)
             }
