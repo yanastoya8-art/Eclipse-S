@@ -5445,7 +5445,7 @@ private struct SoloLatinoSettingsView: View {
                 Toggle("Enable SoloLatino stream scraping", isOn: $scrapingEnabled)
                     .accessibilityIdentifier("settings.soloLatino.enabled")
             } footer: {
-                Text("When enabled, SoloLatino can be used as an additional source for playable streams. Only direct media streams should be returned; advertising and promotional content must be excluded.")
+                Text("The enable switch and quality preferences are saved. The SoloLatino stream extractor is not yet connected to playback, so enabling this setting does not currently fetch or play streams. The integration must return media streams only, never page advertisements.")
             }
 
             Section {
@@ -5459,7 +5459,7 @@ private struct SoloLatinoSettingsView: View {
             } header: {
                 Text("Stream Qualities")
             } footer: {
-                Text("Select multiple qualities. If none are selected, SoloLatino scraping will not return a stream until at least one quality is enabled.")
+                Text("Select multiple preferred qualities. These preferences will be applied when SoloLatino stream extraction is connected.")
             }
         }
         .eclipsePageTitle("SoloLatino")
