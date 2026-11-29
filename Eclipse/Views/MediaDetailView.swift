@@ -1930,9 +1930,7 @@ struct MediaDetailContentView: View {
                         topClearance: 0,
                         ambientColor: nil,
                         accentColor: theme.scopedGradientColor(),
-                        motionEnabled: true,
-                        allowsAnimatedShape: ProfileSettingsStore.active.object(forKey: HomeAnimatedBackgroundSettings.detailShapeKey) == nil
-                            ? true : ProfileSettingsStore.active.bool(forKey: HomeAnimatedBackgroundSettings.detailShapeKey)
+                        motionEnabled: true
                     )
                 }
             }
