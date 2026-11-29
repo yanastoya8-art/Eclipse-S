@@ -506,6 +506,7 @@ struct MediaDetailContentView: View {
     @State private var showingSoloLatinoPlaybackOptions = false
     @State private var soloLatinoPlaybackError: String?
     @State private var isLoadingSoloLatinoPlayback = false
+    @State private var showingSoloLatinoSessionBrowser = false
     @State private var nextEpisodePlaybackContextOverride: EpisodePlaybackContext?
     @State private var nextEpisodeResolvedTargetOverride: ResolvedNextEpisodeTarget?
     @State private var nextEpisodeNotificationRoute = UUID()
@@ -5861,8 +5862,21 @@ struct MediaDetailContentView: View {
             set: { if !$0 { soloLatinoPlaybackError = nil } }
         )) {
             Button("OK", role: .cancel) { soloLatinoPlaybackError = nil }
+            Button("Open Session Browser") {
+                soloLatinoPlaybackError = nil
+                showingSoloLatinoSessionBrowser = true
+            }
         } message: {
             Text(soloLatinoPlaybackError ?? "")
+        }
+        .sheet(isPresented: $showingSoloLatinoSessionBrowser) {
+            NavigationStack {
+                SoloLatinoSessionBrowserView(onSessionSaved: {
+                    showingSoloLatinoSessionBrowser = false
+                    loadSoloLatinoPlaybackOptions()
+                })
+            }
+            .preferredColorScheme(.dark)
         }
     }
 
