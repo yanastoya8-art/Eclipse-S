@@ -752,7 +752,7 @@ struct AlternativeUIView: View {
 #else
                 let archived = UIColor(color)
 #endif
-                if let data = try? PortableColorArchive.data(for: archived, requiringSecureCoding: false) {
+                if let data = try? PortableColorArchive.data(for: archived, requiringSecureCoding: true) {
                     scheduleCardColorData = data
                 }
             }
