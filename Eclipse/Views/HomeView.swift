@@ -580,6 +580,7 @@ struct HomeView: View {
     @State private var heroAlternatePosterURL: String?
     @State private var heroTVMazePosterURLs: [String: String] = [:]
     @State private var heroArtworkIdentity: String?
+    @State private var resolvedHeroBackdropURLs: [String: String] = [:]
     @State private var prefetchedHeroAlternatePosterURLs: [String: String] = [:]
     @State private var resolvedHeroAlternatePosterKeys: Set<String> = []
 #if os(macOS)
@@ -1779,18 +1780,15 @@ struct HomeView: View {
     ]
 
     private func heroImageURL(for hero: TMDBSearchResult) -> String? {
-        // Keep one poster asset as the source of truth for Home and Detail.
-        return PosterArtworkURLResolver.bestPosterURL(for: hero) ?? hero.fullBackdropURL
+        // Home hero banners accept only the first provider backdrop that passed
+        // image validation and OCR. Posters are never eligible here.
+        resolvedHeroBackdropURLs[hero.stableIdentity]
     }
 
     private func heroImageFallbackURLs(for hero: TMDBSearchResult) -> [String] {
-        guard let primary = heroImageURL(for: hero) else { return [] }
-        // Keep TMDB poster paths out of hero fallbacks too: they can contain
-        // baked-in title text. Clean provider posters and the backdrop remain
-        // independent fallbacks.
-        return PosterArtworkURLResolver.candidates(for: hero)
-            .filter { $0 != primary }
-            + [hero.fullBackdropURL].compactMap { $0 }.filter { $0 != primary }
+        // Do not fall back to poster artwork: even provider posters can contain
+        // baked-in titles. The winning titleless backdrop remains stable.
+        []
     }
 
     @ViewBuilder
@@ -1998,6 +1996,25 @@ struct HomeView: View {
         // Start logo metadata and poster warming together. The previous
         // implementation only used AniList's optional logo URL, so movie and
         // TV heroes never received the TMDB transparent title artwork.
+        async let backdropLookup: String? = { () async -> String? in
+            let imdbID: String?
+            let tvdbID: Int?
+            if hero.isMovie {
+                let detail = try? await tmdbService.getMovieDetails(id: hero.id)
+                imdbID = detail?.imdbId
+                tvdbID = nil
+            } else {
+                let detail = try? await tmdbService.getTVShowDetails(id: hero.id)
+                imdbID = detail?.externalIds?.imdbId
+                tvdbID = detail?.externalIds?.tvdbId
+            }
+            return await TitlelessHeroArtworkService.shared.firstTitlelessURL(
+                tmdbID: hero.id,
+                isMovie: hero.isMovie,
+                imdbID: imdbID,
+                tvdbID: tvdbID
+            )
+        }()
         async let logoLookup: String? = { () async -> String? in
             if let cached = prefetchedHeroLogoURLs[identity] { return cached }
             async let englishImages: TMDBImagesResponse? = try? (hero.isMovie
@@ -2066,6 +2083,19 @@ struct HomeView: View {
             if let url = URL(string: resolvedLogo) {
                 KingfisherManager.shared.retrieveImage(with: url, options: [.backgroundDecode]) { _ in }
             }
+        }
+
+        let resolvedBackdrop = await backdropLookup
+        guard !Task.isCancelled,
+              heroArtworkIsActive,
+              heroArtworkIdentity == identity,
+              homeViewModel.heroContent?.stableIdentity == identity,
+              selectedLanguage == language,
+              resolvedHeroBackdropURLs[identity] == nil else { return }
+        if let resolvedBackdrop {
+            resolvedHeroBackdropURLs[identity] = resolvedBackdrop
+            let processor = DownsamplingImageProcessor(size: heroImageDecodeSize)
+            _ = await prefetchHeroImage(resolvedBackdrop, processor: processor)
         }
     }
 
