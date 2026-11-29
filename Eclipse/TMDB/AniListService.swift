@@ -1341,12 +1341,13 @@ final class AnimeMetadataService {
         limit: Int = 20,
         tmdbService: TMDBService
     ) async -> [TMDBSearchResult] {
-        await fetchAnimeCatalogPageWithMAL(
+        guard let pageResult = await fetchAnimeCatalogPageWithMAL(
             kind,
             page: page,
             limit: limit,
             tmdbService: tmdbService
-        )?.results ?? []
+        ) else { return [] }
+        return pageResult.results
     }
 
     private func enrichAnimeIdentitiesForActiveFilters(
@@ -13956,12 +13957,13 @@ final class MALMetadataService {
         limit: Int,
         tmdbService: TMDBService
     ) async throws -> [TMDBSearchResult] {
-        try await fetchAnimeCatalogPage(
+        guard let pageResult = try await fetchAnimeCatalogPage(
             kind,
             page: page,
             limit: limit,
             tmdbService: tmdbService
-        )?.results ?? []
+        ) else { return [] }
+        return pageResult.results
     }
 
     func searchAnimeCatalog(
