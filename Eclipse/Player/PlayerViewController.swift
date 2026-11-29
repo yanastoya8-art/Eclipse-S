@@ -12736,6 +12736,21 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         return nil
     }
 
+    private func subtitleLanguageGroupTitle(languageTag: String?, displayName: String) -> String? {
+        switch supportedSubtitleLanguageID(languageTag: languageTag, displayName: displayName) {
+        case "en": return "English Subtitles"
+        case "es": return "Spanish Subtitles"
+        case "es-419": return "Latino Subtitles"
+        default: return nil
+        }
+    }
+
+    private let subtitleLanguageGroupOrder = [
+        "English Subtitles",
+        "Spanish Subtitles",
+        "Latino Subtitles"
+    ]
+
     private func stremioSubtitleMenu() -> UIMenu? {
         guard hasStremioSubtitleAddons else { return nil }
 
@@ -12759,18 +12774,31 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
                 self?.fetchStremioSubtitles(autoSelect: false, reason: "manual-refresh", forceRefresh: true)
             })
 
-            let subtitleActions: [UIMenuElement] = stremioSubtitleResults.filter {
-                supportedSubtitleLanguageID(languageTag: $0.subtitle.lang, displayName: openSubtitleDisplayName($0.subtitle)) != nil
-            }.prefix(20).map { result in
-                makeSubtitleMenuAction(
-                    title: stremioSubtitleDisplayName(result),
-                    image: UIImage(systemName: "captions.bubble"),
-                    state: isOnlineSubtitleSelected(result.subtitle.url) ? .on : .off
-                ) { [weak self] _ in
-                    self?.loadStremioSubtitle(result, userSelected: true)
-                }
+            let eligible = stremioSubtitleResults.filter {
+                subtitleLanguageGroupTitle(
+                    languageTag: $0.subtitle.lang,
+                    displayName: openSubtitleDisplayName($0.subtitle)
+                ) != nil
             }
-            actions.append(contentsOf: subtitleActions)
+            for groupTitle in subtitleLanguageGroupOrder {
+                let groupedResults = eligible.filter {
+                    subtitleLanguageGroupTitle(
+                        languageTag: $0.subtitle.lang,
+                        displayName: openSubtitleDisplayName($0.subtitle)
+                    ) == groupTitle
+                }.prefix(20)
+                guard !groupedResults.isEmpty else { continue }
+                let subtitleActions: [UIMenuElement] = groupedResults.map { result in
+                    makeSubtitleMenuAction(
+                        title: stremioSubtitleDisplayName(result),
+                        image: UIImage(systemName: "captions.bubble"),
+                        state: isOnlineSubtitleSelected(result.subtitle.url) ? .on : .off
+                    ) { [weak self] _ in
+                        self?.loadStremioSubtitle(result, userSelected: true)
+                    }
+                }
+                actions.append(UIMenu(title: groupTitle, image: UIImage(systemName: "captions.bubble"), children: subtitleActions))
+            }
         }
 
         return UIMenu(title: "Stremio Subtitles", image: UIImage(systemName: "puzzlepiece.extension"), children: actions)
@@ -12799,17 +12827,30 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
                 self?.fetchOpenSubtitles(autoSelect: false, reason: "manual-refresh", forceRefresh: true)
             })
 
-            let subtitleActions: [UIMenuElement] = openSubtitlesResults.filter {
-                supportedSubtitleLanguageID(languageTag: $0.lang, displayName: openSubtitleDisplayName($0)) != nil
-            }.prefix(20).map { subtitle in
-                makeSubtitleMenuAction(
-                    title: openSubtitleDisplayName(subtitle),
-                    image: UIImage(systemName: "captions.bubble")
-                ) { [weak self] _ in
-                    self?.loadOpenSubtitle(subtitle, userSelected: true)
-                }
+            let eligible = openSubtitlesResults.filter {
+                subtitleLanguageGroupTitle(
+                    languageTag: $0.lang,
+                    displayName: openSubtitleDisplayName($0)
+                ) != nil
             }
-            actions.append(contentsOf: subtitleActions)
+            for groupTitle in subtitleLanguageGroupOrder {
+                let groupedResults = eligible.filter {
+                    subtitleLanguageGroupTitle(
+                        languageTag: $0.lang,
+                        displayName: openSubtitleDisplayName($0)
+                    ) == groupTitle
+                }.prefix(20)
+                guard !groupedResults.isEmpty else { continue }
+                let subtitleActions: [UIMenuElement] = groupedResults.map { subtitle in
+                    makeSubtitleMenuAction(
+                        title: openSubtitleDisplayName(subtitle),
+                        image: UIImage(systemName: "captions.bubble")
+                    ) { [weak self] _ in
+                        self?.loadOpenSubtitle(subtitle, userSelected: true)
+                    }
+                }
+                actions.append(UIMenu(title: groupTitle, image: UIImage(systemName: "captions.bubble"), children: subtitleActions))
+            }
         }
 
         return UIMenu(title: "OpenSubtitles", image: UIImage(systemName: "globe"), children: actions)
