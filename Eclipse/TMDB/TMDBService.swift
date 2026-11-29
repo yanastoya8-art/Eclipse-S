@@ -4362,26 +4362,32 @@ actor VerifiedDubCatalogueService {
                 }
                 .first?.0
         }
-        var resolved = matchingResult(in: matches)
-        if resolved == nil {
-            // Search only the relevant fallback locales for each source.
-            // SoloLatino cards are commonly Spanish-localized; Anikoto's
-            // English-dub catalogue generally exposes English titles. Trying
-            // every locale serially for every card multiplied catalogue load
-            // time without improving the common match path.
-            let fallbackLocales = source == .soloLatino ? ["es-MX", "es-ES"] : ["en-US"]
-            for locale in fallbackLocales {
-                let localized = await fetchTMDBMatches(
-                    title: entry.title,
-                    locale: locale,
-                    cacheKey: key,
-                    tmdbService: tmdbService
-                )
-                matches.append(contentsOf: localized)
-                resolved = matchingResult(in: localized)
-                if resolved != nil { break }
+        // A catalogue title is not necessarily stored in TMDB under the
+        // same language. In particular, SoloLatino commonly indexes Spanish
+        // titles while TMDB's default index may return only the English name.
+        // Query all relevant title indexes concurrently, then rank the union
+        // using the same title/year matcher. This changes matching logic only;
+        // the Search UI and its result presentation remain untouched.
+        let locales = source == .soloLatino ? ["es-MX", "es-ES"] : ["en-US"]
+        let localizedMatches = await withTaskGroup(of: [TMDBSearchResult].self) { group in
+            for locale in locales {
+                group.addTask {
+                    await self.fetchTMDBMatches(
+                        title: entry.title,
+                        locale: locale,
+                        cacheKey: key,
+                        tmdbService: tmdbService
+                    )
+                }
             }
+            var values: [TMDBSearchResult] = []
+            for await localized in group {
+                values.append(contentsOf: localized)
+            }
+            return values
         }
+        matches.append(contentsOf: localizedMatches)
+        let resolved = matchingResult(in: matches)
         return resolved?.withCatalogSource(source, releaseYear: entry.year)
     }
 
