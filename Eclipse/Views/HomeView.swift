@@ -814,6 +814,16 @@ struct HomeView: View {
                 mainScrollView
             }
         }
+        .background {
+            HStack(spacing: 0) {
+                BrowseMediaView(preloadMediaType: "TV Shows")
+                BrowseMediaView(preloadMediaType: "Anime")
+            }
+            .frame(width: 1, height: 1)
+            .opacity(0.001)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
         .navigationBarHidden(true)
         .onAppear {
             isViewVisible = true
