@@ -584,7 +584,7 @@ struct ContentView: View {
                 Group {
                     switch section {
                     case .home:
-                        HomeView(isActive: selectedTab == .home && !showingSettings && !playerCoversInterface, preloadingEnabled: !playerCoversInterface, onStartupReady: onStartupReady)
+                        HomeView(isActive: selectedTab == .home && !showingSettings && !playerCoversInterface, onStartupReady: onStartupReady)
                             .tabItem { Image(systemName: section.systemImage); Text(section.title) }
                             .tag(AppTab.home)
                     case .schedule:
