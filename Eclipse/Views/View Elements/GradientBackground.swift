@@ -947,19 +947,12 @@ struct EclipseAmbientMotionBackground: View {
     }
 
     private var primaryColor: Color {
-        // The ambient creature is one persistent app-wide motif. Do not tint
-        // it from a page's dominant/accent colour: Browse cards and detail
-        // heroes can change that value during navigation, making the same
-        // selected creature appear to switch colour between sections.
-        let appPaletteAccent = AppearancePalettes.resolved(
-            id: AtmospherePaletteID.from(theme.appearancePaletteRaw),
-            customColors: theme.customPaletteColors
-        ).topWash
+        // This hosted view can resolve profile-scoped theme values differently
+        // as sections are presented. Use the accent colour snapshot supplied
+        // by the app-level background instead of querying the theme singleton
+        // here, so the persistent animation keeps the same tint while navigating.
         return HomeAnimatedBackgroundParticleColor.resolved(particleColorRawValue)
-            // Resolve the app-level appearance palette directly. The settings
-            // gradient is independently editable and must not retint this motif
-            // as individual sections update their own background styling.
-            .color(accent: appPaletteAccent, custom: customParticleColor)
+            .color(accent: accentColor, custom: customParticleColor)
     }
 
     private var quality: HomeAnimatedBackgroundQuality {
