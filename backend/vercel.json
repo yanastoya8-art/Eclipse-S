@@ -11,6 +11,9 @@
     },
     "api/share/stream.ts": {
       "maxDuration": 60
+    },
+    "api/anime/anilist.ts": {
+      "maxDuration": 15
     }
   },
   "headers": [
