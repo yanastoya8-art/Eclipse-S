@@ -41,7 +41,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   const type = first(req.query.type) || "show";
   const language = first(req.query.language) || "en";
-  const limit = integer(first(req.query.limit), 1, 100) ?? 100;
+  const limitValue = integer(first(req.query.limit), 1, 100);
+  const limit = limitValue ?? 100;
   const yearMin = integer(first(req.query.year_min), 1888, 2100);
   const yearMax = integer(first(req.query.year_max), 1888, 2100);
   const runtimeMin = integer(first(req.query.runtime_min), 1, 1000);
@@ -55,7 +56,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const cursor = first(req.query.cursor);
 
   if (!ALLOWED_TYPES.has(type) || !/^[a-z]{2}(,[a-z]{2}){0,9}$/.test(language) ||
-      limit === null || yearMin === null || yearMax === null ||
+      limitValue === null || yearMin === null || yearMax === null ||
       runtimeMin === null || runtimeMax === null || scoreMin === null || scoreMax === null ||
       (yearMin !== undefined && yearMax !== undefined && yearMin > yearMax) ||
       (runtimeMin !== undefined && runtimeMax !== undefined && runtimeMin > runtimeMax) ||
