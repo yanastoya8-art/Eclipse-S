@@ -3493,6 +3493,135 @@ enum RatingTitleLookupPolicy {
 }
 
 
+
+/// Resolves a genuinely text-free landscape hero image from all available
+/// artwork providers in parallel. The first image that passes OCR wins.
+actor TitlelessHeroArtworkService {
+    static let shared = TitlelessHeroArtworkService()
+
+    private struct FanartImage: Decodable {
+        let url: String
+        let lang: String?
+        let likes: String?
+    }
+    private struct FanartMovieResponse: Decodable {
+        let moviebackground: [FanartImage]?
+    }
+    private struct FanartTVResponse: Decodable {
+        let showbackground: [FanartImage]?
+    }
+
+    func firstTitlelessURL(
+        tmdbID: Int,
+        isMovie: Bool,
+        imdbID: String?,
+        tvdbID: Int?
+    ) async -> String? {
+        await withTaskGroup(of: String?.self, returning: String?.self) { group in
+            group.addTask {
+                let images = isMovie
+                    ? try? await TMDBService.shared.getMovieImages(id: tmdbID, preferredLanguage: "en")
+                    : try? await TMDBService.shared.getTVShowImages(id: tmdbID, preferredLanguage: "en")
+                let candidates = (images?.backdrops ?? [])
+                    .filter { $0.iso6391 == nil || $0.iso6391 == "" }
+                    .sorted {
+                        let lhsPixels = $0.width * $0.height
+                        let rhsPixels = $1.width * $1.height
+                        if lhsPixels != rhsPixels { return lhsPixels > rhsPixels }
+                        return ($0.voteCount ?? 0) > ($1.voteCount ?? 0)
+                    }
+                    .compactMap(\.fullURL)
+                return await self.firstValidated(candidates, allowedHost: "image.tmdb.org")
+            }
+
+            group.addTask {
+                await self.fanartBackgroundURL(isMovie: isMovie, imdbID: imdbID, tvdbID: tvdbID)
+            }
+
+            if let imdbID, imdbID.range(of: #"^tt[0-9]{7,12}$"#, options: .regularExpression) != nil {
+                group.addTask {
+                    let url = "https://images.metahub.space/background/original/\(imdbID)/img"
+                    return await self.firstValidated([url], allowedHost: "images.metahub.space")
+                }
+            }
+
+            for await candidate in group {
+                if let candidate {
+                    group.cancelAll()
+                    return candidate
+                }
+            }
+            return nil
+        }
+    }
+
+    private func fanartBackgroundURL(isMovie: Bool, imdbID: String?, tvdbID: Int?) async -> String? {
+        guard let key = Bundle.main.object(forInfoDictionaryKey: "FanartTVAPIKey") as? String,
+              !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+
+        let endpoint: String
+        if isMovie {
+            guard let imdbID, imdbID.range(of: #"^tt[0-9]{7,12}$"#, options: .regularExpression) != nil else { return nil }
+            endpoint = "https://webservice.fanart.tv/v3/movies/\(imdbID)"
+        } else {
+            guard let tvdbID, tvdbID > 0 else { return nil }
+            endpoint = "https://webservice.fanart.tv/v3/tv/\(tvdbID)"
+        }
+        guard var components = URLComponents(string: endpoint) else { return nil }
+        components.queryItems = [URLQueryItem(name: "api_key", value: key)]
+        guard let url = components.url else { return nil }
+
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 8
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        do {
+            let (data, response) = try await URLSession.shared.boundedData(for: request, maximumResponseBytes: 2 * 1_024 * 1_024)
+            guard let http = response as? HTTPURLResponse,
+                  http.statusCode == 200,
+                  http.url?.host?.lowercased() == "webservice.fanart.tv" else { return nil }
+            let candidates: [FanartImage]
+            if isMovie {
+                candidates = try JSONDecoder().decode(FanartMovieResponse.self, from: data).moviebackground ?? []
+            } else {
+                candidates = try JSONDecoder().decode(FanartTVResponse.self, from: data).showbackground ?? []
+            }
+            let urls = candidates
+                .filter { $0.lang == nil || $0.lang == "" || $0.lang == "00" }
+                .sorted { (Int($0.likes ?? "") ?? 0) > (Int($1.likes ?? "") ?? 0) }
+                .map(\.url)
+            return await firstValidated(urls, allowedHost: "assets.fanart.tv")
+        } catch {
+            return nil
+        }
+    }
+
+    private func firstValidated(_ urls: [String], allowedHost: String) async -> String? {
+        for raw in urls {
+            guard !Task.isCancelled,
+                  let url = URL(string: raw),
+                  url.scheme?.lowercased() == "https",
+                  url.host?.lowercased() == allowedHost,
+                  url.user == nil, url.password == nil else { continue }
+            var request = URLRequest(url: url)
+            request.timeoutInterval = 7
+            request.setValue("image/*", forHTTPHeaderField: "Accept")
+            do {
+                let (data, response) = try await URLSession.shared.boundedData(for: request, maximumResponseBytes: 6 * 1_024 * 1_024)
+                guard let http = response as? HTTPURLResponse,
+                      http.statusCode == 200,
+                      http.url?.host?.lowercased() == allowedHost,
+                      http.mimeType?.lowercased().hasPrefix("image/") == true,
+                      let hasText = TMDBService.alternatePosterContainsText(in: data),
+                      !hasText else { continue }
+                return url.absoluteString
+            } catch {
+                continue
+            }
+        }
+        return nil
+    }
+}
+
 /// Fanart.tv provides dedicated transparent movie-logo artwork. The key is
 /// injected through Build.xcconfig/Info.plist and is never persisted in app
 /// preferences or logged.
