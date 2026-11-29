@@ -74,7 +74,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   upstreamURL.searchParams.set("adult", adult);
   upstreamURL.searchParams.set("dubbed", dubbed);
   upstreamURL.searchParams.set("sort", sort);
-  upstreamURL.searchParams.set("dubStatus", dubStatuses.length ? dubStatuses.join(",") : "dubbed");
+  for (const status of (dubStatuses.length ? dubStatuses : ["dubbed"])) {
+    upstreamURL.searchParams.append("dubStatus", status);
+  }
   if (query?.trim()) upstreamURL.searchParams.set("q", query.trim());
   if (yearFrom > 0) upstreamURL.searchParams.set("yearFrom", String(yearFrom));
   if (yearTo > 0) upstreamURL.searchParams.set("yearTo", String(yearTo));
