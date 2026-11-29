@@ -12578,17 +12578,27 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
 
 
     private func supportedSubtitleLanguageID(languageTag: String?, displayName: String) -> String? {
-        let combined = [languageTag, displayName].compactMap { $0 }.joined(separator: " ").lowercased()
-        if combined.contains("latino") || combined.contains("latam") || combined.contains("latin american") || combined.contains("es-419") || combined.contains("spa-latam") {
+        let tag = (languageTag ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if let canonical = MediaLanguageCatalog.canonicalID(for: tag), !tag.isEmpty {
+            if canonical == "en" || canonical.hasPrefix("en-") { return "en" }
+            if canonical == "es-419" { return "es-419" }
+            if canonical == "es" || canonical.hasPrefix("es-") { return "es" }
+        }
+
+        let name = displayName.lowercased()
+        if name.contains("latino") || name.contains("latam") || name.contains("latin american") || name.contains("es-419") || name.contains("spa-latam") {
             return "es-419"
         }
-        if combined.contains("english") || combined.contains("eng") || combined.range(of: #"(^|[^a-z])en([_-][a-z]{2,4})?([^a-z]|$)"#, options: .regularExpression) != nil {
+        if name.contains("english") || name.range(of: #"(^|[^a-z])eng([^a-z]|$)"#, options: .regularExpression) != nil
+            || name.range(of: #"(^|[^a-z])en([_-][a-z]{2,4})?([^a-z]|$)"#, options: .regularExpression) != nil {
             return "en"
         }
-        if combined.contains("spanish") || combined.contains("español") || combined.contains("espanol") || combined.contains("castellano") || combined.contains("castilian") || combined.contains("spa") || combined.range(of: #"(^|[^a-z])es([_-][a-z]{2,4})?([^a-z]|$)"#, options: .regularExpression) != nil {
+        if name.contains("spanish") || name.contains("español") || name.contains("espanol") || name.contains("castellano") || name.contains("castilian")
+            || name.range(of: #"(^|[^a-z])spa([^a-z]|$)"#, options: .regularExpression) != nil
+            || name.range(of: #"(^|[^a-z])es([_-][a-z]{2,4})?([^a-z]|$)"#, options: .regularExpression) != nil {
             return "es"
         }
-        if let canonical = MediaLanguageCatalog.canonicalID(for: languageTag ?? displayName) {
+        if let canonical = MediaLanguageCatalog.canonicalID(for: displayName) {
             if canonical == "en" || canonical.hasPrefix("en-") { return "en" }
             if canonical == "es-419" { return "es-419" }
             if canonical == "es" || canonical.hasPrefix("es-") { return "es" }
