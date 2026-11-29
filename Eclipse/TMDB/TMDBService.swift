@@ -3651,6 +3651,15 @@ actor TitlelessHeroArtworkService {
         }
     }
 
+    private func isLandscapeImage(_ data: Data) -> Bool {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.doubleValue,
+              let height = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.doubleValue,
+              width.isFinite, height.isFinite, width > 0, height > 0 else { return false }
+        return width > height
+    }
+
     private func firstValidated(_ urls: [String], allowedHost: String) async -> String? {
         for raw in urls {
             guard !Task.isCancelled,
@@ -3667,6 +3676,7 @@ actor TitlelessHeroArtworkService {
                       http.statusCode == 200,
                       http.url?.host?.lowercased() == allowedHost,
                       http.mimeType?.lowercased().hasPrefix("image/") == true,
+                      Self.isLandscapeImage(data),
                       let hasText = TMDBService.alternatePosterContainsText(in: data),
                       !hasText else { continue }
                 return url.absoluteString
