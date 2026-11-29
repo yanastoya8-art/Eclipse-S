@@ -3522,6 +3522,9 @@ actor TitlelessHeroArtworkService {
         cacheKey: String,
         tmdbID: Int,
         isMovie: Bool,
+        isAnime: Bool,
+        title: String,
+        anilistID: Int?,
         imdbID: String?,
         tvdbID: Int?
     ) async -> String? {
@@ -3529,6 +3532,11 @@ actor TitlelessHeroArtworkService {
         if let cached = resolvedURLs[cacheKey] ?? UserDefaults.standard.string(forKey: storageKey) {
             resolvedURLs[cacheKey] = cached
             return cached
+        }
+        let aniListIdentityTask = Task<Int?, Never> {
+            guard isAnime else { return nil }
+            if let anilistID, anilistID > 0 { return anilistID }
+            return await AniListService.shared.searchAnimeIdentity(title: title)?.anilistId
         }
         let externalIdentityTask = Task<ExternalIdentity, Never> {
             if isMovie {
@@ -3571,6 +3579,16 @@ actor TitlelessHeroArtworkService {
             group.addTask {
                 let identity = await externalIdentityTask.value
                 return await self.metaHubBackgroundURL(imdbID: identity.imdbID)
+            }
+
+            if isAnime {
+                group.addTask {
+                    guard let animeID = await aniListIdentityTask.value,
+                          let bannerURL = await AniListService.shared.fetchAnimeBannerImage(anilistID: animeID) else {
+                        return nil
+                    }
+                    return await self.firstValidated([bannerURL], allowedHost: "s4.anilist.co")
+                }
             }
 
             for await candidate in group {
