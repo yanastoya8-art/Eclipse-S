@@ -274,6 +274,7 @@ struct SettingsView: View {
             .init(id: "services-hide-qualityless", title: "Hide Streams Without Detected Quality", location: "Services > Extra Source Settings", icon: "questionmark.bubble", color: .orange, keywords: ["unknown quality", "missing resolution", "untagged quality"], action: .destination(.servicesTarget(.hideStreamsWithoutDetectedQuality))),
             .init(id: "services-extra-rules-sources", title: "Apply Extra Rules To", location: "Services > Extra Source Settings", icon: "line.3.horizontal.decrease.circle", color: .orange, keywords: ["service filter scope", "addon filter scope", "source rules"], action: .destination(.servicesTarget(.applyExtraRulesTo))),
             .init(id: "stremio-addons", title: "Stremio Addons", location: "Services", icon: "shippingbox", color: .blue, keywords: ["addon", "configure", "install"], action: .destination(.services)),
+            .init(id: "solo-latino", title: "SoloLatino", location: "Basic", icon: "play.rectangle.on.rectangle", color: .cyan, keywords: ["scraping", "stream source", "quality", "subtitles"], action: .destination(.soloLatino)),
             .init(id: "trackers", title: "Trackers", location: "Basic", icon: "chart.bar.fill", color: .pink, keywords: ["Trakt", "MyAnimeList", "MAL", "AniList", "SIMKL"], action: .destination(.trackers)),
             .init(id: "ratings-notes", title: "Ratings & Notes", location: "Basic", icon: "star.bubble", color: .yellow, keywords: ["reviews", "ratings", "notes", "stars", "season", "lock ratings", "lock notes"], action: .destination(.ratings)),
             .init(id: "ratings-follow-season", title: "Lock Ratings & Notes to Season", location: "Ratings & Notes", icon: "lock", color: .yellow, keywords: ["reviews", "ratings", "season selector", "anime", "score"], action: .destination(.ratings)),
@@ -657,7 +658,7 @@ struct SettingsView: View {
                 GlassSection(header: "Search & Privacy") {
                     VStack(spacing: 0) {
                         NavigationLink(destination: settingsSearchableContent(SearchPrivacySettingsView())) {
-                            GlassSettingsRow(icon: "magnifyingglass", iconColor: .cyan, title: "Search History")
+                            GlassSettingsRow(icon: "magnifyingglass", iconColor: .cyan, title: "Search & Privacy")
                         }
                         .buttonStyle(.plain)
 
