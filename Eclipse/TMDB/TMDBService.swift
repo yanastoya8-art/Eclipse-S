@@ -4277,7 +4277,7 @@ actor VerifiedDubCatalogueService {
         }
     }
 
-    private static func parseSoloLatinoAgeCertification(_ html: String) -> String? {
+    static func parseSoloLatinoAgeCertification(_ html: String) -> String? {
         // SoloLatino exposes its board value as a visible "Clasificación"
         // field (for example B-15, C, TV-MA or TV-14). Prefer explicit
         // content-rating metadata, then read the value adjacent to that label.
@@ -4285,6 +4285,7 @@ actor VerifiedDubCatalogueService {
             firstCapture(#"(?is)<meta[^>]+(?:itemprop|property|name)=["'](?:contentRating|content-rating|certification)["'][^>]+content=["']([^"']{1,48})["']"#, in: html),
             firstCapture(#"(?is)<meta[^>]+content=["']([^"']{1,48})["'][^>]+(?:itemprop|property|name)=["'](?:contentRating|content-rating|certification)["']"#, in: html),
             firstCapture(#"(?is)(?:Clasificación|Clasificacion)\s*</(?:dt|span|div|strong|b|label)>\s*<(?:dd|span|div|strong|b)[^>]*>([\s\S]{1,80}?)</(?:dd|span|div|strong|b)>"#, in: html),
+            firstCapture(#"(?is)(?:Clasificación|Clasificacion)[\s\S]{0,180}?>([^<]{1,48})<"#, in: html),
             firstCapture(#"(?is)<(?:span|div|li)[^>]*class=["'][^"']*(?:certification|clasificacion|content-rating)[^"']*["'][^>]*>([\s\S]{1,120}?)</(?:span|div|li)>"#, in: html)
         ]
         let accepted = #"(?:TV\s*-?\s*(?:MA|14|PG|Y7|Y)|NC\s*-?\s*17|PG\s*-?\s*13|B\s*-?\s*15|R\+?|RX|AA|A|B|C|D|G|PG|(?:6|7|8|9|10|11|12|13|14|15|16|17|18)\+?)"#
