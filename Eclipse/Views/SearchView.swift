@@ -693,8 +693,7 @@ struct SearchView: View {
         let catalogValues = keys.map { key in
             "\(key)=\(String(describing: defaults.object(forKey: key) ?? "<unset>"))"
         }.joined(separator: "|")
-        let dubLanguages = MyDubListDubFilter.shared.selectedLanguages.sorted().joined(separator: ",")
-        return "\(catalogValues)|myDubListSelectedLanguages=\(dubLanguages)"
+        return catalogValues
     }
 
     private func handleCatalogFilterSettingsChange() {
@@ -702,7 +701,7 @@ struct SearchView: View {
         let settingsChanged = signature != lastContentFilterSettingsSignature
         lastContentFilterSettingsSignature = signature
         if settingsChanged, !searchText.isEmpty {
-            // Language/source changes require a fresh catalogue query, not
+            // Content-filter changes refresh the TMDB result set, not
             // merely filtering the previous source's cached rows.
             performSearch(force: true)
         } else {
