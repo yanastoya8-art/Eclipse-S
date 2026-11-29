@@ -554,6 +554,18 @@ enum HomeAnimatedBackgroundParticleColor: String, CaseIterable, Identifiable {
         guard let rawValue, let value = Self(rawValue: rawValue) else { return defaultValue }
         return value
     }
+
+    static func storedCustomColor() -> Color {
+        guard let data = ProfileSettingsStore.active.data(forKey: customColorDataKey),
+              let archived = try? PortableColorArchive.color(from: data, allowingLegacyNonSecure: true) else {
+            return .purple
+        }
+#if os(macOS)
+        return Color(nsColor: archived)
+#else
+        return Color(uiColor: archived)
+#endif
+    }
 }
 
 enum HomeAnimatedBackgroundSettings {
@@ -781,7 +793,7 @@ struct EclipseAmbientMotionBackground: View {
     // Decode the archived custom colour only when the setting changes.
     // Canvas redraws on every animation frame, so decoding here repeatedly
     // needlessly performed secure archive work at the animation frame rate.
-    @State private var resolvedCustomParticleColor: Color = .purple
+    @State private var resolvedCustomParticleColor: Color = HomeAnimatedBackgroundParticleColor.storedCustomColor()
 
     private var customParticleColor: Color {
         resolvedCustomParticleColor
@@ -853,7 +865,10 @@ struct EclipseAmbientMotionBackground: View {
                     .clipped()
             }
         }
-        .task(id: customParticleColorData) {
+        .onAppear {
+            refreshCustomParticleColor()
+        }
+        .onChange(of: customParticleColorData) { _ in
             refreshCustomParticleColor()
         }
         .allowsHitTesting(false)
