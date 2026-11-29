@@ -33,7 +33,6 @@ struct SettingsView: View {
     }
 
     @AppStorage("githubReleaseAutoCheckEnabled", store: .standard) private var autoCheckGitHubReleases = true
-    @AppStorage("hideDownloadsTabWhenEmpty", store: ProfileSettingsStore.active) private var hideDownloadsTabWhenEmpty = false
     @AppStorage("githubReleaseUpdateAvailable", store: .standard) private var githubReleaseUpdateAvailable = false
     @AppStorage("githubReleaseLatestVersion", store: .standard) private var githubReleaseLatestVersion = ""
     @AppStorage("githubReleaseURL", store: .standard) private var githubReleaseURL = ""
