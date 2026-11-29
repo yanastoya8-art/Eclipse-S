@@ -1636,10 +1636,10 @@ struct GlobalGradientBackground: View {
                     EclipseIsolatedAmbientMotionBackground(
                         topClearance: animatedBackgroundTopClearance,
                         ambientColor: overrideColor,
-                        // Keep the animated motif tied to the app-wide
-                        // appearance colour; page-scoped palette changes must
-                        // not retint it when switching between Browse sections.
-                        accentColor: theme.settingsGradientColor,
+                        // Every section uses the same resolved palette accent,
+                        // so the ambient animation does not jump to a different
+                        // colour when its hosting view changes during navigation.
+                        accentColor: theme.atmosphereBackdropColor(),
                         motionEnabled: !reduceMotion && scenePhase == .active && isVisible
                     )
                 }
