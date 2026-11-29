@@ -561,9 +561,9 @@ enum HomeAnimatedBackgroundParticleColor: String, CaseIterable, Identifiable {
             return .purple
         }
 #if os(macOS)
-        return Color(nsColor: archived)
+        return Color(nsColor: archived.withAlphaComponent(1))
 #else
-        return Color(uiColor: archived)
+        return Color(uiColor: archived.withAlphaComponent(1))
 #endif
     }
 }
@@ -817,9 +817,9 @@ struct EclipseAmbientMotionBackground: View {
             return
         }
 #if os(macOS)
-        resolvedCustomParticleColor = Color(nsColor: archived)
+        resolvedCustomParticleColor = Color(nsColor: archived.withAlphaComponent(1))
 #else
-        resolvedCustomParticleColor = Color(uiColor: archived)
+        resolvedCustomParticleColor = Color(uiColor: archived.withAlphaComponent(1))
 #endif
     }
 
