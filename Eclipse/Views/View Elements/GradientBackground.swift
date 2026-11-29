@@ -955,7 +955,12 @@ struct EclipseAmbientMotionBackground: View {
             // This motif belongs to the app-wide background, not the current
             // reader/page scope. Resolve the app palette explicitly so opening
             // Browse, Settings, Downloads, or a detail page cannot retint it.
-            .color(accent: theme.settingsGradientColor, custom: customParticleColor)
+            // Use the colour snapshot passed from the app-level background.
+            // This view is hosted inside ProfileScopedAppStorage, where the
+            // theme singleton can resolve a different profile-scoped tint as
+            // Browse/Details/Settings are presented. Reading it here caused
+            // the persistent animated artwork to recolour during navigation.
+            .color(accent: accentColor, custom: customParticleColor)
     }
 
     private var quality: HomeAnimatedBackgroundQuality {
