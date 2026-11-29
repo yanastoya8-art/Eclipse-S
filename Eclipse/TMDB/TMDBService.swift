@@ -3702,22 +3702,8 @@ actor VerifiedDubCatalogueService {
         genreNames: [String],
         sort: String
     ) -> URL? {
-        let order: String
-        switch sort {
-        case "rank": order = "rating"
-        case "title": order = "az"
-        case "popularity": order = "popular"
-        case "oldest": order = "año-asc"
-        case "newest": order = "recientes"
-        default: order = "recientes"
-        }
-
         let cleanedQuery = query?.trimmingCharacters(in: .whitespacesAndNewlines)
         let isSearch = cleanedQuery?.isEmpty == false
-        // SoloLatino's search route accepts q/page/sort and searches across
-        // every media type. Passing the browsing type field redirects to a
-        // category route and silently drops the query. Browse uses the site's
-        // category paths rather than filtering /buscar with tipo.
         let route: String
         if isSearch {
             route = "https://sololatino.net/buscar"
@@ -3729,16 +3715,47 @@ actor VerifiedDubCatalogueService {
             route = "https://sololatino.net/series"
         }
 
-        var items = [
-            URLQueryItem(name: "page", value: String(max(1, page))),
-            URLQueryItem(name: "sort", value: order)
-        ]
-        if let cleanedQuery, !cleanedQuery.isEmpty {
-            items.append(URLQueryItem(name: "q", value: cleanedQuery))
+        // SoloLatino uses different sort parameter names for search and
+        // category pages. The search form submits "orden"; category pages use
+        // "sort". These values were verified against live result ordering.
+        let searchOrder: String
+        switch sort {
+        case "rank": searchOrder = "nota"
+        case "title": searchOrder = "az"
+        case "popularity": searchOrder = "popularidad"
+        case "oldest": searchOrder = "año-asc"
+        case "newest": searchOrder = "año-desc"
+        default: searchOrder = "recientes"
         }
-        // Keep year/genre/rating constraints in Eclipse's verified metadata
-        // filter pipeline. The public page confirms category routes and sort
-        // parameters, but does not expose stable query keys for these filters.
+
+        let categoryOrder: String?
+        switch sort {
+        case "rank": categoryOrder = "rating"
+        case "title": categoryOrder = "az"
+        case "popularity": categoryOrder = "popular"
+        case "oldest": categoryOrder = "año-asc"
+        case "newest": categoryOrder = "año-desc"
+        default: categoryOrder = nil
+        }
+
+        var items = [URLQueryItem(name: "page", value: String(max(1, page)))]
+        if isSearch {
+            items.append(URLQueryItem(name: "orden", value: searchOrder))
+            if let cleanedQuery, !cleanedQuery.isEmpty {
+                items.append(URLQueryItem(name: "q", value: cleanedQuery))
+            }
+        } else {
+            if let categoryOrder {
+                items.append(URLQueryItem(name: "sort", value: categoryOrder))
+            }
+            if years.count == 1, let year = years.first {
+                items.append(URLQueryItem(name: "año", value: String(year)))
+            }
+            if genreNames.count == 1,
+               let genre = genreNames.first.flatMap({ Self.soloLatinoGenreSlug(for: $0) }) {
+                items.append(URLQueryItem(name: "genero", value: genre))
+            }
+        }
 
         var components = URLComponents(string: route)
         components?.queryItems = items
