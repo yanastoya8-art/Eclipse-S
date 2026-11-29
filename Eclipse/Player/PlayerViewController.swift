@@ -12084,13 +12084,29 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
                 self?.hideOverlayMenu()
             }
         ]
-        actions.append(contentsOf: stremioSubtitleResults.prefix(20).map { result in
-            let selected = isOnlineSubtitleSelected(result.subtitle.url)
-            return makeSubtitleOverlayAction(title: stremioSubtitleDisplayName(result), imageName: "captions.bubble", isSelected: selected) { [weak self] in
-                self?.loadStremioSubtitle(result, userSelected: true)
-                self?.hideOverlayMenu()
-            }
-        })
+        let eligible = stremioSubtitleResults.filter {
+            subtitleLanguageGroupTitle(
+                languageTag: $0.subtitle.lang,
+                displayName: openSubtitleDisplayName($0.subtitle)
+            ) != nil
+        }
+        for groupTitle in subtitleLanguageGroupOrder {
+            let groupedResults = eligible.filter {
+                subtitleLanguageGroupTitle(
+                    languageTag: $0.subtitle.lang,
+                    displayName: openSubtitleDisplayName($0.subtitle)
+                ) == groupTitle
+            }.prefix(20)
+            guard !groupedResults.isEmpty else { continue }
+            actions.append(makeSubtitleOverlayAction(title: groupTitle, isEnabled: false) {})
+            actions.append(contentsOf: groupedResults.map { result in
+                let selected = isOnlineSubtitleSelected(result.subtitle.url)
+                return makeSubtitleOverlayAction(title: stremioSubtitleDisplayName(result), imageName: "captions.bubble", isSelected: selected) { [weak self] in
+                    self?.loadStremioSubtitle(result, userSelected: true)
+                    self?.hideOverlayMenu()
+                }
+            })
+        }
         return actions
     }
 
@@ -12122,12 +12138,28 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
                 self?.hideOverlayMenu()
             }
         ]
-        actions.append(contentsOf: openSubtitlesResults.prefix(20).map { subtitle in
-            makeSubtitleOverlayAction(title: openSubtitleDisplayName(subtitle), imageName: "captions.bubble") { [weak self] in
-                self?.loadOpenSubtitle(subtitle, userSelected: true)
-                self?.hideOverlayMenu()
-            }
-        })
+        let eligible = openSubtitlesResults.filter {
+            subtitleLanguageGroupTitle(
+                languageTag: $0.lang,
+                displayName: openSubtitleDisplayName($0)
+            ) != nil
+        }
+        for groupTitle in subtitleLanguageGroupOrder {
+            let groupedResults = eligible.filter {
+                subtitleLanguageGroupTitle(
+                    languageTag: $0.lang,
+                    displayName: openSubtitleDisplayName($0)
+                ) == groupTitle
+            }.prefix(20)
+            guard !groupedResults.isEmpty else { continue }
+            actions.append(makeSubtitleOverlayAction(title: groupTitle, isEnabled: false) {})
+            actions.append(contentsOf: groupedResults.map { subtitle in
+                makeSubtitleOverlayAction(title: openSubtitleDisplayName(subtitle), imageName: "captions.bubble") { [weak self] in
+                    self?.loadOpenSubtitle(subtitle, userSelected: true)
+                    self?.hideOverlayMenu()
+                }
+            })
+        }
         return actions
     }
 
