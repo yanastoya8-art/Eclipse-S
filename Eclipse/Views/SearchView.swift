@@ -4316,3 +4316,22 @@ struct SearchBarEclipse: View {
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 }
+
+
+/// Keeps the TV and Anime Browse catalog sessions warm while the app is open.
+/// These views use BrowseMediaView's normal filters, pagination and shared
+/// session cache; they are removed while the player covers the app interface.
+struct BrowseCatalogPreloadHost: View {
+    var body: some View {
+        ZStack {
+            BrowseMediaView(preloadMediaType: "TV Shows")
+                .id("browse-preload-tv")
+            BrowseMediaView(preloadMediaType: "Anime")
+                .id("browse-preload-anime")
+        }
+        .frame(width: 1, height: 1)
+        .opacity(0)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
