@@ -3659,6 +3659,7 @@ struct VerifiedCatalogueDetailMetadata: Sendable {
     let genres: [String]
     let releaseDate: String?
     let rating: Double?
+    let ageCertification: String?
     let runtimeMinutes: Int?
     let episodeCount: Int?
     let episodes: [VerifiedCatalogueEpisodeMetadata]
@@ -4217,6 +4218,9 @@ actor VerifiedDubCatalogueService {
             let rating = rawRating.flatMap(Double.init).flatMap { value in
                 (0.0...10.0).contains(value) ? value : nil
             }
+            let ageCertification = source == .soloLatino
+                ? Self.parseSoloLatinoAgeCertification(html)
+                : nil
             let runtimeSource = Self.firstCapture(
                 #"(?is)(?:itemprop=["']duration["'][^>]*content=["']|class=["'][^"']*(?:runtime|duration)[^"']*["'][^>]*>)([^<]{1,60})"#,
                 in: html
@@ -4246,7 +4250,7 @@ actor VerifiedDubCatalogueService {
                 knownStatuses.first(where: { value.localizedCaseInsensitiveContains($0) })
             }.map { $0.capitalized }
             guard synopsis != nil || posterURL != nil || !genres.isEmpty || releaseDate != nil
-                || rating != nil || runtimeMinutes != nil || episodeCount != nil
+                || rating != nil || ageCertification != nil || runtimeMinutes != nil || episodeCount != nil
                 || !episodeMetadata.isEmpty || status != nil else { return nil }
             let metadata = VerifiedCatalogueDetailMetadata(
                 synopsis: synopsis,
@@ -4254,6 +4258,7 @@ actor VerifiedDubCatalogueService {
                 genres: Array(genres),
                 releaseDate: releaseDate,
                 rating: rating,
+                ageCertification: ageCertification,
                 runtimeMinutes: runtimeMinutes,
                 episodeCount: episodeCount,
                 episodes: episodeMetadata,
@@ -4270,6 +4275,28 @@ actor VerifiedDubCatalogueService {
             Logger.shared.log("VerifiedDubCatalogueService: detail metadata fallback failed: \(error.localizedDescription)", type: "TMDB")
             return nil
         }
+    }
+
+    private static func parseSoloLatinoAgeCertification(_ html: String) -> String? {
+        // SoloLatino exposes its board value as a visible "Clasificación"
+        // field (for example B-15, C, TV-MA or TV-14). Prefer explicit
+        // content-rating metadata, then read the value adjacent to that label.
+        let rawCandidates = [
+            firstCapture(#"(?is)<meta[^>]+(?:itemprop|property|name)=["'](?:contentRating|content-rating|certification)["'][^>]+content=["']([^"']{1,48})["']"#, in: html),
+            firstCapture(#"(?is)<meta[^>]+content=["']([^"']{1,48})["'][^>]+(?:itemprop|property|name)=["'](?:contentRating|content-rating|certification)["']"#, in: html),
+            firstCapture(#"(?is)(?:Clasificación|Clasificacion)\s*</(?:dt|span|div|strong|b|label)>\s*<(?:dd|span|div|strong|b)[^>]*>([\s\S]{1,80}?)</(?:dd|span|div|strong|b)>"#, in: html),
+            firstCapture(#"(?is)<(?:span|div|li)[^>]*class=["'][^"']*(?:certification|clasificacion|content-rating)[^"']*["'][^>]*>([\s\S]{1,120}?)</(?:span|div|li)>"#, in: html)
+        ]
+        let accepted = #"(?:TV\s*-?\s*(?:MA|14|PG|Y7|Y)|NC\s*-?\s*17|PG\s*-?\s*13|B\s*-?\s*15|R\+?|RX|AA|A|B|C|D|G|PG|(?:6|7|8|9|10|11|12|13|14|15|16|17|18)\+?)"#
+        for raw in rawCandidates.compactMap({ $0 }) {
+            let value = cleanText(decodeHTML(stripTags(raw)))
+            guard !value.isEmpty,
+                  let match = value.range(of: accepted, options: [.regularExpression, .caseInsensitive]) else {
+                continue
+            }
+            return String(value[match]).uppercased().replacingOccurrences(of: " ", with: "")
+        }
+        return nil
     }
 
     private static func parseSoloLatinoEpisodeMetadata(_ html: String) -> [VerifiedCatalogueEpisodeMetadata] {
