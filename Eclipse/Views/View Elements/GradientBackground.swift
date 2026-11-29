@@ -803,12 +803,15 @@ struct EclipseAmbientMotionBackground: View {
         HomeAnimatedBackgroundParticleColor.resolved(particleColorRawValue) == .custom
     }
 
-    /// Keep the solid centres of animated circles on the selected RGB value.
-    /// Their opacity may still animate for preset colours, but alpha blending
-    /// a custom colour with each page's different backdrop made it look as if
-    /// the custom selection changed while navigating between sections.
+    /// Custom means one exact, opaque RGB value for every moving layer.
+    /// Alpha blending against each section's different backdrop changes the
+    /// apparent hue, even when the source Color itself has not changed.
+    private func animationLayerColor(_ color: Color, opacity: Double) -> Color {
+        usesExactCustomParticleColor ? customParticleColor : animationLayerColor(color, opacity: opacity)
+    }
+
     private func animatedCircleColor(_ color: Color, opacity: Double) -> Color {
-        usesExactCustomParticleColor ? color : color.opacity(opacity)
+        animationLayerColor(color, opacity: opacity)
     }
 
     private func refreshCustomParticleColor() {
@@ -915,7 +918,7 @@ struct EclipseAmbientMotionBackground: View {
                 .frame(width: canvasSize.width, height: canvasSize.height)
             }
         }
-        .opacity(quality.layerOpacity)
+        .opacity(usesExactCustomParticleColor ? 1 : quality.layerOpacity)
         .compositingGroup()
     }
 
@@ -945,7 +948,7 @@ struct EclipseAmbientMotionBackground: View {
             context: &pulseContext,
             center: center,
             diameter: largeRingDiameter * lerp(0.94, 1.06, pulse) * 0.78,
-            color: primaryColor.opacity(lerpDouble(0.09, 0.18, pulse)),
+            color: animationLayerColor(primaryColor, opacity: lerpDouble(0.09, 0.18, pulse)),
             lineWidth: lerp(5, 9, pulse)
         )
 
@@ -955,7 +958,7 @@ struct EclipseAmbientMotionBackground: View {
             radius: largeRingDiameter * 0.5 * lerp(0.992, 1.018, pulse),
             startDegrees: ringRotation + 18,
             endDegrees: ringRotation + 128,
-            color: primaryColor.opacity(0.30),
+            color: animationLayerColor(primaryColor, opacity: 0.30),
             lineWidth: 1.45
         )
         drawArc(
@@ -964,7 +967,7 @@ struct EclipseAmbientMotionBackground: View {
             radius: largeRingDiameter * 0.5 * lerp(0.992, 1.018, pulse),
             startDegrees: ringRotation + 128,
             endDegrees: ringRotation + 228,
-            color: primaryColor.opacity(0.22),
+            color: animationLayerColor(primaryColor, opacity: 0.22),
             lineWidth: 1.45
         )
         drawArc(
@@ -973,7 +976,7 @@ struct EclipseAmbientMotionBackground: View {
             radius: largeRingDiameter * 0.5 * lerp(0.992, 1.018, pulse),
             startDegrees: ringRotation + 228,
             endDegrees: ringRotation + 292,
-            color: Color.white.opacity(0.16),
+            color: animationLayerColor(primaryColor, opacity: 0.16),
             lineWidth: 1.45
         )
 
@@ -983,7 +986,7 @@ struct EclipseAmbientMotionBackground: View {
             radius: smallRingDiameter * 0.5 * lerp(1.02, 0.98, pulse),
             startDegrees: counterRingRotation + 29,
             endDegrees: counterRingRotation + 259,
-            color: primaryColor.opacity(0.28),
+            color: animationLayerColor(primaryColor, opacity: 0.28),
             lineWidth: 1.6
         )
         drawArc(
@@ -992,7 +995,7 @@ struct EclipseAmbientMotionBackground: View {
             radius: smallRingDiameter * 0.5 * lerp(1.02, 0.98, pulse),
             startDegrees: counterRingRotation + 132,
             endDegrees: counterRingRotation + 224,
-            color: primaryColor.opacity(0.20),
+            color: animationLayerColor(primaryColor, opacity: 0.20),
             lineWidth: 1.6
         )
         drawArc(
@@ -1001,7 +1004,7 @@ struct EclipseAmbientMotionBackground: View {
             radius: largeRingDiameter * 0.45,
             startDegrees: ringRotation + 79,
             endDegrees: ringRotation + 130,
-            color: primaryColor.opacity(lerpDouble(0.58, 0.86, pulse)),
+            color: animationLayerColor(primaryColor, opacity: lerpDouble(0.58, 0.86, pulse)),
             lineWidth: 2.4
         )
         drawArc(
@@ -1010,7 +1013,7 @@ struct EclipseAmbientMotionBackground: View {
             radius: smallRingDiameter * 0.58,
             startDegrees: counterRingRotation + 160,
             endDegrees: counterRingRotation + 210,
-            color: primaryColor.opacity(lerpDouble(0.48, 0.74, pulse)),
+            color: animationLayerColor(primaryColor, opacity: lerpDouble(0.48, 0.74, pulse)),
             lineWidth: 2.1
         )
 
@@ -1027,7 +1030,7 @@ struct EclipseAmbientMotionBackground: View {
                 context: &glowContext,
                 center: glintCenter,
                 diameter: glintSize * 2.2,
-                color: primaryColor.opacity(lerpDouble(0.18, 0.26, pulse))
+                color: animationLayerColor(primaryColor, opacity: lerpDouble(0.18, 0.26, pulse))
             )
             drawCircle(
                 context: &context,
@@ -1055,7 +1058,7 @@ struct EclipseAmbientMotionBackground: View {
                 diameter: particleSize,
                 color: usesExactCustomParticleColor
                     ? primaryColor
-                    : Color.white.opacity(particle.opacity * lerpDouble(0.38, 0.55, pulse))
+                    : animationLayerColor(primaryColor, opacity: particle.opacity * lerpDouble(0.38, 0.55, pulse))
             )
         }
 
@@ -1256,12 +1259,12 @@ struct EclipseAmbientMotionBackground: View {
             }
             context.stroke(
                 path,
-                with: .color(color.opacity(opacity * 0.22)),
+                with: .color(animationLayerColor(color, opacity: opacity * 0.22)),
                 style: StrokeStyle(lineWidth: lineWidth * 4.2, lineCap: .round, lineJoin: .round)
             )
             context.stroke(
                 path,
-                with: .color(color.opacity(opacity)),
+                with: .color(animationLayerColor(color, opacity: opacity)),
                 style: StrokeStyle(lineWidth: lineWidth, lineCap: .round, lineJoin: .round)
             )
         }
@@ -1343,7 +1346,7 @@ struct EclipseAmbientMotionBackground: View {
                     radius: radius,
                     startDegrees: angle - direction * (9 + depth * 15),
                     endDegrees: angle,
-                    color: color.opacity(intensity * (0.08 + depth * 0.10)),
+                    color: animationLayerColor(color, opacity: intensity * (0.08 + depth * 0.10)),
                     lineWidth: max(0.6, diameter * 0.36)
                 )
             }
@@ -1385,7 +1388,7 @@ struct EclipseAmbientMotionBackground: View {
                 context: &context,
                 center: center,
                 diameter: diameter,
-                color: color.opacity(opacity * fade),
+                color: animationLayerColor(color, opacity: opacity * fade),
                 lineWidth: lerp(2.6, 0.55, progress)
             )
         }
@@ -1430,7 +1433,7 @@ struct EclipseAmbientMotionBackground: View {
         }
         context.stroke(
             connections,
-            with: .color(palette.core.opacity(0.075)),
+            with: .color(animationLayerColor(palette.core, opacity: 0.075)),
             style: StrokeStyle(lineWidth: 0.65, lineCap: .round)
         )
 
@@ -1482,9 +1485,9 @@ struct EclipseAmbientMotionBackground: View {
             )
             let color = index.isMultiple(of: 2) ? palette.cool : palette.warm
             let tailGradient = Gradient(stops: [
-                .init(color: color.opacity(0), location: 0),
-                .init(color: color.opacity(0.34 * visibility), location: 0.72),
-                .init(color: palette.bright.opacity(0.82 * visibility), location: 1)
+                .init(color: animationLayerColor(color, opacity: 0), location: 0),
+                .init(color: animationLayerColor(color, opacity: 0.34 * visibility), location: 0.72),
+                .init(color: animationLayerColor(palette.bright, opacity: 0.82 * visibility), location: 1)
             ])
             var streak = Path()
             streak.move(to: tail)
@@ -1503,10 +1506,10 @@ struct EclipseAmbientMotionBackground: View {
         guard radius > 1, coreOpacity > 0.001 else { return }
         let rect = CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)
         let gradient = Gradient(stops: [
-            .init(color: color.opacity(coreOpacity), location: 0.0),
-            .init(color: color.opacity(coreOpacity * 0.5), location: 0.45),
-            .init(color: color.opacity(coreOpacity * 0.16), location: 0.72),
-            .init(color: color.opacity(0), location: 1.0)
+            .init(color: animationLayerColor(color, opacity: coreOpacity), location: 0.0),
+            .init(color: animationLayerColor(color, opacity: coreOpacity * 0.5), location: 0.45),
+            .init(color: animationLayerColor(color, opacity: coreOpacity * 0.16), location: 0.72),
+            .init(color: animationLayerColor(color, opacity: 0), location: 1.0)
         ])
         context.fill(Path(ellipseIn: rect), with: .radialGradient(gradient, center: center, startRadius: 0, endRadius: radius))
     }
@@ -1515,10 +1518,10 @@ struct EclipseAmbientMotionBackground: View {
         guard radius > 1, peak > 0.001 else { return }
         let rect = CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)
         let gradient = Gradient(stops: [
-            .init(color: color.opacity(peak * 0.35), location: 0.0),
-            .init(color: color.opacity(peak), location: 0.32),
-            .init(color: color.opacity(peak * 0.55), location: 0.55),
-            .init(color: color.opacity(0), location: 1.0)
+            .init(color: animationLayerColor(color, opacity: peak * 0.35), location: 0.0),
+            .init(color: animationLayerColor(color, opacity: peak), location: 0.32),
+            .init(color: animationLayerColor(color, opacity: peak * 0.55), location: 0.55),
+            .init(color: animationLayerColor(color, opacity: 0), location: 1.0)
         ])
         context.fill(Path(ellipseIn: rect), with: .radialGradient(gradient, center: center, startRadius: 0, endRadius: radius))
     }
