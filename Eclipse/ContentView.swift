@@ -450,7 +450,7 @@ struct ContentView: View {
                 switch section {
                 case .home:
                     Tab("Home", systemImage: "house.fill", value: AppTab.home) {
-                        HomeView(isActive: selectedTab == .home && !showingSettings && !playerCoversInterface, preloadingEnabled: !playerCoversInterface, onStartupReady: onStartupReady)
+                        HomeView(isActive: selectedTab == .home && !showingSettings && !playerCoversInterface, onStartupReady: onStartupReady)
                     }
                 case .schedule:
                     Tab("Schedule", systemImage: "calendar", value: AppTab.schedule) {
@@ -806,7 +806,6 @@ struct ExperimentalContentView: View {
                     case .home:
                         HomeView(
                             isActive: selectedTab == .home && !showingSettings && !playerCoversInterface,
-                            preloadingEnabled: !playerCoversInterface,
                             onStartupReady: onStartupReady
                         )
                         .tabItem { Image(systemName: section.systemImage); Text(section.title) }
