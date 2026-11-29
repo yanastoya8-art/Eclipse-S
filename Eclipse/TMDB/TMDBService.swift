@@ -3959,60 +3959,6 @@ actor VerifiedDubCatalogueService {
         return servers.filter { seen.insert($0.url.absoluteString).inserted }
     }
 
-    /// Resolves a catalogue title to its first-party SoloLatino detail slug,
-    /// then returns playable requests with subtitle tracks attached.
-    func soloLatinoPlaybackRequests(
-        title: String,
-        mediaType: String,
-        season: Int? = nil,
-        episode: Int? = nil,
-        artworkURL: URL? = nil,
-        isAnime: Bool = false
-    ) async throws -> [PlaybackRequest] {
-        let cleanedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !cleanedTitle.isEmpty else {
-            throw VerifiedSoloLatinoPlaybackError.invalidReference
-        }
-        let searchURL = URLComponents(string: "https://sololatino.net/buscar")!
-        var components = searchURL
-        components.queryItems = [
-            URLQueryItem(name: "q", value: cleanedTitle),
-            URLQueryItem(name: "page", value: "1")
-        ]
-        guard let url = components.url,
-              let entries = await fetchEntries(url: url, source: .soloLatino),
-              let entry = entries.first(where: {
-                  Self.normalizedTitle($0.title) == Self.normalizedTitle(cleanedTitle)
-              }) ?? entries.first(where: {
-                  let candidate = Self.normalizedTitle($0.title)
-                  let requested = Self.normalizedTitle(cleanedTitle)
-                  return candidate.contains(requested) || requested.contains(candidate)
-              }),
-              let detailURL = entry.detailURL,
-              Self.isAllowedCatalogueDetailURL(detailURL, source: .soloLatino) else {
-            throw VerifiedSoloLatinoPlaybackError.invalidReference
-        }
-        let path = detailURL.pathComponents
-        let expectedRoute = mediaType.lowercased() == "movie" ? "pelicula" : "serie"
-        guard let routeIndex = path.firstIndex(of: expectedRoute),
-              path.indices.contains(routeIndex + 1) else {
-            throw VerifiedSoloLatinoPlaybackError.invalidReference
-        }
-        let slug = path[routeIndex + 1]
-        guard slug.range(of: #"^[a-zA-Z0-9-]+$"#, options: .regularExpression) != nil else {
-            throw VerifiedSoloLatinoPlaybackError.invalidReference
-        }
-        return try await soloLatinoPlaybackOptions(
-            slug: slug,
-            mediaType: mediaType,
-            title: cleanedTitle,
-            season: season,
-            episode: episode,
-            artworkURL: artworkURL,
-            isAnime: isAnime
-        )
-    }
-
     /// Converts the verified server list into ordinary Eclipse playback requests.
     /// Subtitle URLs and their request headers are carried through the existing
     /// PlaybackRequest pipeline, so the player's Subtitles menu can display them.
