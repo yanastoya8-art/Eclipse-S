@@ -3734,7 +3734,7 @@ enum VerifiedSoloLatinoPlaybackError: LocalizedError {
     case sessionRequired
     case playerAPIUnavailable
     case embedUnavailable
-    case verificationRequired
+    case verificationRequired(URL)
 
     var errorDescription: String? {
         switch self {
@@ -3742,7 +3742,7 @@ enum VerifiedSoloLatinoPlaybackError: LocalizedError {
         case .sessionRequired: return "Refresh the SoloLatino website session and complete its verification first."
         case .playerAPIUnavailable: return "SoloLatino did not return a playable player URL."
         case .embedUnavailable: return "The SoloLatino embed server list could not be loaded."
-        case .verificationRequired: return "The embed provider requires browser verification. Open its player in the SoloLatino session browser and complete the check."
+        case .verificationRequired(let url): return "The embed provider requires browser verification at \(url.host ?? "the player site"). Open the page in Eclipse's session browser and complete the check."
         }
     }
 }
@@ -3913,7 +3913,7 @@ actor VerifiedDubCatalogueService {
         }
         if embedHTML.contains("id=\"anubis_challenge\"")
             || embedHTML.localizedCaseInsensitiveContains("anubis") {
-            throw VerifiedSoloLatinoPlaybackError.verificationRequired
+            throw VerifiedSoloLatinoPlaybackError.verificationRequired(embedPage)
         }
         guard let dataLink = Self.firstCapture(#"(?s)let\s+dataLink\s*=\s*(\[.+?\]);"#, in: embedHTML),
               let challenge = Self.firstCapture(#"LINK_CHALLENGE\s*=\s*'([^']*)'"#, in: embedHTML),
