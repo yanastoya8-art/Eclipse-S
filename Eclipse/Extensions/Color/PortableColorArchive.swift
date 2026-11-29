@@ -50,6 +50,27 @@ enum PortableColorArchive {
 #endif
     }
 
+    /// Reads older animation-colour archives that were written without secure
+    /// coding. Decoding remains restricted to UIColor; newly saved values must
+    /// use secure coding.
+    static func color(from data: Data, allowingLegacyNonSecure: Bool) throws -> ArchivedColor? {
+        do {
+            return try color(from: data)
+        } catch {
+            guard allowingLegacyNonSecure else { throw error }
+#if os(macOS)
+            throw error
+#else
+            let decoder = try NSKeyedUnarchiver(forReadingFrom: data)
+            decoder.requiresSecureCoding = false
+            let result = decoder.decodeObject(of: UIColor.self, forKey: NSKeyedArchiveRootObjectKey)
+            decoder.finishDecoding()
+            if let decodingError = decoder.error { throw decodingError }
+            return result
+#endif
+        }
+    }
+
     static func colors(from data: Data) throws -> [ArchivedColor]? {
 #if os(macOS)
         let decoder = try NSKeyedUnarchiver(forReadingFrom: data)
