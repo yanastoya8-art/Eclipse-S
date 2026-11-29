@@ -4300,7 +4300,7 @@ struct ModulesSearchResultsSheet: View {
             startSkyStreamSearch(preservingCompletedResults: !restartCompletedSearches)
             startNuvioSearch(preservingCompletedResults: !restartCompletedSearches)
 #endif
-#if os(iOS)
+#if (os(iOS) && !targetEnvironment(macCatalyst))
             startSoloLatinoSearch(preservingCompletedResults: !restartCompletedSearches)
 #endif
 
@@ -6599,7 +6599,7 @@ struct ModulesSearchResultsSheet: View {
                 startSkyStreamSearch()
                 startNuvioSearch()
 #endif
-#if os(iOS)
+#if (os(iOS) && !targetEnvironment(macCatalyst))
                 startSoloLatinoSearch()
 #endif
             }
