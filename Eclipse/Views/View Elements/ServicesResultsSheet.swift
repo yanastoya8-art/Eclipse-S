@@ -2015,7 +2015,7 @@ struct ModulesSearchResultsSheet: View {
             || isSearchingSkyStream
             || isSearchingNuvio
 #if os(iOS)
-            || soloLatinoIsSearching
+            || ((selectedStremioStyleSourceId == nil || selectedStremioStyleSourceId == Self.soloLatinoSourceID) && soloLatinoIsSearching)
 #endif
             || isResolvingStremioStyleServiceStreams
     }
@@ -7227,8 +7227,8 @@ struct ModulesSearchResultsSheet: View {
 
         let generation = manualSearchGeneration
         let mediaType = isMovie ? "movie" : "tv"
-        let season = isMovie ? nil : streamLookupSeasonNumber
-        let episode = isMovie ? nil : streamLookupEpisodeNumber
+        let season = isMovie ? nil : (streamLookupSeasonNumber ?? selectedEpisode?.seasonNumber)
+        let episode = isMovie ? nil : (streamLookupEpisodeNumber ?? selectedEpisode?.episodeNumber)
         let titles = soloLatinoTitleCandidates
 
         guard isMovie || (season != nil && episode != nil) else {
