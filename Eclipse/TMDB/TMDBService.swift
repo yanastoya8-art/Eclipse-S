@@ -3725,12 +3725,12 @@ actor VerifiedDubCatalogueService {
         if years.count == 1, let year = years.first {
             items.append(URLQueryItem(name: "año", value: String(year)))
         }
-        if let genre = genreNames.compactMap({ Self.soloLatinoGenreSlug(for: $0) }).first {
+        if genreNames.count == 1,
+           let genre = genreNames.first.flatMap({ Self.soloLatinoGenreSlug(for: $0) }) {
             items.append(URLQueryItem(name: "genero", value: genre))
         }
-        if let rating = [9, 8, 7, 6, 5].first(where: { minimumRating >= Double($0) }) {
-            items.append(URLQueryItem(name: "nota", value: String(rating)))
-        }
+        // Do not pre-filter by SoloLatino's own rating: Eclipse's minimum
+        // rating is based on TMDB votes, so those two scores are not equivalent.
 
         var components = URLComponents(string: "https://sololatino.net/buscar")
         components?.queryItems = items
