@@ -793,7 +793,7 @@ struct HomeView: View {
                 EclipseIsolatedAmbientMotionBackground(
                     topClearance: animatedBackgroundTopClearance,
                     ambientColor: nil,
-                    accentColor: theme.scopedGradientColor(),
+                    accentColor: theme.atmosphereBackdropColor(),
                     motionEnabled: ambientMotionIsActive
                 )
                 .ignoresSafeArea(.all)
