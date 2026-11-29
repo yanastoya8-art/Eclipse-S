@@ -20,7 +20,6 @@ struct SearchView: View {
     @AppStorage("tvCardDensity") private var tvCardDensity = "standard"
 #endif
     @AppStorage("tmdbLanguage") private var selectedLanguage = "en-US"
-    @AppStorage("hideMoviesBrowsingSection") private var hideMoviesBrowsingSection = false
     @AppStorage("searchHistory") private var searchHistoryData: Data = Data()
     @AppStorage("searchHistorySavingEnabled") private var searchHistorySavingEnabled = false
 
@@ -2297,7 +2296,7 @@ struct BrowseMediaView: View {
 
     private var mediaTypeSelector: some View {
         Picker("Type", selection: $mediaType) {
-            ForEach(BrowseMediaType.allCases.filter { settingsOnly || !hideMoviesBrowsingSection || $0 != .movie }) { type in
+            ForEach(settingsOnly ? BrowseMediaType.allCases : BrowseMediaType.available(hideMovies: hideMoviesBrowsingSection)) { type in
                 Text(type.rawValue).tag(type)
             }
         }
