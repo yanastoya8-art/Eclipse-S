@@ -3072,17 +3072,8 @@ struct MediaDetailContentView: View {
         let isMovie = searchResult.isMovie
         guard resolvedHeroBackdropURL == nil else { return }
 
-        let imdbID: String?
-        let tvdbID: Int?
-        if isMovie {
-            let detail = movieDetail ?? (try? await tmdbService.getMovieDetails(id: id))
-            imdbID = detail?.imdbId
-            tvdbID = nil
-        } else {
-            let detail = tvShowDetail ?? (try? await tmdbService.getTVShowDetails(id: id))
-            imdbID = detail?.externalIds?.imdbId
-            tvdbID = detail?.externalIds?.tvdbId
-        }
+        let imdbID = isMovie ? movieDetail?.imdbId : tvShowDetail?.externalIds?.imdbId
+        let tvdbID = isMovie ? nil : tvShowDetail?.externalIds?.tvdbId
         guard !Task.isCancelled, searchResult.stableIdentity == identity else { return }
 
         let candidate = await TitlelessHeroArtworkService.shared.firstTitlelessURL(
