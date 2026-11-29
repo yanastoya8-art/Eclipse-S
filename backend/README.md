@@ -24,6 +24,7 @@ No Cloudflare account, Worker, R2 bucket, Cloudflare API token, admin token, or 
 The iOS client can use three read-only backend routes:
 
 - `GET /api/anime/anilist` forwards bounded public AniList GraphQL reads and caches successful responses for five minutes, with a fifteen-minute stale-while-revalidate window.
+- `GET /api/anime/mydublist` fetches the English and Spanish MyDubList datasets independently and concurrently, maps MAL IDs to AniList IDs where possible, and caches the combined language indexes for six hours. Each language remains separately identifiable so the app can apply OR semantics (English **or** Spanish) without requiring both. The MyDubList dataset is CC BY 4.0; the app must display attribution to MyDubList and link to https://mydublist.com.
 - `GET /api/catalog/anikoto?url=...` fetches only allowlisted Anikoto catalogue pages (`/filter`, `/latest-updated`) and descriptive `/watch/<slug>/ep-<n>` pages. It never follows player, iframe, episode-stream, or media URLs. The app keeps the existing Anikoto card parser and filtering logic.
 - `GET /api/catalog/tmdb?path=...&params=...` forwards allowlisted public TMDB catalogue and metadata reads. The app sends its existing TMDB API key in the `x-tmdb-api-key` header; the key is not placed in the URL or stored by the backend. Successful public responses are cached for five minutes, with a fifteen-minute stale-while-revalidate window.
 
