@@ -15,6 +15,9 @@
     "api/anime/anilist.ts": {
       "maxDuration": 15
     },
+    "api/anime/mydublist.ts": {
+      "maxDuration": 12
+    },
     "api/catalog/anikoto.ts": {
       "maxDuration": 12
     },
