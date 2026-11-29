@@ -1104,6 +1104,12 @@ class TMDBContentFilter: ObservableObject {
                selectedLanguages.contains(MyDubListLanguage.english.rawValue) { return false }
             if result.catalogSource == .soloLatino,
                selectedLanguages.contains(MyDubListLanguage.spanish.rawValue) { return false }
+            if result.catalogSource == .aniDubEnglish,
+               selectedLanguages.contains(MyDubListLanguage.english.rawValue) { return false }
+            if result.catalogSource == .aniDubSpanish,
+               selectedLanguages.contains(MyDubListLanguage.spanish.rawValue) { return false }
+            if result.catalogSource == .aniDubBoth,
+               !selectedLanguages.isEmpty { return false }
             return true
         }
         let nonAnimeResultsNeedingAudioVerification = nonAnimeResults.filter {
@@ -1625,6 +1631,12 @@ class TMDBContentFilter: ObservableObject {
            selectedLanguages.contains(MyDubListLanguage.spanish.rawValue) { return true }
         if result.catalogSource == .aniKoto,
            selectedLanguages.contains(MyDubListLanguage.english.rawValue) { return true }
+        if result.catalogSource == .aniDubEnglish,
+           selectedLanguages.contains(MyDubListLanguage.english.rawValue) { return true }
+        if result.catalogSource == .aniDubSpanish,
+           selectedLanguages.contains(MyDubListLanguage.spanish.rawValue) { return true }
+        if result.catalogSource == .aniDubBoth,
+           !selectedLanguages.isEmpty { return true }
         if MyDubListDubFilter.shared.shouldInclude(result) { return true }
         guard let anilistID = result.animeIdentitySeed?.anilistId, anilistID > 0 else { return false }
         guard !selectedLanguages.isEmpty else { return true }
