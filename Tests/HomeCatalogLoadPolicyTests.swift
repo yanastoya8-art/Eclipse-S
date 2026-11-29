@@ -663,10 +663,23 @@ final class HomeCatalogRequestDiagnosticTests: XCTestCase {
 
         let diagnostic = HomeCatalogRequestDiagnostic.failureDetails(for: error)
 
-        XCTAssertEqual(diagnostic, "http_status=401")
+        XCTAssertEqual(diagnostic, "http_status=401 endpoint=/trending/all/week")
         XCTAssertFalse(diagnostic.contains("never-log-this-value"))
-        XCTAssertFalse(diagnostic.contains("/trending"))
         XCTAssertFalse(diagnostic.contains("api_key"))
+    }
+
+    func testHTTPDiagnosticRejectsAbsoluteURLsAsEndpointPaths() {
+        let error = TMDBError.httpError(
+            statusCode: 503,
+            path: "https://provider.example/private?token=never-log-this-value",
+            message: nil
+        )
+
+        let diagnostic = HomeCatalogRequestDiagnostic.failureDetails(for: error)
+
+        XCTAssertEqual(diagnostic, "http_status=503")
+        XCTAssertFalse(diagnostic.contains("provider.example"))
+        XCTAssertFalse(diagnostic.contains("never-log-this-value"))
     }
 
     func testNestedTransportDiagnosticIncludesOnlyStableDomainAndCode() {
