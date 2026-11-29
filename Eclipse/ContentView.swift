@@ -702,6 +702,7 @@ struct ExperimentalContentView: View {
             }
         }
         .onAppear {
+            onStartupReady()
             if openAppInLibrary && !didApplyStartupTab {
                 selectedTab = .library
                 didApplyStartupTab = true
