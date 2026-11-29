@@ -2076,17 +2076,6 @@ struct HomeView: View {
     @MainActor
     private func resolveHomeHeroBackdrop(for hero: TMDBSearchResult, identity: String) async {
         guard resolvedHeroBackdropURLs[identity] == nil else { return }
-        let imdbID: String?
-        let tvdbID: Int?
-        if hero.isMovie {
-            let detail = try? await tmdbService.getMovieDetails(id: hero.id)
-            imdbID = detail?.imdbId
-            tvdbID = nil
-        } else {
-            let detail = try? await tmdbService.getTVShowDetails(id: hero.id)
-            imdbID = detail?.externalIds?.imdbId
-            tvdbID = detail?.externalIds?.tvdbId
-        }
         guard heroArtworkIsActive,
               heroArtworkIdentity == identity,
               homeViewModel.heroContent?.stableIdentity == identity else { return }
@@ -2095,8 +2084,8 @@ struct HomeView: View {
             cacheKey: identity,
             tmdbID: hero.id,
             isMovie: hero.isMovie,
-            imdbID: imdbID,
-            tvdbID: tvdbID
+            imdbID: nil,
+            tvdbID: nil
         )
         guard heroArtworkIsActive,
               heroArtworkIdentity == identity,
