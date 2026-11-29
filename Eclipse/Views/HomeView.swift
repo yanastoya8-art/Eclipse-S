@@ -2092,6 +2092,7 @@ struct HomeView: View {
               homeViewModel.heroContent?.stableIdentity == identity else { return }
 
         let candidate = await TitlelessHeroArtworkService.shared.firstTitlelessURL(
+            cacheKey: identity,
             tmdbID: hero.id,
             isMovie: hero.isMovie,
             imdbID: imdbID,
