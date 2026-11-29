@@ -718,8 +718,7 @@ private struct EclipseAmbientMotionHostingBoundary: UIViewControllerRepresentabl
             topClearance: topClearance,
             ambientColor: ambientColor,
             accentColor: accentColor,
-            motionEnabled: motionEnabled,
-            allowsAnimatedShape: allowsAnimatedShape
+            motionEnabled: motionEnabled
         )
     }
 
