@@ -302,6 +302,11 @@ struct ContentView: View {
             }
 #endif
         }
+        .overlay(alignment: .topLeading) {
+            if scenePhase == .active && !playerCoversInterface {
+                BrowseCatalogPreloadHost()
+            }
+        }
         .animation(.spring(response: 0.35, dampingFraction: 0.86), value: showingSettings)
         .task { await runBackgroundAutoChecks() }
         .onChange(of: scenePhase) { newPhase in
