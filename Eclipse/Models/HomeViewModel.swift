@@ -1038,8 +1038,11 @@ final class HomeViewModel: ObservableObject {
                 let durationMilliseconds = Int(
                     ((ProcessInfo.processInfo.systemUptime - attemptStartedAt) * 1_000).rounded()
                 )
+                let totalDurationMilliseconds = Int(
+                    ((ProcessInfo.processInfo.systemUptime - catalogStartedAt) * 1_000).rounded()
+                )
                 Logger.shared.log(
-                    "HomeViewModel: catalog=\(id) outcome=success count=\(items.count) attempt=\(completedAttempts) duration_ms=\(durationMilliseconds)",
+                    "HomeViewModel: catalog=\(id) outcome=success count=\(items.count) attempt=\(completedAttempts) retry_count=\(attempt) attempt_duration_ms=\(durationMilliseconds) total_duration_ms=\(totalDurationMilliseconds)",
                     type: "TMDB"
                 )
                 return items
@@ -1055,7 +1058,7 @@ final class HomeViewModel: ObservableObject {
                 )
                 let safeFailure = HomeCatalogRequestDiagnostic.failureDetails(for: error)
                 Logger.shared.log(
-                    "HomeViewModel: catalog=\(id) outcome=\(willRetry ? "retrying" : "failed") attempt=\(completedAttempts) duration_ms=\(durationMilliseconds) \(safeFailure)",
+                    "HomeViewModel: catalog=\(id) outcome=\(willRetry ? "retrying" : "failed") attempt=\(completedAttempts) retry_count=\(attempt) attempt_duration_ms=\(durationMilliseconds) \(safeFailure)",
                     type: willRetry ? "TMDB" : "Error"
                 )
                 guard willRetry else { break }
@@ -1077,7 +1080,7 @@ final class HomeViewModel: ObservableObject {
             ((ProcessInfo.processInfo.systemUptime - catalogStartedAt) * 1_000).rounded()
         )
         Logger.shared.log(
-            "HomeViewModel: catalog=\(id) outcome=exhausted attempts=\(completedAttempts) total_duration_ms=\(totalDurationMilliseconds)",
+            "HomeViewModel: catalog=\(id) outcome=failed attempts=\(completedAttempts) retry_count=\(max(0, completedAttempts - 1)) total_duration_ms=\(totalDurationMilliseconds)",
             type: "Error"
         )
         return []
