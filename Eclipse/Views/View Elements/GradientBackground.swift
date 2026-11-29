@@ -951,11 +951,15 @@ struct EclipseAmbientMotionBackground: View {
         // it from a page's dominant/accent colour: Browse cards and detail
         // heroes can change that value during navigation, making the same
         // selected creature appear to switch colour between sections.
-        HomeAnimatedBackgroundParticleColor.resolved(particleColorRawValue)
-            // This motif belongs to the app-wide background, not the current
-            // reader/page scope. Resolve the app palette explicitly so opening
-            // Browse, Settings, Downloads, or a detail page cannot retint it.
-            .color(accent: theme.settingsGradientColor, custom: customParticleColor)
+        let appPaletteAccent = AppearancePalettes.resolved(
+            id: AtmospherePaletteID.from(theme.appearancePaletteRaw),
+            customColors: theme.customPaletteColors
+        ).topWash
+        return HomeAnimatedBackgroundParticleColor.resolved(particleColorRawValue)
+            // Resolve the app-level appearance palette directly. The settings
+            // gradient is independently editable and must not retint this motif
+            // as individual sections update their own background styling.
+            .color(accent: appPaletteAccent, custom: customParticleColor)
     }
 
     private var quality: HomeAnimatedBackgroundQuality {
