@@ -3693,6 +3693,50 @@ actor VerifiedDubCatalogueService {
     private var tmdbSearchTasks: [String: Task<[TMDBSearchResult], Never>] = [:]
     private let cacheLifetime: TimeInterval = 10 * 60
 
+    private static func soloLatinoSearchURL(
+        query: String?,
+        mediaType: String,
+        isAnime: Bool,
+        page: Int,
+        years: [Int],
+        genreNames: [String],
+        minimumRating: Double,
+        sort: String
+    ) -> URL? {
+        let type = isAnime ? "anime" : (mediaType == "movie" ? "movie" : "series")
+        let order: String
+        switch sort {
+        case "rank": order = "nota"
+        case "title": order = "az"
+        case "popularity": order = "popularidad"
+        case "oldest": order = "año-asc"
+        case "newest": order = "año-desc"
+        default: order = "recientes"
+        }
+
+        var items = [
+            URLQueryItem(name: "tipo", value: type),
+            URLQueryItem(name: "orden", value: order),
+            URLQueryItem(name: "page", value: String(max(1, page)))
+        ]
+        if let query, !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            items.append(URLQueryItem(name: "q", value: query))
+        }
+        if years.count == 1, let year = years.first {
+            items.append(URLQueryItem(name: "año", value: String(year)))
+        }
+        if let genre = genreNames.compactMap({ Self.soloLatinoGenreSlug(for: $0) }).first {
+            items.append(URLQueryItem(name: "genero", value: genre))
+        }
+        if let rating = [9, 8, 7, 6, 5].first(where: { minimumRating >= Double($0) }) {
+            items.append(URLQueryItem(name: "nota", value: String(rating)))
+        }
+
+        var components = URLComponents(string: "https://sololatino.net/buscar")
+        components?.queryItems = items
+        return components?.url
+    }
+
     func fetchSoloLatinoPage(
         mediaType: String,
         isAnime: Bool = false,
@@ -3704,7 +3748,6 @@ actor VerifiedDubCatalogueService {
         sort: String = "newest",
         tmdbService: TMDBService
     ) async -> VerifiedCataloguePageResult {
-        let kind = isAnime ? "animes" : (mediaType == "movie" ? "peliculas" : "series")
         var entries: [Entry] = []
         var usedSiteSearch = false
 
@@ -3714,13 +3757,16 @@ actor VerifiedDubCatalogueService {
             // search returns no cards: TMDB's English and Spanish indexes can
             // supply alternate display/original titles for the same work.
             var searchQueries = [query]
-            var components = URLComponents(string: "https://sololatino.net/buscar")
-            components?.queryItems = [
-                URLQueryItem(name: "q", value: query),
-                URLQueryItem(name: "page", value: "1")
-            ]
-            if let url = components?.url,
-               let directEntries = await fetchEntries(url: url, source: .soloLatino) {
+            if let url = Self.soloLatinoSearchURL(
+                query: query,
+                mediaType: mediaType,
+                isAnime: isAnime,
+                page: 1,
+                years: years,
+                genreNames: genreNames,
+                minimumRating: minimumRating,
+                sort: sort
+            ), let directEntries = await fetchEntries(url: url, source: .soloLatino) {
                 entries.append(contentsOf: directEntries)
             }
 
@@ -3753,12 +3799,16 @@ actor VerifiedDubCatalogueService {
                 let aliasResults = await withTaskGroup(of: [Entry].self) { group in
                     for searchQuery in aliasQueries {
                         group.addTask {
-                            var aliasURL = URLComponents(string: "https://sololatino.net/buscar")
-                            aliasURL?.queryItems = [
-                                URLQueryItem(name: "q", value: searchQuery),
-                                URLQueryItem(name: "page", value: "1")
-                            ]
-                            guard let url = aliasURL?.url else { return [] }
+                            guard let url = Self.soloLatinoSearchURL(
+                                query: searchQuery,
+                                mediaType: mediaType,
+                                isAnime: isAnime,
+                                page: 1,
+                                years: years,
+                                genreNames: genreNames,
+                                minimumRating: minimumRating,
+                                sort: sort
+                            ) else { return [] }
                             return await self.fetchEntries(url: url, source: .soloLatino) ?? []
                         }
                     }
@@ -3772,14 +3822,20 @@ actor VerifiedDubCatalogueService {
             }
             usedSiteSearch = !entries.isEmpty
         } else {
-            // The public category pages expose year/genre/rating/sort controls,
-            // but their GET field names are not stable/confirmed. Send only the
-            // confirmed pagination field and enforce all selected filters in
-            // Eclipse after resolving catalogue metadata.
-            var components = URLComponents(string: "https://sololatino.net/\(kind)")
-            components?.queryItems = [URLQueryItem(name: "page", value: String(max(1, page)))]
-            if let url = components?.url,
-               let pageEntries = await fetchEntries(url: url, source: .soloLatino) {
+            // Use SoloLatino's unified catalogue endpoint for Browse too.
+            // Its public GET form supports type, genre, year, rating, ordering
+            // and page filters; Eclipse still reapplies its stricter filters
+            // after title identity resolution.
+            if let url = Self.soloLatinoSearchURL(
+                query: nil,
+                mediaType: mediaType,
+                isAnime: isAnime,
+                page: page,
+                years: years,
+                genreNames: genreNames,
+                minimumRating: minimumRating,
+                sort: sort
+            ), let pageEntries = await fetchEntries(url: url, source: .soloLatino) {
                 entries.append(contentsOf: pageEntries)
             }
         }
