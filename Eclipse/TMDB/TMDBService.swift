@@ -3930,8 +3930,7 @@ actor VerifiedDubCatalogueService {
                     ?? "Subtitle"
                 tracks.append(VerifiedSoloLatinoSubtitle(name: label, language: language, url: url))
             }
-            if tracks.isEmpty,
-               let manifestURL = Self.firstCapture(#"(?i)(https?://[^"'\s]+\.m3u8(?:\?[^"'\s]*)?)"#, in: html)
+            if let manifestURL = Self.firstCapture(#"(?i)(https?://[^"'\s]+\.m3u8(?:\?[^"'\s]*)?)"#, in: html)
                     .flatMap(URL.init(string:)) {
                 var request = URLRequest(url: manifestURL)
                 request.setValue(playerURL.absoluteString, forHTTPHeaderField: "Referer")
