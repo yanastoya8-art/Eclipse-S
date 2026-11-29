@@ -12582,7 +12582,8 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         if let canonical = MediaLanguageCatalog.canonicalID(for: tag), !tag.isEmpty {
             if canonical == "en" || canonical.hasPrefix("en-") { return "en" }
             if canonical == "es-419" { return "es-419" }
-            if canonical == "es" || canonical.hasPrefix("es-") { return "es" }
+            if canonical.hasPrefix("es-"), !canonical.lowercased().hasPrefix("es-es") { return "es-419" }
+            if canonical == "es" || canonical.lowercased().hasPrefix("es-es") { return "es" }
         }
 
         let name = displayName.lowercased()
@@ -12601,7 +12602,8 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         if let canonical = MediaLanguageCatalog.canonicalID(for: displayName) {
             if canonical == "en" || canonical.hasPrefix("en-") { return "en" }
             if canonical == "es-419" { return "es-419" }
-            if canonical == "es" || canonical.hasPrefix("es-") { return "es" }
+            if canonical.hasPrefix("es-"), !canonical.lowercased().hasPrefix("es-es") { return "es-419" }
+            if canonical == "es" || canonical.lowercased().hasPrefix("es-es") { return "es" }
         }
         return nil
     }
