@@ -447,6 +447,11 @@ final class MyDubListDubFilter: @unchecked Sendable {
         if result.catalogSource == .soloLatino {
             return languages.contains(MyDubListLanguage.spanish.rawValue)
         }
+        // AniDub's page is assembled from the English and Spanish catalogues;
+        // the title has a positive dub record in at least one selected language.
+        if result.catalogSource == .aniDub {
+            return !languages.isEmpty
+        }
         guard !languages.isEmpty else { return true }
         let animeCountries: Set<String> = ["JP", "CN", "KR", "TW"]
         let animeLanguages: Set<String> = ["ja", "zh", "ko"]
