@@ -807,7 +807,7 @@ struct EclipseAmbientMotionBackground: View {
     /// Alpha blending against each section's different backdrop changes the
     /// apparent hue, even when the source Color itself has not changed.
     private func animationLayerColor(_ color: Color, opacity: Double) -> Color {
-        usesExactCustomParticleColor ? customParticleColor : animationLayerColor(color, opacity: opacity)
+        usesExactCustomParticleColor ? customParticleColor : color.opacity(opacity)
     }
 
     private func animatedCircleColor(_ color: Color, opacity: Double) -> Color {
