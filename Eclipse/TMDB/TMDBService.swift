@@ -3820,9 +3820,9 @@ actor VerifiedDubCatalogueService {
             usedSiteSearch = !entries.isEmpty
         } else {
             // Use SoloLatino's unified catalogue endpoint for Browse too.
-            // Its public GET form supports type, genre, year, rating, ordering
-            // and page filters; Eclipse still reapplies its stricter filters
-            // after title identity resolution.
+            // Its public GET form supports type, genre, year, ordering and
+            // page filters; Eclipse reapplies its TMDB-based rating and other
+            // stricter filters after title identity resolution.
             if let url = Self.soloLatinoSearchURL(
                 query: nil,
                 mediaType: mediaType,
