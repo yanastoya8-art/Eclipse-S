@@ -413,6 +413,46 @@ class TMDBService: ObservableObject {
         return ProfileSettingsStore.active.string(forKey: "tmdbLanguage") ?? "en-US"
     }
 
+    private func cachedBackendRequest(for tmdbURL: URL, timeout: TimeInterval) -> URLRequest? {
+        guard tmdbURL.host?.lowercased() == "api.themoviedb.org",
+              tmdbURL.path.hasPrefix("/3/"),
+              var tmdbComponents = URLComponents(url: tmdbURL, resolvingAgainstBaseURL: false) else {
+            return nil
+        }
+        let queryItems = (tmdbComponents.queryItems ?? []).filter { $0.name != "api_key" }
+        var groupedParameters: [String: [String]] = [:]
+        for item in queryItems {
+            groupedParameters[item.name, default: []].append(item.value ?? "")
+        }
+        guard let parametersData = try? JSONSerialization.data(
+            withJSONObject: groupedParameters,
+            options: [.sortedKeys]
+        ), let parameters = String(data: parametersData, encoding: .utf8) else {
+            return nil
+        }
+
+        let rawBase = UserDefaults.standard.string(forKey: "eclipseShareAPIBaseURL")
+            ?? "https://eclipse-spanish-dub-research.vercel.app"
+        guard var backendComponents = URLComponents(string: rawBase.trimmingCharacters(in: .whitespacesAndNewlines)),
+              backendComponents.scheme?.lowercased() == "https",
+              backendComponents.host != nil,
+              backendComponents.user == nil,
+              backendComponents.password == nil else { return nil }
+        backendComponents.path = "/api/catalog/tmdb"
+        backendComponents.queryItems = [
+            URLQueryItem(name: "path", value: tmdbComponents.path),
+            URLQueryItem(name: "params", value: parameters)
+        ]
+        guard let backendURL = backendComponents.url,
+              backendURL.absoluteString.utf8.count <= 12_000 else { return nil }
+        var request = URLRequest(url: backendURL)
+        request.httpMethod = "GET"
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue(apiKey, forHTTPHeaderField: "x-tmdb-api-key")
+        request.timeoutInterval = timeout
+        return request
+    }
+
     private func throttledData(from url: URL) async throws -> (Data, URLResponse) {
         guard !apiKey.isEmpty else {
             throw TMDBError.missingAPIKey
@@ -431,7 +471,10 @@ class TMDBService: ObservableObject {
             configuredRequest.cachePolicy = .reloadIgnoringLocalCacheData
         }
 #endif
-        let request = configuredRequest
+        let directRequest = configuredRequest
+        let backendRequest = cachedBackendRequest(for: url, timeout: configuredRequest.timeoutInterval)
+        let request = backendRequest ?? directRequest
+        let isUsingBackendProxy = backendRequest != nil
         var session = URLSession.shared
 #if DEBUG
         session = AnimeMetadataLoadingValidation.session ?? session
@@ -456,12 +499,27 @@ class TMDBService: ObservableObject {
                 )
                 await AnimeMetadataLoadingValidation.requestLedger?.record(provider: "TMDB")
 #endif
-                let result: (Data, URLResponse)
+                var result: (Data, URLResponse)
                 do {
-                    result = try await metadataSession.boundedData(
-                        for: request,
-                        maximumResponseBytes: Self.maximumJSONResponseBytes
-                    )
+                    do {
+                        result = try await metadataSession.boundedData(
+                            for: request,
+                            maximumResponseBytes: Self.maximumJSONResponseBytes
+                        )
+                    } catch {
+                        guard isUsingBackendProxy else { throw error }
+                        result = try await metadataSession.boundedData(
+                            for: directRequest,
+                            maximumResponseBytes: Self.maximumJSONResponseBytes
+                        )
+                    }
+                    if isUsingBackendProxy,
+                       (result.1 as? HTTPURLResponse)?.statusCode != 200 {
+                        result = try await metadataSession.boundedData(
+                            for: directRequest,
+                            maximumResponseBytes: Self.maximumJSONResponseBytes
+                        )
+                    }
 #if DEBUG
                     let requestElapsed = ProcessInfo.processInfo.systemUptime - requestStart
                     await AnimeMetadataLoadingValidation.requestLedger?.recordDuration(provider: "TMDB", seconds: requestElapsed)
