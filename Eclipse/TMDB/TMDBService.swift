@@ -3715,48 +3715,27 @@ actor VerifiedDubCatalogueService {
             route = "https://sololatino.net/series"
         }
 
-        // SoloLatino uses different sort parameter names for search and
-        // category pages. The search form submits "orden"; category pages use
-        // "sort". These values were verified against live result ordering.
-        let searchOrder: String
-        switch sort {
-        case "rank": searchOrder = "nota"
-        case "title": searchOrder = "az"
-        case "popularity": searchOrder = "popularidad"
-        case "oldest": searchOrder = "año-asc"
-        case "newest": searchOrder = "año-desc"
-        default: searchOrder = "recientes"
-        }
-
+        // The live search page accepts q, page and sort. Its category
+        // pages use the same sort key; "Más recientes" is the default.
         let categoryOrder: String?
         switch sort {
         case "rank": categoryOrder = "rating"
         case "title": categoryOrder = "az"
         case "popularity": categoryOrder = "popular"
         case "oldest": categoryOrder = "año-asc"
-        case "newest": categoryOrder = "año-desc"
+        case "newest": categoryOrder = "recientes"
         default: categoryOrder = nil
         }
 
         var items = [URLQueryItem(name: "page", value: String(max(1, page)))]
-        if isSearch {
-            items.append(URLQueryItem(name: "orden", value: searchOrder))
-            if let cleanedQuery, !cleanedQuery.isEmpty {
-                items.append(URLQueryItem(name: "q", value: cleanedQuery))
-            }
-        } else {
-            if let categoryOrder {
-                items.append(URLQueryItem(name: "sort", value: categoryOrder))
-            }
-            if years.count == 1, let year = years.first {
-                items.append(URLQueryItem(name: "año", value: String(year)))
-            }
-            if genreNames.count == 1,
-               let genre = genreNames.first.flatMap({ Self.soloLatinoGenreSlug(for: $0) }) {
-                items.append(URLQueryItem(name: "genero", value: genre))
-            }
+        if let categoryOrder {
+            items.append(URLQueryItem(name: "sort", value: categoryOrder))
         }
-
+        if let cleanedQuery, !cleanedQuery.isEmpty {
+            items.append(URLQueryItem(name: "q", value: cleanedQuery))
+        }
+        // Year, genre and rating filters remain enforced by Eclipse's
+        // resolved metadata pipeline; no undocumented site query keys.
         var components = URLComponents(string: route)
         components?.queryItems = items
         return components?.url
