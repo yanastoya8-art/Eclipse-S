@@ -3840,6 +3840,9 @@ struct MediaDetailContentView: View {
                 }
 #endif
             }
+            if searchResult.catalogSource == .soloLatino {
+                soloLatinoDirectPlayButton
+            }
         }
         .padding(.horizontal, isTvOS ? 60 : (usesWideDetailLayout ? 36 : 28))
 
