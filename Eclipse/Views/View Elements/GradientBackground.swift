@@ -668,7 +668,6 @@ struct EclipseIsolatedAmbientMotionBackground: View {
             ambientColor: ambientColor,
             accentColor: accentColor,
             motionEnabled: motionEnabled,
-            allowsAnimatedShape: allowsAnimatedShape
         )
 #endif
     }
@@ -680,15 +679,13 @@ private struct EclipseAmbientMotionHostedRoot: View {
     let ambientColor: Color?
     let accentColor: Color
     let motionEnabled: Bool
-    var allowsAnimatedShape: Bool = true
 
     var body: some View {
         EclipseAmbientMotionBackground(
             topClearance: topClearance,
             ambientColor: ambientColor,
             accentColor: accentColor,
-            motionEnabled: motionEnabled,
-            allowsAnimatedShape: allowsAnimatedShape
+            motionEnabled: motionEnabled
         )
         .ignoresSafeArea(.all)
     }
