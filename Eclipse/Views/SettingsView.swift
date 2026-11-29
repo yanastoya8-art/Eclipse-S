@@ -206,13 +206,6 @@ struct SettingsView: View {
             .init(id: "appearance-animation-color", title: "Animation Color", location: "Appearance > Animation", icon: "paintpalette", color: .purple, keywords: ["stars", "circles", "particles", "rings", "ambient color"], action: .destination(.appearanceTarget(.animationColor))),
             .init(id: "appearance-custom-animation-color", title: "Custom Animation Color", location: "Appearance > Animation", icon: "paintpalette", color: .purple, keywords: ["custom particles", "hex color", "background particle tint"], action: .destination(.appearanceTarget(.customAnimationColor))),
             .init(id: "appearance-animation-frame-rate", title: "Animation Frame Rate", location: "Appearance > Animation", icon: "speedometer", color: .purple, keywords: ["20 FPS", "30 FPS", "60 FPS", "120 FPS", "smooth", "battery", "background motion"], action: .destination(.appearanceTarget(.animationFrameRate))),
-            .init(id: "appearance-animation-shape", title: "Animation Shape", location: "Appearance > Animation", icon: "sparkles", color: .purple, keywords: ["wolf", "kitsune", "nine-tailed fox", "phoenix", "paw", "siren", "mermaid", "toothless", "dragon", "background motif"], action: .destination(.appearanceTarget(.animationShape))),
-            .init(id: "appearance-animation-creature-color-mode", title: "Animation Shape Color Mode", location: "Appearance > Animation", icon: "paintpalette", color: .purple, keywords: ["original colours", "custom tint", "silver", "metallic", "creature color"], action: .destination(.appearanceTarget(.animationCreatureColorMode))),
-            .init(id: "appearance-animation-shape-enabled", title: "Show Animation Shape", location: "Appearance > Animation", icon: "eye", color: .purple, keywords: ["hide motif", "disable shape", "turn off floating animation shape"], action: .destination(.appearanceTarget(.animationShapeEnabled))),
-            .init(id: "appearance-animation-shape-opacity", title: "Animation Shape Opacity", location: "Appearance > Animation", icon: "circle.lefthalf.filled", color: .purple, keywords: ["transparency", "motif opacity", "shape visibility"], action: .destination(.appearanceTarget(.animationShapeOpacity))),
-            .init(id: "appearance-animation-shape-glow", title: "Animation Shape Glow", location: "Appearance > Animation", icon: "sun.max", color: .purple, keywords: ["halo", "soft glow", "blur", "glow intensity"], action: .destination(.appearanceTarget(.animationShapeGlow))),
-            .init(id: "appearance-animation-shape-brightness", title: "Animation Shape Brightness", location: "Appearance > Animation", icon: "sun.max.fill", color: .purple, keywords: ["light", "intensity", "vivid", "shape colour"], action: .destination(.appearanceTarget(.animationShapeBrightness))),
-            .init(id: "appearance-animation-shape-size", title: "Animation Shape Size", location: "Appearance > Animation", icon: "arrow.up.left.and.arrow.down.right", color: .purple, keywords: ["scale", "larger motif", "smaller motif"], action: .destination(.appearanceTarget(.animationShapeSize))),
             .init(id: "image-data-saver", title: "Image Data Saver", location: "Appearance", icon: "photo", color: .purple, keywords: ["lower quality", "images", "data saver", "bandwidth"], action: .destination(.appearanceTarget(.dataSaver))),
             .init(id: "appearance-app-performance-overlay", title: "App Performance Overlay", location: "Appearance > Animation", icon: "gauge.with.dots.needle.67percent", color: .cyan, keywords: ["CPU", "RAM", "memory", "thermal", "stats", "logs", "spikes", "app performance", "home performance"], action: .destination(.appearanceTarget(.appPerformanceOverlay))),
             .init(id: "appearance-hide-splash", title: "Hide Splash Screen", location: "Appearance > Startup", icon: "rectangle.slash", color: .purple, keywords: ["launch screen", "startup", "splash"], action: .destination(.appearanceTarget(.hideSplashScreen))),
@@ -273,7 +266,6 @@ struct SettingsView: View {
             .init(id: "services-stream-card-color", title: "Stream Card Color", location: "Services > Extra Source Settings > Stream Results Appearance", icon: "rectangle.fill", color: .blue, keywords: ["stream background", "source result card tint", "stream appearance"], action: .destination(.servicesTarget(.streamCardColor))),
             .init(id: "services-stream-icon-color", title: "Stream Icon Color", location: "Services > Extra Source Settings > Stream Results Appearance", icon: "play.circle.fill", color: .green, keywords: ["play icon", "download icon", "stream icon tint"], action: .destination(.servicesTarget(.streamIconColor))),
             .init(id: "services-hide-addon-messages", title: "Hide Add-on Messages", location: "Services > Extra Source Settings > Stream Results Appearance", icon: "message.slash", color: .orange, keywords: ["hide addon messages", "hide addon errors", "provider status messages"], action: .destination(.servicesTarget(.hideAddonMessages))),
-            .init(id: "services-blocked-stream-urls", title: "Blocked Stream URLs", location: "Services > Extra Source Settings > Blocked Stream URLs", icon: "nosign", color: .red, keywords: ["blacklist", "block stream", "paste URL", "hide specific stream", "disable provider stream"], action: .destination(.servicesTarget(.blockedStreamURLs))),
             .init(id: "services-stream-frame", title: "Stream Frame", location: "Services > Extra Source Settings > Stream Results Appearance", icon: "square", color: .blue, keywords: ["stream border", "frame color", "frame thickness", "border boldness"], action: .destination(.servicesTarget(.streamFrame))),
             .init(id: "services-ranking-similarity", title: "Ranking Similarity", location: "Services > Extra Source Settings", icon: "chart.bar.xaxis", color: .orange, keywords: ["similarity percentage", "matching threshold", "rank results", "title match"], action: .destination(.servicesTarget(.rankingSimilarity))),
             .init(id: "services-drop-unmatched", title: "Drop Unmatched Search Results", location: "Services > Extra Source Settings", icon: "line.3.horizontal.decrease.circle", color: .orange, keywords: ["drop streams", "drop unmatched service results", "similarity filter", "mismatched results", "auto mode"], action: .destination(.servicesTarget(.dropMismatchedResults))),
@@ -602,6 +594,19 @@ struct SettingsView: View {
                             GlassSettingsRow(icon: "rectangle.3.group", iconColor: .purple, title: "Main Sections")
                         }
                         .buttonStyle(.plain)
+
+                        GlassDivider()
+
+                        Toggle(isOn: $hideDownloadsTabWhenEmpty) {
+                            GlassSettingsRow(icon: "eye.slash", iconColor: .blue, title: "Hide Downloads Tab When Empty")
+                        }
+                        .tint(accentColorManager.currentAccentColor)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
+                        .onChangeComp(of: hideDownloadsTabWhenEmpty) { _, _ in
+                            MainTabConfiguration.shared.reload()
+                        }
+                        .id("settings-downloads-empty-visibility")
                     }
                 }
 
@@ -751,19 +756,6 @@ struct SettingsView: View {
                             GlassSettingsRow(icon: "arrow.down.circle.fill", iconColor: .blue, title: "Downloads")
                         }
                         .buttonStyle(.plain)
-
-                        GlassDivider()
-
-                        Toggle(isOn: $hideDownloadsTabWhenEmpty) {
-                            GlassSettingsRow(icon: "eye.slash", iconColor: .blue, title: "Hide Downloads Tab When Empty")
-                        }
-                        .tint(.blue)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 10)
-                        .onChangeComp(of: hideDownloadsTabWhenEmpty) { _, _ in
-                            MainTabConfiguration.shared.reload()
-                        }
-                        .id("settings-downloads-empty-visibility")
 
                         GlassDivider()
 
