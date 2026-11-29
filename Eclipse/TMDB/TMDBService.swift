@@ -3693,6 +3693,74 @@ actor VerifiedDubCatalogueService {
     private var tmdbSearchTasks: [String: Task<[TMDBSearchResult], Never>] = [:]
     private let cacheLifetime: TimeInterval = 10 * 60
 
+    private static func soloLatinoSearchURL(
+        query: String?,
+        mediaType: String,
+        isAnime: Bool,
+        page: Int,
+        years: [Int],
+        genreNames: [String],
+        sort: String
+    ) -> URL? {
+        let cleanedQuery = query?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let isSearch = cleanedQuery?.isEmpty == false
+        let route: String
+        if isSearch {
+            route = "https://sololatino.net/buscar"
+        } else if isAnime {
+            route = "https://sololatino.net/animes"
+        } else if mediaType == "movie" {
+            route = "https://sololatino.net/peliculas"
+        } else {
+            route = "https://sololatino.net/series"
+        }
+
+        // SoloLatino's live search form uses "orden"; category pages use
+        // "sort". These endpoints accept different values for the same order.
+        let searchOrder: String
+        switch sort {
+        case "rank": searchOrder = "nota"
+        case "title": searchOrder = "az"
+        case "popularity": searchOrder = "popularidad"
+        case "oldest": searchOrder = "año-asc"
+        case "newest": searchOrder = "año-desc"
+        default: searchOrder = "recientes"
+        }
+
+        let categoryOrder: String?
+        switch sort {
+        case "rank": categoryOrder = "rating"
+        case "title": categoryOrder = "az"
+        case "popularity": categoryOrder = "popular"
+        case "oldest": categoryOrder = "año-asc"
+        case "newest": categoryOrder = "año-desc"
+        default: categoryOrder = nil
+        }
+
+        var items = [URLQueryItem(name: "page", value: String(max(1, page)))]
+        if isSearch {
+            items.append(URLQueryItem(name: "orden", value: searchOrder))
+            if let cleanedQuery, !cleanedQuery.isEmpty {
+                items.append(URLQueryItem(name: "q", value: cleanedQuery))
+            }
+        } else {
+            if let categoryOrder {
+                items.append(URLQueryItem(name: "sort", value: categoryOrder))
+            }
+            if years.count == 1, let year = years.first {
+                items.append(URLQueryItem(name: "año", value: String(year)))
+            }
+            if genreNames.count == 1,
+               let genre = genreNames.first.flatMap({ Self.soloLatinoGenreSlug(for: $0) }) {
+                items.append(URLQueryItem(name: "genero", value: genre))
+            }
+        }
+
+        var components = URLComponents(string: route)
+        components?.queryItems = items
+        return components?.url
+    }
+
     func fetchSoloLatinoPage(
         mediaType: String,
         isAnime: Bool = false,
@@ -3704,48 +3772,91 @@ actor VerifiedDubCatalogueService {
         sort: String = "newest",
         tmdbService: TMDBService
     ) async -> VerifiedCataloguePageResult {
-        let kind = isAnime ? "animes" : (mediaType == "movie" ? "peliculas" : "series")
         var entries: [Entry] = []
         var usedSiteSearch = false
 
         if let query, !query.isEmpty {
-            // Try SoloLatino's public search page; if its query field changes,
-            // bounded category-page fallback below still keeps Search usable.
-            var components = URLComponents(string: "https://sololatino.net/buscar")
-            // The public search route's query field is confirmed; type
-            // selection is applied by the media-type resolver in Eclipse.
-            var items = [
-                URLQueryItem(name: "q", value: query),
-                URLQueryItem(name: "page", value: "1")
-            ]
-            components?.queryItems = items
-            if let url = components?.url,
-               let searchEntries = await fetchEntries(url: url, source: .soloLatino) {
-                entries = searchEntries
-                usedSiteSearch = !searchEntries.isEmpty
+            // SoloLatino's search route indexes the site's own localized title
+            // cards. Start with the exact query, then expand only when that
+            // search returns no cards: TMDB's English and Spanish indexes can
+            // supply alternate display/original titles for the same work.
+            var searchQueries = [query]
+            if let url = Self.soloLatinoSearchURL(
+                query: query,
+                mediaType: mediaType,
+                isAnime: isAnime,
+                page: page,
+                years: years,
+                genreNames: genreNames,
+                sort: sort
+            ), let directEntries = await fetchEntries(url: url, source: .soloLatino) {
+                entries.append(contentsOf: directEntries)
             }
 
-            // If the site search is temporarily unavailable, fall back to a
-            // bounded set of public category pages and apply the query locally.
             if entries.isEmpty {
-                for requestedPage in 1...5 {
-                    var fallback = URLComponents(string: "https://sololatino.net/\(kind)")
-                    fallback?.queryItems = [URLQueryItem(name: "page", value: String(requestedPage))]
-                    guard let fallbackURL = fallback?.url else { continue }
-                    if let pageEntries = await fetchEntries(url: fallbackURL, source: .soloLatino) {
-                        entries.append(contentsOf: pageEntries)
+                async let englishMatches = try? await tmdbService.searchMulti(
+                    query: query,
+                    languageOverride: "en-US",
+                    maxPages: 1
+                )
+                async let spanishMatches = try? await tmdbService.searchMulti(
+                    query: query,
+                    languageOverride: "es-MX",
+                    maxPages: 1
+                )
+                let englishResults = await englishMatches ?? []
+                let spanishResults = await spanishMatches ?? []
+                let aliases = englishResults + spanishResults
+                for candidate in aliases.prefix(4) {
+                    for title in [candidate.displayTitle, candidate.originalName ?? ""] {
+                        let cleaned = title.trimmingCharacters(in: .whitespacesAndNewlines)
+                        if !cleaned.isEmpty { searchQueries.append(cleaned) }
                     }
                 }
+
+                var seenQueries = Set([Self.normalizedTitle(query)])
+                let aliasQueries = Array(searchQueries.filter {
+                    let key = Self.normalizedTitle($0)
+                    return !key.isEmpty && seenQueries.insert(key).inserted
+                }.prefix(6))
+                let aliasResults = await withTaskGroup(of: [Entry].self) { group in
+                    for searchQuery in aliasQueries {
+                        group.addTask {
+                            guard let url = Self.soloLatinoSearchURL(
+                                query: searchQuery,
+                                mediaType: mediaType,
+                                isAnime: isAnime,
+                                page: page,
+                                years: years,
+                                genreNames: genreNames,
+                                sort: sort
+                            ) else { return [] }
+                            return await self.fetchEntries(url: url, source: .soloLatino) ?? []
+                        }
+                    }
+                    var collected: [[Entry]] = []
+                    for await result in group {
+                        collected.append(result)
+                    }
+                    return collected
+                }
+                entries.append(contentsOf: aliasResults.flatMap { $0 })
             }
+            usedSiteSearch = !entries.isEmpty
         } else {
-            // The public category pages expose year/genre/rating/sort controls,
-            // but their GET field names are not stable/confirmed. Send only the
-            // confirmed pagination field and enforce all selected filters in
-            // Eclipse after resolving catalogue metadata.
-            var components = URLComponents(string: "https://sololatino.net/\(kind)")
-            components?.queryItems = [URLQueryItem(name: "page", value: String(max(1, page)))]
-            if let url = components?.url,
-               let pageEntries = await fetchEntries(url: url, source: .soloLatino) {
+            // Use SoloLatino's unified catalogue endpoint for Browse too.
+            // Its public GET form supports type, genre, year, ordering and
+            // page filters; Eclipse reapplies its TMDB-based rating and other
+            // stricter filters after title identity resolution.
+            if let url = Self.soloLatinoSearchURL(
+                query: nil,
+                mediaType: mediaType,
+                isAnime: isAnime,
+                page: page,
+                years: years,
+                genreNames: genreNames,
+                sort: sort
+            ), let pageEntries = await fetchEntries(url: url, source: .soloLatino) {
                 entries.append(contentsOf: pageEntries)
             }
         }
@@ -3762,12 +3873,13 @@ actor VerifiedDubCatalogueService {
 
         entries = Self.sortEntries(entries, sort: sort)
         let sourceHadEntries = !entries.isEmpty
+        let entriesToResolve = entries
         if isAnime {
             // The Anime catalogue includes both series and feature films.
             // Resolve both TMDB media types so anime movies are not silently
             // dropped by the TV-only mapping path.
-            async let series = resolve(entries, mediaType: "tv", source: .soloLatino, tmdbService: tmdbService)
-            async let movies = resolve(entries, mediaType: "movie", source: .soloLatino, tmdbService: tmdbService)
+            async let series = resolve(entriesToResolve, mediaType: "tv", source: .soloLatino, tmdbService: tmdbService)
+            async let movies = resolve(entriesToResolve, mediaType: "movie", source: .soloLatino, tmdbService: tmdbService)
             let resolved = Self.sortResolvedCatalogueResults(
                 (await (series + movies)).map { $0.withAnimeHint(true) },
                 sort: sort
@@ -3894,8 +4006,9 @@ actor VerifiedDubCatalogueService {
 
         entries = Self.sortEntries(entries, sort: sort)
         let sourceHadEntries = !entries.isEmpty
-        async let series = resolve(entries, mediaType: "tv", source: .aniKoto, tmdbService: tmdbService)
-        async let movies = resolve(entries, mediaType: "movie", source: .aniKoto, tmdbService: tmdbService)
+        let entriesToResolve = entries
+        async let series = resolve(entriesToResolve, mediaType: "tv", source: .aniKoto, tmdbService: tmdbService)
+        async let movies = resolve(entriesToResolve, mediaType: "movie", source: .aniKoto, tmdbService: tmdbService)
         let resolved = Self.sortResolvedCatalogueResults(
             (await (series + movies)).map { $0.withAnimeHint(true) },
             sort: sort
@@ -3917,8 +4030,6 @@ actor VerifiedDubCatalogueService {
         (await fetchAnikotoEnglishAnimePage(
             page: page,
             query: query,
-            years: years,
-            genreNames: genreNames,
             sort: sort,
             tmdbService: tmdbService
         )).results
@@ -4283,10 +4394,10 @@ actor VerifiedDubCatalogueService {
         source: VerifiedCatalogSource,
         tmdbService: TMDBService
     ) async -> [TMDBSearchResult] {
-        let candidates = Array(entries.prefix(30))
+        let candidates = Array(entries.prefix(50))
         return await withTaskGroup(of: (Int, TMDBSearchResult?).self) { group in
             var iterator = candidates.enumerated().makeIterator()
-            for _ in 0..<min(5, candidates.count) {
+            for _ in 0..<min(8, candidates.count) {
                 guard let (index, entry) = iterator.next() else { continue }
                 group.addTask {
                     (index, await self.resolveEntry(entry, mediaType: mediaType, source: source, tmdbService: tmdbService))
@@ -4366,21 +4477,28 @@ actor VerifiedDubCatalogueService {
         if resolved == nil {
             // Search only the relevant fallback locales for each source.
             // SoloLatino cards are commonly Spanish-localized; Anikoto's
-            // English-dub catalogue generally exposes English titles. Trying
-            // every locale serially for every card multiplied catalogue load
-            // time without improving the common match path.
+            // English-dub catalogue generally exposes English titles. Fetch
+            // the small relevant locale set concurrently to avoid serial waits.
             let fallbackLocales = source == .soloLatino ? ["es-MX", "es-ES"] : ["en-US"]
-            for locale in fallbackLocales {
-                let localized = await fetchTMDBMatches(
-                    title: entry.title,
-                    locale: locale,
-                    cacheKey: key,
-                    tmdbService: tmdbService
-                )
-                matches.append(contentsOf: localized)
-                resolved = matchingResult(in: localized)
-                if resolved != nil { break }
+            let localizedResults = await withTaskGroup(of: [TMDBSearchResult].self) { group in
+                for locale in fallbackLocales {
+                    group.addTask {
+                        await self.fetchTMDBMatches(
+                            title: entry.title,
+                            locale: locale,
+                            cacheKey: key,
+                            tmdbService: tmdbService
+                        )
+                    }
+                }
+                var collected: [[TMDBSearchResult]] = []
+                for await localized in group {
+                    collected.append(localized)
+                }
+                return collected
             }
+            matches.append(contentsOf: localizedResults.flatMap { $0 })
+            resolved = matchingResult(in: matches)
         }
         return resolved?.withCatalogSource(source, releaseYear: entry.year)
     }

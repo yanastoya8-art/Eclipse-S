@@ -3067,7 +3067,11 @@ struct BrowseMediaView: View {
                     }
 
                     currentPage = lastSuccessfulPage
-                    hasMorePages = hasMoreAfterBatch && !filterDataUnavailable
+                    // A metadata-filter failure can pause automatic fill, but
+                    // it must not mark the provider catalogue as exhausted.
+                    // Keep the source cursor available for continued paging
+                    // or retry once metadata lookups recover.
+                    hasMorePages = hasMoreAfterBatch
                     if let failedPage {
                         failedBrowseLoad = (page: failedPage, replacing: false)
                         errorMessage = "Couldn't load more results. Check your connection and try again."
@@ -3229,8 +3233,8 @@ struct BrowseMediaView: View {
     private func fetchAnimeBrowseCatalog(
         kind: AniListService.AniListCatalogKind,
         page: Int
-    ) async -> [TMDBSearchResult]? {
-        await AnimeMetadataService.shared.fetchAnimeCatalogWithMAL(
+    ) async -> AniListCatalogPageResult? {
+        await AnimeMetadataService.shared.fetchAnimeCatalogPageWithMAL(
             kind,
             page: page,
             limit: 20,
@@ -3302,7 +3306,7 @@ struct BrowseMediaView: View {
             sort == .rank ? .topRated : (sort == .newest ? .trending : .popular)
         // Start the AniList/MAL anime catalogue alongside the external dub
         // catalogues; Anime Browse no longer requests TMDB discover results.
-        let aniListCatalogTask = Task { () -> [TMDBSearchResult]? in
+        let aniListCatalogTask = Task { () -> AniListCatalogPageResult? in
             guard isAnime && !(spanishDubSelected && !englishDubSelected) && !dualDubCatalogueMode else { return nil }
             return await fetchAnimeBrowseCatalog(kind: aniListCatalogKind, page: page)
         }
@@ -3461,7 +3465,8 @@ struct BrowseMediaView: View {
                 // often omits titles that AniList still catalogs. Merge a
                 // paged AniList source into the same result pipeline so the
                 // existing dub, age, runtime, and production filters still run.
-                if let aniListResults = await aniListCatalogTask.value {
+                if let aniListPage = await aniListCatalogTask.value {
+                    let aniListResults = aniListPage.results
                     let selectedGenreIDs = Set(effectiveGenreIds)
                     let selectedCountrySet = Set(effectiveCountries)
                     let aniListCandidates = aniListResults.compactMap { candidate -> TMDBSearchResult? in
@@ -3487,7 +3492,7 @@ struct BrowseMediaView: View {
                         return anime
                     }
                     results = sortedDeduplicatedResults(results + aniListCandidates, by: sort)
-                    hasMore = hasMore || !aniListResults.isEmpty
+                    hasMore = hasMore || aniListPage.hasMore
                 }
             }
             return BrowsePageResult(results: results, hasMore: hasMore)
@@ -3569,7 +3574,8 @@ struct BrowseMediaView: View {
                 // AniList merge existed only when no year was selected, so
                 // choosing a year silently removed the primary anime catalogue
                 // and left Browse with only TMDB's incomplete animation index.
-                if let aniListResults = await aniListCatalogTask.value {
+                if let aniListPage = await aniListCatalogTask.value {
+                    let aniListResults = aniListPage.results
                     let selectedGenreIDs = Set(effectiveGenreIds)
                     let selectedCountrySet = Set(effectiveCountries)
                     let aniListCandidates = aniListResults.compactMap { candidate -> TMDBSearchResult? in
@@ -3595,7 +3601,7 @@ struct BrowseMediaView: View {
                         return anime
                     }
                     combined.append(contentsOf: aniListCandidates)
-                    hasMore = hasMore || !aniListResults.isEmpty
+                    hasMore = hasMore || aniListPage.hasMore
                 }
             }
 
