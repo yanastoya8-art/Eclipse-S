@@ -2930,7 +2930,7 @@ struct BrowseMediaView: View {
                         let candidateContentResults = contentFilter.filterSearchResults(
                             filterExcludedResults(
                                 candidateRawResults,
-                                excludedGenreIds: excludedGenres.compactMap(\\.tmdbGenreID),
+                                excludedGenreIds: excludedGenres.compactMap(\.tmdbGenreID),
                                 excludedYears: excludedYears
                             ),
                             allowUpcomingContent: upcomingOnly,
