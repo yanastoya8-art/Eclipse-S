@@ -250,6 +250,44 @@ enum HomeCatalogFailureSummary {
     }
 }
 
+enum HomeCatalogRequestDiagnostic {
+    /// Return only stable, non-secret request metadata. Never include a URL,
+    /// query string, response body, localized error description, or API key.
+    static func failureDetails(for error: Error) -> String {
+        failureDetails(for: error, nestingDepth: 0)
+    }
+
+    private static func failureDetails(for error: Error, nestingDepth: Int) -> String {
+        guard nestingDepth < 5 else { return "failure=nested_error" }
+
+        if let tmdbError = error as? TMDBError {
+            switch tmdbError {
+            case .missingAPIKey:
+                return "failure=missing_api_key"
+            case .httpError(let statusCode, _, _):
+                return "http_status=\(statusCode)"
+            case .networkError(let underlying):
+                return failureDetails(for: underlying, nestingDepth: nestingDepth + 1)
+            case .invalidURL:
+                return "failure=invalid_url"
+            case .decodingError:
+                return "failure=decoding"
+            }
+        }
+
+        let nsError = error as NSError
+        if nsError.domain == NSURLErrorDomain {
+            return "transport_domain=NSURLErrorDomain transport_code=\(nsError.code)"
+        }
+        if nsError.domain == NSPOSIXErrorDomain {
+            return "transport_domain=NSPOSIXErrorDomain transport_code=\(nsError.code)"
+        }
+        // Do not log arbitrary NSError domains: custom domains can contain
+        // provider URLs or other user/configuration data.
+        return "failure=other error_code=\(nsError.code)"
+    }
+}
+
 actor HomeCatalogFailureRecorder {
     private var failures: [String: String] = [:]
 
@@ -987,28 +1025,40 @@ final class HomeViewModel: ObservableObject {
         // connection reset or TMDB 5xx must not permanently turn an otherwise
         // healthy Home launch into an empty catalog screen.
         let retryDelays: [UInt64] = [400_000_000, 1_000_000_000]
+        let catalogStartedAt = ProcessInfo.processInfo.systemUptime
         var lastError: Error?
+        var completedAttempts = 0
 
         for attempt in 0...retryDelays.count {
             guard !Task.isCancelled else { return [] }
+            completedAttempts = attempt + 1
+            let attemptStartedAt = ProcessInfo.processInfo.systemUptime
             do {
                 let items = try await fetch()
+                let durationMilliseconds = Int(
+                    ((ProcessInfo.processInfo.systemUptime - attemptStartedAt) * 1_000).rounded()
+                )
                 Logger.shared.log(
-                    "HomeViewModel: catalog \(id) loaded count=\(items.count) attempt=\(attempt + 1)",
+                    "HomeViewModel: catalog=\(id) outcome=success count=\(items.count) attempt=\(completedAttempts) duration_ms=\(durationMilliseconds)",
                     type: "TMDB"
                 )
                 return items
             } catch {
+                // Cancellation is not a provider failure and must not pollute
+                // the Home error summary when a newer load supersedes this one.
+                guard !Task.isCancelled else { return [] }
                 lastError = error
-                guard attempt < retryDelays.count,
-                      Self.shouldRetryHomeCatalogRequest(after: error),
-                      !Task.isCancelled else {
-                    break
-                }
-                Logger.shared.log(
-                    "HomeViewModel: catalog \(id) transient failure on attempt \(attempt + 1); retrying",
-                    type: "TMDB"
+                let willRetry = attempt < retryDelays.count
+                    && Self.shouldRetryHomeCatalogRequest(after: error)
+                let durationMilliseconds = Int(
+                    ((ProcessInfo.processInfo.systemUptime - attemptStartedAt) * 1_000).rounded()
                 )
+                let safeFailure = HomeCatalogRequestDiagnostic.failureDetails(for: error)
+                Logger.shared.log(
+                    "HomeViewModel: catalog=\(id) outcome=\(willRetry ? "retrying" : "failed") attempt=\(completedAttempts) duration_ms=\(durationMilliseconds) \(safeFailure)",
+                    type: willRetry ? "TMDB" : "Error"
+                )
+                guard willRetry else { break }
                 do {
                     try await Task.sleep(nanoseconds: retryDelays[attempt])
                 } catch {
@@ -1023,8 +1073,11 @@ final class HomeViewModel: ObservableObject {
                 message: HomeCatalogFailurePresentation.message(for: lastError)
             )
         }
+        let totalDurationMilliseconds = Int(
+            ((ProcessInfo.processInfo.systemUptime - catalogStartedAt) * 1_000).rounded()
+        )
         Logger.shared.log(
-            "HomeViewModel: catalog \(id) failed after retries",
+            "HomeViewModel: catalog=\(id) outcome=exhausted attempts=\(completedAttempts) total_duration_ms=\(totalDurationMilliseconds)",
             type: "Error"
         )
         return []
