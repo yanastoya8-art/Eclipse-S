@@ -3708,7 +3708,7 @@ actor VerifiedDubCatalogueService {
         case "title": order = "az"
         case "popularity": order = "popular"
         case "oldest": order = "año-asc"
-        case "newest": order = "año-desc"
+        case "newest": order = "recientes"
         default: order = "recientes"
         }
 
@@ -3736,17 +3736,9 @@ actor VerifiedDubCatalogueService {
         if let cleanedQuery, !cleanedQuery.isEmpty {
             items.append(URLQueryItem(name: "q", value: cleanedQuery))
         }
-        // Search results are relevance-ranked by the site's q index. Keep
-        // category-specific year/genre filters off the search route.
-        if !isSearch {
-            if years.count == 1, let year = years.first {
-                items.append(URLQueryItem(name: "year", value: String(year)))
-            }
-            if genreNames.count == 1,
-               let genre = genreNames.first.flatMap({ Self.soloLatinoGenreSlug(for: $0) }) {
-                items.append(URLQueryItem(name: "genre", value: genre))
-            }
-        }
+        // Keep year/genre/rating constraints in Eclipse's verified metadata
+        // filter pipeline. The public page confirms category routes and sort
+        // parameters, but does not expose stable query keys for these filters.
 
         var components = URLComponents(string: route)
         components?.queryItems = items
