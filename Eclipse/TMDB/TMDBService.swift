@@ -3890,16 +3890,39 @@ actor VerifiedDubCatalogueService {
               let detailURL = entry.detailURL,
               Self.isAllowedCatalogueDetailURL(detailURL, source: source) else { return nil }
         do {
-            var request = URLRequest(url: detailURL)
+            let backendURL = anikotoBackendURL(for: detailURL)
+            var request = URLRequest(url: backendURL ?? detailURL)
             request.timeoutInterval = 12
             request.setValue("text/html,application/xhtml+xml,*/*;q=0.8", forHTTPHeaderField: "Accept")
-            request.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1", forHTTPHeaderField: "User-Agent")
-            let requestSession = await session(for: source, referer: searchURL)
-            let (data, response) = try await requestSession.data(for: request)
+            if backendURL == nil {
+                request.setValue("EclipseCatalogue/1.0", forHTTPHeaderField: "User-Agent")
+                request.setValue(searchURL.absoluteString, forHTTPHeaderField: "Referer")
+            }
+            let requestSession = URLSession.shared
+            var data: Data
+            var response: URLResponse
+            do {
+                (data, response) = try await requestSession.data(for: request)
+            } catch {
+                guard backendURL != nil else { throw error }
+                var fallback = URLRequest(url: detailURL)
+                fallback.timeoutInterval = 12
+                fallback.setValue("text/html,application/xhtml+xml,*/*;q=0.8", forHTTPHeaderField: "Accept")
+                fallback.setValue("EclipseCatalogue/1.0", forHTTPHeaderField: "User-Agent")
+                (data, response) = try await requestSession.data(for: fallback)
+            }
+            if backendURL != nil,
+               let http = response as? HTTPURLResponse,
+               !(200..<300).contains(http.statusCode) {
+                var fallback = URLRequest(url: detailURL)
+                fallback.timeoutInterval = 12
+                fallback.setValue("text/html,application/xhtml+xml,*/*;q=0.8", forHTTPHeaderField: "Accept")
+                fallback.setValue("EclipseCatalogue/1.0", forHTTPHeaderField: "User-Agent")
+                (data, response) = try await requestSession.data(for: fallback)
+            }
             guard let response = response as? HTTPURLResponse,
                   (200..<300).contains(response.statusCode),
-                  let finalURL = response.url,
-                  Self.isAllowedCatalogueDetailURL(finalURL, source: source),
+                  (backendURL != nil || response.url.map { Self.isAllowedCatalogueDetailURL($0, source: source) } == true),
                   data.count <= 2_000_000,
                   let html = String(data: data, encoding: .utf8) else { return nil }
 
