@@ -1124,6 +1124,14 @@ struct ModulesSearchResultsSheet: View {
     @State private var showingNuvioPlayAlert = false
     @State private var showingNuvioPicker = false
 #endif
+#if os(iOS)
+    @State private var soloLatinoOptions: [VerifiedSoloLatinoPlaybackOption] = []
+    @State private var soloLatinoIsSearching = false
+    @State private var soloLatinoHasSearched = false
+    @State private var soloLatinoError: String?
+    @State private var soloLatinoSearchTask: Task<Void, Never>?
+    private static let soloLatinoSourceID = "builtin.soloLatino"
+#endif
     private static let maxRetainedServiceResultsPerService = 300
     private static let maxVisibleServiceResultsPerService = 80
     private static let maxRetainedServiceStreamOptions = 300
@@ -1488,10 +1496,15 @@ struct ModulesSearchResultsSheet: View {
     }
 
     private var hasAnyActiveSources: Bool {
-        !serviceManager.activeServices.isEmpty
+#if os(iOS) && !targetEnvironment(macCatalyst)
+        // SoloLatino is built in, so the results sheet always has one available source.
+        return true
+#else
+        return !serviceManager.activeServices.isEmpty
             || !stremioManager.activeAddons.isEmpty
             || activeSkyStreamSourceCount > 0
             || activeNuvioSourceCount > 0
+#endif
     }
 
     private var stremioCatalogTitleCandidates: [String] {
@@ -1517,18 +1530,44 @@ struct ModulesSearchResultsSheet: View {
             .filter { seen.insert(normalizeTitleForRanking($0)).inserted }
     }
 
+    private var soloLatinoSearchStatusIsActive: Bool {
+#if (os(iOS) && !targetEnvironment(macCatalyst))
+        soloLatinoIsSearching
+#else
+        false
+#endif
+    }
+
+    private var soloLatinoCompletedSearchCount: Int {
+#if (os(iOS) && !targetEnvironment(macCatalyst))
+        soloLatinoHasSearched ? 1 : 0
+#else
+        0
+#endif
+    }
+
+    private var soloLatinoTotalSearchCount: Int {
+#if (os(iOS) && !targetEnvironment(macCatalyst))
+        1
+#else
+        0
+#endif
+    }
+
     private var searchStatusText: String {
         let anySearching = viewModel.isSearching || !viewModel.pendingServiceRankings.isEmpty || viewModel.isSearchingStremio || isSearchingSkyStream
-            || isSearchingNuvio
+            || isSearchingNuvio || soloLatinoSearchStatusIsActive
         if anySearching {
             let completed = viewModel.searchedServices.count
                 + viewModel.stremioSearchedAddons.count
                 + searchedSkyStreamSourceCount
                 + searchedNuvioSourceCount
+                + soloLatinoCompletedSearchCount
             let total = viewModel.totalServicesCount
                 + stremioManager.activeAddons.count
                 + activeSkyStreamSourceCount
                 + activeNuvioSourceCount
+                + soloLatinoTotalSearchCount
             return "Searching... (\(completed)/\(total))"
         }
         if isResolvingStremioStyleServiceStreams {
@@ -1609,7 +1648,7 @@ struct ModulesSearchResultsSheet: View {
 
             Spacer()
 
-            if viewModel.isSearching || !viewModel.pendingServiceRankings.isEmpty || viewModel.isSearchingStremio || isSearchingSkyStream || isSearchingNuvio {
+            if viewModel.isSearching || !viewModel.pendingServiceRankings.isEmpty || viewModel.isSearchingStremio || isSearchingSkyStream || isSearchingNuvio || soloLatinoSearchStatusIsActive {
                 LazyHStack(spacing: 8) {
                     EclipseLoadingIndicator()
                         .scaleEffect(0.8)
@@ -1961,6 +2000,9 @@ struct ModulesSearchResultsSheet: View {
 #endif
             }
         }
+#if os(iOS)
+        soloLatinoSection
+#endif
     }
 
     private func stremioStyleResultItems(from items: [ResultItem]) -> [ResultItem] {
@@ -1985,7 +2027,17 @@ struct ModulesSearchResultsSheet: View {
             || viewModel.isSearchingStremio
             || isSearchingSkyStream
             || isSearchingNuvio
+            || soloLatinoIsCurrentSourceSearching
             || isResolvingStremioStyleServiceStreams
+    }
+
+    private var soloLatinoIsCurrentSourceSearching: Bool {
+#if (os(iOS) && !targetEnvironment(macCatalyst))
+        (selectedStremioStyleSourceId == nil || selectedStremioStyleSourceId == Self.soloLatinoSourceID)
+            && soloLatinoIsSearching
+#else
+        false
+#endif
     }
 
     private func stremioStyleServiceNeedsResolvedStreams(_ service: Service) -> Bool {
@@ -2153,6 +2205,9 @@ struct ModulesSearchResultsSheet: View {
                     ForEach(sourceItems) { item in
                         stremioStyleFilterButton(title: item.displayName, sourceId: item.sourceId)
                     }
+#if os(iOS)
+                    stremioStyleFilterButton(title: "SoloLatino", sourceId: Self.soloLatinoSourceID)
+#endif
                 }
             }
 
@@ -2210,6 +2265,93 @@ struct ModulesSearchResultsSheet: View {
             selectedStremioStyleSourceId = sourceId
         }
     }
+
+#if os(iOS)
+    private var shouldShowSoloLatinoResults: Bool {
+        (selectedStremioStyleSourceId == nil || selectedStremioStyleSourceId == Self.soloLatinoSourceID)
+            && (soloLatinoIsSearching || soloLatinoHasSearched || !soloLatinoOptions.isEmpty || soloLatinoError != nil)
+    }
+
+    @ViewBuilder
+    private var soloLatinoSection: some View {
+        if selectedStremioStyleSourceId == nil || selectedStremioStyleSourceId == Self.soloLatinoSourceID {
+            Section(header: Text("SoloLatino")) {
+                if soloLatinoIsSearching {
+                    HStack(spacing: 10) {
+                        EclipseLoadingIndicator()
+                            .scaleEffect(0.7)
+                        Text("Searching SoloLatino…")
+                            .font(.subheadline)
+                            .foregroundColor(.secondary)
+                    }
+                    .listRowBackground(Color.clear)
+                }
+                ForEach(soloLatinoOptions) { option in
+                    soloLatinoOptionRow(option)
+                }
+                if !soloLatinoIsSearching, soloLatinoOptions.isEmpty {
+                    Text(soloLatinoError ?? (soloLatinoHasSearched ? "No playable SoloLatino streams were found." : "SoloLatino has not been searched yet."))
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .listRowBackground(Color.clear)
+                }
+            }
+        }
+    }
+
+    private func soloLatinoOptionRow(_ option: VerifiedSoloLatinoPlaybackOption) -> some View {
+        Button {
+            playSoloLatinoOption(option)
+        } label: {
+            HStack(alignment: .top, spacing: 12) {
+                stremioStyleActionIcon
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("SoloLatino · \(option.language) · \(option.server)")
+                        .font(.subheadline)
+                        .fontWeight(.bold)
+                        .foregroundColor(.primary)
+                        .lineLimit(2)
+                    Text(displayTitle)
+                        .font(.subheadline)
+                        .foregroundColor(.secondary)
+                        .lineLimit(3)
+                    HStack(spacing: 8) {
+                        Label(option.language, systemImage: "globe")
+                        if !option.subtitles.isEmpty {
+                            Label("\(option.subtitles.count) subtitles", systemImage: "captions.bubble")
+                        }
+                    }
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                }
+                Spacer(minLength: 0)
+            }
+        }
+        .buttonStyle(.plain)
+        .stremioStyleStreamCard()
+        .listRowBackground(Color.clear)
+        .eclipseHideListRowSeparator()
+        .listRowInsets(EdgeInsets(top: 5, leading: 14, bottom: 5, trailing: 14))
+    }
+
+    private func playSoloLatinoOption(_ option: VerifiedSoloLatinoPlaybackOption) {
+        guard !downloadMode else {
+            soloLatinoError = "SoloLatino playback links are not available as offline downloads."
+            return
+        }
+        guard let presenter = EclipsePresentation.current() else {
+            soloLatinoError = "Eclipse could not find a player presentation window."
+            return
+        }
+        let request = option.makePlaybackRequest(
+            title: displayTitle,
+            artworkURL: resolvedPosterURL.flatMap(URL.init(string:)),
+            isAnime: isAnimeContent
+        )
+        PlaybackCoordinator.shared.present(request, from: presenter)
+    }
+#endif
 
     @ViewBuilder
     private func stremioStyleResults(plans: [StremioStyleSourcePlan]) -> some View {
@@ -4050,6 +4192,9 @@ struct ModulesSearchResultsSheet: View {
         if !autoModeOnly || showManualPicker {
             startSkyStreamSearch()
             startNuvioSearch()
+#if os(iOS)
+            startSoloLatinoSearch()
+#endif
         }
 #endif
     }
@@ -4096,6 +4241,14 @@ struct ModulesSearchResultsSheet: View {
         nuvioSearchTask?.cancel()
         nuvioSearchTask = nil
         nuvioSearchingSourceIds.removeAll()
+#if os(iOS)
+        soloLatinoSearchTask?.cancel()
+        soloLatinoSearchTask = nil
+        soloLatinoOptions.removeAll()
+        soloLatinoIsSearching = false
+        soloLatinoHasSearched = false
+        soloLatinoError = nil
+#endif
         selectedNuvioOption = nil
         selectedNuvioScraper = nil
         nuvioPickerOptions = []
@@ -4119,6 +4272,11 @@ struct ModulesSearchResultsSheet: View {
         skyStreamSearchTask = nil
         nuvioSearchTask?.cancel()
         nuvioSearchTask = nil
+#endif
+#if os(iOS)
+        soloLatinoSearchTask?.cancel()
+        soloLatinoSearchTask = nil
+        soloLatinoIsSearching = false
 #endif
         pauseStremioStyleServiceResolutionForInactiveScene()
         autoModeSelectionTask?.cancel()
@@ -4161,6 +4319,9 @@ struct ModulesSearchResultsSheet: View {
 #if (os(iOS) && !targetEnvironment(macCatalyst)) || os(tvOS) || os(macOS)
             startSkyStreamSearch(preservingCompletedResults: !restartCompletedSearches)
             startNuvioSearch(preservingCompletedResults: !restartCompletedSearches)
+#endif
+#if (os(iOS) && !targetEnvironment(macCatalyst))
+            startSoloLatinoSearch(preservingCompletedResults: !restartCompletedSearches)
 #endif
 
             scheduleStremioStyleServiceResolution()
@@ -6062,6 +6223,9 @@ struct ModulesSearchResultsSheet: View {
         startSkyStreamSearch()
         startNuvioSearch()
 #endif
+#if (os(iOS) && !targetEnvironment(macCatalyst))
+        startSoloLatinoSearch()
+#endif
     }
 
     private var showsResultsFilterMenu: Bool {
@@ -6261,8 +6425,11 @@ struct ModulesSearchResultsSheet: View {
 
                         if !hasAnyActiveSources {
                             noActiveServicesSection
-                        } else if plans.contains(where: \.contributesResults) {
+                        } else if plans.contains(where: \.contributesResults) || shouldShowSoloLatinoResults {
                             stremioStyleResults(plans: plans)
+#if os(iOS)
+                            soloLatinoSection
+#endif
                         } else if !isStremioStyleSearchActive {
                             noResultsRow
                                 .listRowBackground(Color.clear)
@@ -6455,6 +6622,9 @@ struct ModulesSearchResultsSheet: View {
                 startSkyStreamSearch()
                 startNuvioSearch()
 #endif
+#if (os(iOS) && !targetEnvironment(macCatalyst))
+                startSoloLatinoSearch()
+#endif
             }
         }
         .onChangeComp(of: stremioStyleSheetEnabled) { _, enabled in
@@ -6530,6 +6700,9 @@ struct ModulesSearchResultsSheet: View {
                 startStremioSearch()
                 startSkyStreamSearch()
                 startNuvioSearch()
+#if (os(iOS) && !targetEnvironment(macCatalyst))
+                startSoloLatinoSearch()
+#endif
             }
         }
 #endif
@@ -7065,6 +7238,100 @@ struct ModulesSearchResultsSheet: View {
             }
         }
     }
+
+#if os(iOS)
+    @MainActor
+    private func startSoloLatinoSearch(preservingCompletedResults: Bool = false) {
+        guard sheetWorkIsActive, !(autoModeOnly && !showManualPicker) else { return }
+        if preservingCompletedResults && soloLatinoHasSearched { return }
+
+        soloLatinoSearchTask?.cancel()
+        soloLatinoOptions.removeAll()
+        soloLatinoError = nil
+        soloLatinoIsSearching = true
+        soloLatinoHasSearched = false
+
+        let generation = manualSearchGeneration
+        let mediaType = isMovie ? "movie" : "tv"
+        let season = isMovie ? nil : (streamLookupSeasonNumber ?? selectedEpisode?.seasonNumber)
+        let episode = isMovie ? nil : (streamLookupEpisodeNumber ?? selectedEpisode?.episodeNumber)
+        let titles = soloLatinoTitleCandidates
+
+        guard isMovie || (season != nil && episode != nil) else {
+            soloLatinoIsSearching = false
+            soloLatinoHasSearched = true
+            soloLatinoError = "Choose a specific episode before searching SoloLatino."
+            return
+        }
+
+        soloLatinoSearchTask = Task { @MainActor in
+            var resolvedOptions: [VerifiedSoloLatinoPlaybackOption] = []
+            var lastError: Error?
+
+            for title in titles {
+                guard !Task.isCancelled,
+                      isCurrentManualSearchGeneration(generation),
+                      sheetWorkIsActive else { return }
+                do {
+                    let options = try await VerifiedDubCatalogueService.shared.soloLatinoPlaybackOptions(
+                        title: title,
+                        mediaType: mediaType,
+                        season: season,
+                        episode: episode
+                    )
+                    if !options.isEmpty {
+                        resolvedOptions = options
+                        break
+                    }
+                } catch {
+                    lastError = error
+                    if let playbackError = error as? VerifiedSoloLatinoPlaybackError,
+                       case .verificationRequired = playbackError {
+                        break
+                    }
+                }
+            }
+
+            guard !Task.isCancelled,
+                  isCurrentManualSearchGeneration(generation),
+                  sheetWorkIsActive else { return }
+
+            soloLatinoOptions = Array(resolvedOptions.prefix(24))
+            if let lastError {
+                if let playbackError = lastError as? VerifiedSoloLatinoPlaybackError,
+                   case .verificationRequired = playbackError {
+                    soloLatinoError = "SoloLatino requires browser verification. Open this title's SoloLatino playback from its detail page, complete the check, then retry Source Results."
+                } else {
+                    soloLatinoError = lastError.localizedDescription
+                }
+            } else if resolvedOptions.isEmpty {
+                soloLatinoError = "SoloLatino did not return playable servers for this title and episode."
+            }
+            soloLatinoIsSearching = false
+            soloLatinoHasSearched = true
+            soloLatinoSearchTask = nil
+        }
+    }
+
+    private var soloLatinoTitleCandidates: [String] {
+        let candidates = [
+            playerMediaTitle,
+            effectiveTitle,
+            originalTitle,
+            mediaTitle,
+            animeSeasonTitle,
+            seasonTitleOverride
+        ]
+        var seen = Set<String>()
+        return Array(candidates.compactMap { value -> String? in
+            guard let value else { return nil }
+            let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { return nil }
+            let key = normalizeTitleForRanking(trimmed)
+            return seen.insert(key).inserted ? trimmed : nil
+        }.prefix(4))
+    }
+#endif
 
     private func startSkyStreamSearch(preservingCompletedResults: Bool = false) {
         guard sheetWorkIsActive,

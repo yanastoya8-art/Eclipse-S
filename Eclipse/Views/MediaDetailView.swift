@@ -1935,7 +1935,7 @@ struct MediaDetailContentView: View {
                     EclipseIsolatedAmbientMotionBackground(
                         topClearance: 0,
                         ambientColor: nil,
-                        accentColor: theme.scopedGradientColor(),
+                        accentColor: AccentColorManager.shared.currentAccentColor,
                         motionEnabled: true
                     )
                 }
