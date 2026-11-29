@@ -23,7 +23,10 @@ function isAllowedCatalogueURL(raw: string): URL | null {
     const host = url.hostname.toLowerCase();
     if (url.protocol !== "https:" || !["anikoto.cz", "www.anikoto.cz"].includes(host) ||
         url.username || url.password || (url.port && url.port !== "443")) return null;
-    if (!["/filter", "/latest-updated"].includes(url.pathname)) return null;
+    const isCataloguePage = ["/filter", "/latest-updated"].includes(url.pathname);
+    const isDescriptiveDetailPage = /^\/watch\/[^/]+\/ep-\d+$/i.test(url.pathname);
+    if (!isCataloguePage && !isDescriptiveDetailPage) return null;
+    if (isDescriptiveDetailPage && url.searchParams.size > 0) return null;
     if ([...url.searchParams.keys()].some((key) => !ALLOWED_QUERY_KEYS.has(key))) return null;
     if (url.searchParams.getAll("page").length > 1) return null;
     const page = Number(url.searchParams.get("page") || "1");
