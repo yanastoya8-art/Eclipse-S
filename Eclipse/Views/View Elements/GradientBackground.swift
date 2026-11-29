@@ -788,7 +788,7 @@ struct EclipseAmbientMotionBackground: View {
     }
 
     private func refreshCustomParticleColor() {
-        guard let archived = try? PortableColorArchive.color(from: customParticleColorData) else {
+        guard let archived = try? PortableColorArchive.color(from: customParticleColorData, allowingLegacyNonSecure: true) else {
             resolvedCustomParticleColor = .purple
             return
         }
