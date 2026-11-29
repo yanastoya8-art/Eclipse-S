@@ -12535,7 +12535,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
                         self.recordUserSubtitleSelection(enabled: true, displayName: name)
                         self.currentSubtitleIndex = id
                         self.vlcSubtitleSelection = .external(index: id)
-                        Logger.shared.log("[PlayerVC.Subtitles] user selected external subtitle index=\\(id) name=\\(name)", type: "Player")
+                        Logger.shared.log("[PlayerVC.Subtitles] user selected external subtitle index=\(id) name=\(name)", type: "Player")
                         self.loadCurrentSubtitle()
                         self.rendererDisableSubtitles()
                         self.updateVLCSubtitleOverlay(for: self.cachedPosition)
@@ -12554,7 +12554,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
                     let name = track.name
                     let blocksMPVDefault = !canAutoSelectNativeSubtitleTrack(track)
                     return makeSubtitleMenuAction(
-                        title: blocksMPVDefault ? "\\(name) [\\(subtitleBitmapCodecLabel(track.codec))]" : name,
+                        title: blocksMPVDefault ? "\(name) [\(subtitleBitmapCodecLabel(track.codec))]" : name,
                         image: UIImage(systemName: blocksMPVDefault ? "exclamationmark.triangle" : "captions.bubble"),
                         attributes: blocksMPVDefault ? .disabled : [],
                         state: subtitleModel.isVisible && {
@@ -12569,7 +12569,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
                         self.userSelectedSubtitleTrack = true
                         self.recordUserSubtitleSelection(enabled: true, displayName: name)
                         self.vlcSubtitleSelection = .embedded(trackId: id)
-                        Logger.shared.log("[PlayerVC.Subtitles] user selected embedded subtitle id=\\(id) name=\\(name)", type: "Player")
+                        Logger.shared.log("[PlayerVC.Subtitles] user selected embedded subtitle id=\(id) name=\(name)", type: "Player")
                         self.subtitleEntries.removeAll()
                         self.updateVLCSubtitleOverlay(for: self.cachedPosition)
                         self.rendererSetSubtitleTrack(id: id)
