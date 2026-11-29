@@ -502,6 +502,10 @@ struct MediaDetailContentView: View {
     @State private var synopsis: String = ""
     @State private var isBookmarked: Bool = false
     @State private var showingSearchResults = false
+    @State private var soloLatinoPlaybackOptions: [VerifiedSoloLatinoPlaybackOption] = []
+    @State private var showingSoloLatinoPlaybackOptions = false
+    @State private var soloLatinoPlaybackError: String?
+    @State private var isLoadingSoloLatinoPlayback = false
     @State private var nextEpisodePlaybackContextOverride: EpisodePlaybackContext?
     @State private var nextEpisodeResolvedTargetOverride: ResolvedNextEpisodeTarget?
     @State private var nextEpisodeNotificationRoute = UUID()
@@ -3721,6 +3725,11 @@ struct MediaDetailContentView: View {
 #endif
         }
         .padding(.horizontal)
+        if searchResult.catalogSource == .soloLatino {
+            soloLatinoDirectPlayButton
+                .padding(.horizontal)
+                .padding(.top, 8)
+        }
     }
 
     private var playButtonCornerRadius: CGFloat {
@@ -5767,6 +5776,95 @@ struct MediaDetailContentView: View {
         }
         beginNewMainPlaybackSearchSession()
         showingSearchResults = true
+    }
+
+    @MainActor
+    private func loadSoloLatinoPlaybackOptions() {
+        guard searchResult.catalogSource == .soloLatino, !isLoadingSoloLatinoPlayback else { return }
+        isLoadingSoloLatinoPlayback = true
+        soloLatinoPlaybackError = nil
+        Task { @MainActor in
+            defer { isLoadingSoloLatinoPlayback = false }
+            do {
+                var episode = selectedEpisodeForSearch
+                if !searchResult.isMovie, episode == nil {
+                    episode = await resolveContinueEpisodeForMainPlay()
+                    selectedEpisodeForSearch = episode
+                }
+                guard searchResult.isMovie || episode != nil else {
+                    soloLatinoPlaybackError = "Choose an available episode before opening SoloLatino playback."
+                    return
+                }
+                let options = try await VerifiedDubCatalogueService.shared.soloLatinoPlaybackOptions(
+                    title: searchResult.displayTitle,
+                    mediaType: searchResult.isMovie ? "movie" : "tv",
+                    season: episode?.seasonNumber,
+                    episode: episode?.episodeNumber
+                )
+                guard !options.isEmpty else {
+                    soloLatinoPlaybackError = "SoloLatino did not return any playable servers."
+                    return
+                }
+                soloLatinoPlaybackOptions = options
+                showingSoloLatinoPlaybackOptions = true
+            } catch {
+                soloLatinoPlaybackError = error.localizedDescription
+            }
+        }
+    }
+
+    private func playSoloLatinoOption(_ option: VerifiedSoloLatinoPlaybackOption) {
+        guard let presenter = EclipsePresentation.current() else {
+            soloLatinoPlaybackError = "Eclipse could not find a player presentation window."
+            return
+        }
+        let request = option.makePlaybackRequest(
+            title: searchResult.displayTitle,
+            artworkURL: URL(string: preloadedArtworkURL ?? ""),
+            isAnime: searchResult.isAnimeHint == true
+        )
+        PlaybackCoordinator.shared.present(request, from: presenter)
+    }
+
+    private var soloLatinoDirectPlayButton: some View {
+        Button {
+            loadSoloLatinoPlaybackOptions()
+        } label: {
+            HStack(spacing: 8) {
+                if isLoadingSoloLatinoPlayback {
+                    ProgressView().tint(.white)
+                } else {
+                    Image(systemName: "play.rectangle.on.rectangle")
+                }
+                Text(isLoadingSoloLatinoPlayback ? "Loading SoloLatino…" : "Play from SoloLatino")
+                    .fontWeight(.semibold)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 11)
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .disabled(isLoadingSoloLatinoPlayback)
+        .confirmationDialog("Choose a SoloLatino server", isPresented: $showingSoloLatinoPlaybackOptions, titleVisibility: .visible) {
+            ForEach(soloLatinoPlaybackOptions) { option in
+                Button("\(option.language) · \(option.server)") {
+                    playSoloLatinoOption(option)
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        }
+        .alert("SoloLatino Playback", isPresented: Binding(
+            get: { soloLatinoPlaybackError != nil },
+            set: { if !$0 { soloLatinoPlaybackError = nil } }
+        )) {
+            Button("OK", role: .cancel) { soloLatinoPlaybackError = nil }
+            Button("Open Session Browser") {
+                NotificationCenter.default.post(name: .openSoloLatinoSessionBrowser, object: nil)
+                soloLatinoPlaybackError = nil
+            }
+        } message: {
+            Text(soloLatinoPlaybackError ?? "")
+        }
     }
 
     private func searchInServices() {
