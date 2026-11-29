@@ -186,7 +186,7 @@ struct SettingsView: View {
             .init(id: "episode-poster", title: "Use Episode Poster", location: "Media Player > Next Episode", icon: "photo", color: .yellow, keywords: ["next episode image", "poster"], action: .destination(.playerTarget(.useEpisodePoster))),
             .init(id: "skip-filler", title: "Skip Filler Episodes", location: "Media Player > Next Episode", icon: "forward.end.fill", color: .yellow, keywords: ["anime filler", "filler skip"], action: .destination(.playerTarget(.skipFillerEpisodes))),
             .init(id: "next-episode-threshold", title: "Next Episode Appearance Threshold", location: "Media Player > Next Episode", icon: "chart.bar.xaxis", color: .yellow, keywords: ["next episode percentage", "90 percent", "button timing"], action: .destination(.playerTarget(.appearanceThreshold))),
-            .init(id: "appearance", title: "Appearance", location: "Basic", icon: "paintbrush.fill", color: .purple, keywords: ["theme", "layout", "home", "details", "artwork", "UI"], action: .destination(.appearance)),
+            .init(id: "appearance", title: "Appearance", location: "Basic", icon: "paintbrush.fill", color: .purple, keywords: ["theme", "layout", "details", "artwork", "UI"], action: .destination(.appearance)),
             .init(id: "appearance-palette", title: "Color Palette", location: "Appearance > Theme", icon: "paintpalette", color: .purple, keywords: ["theme colors", "palette", "gradient colors"], action: .destination(.appearanceTarget(.palette))),
             .init(id: "appearance-solid-color-source", title: "Solid Color Source", location: "Appearance > Theme", icon: "circle.lefthalf.filled", color: .purple, keywords: ["poster color", "custom solid background", "background source"], action: .destination(.appearanceTarget(.backgroundStyle))),
             .init(id: "appearance-custom-background-color", title: "Custom Background Color", location: "Appearance > Theme", icon: "eyedropper", color: .purple, keywords: ["custom palette", "color picker", "background color"], action: .destination(.appearanceTarget(.palette))),
@@ -3237,7 +3237,7 @@ struct TVDataSettingsView: View {
             } header: {
                 Text("Preferences")
             } footer: {
-                Text("Keep supported preferences such as subtitle appearance, audio language, player behavior, and home layout in sync. Turn this off to give this Apple TV its own settings while your library and progress continue syncing. Installed sources sync separately.")
+                Text("Keep supported preferences such as subtitle appearance, audio language, and player behavior in sync. Turn this off to give this Apple TV its own settings while your library and progress continue syncing. Installed sources sync separately.")
             }
 
             if let detail = syncManager.canonicalArchiveUnavailabilityDetail {
@@ -4847,7 +4847,7 @@ struct ExperimentalCloudSyncView: View {
                             }
                         }
                     }
-                    GlassSectionFooter("Keep preferences such as subtitle appearance, audio language, player behaviour, and home layout the same on every device signed in to your account. Turn this off to give this device its own settings. Your library, watch progress, and ratings keep syncing either way.")
+                    GlassSectionFooter("Keep preferences such as subtitle appearance, audio language, and player behaviour the same on every device signed in to your account. Turn this off to give this device its own settings. Your library, watch progress, and ratings keep syncing either way.")
                     GlassSectionFooter("Cloud Storage Budget is the most space Eclipse will take up in one connected cloud account. Eclipse keeps a few recent copies so it can recover from a bad sync; when the total approaches the budget, the oldest copies are removed first. Your newest backup is always kept, even if it is larger than the budget, so backing up never silently stops. Each device applies its own budget, and this figure covers Eclipse's own files only — not any version history your cloud provider keeps on its side.")
 
                     providerSection(.iCloud)
