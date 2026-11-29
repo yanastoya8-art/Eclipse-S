@@ -6223,6 +6223,9 @@ struct ModulesSearchResultsSheet: View {
         startSkyStreamSearch()
         startNuvioSearch()
 #endif
+#if (os(iOS) && !targetEnvironment(macCatalyst))
+        startSoloLatinoSearch()
+#endif
     }
 
     private var showsResultsFilterMenu: Bool {
@@ -6697,6 +6700,9 @@ struct ModulesSearchResultsSheet: View {
                 startStremioSearch()
                 startSkyStreamSearch()
                 startNuvioSearch()
+#if (os(iOS) && !targetEnvironment(macCatalyst))
+                startSoloLatinoSearch()
+#endif
             }
         }
 #endif
