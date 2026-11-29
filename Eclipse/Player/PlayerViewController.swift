@@ -11983,56 +11983,66 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         if externalTracks.isEmpty && embeddedTracks.isEmpty {
             trackActions.append(makeSubtitleOverlayAction(title: "No subtitles in stream", isEnabled: false) {})
         } else {
-            trackActions.append(contentsOf: externalTracks.map { id, name in
-                let selected: Bool = {
-                    guard subtitleModel.isVisible, case .external(let selectedIndex) = vlcSubtitleSelection else { return false }
-                    return selectedIndex == id
-                }()
-                return makeSubtitleOverlayAction(title: name, imageName: "captions.bubble", isSelected: selected) { [weak self] in
-                    guard let self else { return }
-                    self.setSessionAwareSubtitleVisible(true)
-                    self.userSelectedSubtitleTrack = true
-                    self.recordUserSubtitleSelection(enabled: true, displayName: name)
-                    self.currentSubtitleIndex = id
-                    self.vlcSubtitleSelection = .external(index: id)
-                    self.loadCurrentSubtitle()
-                    self.rendererDisableSubtitles()
-                    self.updateVLCSubtitleOverlay(for: self.cachedPosition)
-                    self.updateSubtitleButtonAppearance()
-                    self.updateSubtitleTracksMenu()
-                    self.showMPVSubtitleMenu()
-                    Logger.shared.log("[PlayerVC.Subtitles] user selected external subtitle index=\(id) name=\(name)", type: "Player")
+            let nativeMetadata = subtitleMetadataByID(cachedMenuSubtitleTrackDiagnostics)
+            for groupTitle in subtitleLanguageGroupOrder {
+                let groupedExternal = externalTracks.filter {
+                    subtitleLanguageGroupTitle(languageTag: nil, displayName: $0.1) == groupTitle
                 }
-            })
-
-            trackActions.append(contentsOf: nativeSubtitleTracks.map { track in
-                let blocksMPVDefault = !canAutoSelectNativeSubtitleTrack(track)
-                let selected: Bool = {
-                    guard subtitleModel.isVisible, case .embedded(let selectedTrackId) = vlcSubtitleSelection else { return false }
-                    return selectedTrackId == track.id
-                }()
-                let title = blocksMPVDefault ? "\(track.name) [\(subtitleBitmapCodecLabel(track.codec))]" : track.name
-                return makeSubtitleOverlayAction(
-                    title: title,
-                    imageName: blocksMPVDefault ? "exclamationmark.triangle" : "captions.bubble",
-                    isSelected: selected,
-                    isEnabled: !blocksMPVDefault
-                ) { [weak self] in
-                    guard let self else { return }
-                    self.setSessionAwareSubtitleVisible(true)
-                    self.userSelectedSubtitleTrack = true
-                    self.recordUserSubtitleSelection(enabled: true, displayName: track.name)
-                    self.vlcSubtitleSelection = .embedded(trackId: track.id)
-                    self.subtitleEntries.removeAll()
-                    self.updateVLCSubtitleOverlay(for: self.cachedPosition)
-                    self.rendererSetSubtitleTrack(id: track.id)
-                    self.rendererApplySubtitleStyle(self.currentSubtitleStyle())
-                    self.updateSubtitleButtonAppearance()
-                    self.updateSubtitleTracksMenu()
-                    self.showMPVSubtitleMenu()
-                    Logger.shared.log("[PlayerVC.Subtitles] user selected embedded subtitle id=\(track.id) name=\(track.name)", type: "Player")
+                let groupedNative = nativeSubtitleTracks.filter {
+                    subtitleLanguageGroupTitle(languageTag: nativeMetadata[$0.id]?.language, displayName: $0.name) == groupTitle
                 }
-            })
+                guard !groupedExternal.isEmpty || !groupedNative.isEmpty else { continue }
+                trackActions.append(makeSubtitleOverlayAction(title: groupTitle, isEnabled: false) {})
+                trackActions.append(contentsOf: groupedExternal.map { id, name in
+                    let selected: Bool = {
+                        guard subtitleModel.isVisible, case .external(let selectedIndex) = vlcSubtitleSelection else { return false }
+                        return selectedIndex == id
+                    }()
+                    return makeSubtitleOverlayAction(title: name, imageName: "captions.bubble", isSelected: selected) { [weak self] in
+                        guard let self else { return }
+                        self.setSessionAwareSubtitleVisible(true)
+                        self.userSelectedSubtitleTrack = true
+                        self.recordUserSubtitleSelection(enabled: true, displayName: name)
+                        self.currentSubtitleIndex = id
+                        self.vlcSubtitleSelection = .external(index: id)
+                        self.loadCurrentSubtitle()
+                        self.rendererDisableSubtitles()
+                        self.updateVLCSubtitleOverlay(for: self.cachedPosition)
+                        self.updateSubtitleButtonAppearance()
+                        self.updateSubtitleTracksMenu()
+                        self.showMPVSubtitleMenu()
+                        Logger.shared.log("[PlayerVC.Subtitles] user selected external subtitle index=\(id) name=\(name)", type: "Player")
+                    }
+                })
+                trackActions.append(contentsOf: groupedNative.map { track in
+                    let blocksMPVDefault = !canAutoSelectNativeSubtitleTrack(track)
+                    let selected: Bool = {
+                        guard subtitleModel.isVisible, case .embedded(let selectedTrackId) = vlcSubtitleSelection else { return false }
+                        return selectedTrackId == track.id
+                    }()
+                    let title = blocksMPVDefault ? "\(track.name) [\(subtitleBitmapCodecLabel(track.codec))]" : track.name
+                    return makeSubtitleOverlayAction(
+                        title: title,
+                        imageName: blocksMPVDefault ? "exclamationmark.triangle" : "captions.bubble",
+                        isSelected: selected,
+                        isEnabled: !blocksMPVDefault
+                    ) { [weak self] in
+                        guard let self else { return }
+                        self.setSessionAwareSubtitleVisible(true)
+                        self.userSelectedSubtitleTrack = true
+                        self.recordUserSubtitleSelection(enabled: true, displayName: track.name)
+                        self.vlcSubtitleSelection = .embedded(trackId: track.id)
+                        self.subtitleEntries.removeAll()
+                        self.updateVLCSubtitleOverlay(for: self.cachedPosition)
+                        self.rendererSetSubtitleTrack(id: track.id)
+                        self.rendererApplySubtitleStyle(self.currentSubtitleStyle())
+                        self.updateSubtitleButtonAppearance()
+                        self.updateSubtitleTracksMenu()
+                        self.showMPVSubtitleMenu()
+                        Logger.shared.log("[PlayerVC.Subtitles] user selected embedded subtitle id=\(track.id) name=\(track.name)", type: "Player")
+                    }
+                })
+            }
         }
         sections.append(PlayerOverlayMenuSection(title: "Select Track", actions: trackActions))
         sections.append(PlayerOverlayMenuSection(title: nil, actions: [
