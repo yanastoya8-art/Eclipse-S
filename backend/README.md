@@ -18,6 +18,15 @@ This is the Vercel Functions project used by Eclipse. It provides the Spanish-la
 
 No Cloudflare account, Worker, R2 bucket, Cloudflare API token, admin token, or encryption key is used.
 
+
+## Server-side anime metadata cache
+
+Public, read-only AniList GraphQL requests can be routed through `GET /api/anime/anilist`. The function forwards the query to AniList and allows Vercel's CDN to cache successful responses for five minutes, with a fifteen-minute stale-while-revalidate window. This reduces repeated provider round trips and lets clients receive warm catalogue/metadata pages without each device independently requesting AniList.
+
+The route accepts only bounded, public read-only GraphQL queries and bounded JSON variables. Mutations, subscriptions, viewer/account fields, oversized requests, and non-GET methods are rejected. No AniList credential is required or stored. The iOS client uses the existing **Settings → Storage → Internet Share Links** backend URL as the backend base URL and automatically falls back to AniList directly if the proxy is unavailable or rejects a request.
+
+This is a cache/proxy layer, not a guarantee that a cold request to AniList completes within five seconds. It does not yet move all provider catalogue parsing or all movie/TV metadata matching to the backend.
+
 ## Internet download sharing
 
 Completed downloads use a short-lived Vercel Blob client upload token from `POST /api/share/upload-token`; the iOS app uploads the local file directly to Vercel Blob. Direct and HLS stream links use `POST /api/share/create` and an AES-GCM encrypted capability. The capability is encrypted with a key derived from the server-side `BLOB_READ_WRITE_TOKEN`; provider headers and upstream URLs are never exposed in the share URL. The Vercel read/write token remains server-side and is never embedded in the app.
