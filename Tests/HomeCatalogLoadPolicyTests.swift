@@ -680,3 +680,78 @@ final class AniListCatalogPaginationTests: XCTestCase {
         ))
     }
 }
+
+final class HomeCatalogRequestDiagnosticTests: XCTestCase {
+    func testHTTPDiagnosticIncludesStatusWithoutRequestPathOrResponseMessage() {
+        let error = TMDBError.httpError(
+            statusCode: 401,
+            path: "/trending/all/week?api_key=never-log-this-value",
+            message: "Invalid API key never-log-this-value"
+        )
+
+        let diagnostic = HomeCatalogRequestDiagnostic.failureDetails(for: error)
+
+        XCTAssertEqual(diagnostic, "http_status=401 endpoint=/trending/all/week")
+        XCTAssertFalse(diagnostic.contains("never-log-this-value"))
+        XCTAssertFalse(diagnostic.contains("api_key"))
+    }
+
+    func testHTTPDiagnosticRejectsAbsoluteURLsAsEndpointPaths() {
+        let error = TMDBError.httpError(
+            statusCode: 503,
+            path: "https://provider.example/private?token=never-log-this-value",
+            message: nil
+        )
+
+        let diagnostic = HomeCatalogRequestDiagnostic.failureDetails(for: error)
+
+        XCTAssertEqual(diagnostic, "http_status=503")
+        XCTAssertFalse(diagnostic.contains("provider.example"))
+        XCTAssertFalse(diagnostic.contains("never-log-this-value"))
+    }
+
+    func testNestedTransportDiagnosticIncludesOnlyStableDomainAndCode() {
+        let error = TMDBError.networkError(
+            TMDBError.networkError(URLError(.notConnectedToInternet))
+        )
+
+        let diagnostic = HomeCatalogRequestDiagnostic.failureDetails(for: error)
+
+        XCTAssertEqual(
+            diagnostic,
+            "transport_domain=NSURLErrorDomain transport_code=\(URLError.Code.notConnectedToInternet.rawValue)"
+        )
+    }
+
+    func testUnknownErrorDoesNotExposeCustomDomainOrLocalizedDescription() {
+        let error = NSError(
+            domain: "https://provider.example/path?token=never-log-this-value",
+            code: 73,
+            userInfo: [
+                NSLocalizedDescriptionKey: "Request failed for token never-log-this-value"
+            ]
+        )
+
+        let diagnostic = HomeCatalogRequestDiagnostic.failureDetails(for: error)
+
+        XCTAssertEqual(diagnostic, "failure=other error_code=73")
+        XCTAssertFalse(diagnostic.contains("provider.example"))
+        XCTAssertFalse(diagnostic.contains("never-log-this-value"))
+        XCTAssertFalse(diagnostic.contains("Request failed"))
+    }
+
+    func testConfigurationAndDecodeFailuresHaveStableDiagnosticKinds() {
+        XCTAssertEqual(
+            HomeCatalogRequestDiagnostic.failureDetails(for: TMDBError.missingAPIKey),
+            "failure=missing_api_key"
+        )
+        XCTAssertEqual(
+            HomeCatalogRequestDiagnostic.failureDetails(for: TMDBError.invalidURL),
+            "failure=invalid_url"
+        )
+        XCTAssertEqual(
+            HomeCatalogRequestDiagnostic.failureDetails(for: TMDBError.decodingError),
+            "failure=decoding"
+        )
+    }
+}
