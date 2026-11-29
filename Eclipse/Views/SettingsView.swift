@@ -5708,7 +5708,8 @@ private struct RuntimeFiltersSettingsView: View {
 /// Opens SoloLatino in a normal interactive WebKit session so the user can
 /// complete any site-provided verification themselves. Cookies are copied
 /// into the app's shared HTTP cookie store for subsequent first-party requests.
-private struct SoloLatinoSessionBrowserView: View {
+struct SoloLatinoSessionBrowserView: View {
+    var onSessionSaved: (() -> Void)? = nil
     @State private var webView: WKWebView?
     @State private var address = "https://sololatino.net/"
     @State private var status = "Open SoloLatino or paste the affected player URL, complete any verification, then save the session."
@@ -5797,6 +5798,9 @@ private struct SoloLatinoSessionBrowserView: View {
                     status = "No SoloLatino or Embed69 cookies were found. Complete the website verification first, then try again."
                 } else {
                     status = "Website cookies saved. If playback still fails, the site may require a fresh verification."
+                }
+                if !siteCookies.isEmpty {
+                    onSessionSaved?()
                 }
             }
         }
