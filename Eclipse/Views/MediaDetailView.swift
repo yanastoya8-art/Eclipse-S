@@ -526,6 +526,7 @@ struct MediaDetailContentView: View {
     @State private var trackerPlaybackPresentationGeneration = UUID()
     @State private var romajiTitle: String?
     @State private var logoURL: String?
+    @State private var resolvedHeroBackdropURL: String?
     @AppStorage(MediaDetailRatingNotesPositionSettings.portraitOffsetKey)
     private var portraitRatingNotesOffset = MediaDetailRatingNotesPositionSettings.defaultPortraitOffset
     @AppStorage(MediaDetailRatingNotesPositionSettings.landscapeOffsetKey)
@@ -3054,39 +3055,12 @@ struct MediaDetailContentView: View {
     }
 
     private var detailHeroFallbackImageURLs: [String] {
-        guard let primary = detailHeroImageURL else { return [] }
-        let candidates =
-            PosterArtworkURLResolver.candidates(for: searchResult)
-            + [searchResult.fullBackdropURL].compactMap { $0 }
-        var seen: Set<String> = []
-        return candidates.filter { value in
-            guard value != primary,
-                  let url = URL(string: value),
-                  ["https", "http"].contains(url.scheme?.lowercased() ?? ""),
-                  url.host != nil else { return false }
-            return seen.insert(value).inserted
-        }
+        []
     }
 
     private var detailHeroImageURL: String? {
-        let bestPoster = PosterArtworkURLResolver.bestPosterURL(for: searchResult)
-        if usesWideDetailLayout {
-            // Reuse the artwork already loaded for the selected card first.
-            // Wide hero rendering fills the banner, so a poster fallback is
-            // immediately useful instead of waiting for a separate backdrop.
-            return preloadedArtworkURL
-                ?? bestPoster
-                ?? searchResult.fullBackdropURL
-                ?? movieDetail?.fullBackdropURL
-                ?? tvShowDetail?.fullBackdropURL
-        }
-        return preloadedArtworkURL
-            ?? bestPoster
-            ?? searchResult.fullBackdropURL
-            ?? movieDetail?.fullBackdropURL
-            ?? tvShowDetail?.fullBackdropURL
+        resolvedHeroBackdropURL
     }
-
     @ViewBuilder
     private var tvAwareHeroImageSection: some View {
 #if os(tvOS)
@@ -7494,6 +7468,28 @@ struct MediaDetailContentView: View {
         let cacheKey = detailCacheKeyForCurrentRoute()
         let startedAt = ProcessInfo.processInfo.systemUptime
         optionalPresentationTask = Task { @MainActor in
+            // Resolve clean hero backdrops from TMDB, Fanart.tv and MetaHub
+            // concurrently. The first image to pass OCR is retained for this title.
+            let heroIdentity = identity
+            let heroIsMovie = isMovie
+            let heroIMDbID = isMovie ? movieDetail?.imdbId : tvShowDetail?.externalIds?.imdbId
+            let heroTVDBID = tvShowDetail?.externalIds?.tvdbId
+            Task {
+                let heroURL = await TitlelessHeroArtworkService.shared.firstTitlelessURL(
+                    tmdbID: id,
+                    isMovie: heroIsMovie,
+                    imdbID: heroIMDbID,
+                    tvdbID: heroTVDBID
+                )
+                guard let heroURL,
+                      self.searchResult.stableIdentity == heroIdentity,
+                      self.resolvedHeroBackdropURL == nil else { return }
+                self.resolvedHeroBackdropURL = heroURL
+                if let url = URL(string: heroURL) {
+                    KingfisherManager.shared.retrieveImage(with: url, options: [.backgroundDecode]) { _ in }
+                }
+            }
+
             defer {
                 if optionalPresentationGeneration == generation { optionalPresentationTask = nil }
             }
@@ -7609,6 +7605,7 @@ struct MediaDetailContentView: View {
     }
 
     private func loadMediaDetails() {
+        resolvedHeroBackdropURL = nil
         errorMessage = nil
 #if DEBUG
         posterAuditSelectorIsPending = false
