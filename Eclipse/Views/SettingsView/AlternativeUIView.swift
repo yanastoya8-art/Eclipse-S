@@ -613,7 +613,7 @@ struct AlternativeUIView: View {
 
             settingRow(
                 title: "Animation Color",
-                description: "Choose the particle color used by animated backgrounds throughout the Watch interface."
+                description: "Choose the particle color used by animated backgrounds throughout the app."
             ) {
                 Picker("", selection: $homeAnimatedBackgroundParticleColor) {
                     ForEach(HomeAnimatedBackgroundParticleColor.allCases) { color in
@@ -629,7 +629,7 @@ struct AlternativeUIView: View {
             if HomeAnimatedBackgroundParticleColor.resolved(homeAnimatedBackgroundParticleColor) == .custom {
                 settingRow(
                     title: "Custom Animation Color",
-                    description: "Choose the exact color used by the animated background particles."
+                    description: "Choose the exact color used by all animated background particles and motion layers."
                 ) {
                     ColorPicker("Custom Animation Color", selection: customAnimationParticleColorBinding)
                         .labelsHidden()
