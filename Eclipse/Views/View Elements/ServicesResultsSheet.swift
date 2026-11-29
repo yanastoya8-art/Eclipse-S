@@ -7273,7 +7273,7 @@ struct ModulesSearchResultsSheet: View {
                       isCurrentManualSearchGeneration(generation),
                       sheetWorkIsActive else { return }
                 do {
-                    let options = try await VerifiedDubCatalogueService.shared.soloLatinoPlaybackOptions(
+                    let options = try await SoloLatinoPlaybackService.shared.soloLatinoPlaybackOptions(
                         title: title,
                         mediaType: mediaType,
                         season: season,
