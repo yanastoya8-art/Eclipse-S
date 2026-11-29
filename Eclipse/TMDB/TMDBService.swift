@@ -4429,7 +4429,7 @@ actor VerifiedDubCatalogueService {
         source: VerifiedCatalogSource,
         tmdbService: TMDBService
     ) async -> [TMDBSearchResult] {
-        let candidates = Array(entries.prefix(50))
+        let candidates = Array(entries.prefix(100))
         return await withTaskGroup(of: (Int, TMDBSearchResult?).self) { group in
             var iterator = candidates.enumerated().makeIterator()
             for _ in 0..<min(8, candidates.count) {
