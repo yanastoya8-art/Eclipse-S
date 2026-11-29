@@ -148,6 +148,7 @@ enum EclipseSettingsRegistry {
         "homeAnimatedBackgroundQuality",
         "homeAnimatedBackgroundFrameRate",
         "homeAnimatedBackgroundParticleColor",
+        HomeAnimatedBackgroundParticleColor.customColorDataKey,
         "mpvPlayerSkinTintControlsOnly",
         "experimentalMediaDesignPreset",
         "experimentalHomeCardShape",
