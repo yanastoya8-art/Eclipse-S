@@ -1341,8 +1341,6 @@ struct PlayerSettingsView: View {
                             VStack(spacing: 0) {
                                 PlayerSubtitleDefaultsGroup(expandedGroups: $expandedGroups, usesMPVSettings: usesMPVSettings)
                                 GlassDivider()
-                                PlayerAutoAudioGroup(expandedGroups: $expandedGroups)
-                                GlassDivider()
                                 PlayerSubtitleAppearanceGroup(store: store, expandedGroups: $expandedGroups, usesMPVSettings: usesMPVSettings)
                                 GlassDivider()
                                 PlayerRemoteControlsGroup(store: store, expandedGroups: $expandedGroups)
@@ -2346,6 +2344,8 @@ private struct MPVPlayerSettingsPage: View {
                                 GlassDivider()
                                 #endif
                                 PlayerSubtitleDefaultsGroup(expandedGroups: $expandedGroups, usesMPVSettings: usesMPVSettings)
+                                GlassDivider()
+                                PlayerAutoAudioGroup(expandedGroups: $expandedGroups)
                                 GlassDivider()
                                 PlayerSubtitleAppearanceGroup(store: store, expandedGroups: $expandedGroups, usesMPVSettings: usesMPVSettings)
                                 GlassDivider()
