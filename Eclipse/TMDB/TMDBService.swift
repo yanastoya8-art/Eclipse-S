@@ -3702,36 +3702,53 @@ actor VerifiedDubCatalogueService {
         genreNames: [String],
         sort: String
     ) -> URL? {
-        let type = isAnime ? "anime" : (mediaType == "movie" ? "movie" : "series")
         let order: String
         switch sort {
-        case "rank": order = "nota"
+        case "rank": order = "rating"
         case "title": order = "az"
-        case "popularity": order = "popularidad"
+        case "popularity": order = "popular"
         case "oldest": order = "año-asc"
         case "newest": order = "año-desc"
         default: order = "recientes"
         }
 
-        var items = [
-            URLQueryItem(name: "tipo", value: type),
-            URLQueryItem(name: "orden", value: order),
-            URLQueryItem(name: "page", value: String(max(1, page)))
-        ]
-        if let query, !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            items.append(URLQueryItem(name: "q", value: query))
+        let cleanedQuery = query?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let isSearch = cleanedQuery?.isEmpty == false
+        // SoloLatino's search route accepts q/page/sort and searches across
+        // every media type. Passing the browsing type field redirects to a
+        // category route and silently drops the query. Browse uses the site's
+        // category paths rather than filtering /buscar with tipo.
+        let route: String
+        if isSearch {
+            route = "https://sololatino.net/buscar"
+        } else if isAnime {
+            route = "https://sololatino.net/animes"
+        } else if mediaType == "movie" {
+            route = "https://sololatino.net/peliculas"
+        } else {
+            route = "https://sololatino.net/series"
         }
-        if years.count == 1, let year = years.first {
-            items.append(URLQueryItem(name: "año", value: String(year)))
-        }
-        if genreNames.count == 1,
-           let genre = genreNames.first.flatMap({ Self.soloLatinoGenreSlug(for: $0) }) {
-            items.append(URLQueryItem(name: "genero", value: genre))
-        }
-        // Do not pre-filter by SoloLatino's own rating: Eclipse's minimum
-        // rating is based on TMDB votes, so those two scores are not equivalent.
 
-        var components = URLComponents(string: "https://sololatino.net/buscar")
+        var items = [
+            URLQueryItem(name: "page", value: String(max(1, page))),
+            URLQueryItem(name: "sort", value: order)
+        ]
+        if let cleanedQuery, !cleanedQuery.isEmpty {
+            items.append(URLQueryItem(name: "q", value: cleanedQuery))
+        }
+        // Search results are relevance-ranked by the site's q index. Keep
+        // category-specific year/genre filters off the search route.
+        if !isSearch {
+            if years.count == 1, let year = years.first {
+                items.append(URLQueryItem(name: "year", value: String(year)))
+            }
+            if genreNames.count == 1,
+               let genre = genreNames.first.flatMap({ Self.soloLatinoGenreSlug(for: $0) }) {
+                items.append(URLQueryItem(name: "genre", value: genre))
+            }
+        }
+
+        var components = URLComponents(string: route)
         components?.queryItems = items
         return components?.url
     }
