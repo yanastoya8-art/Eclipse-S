@@ -877,11 +877,13 @@ struct StremioStreamResponse: Codable {
                         ?? stream.externalUrl?.trimmingCharacters(in: .whitespacesAndNewlines)
                     if let key, !key.isEmpty {
                         if seen.insert(key).inserted {
-                            decoded.append(stream)
+                            if !stream.isDiscordOrKoFiPromotion {
+                                decoded.append(stream)
+                            }
                         } else {
                             duplicates += 1
                         }
-                    } else {
+                    } else if !stream.isDiscordOrKoFiPromotion {
                         decoded.append(stream)
                     }
                 } else {
@@ -1152,6 +1154,19 @@ struct StremioStream: Codable, Identifiable, Hashable {
             return description
         }
         return "Stream"
+    }
+
+    var isDiscordOrKoFiPromotion: Bool {
+        let text = [name, title, description]
+            .compactMap { $0 }
+            .joined(separator: " ")
+            .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
+        let normalized = text.replacingOccurrences(of: " ", with: "")
+        let markers = [
+            "discord.gg", "discord.com", "discordapp.com", "joinourdiscord", "discordserver",
+            "ko-fi.com", "ko-fi", "kofi.com", "ko-fi donations", "support us on kofi"
+        ]
+        return markers.contains { normalized.contains($0.replacingOccurrences(of: " ", with: "")) }
     }
 
     var proxyHeaders: [String: String]? {
