@@ -675,10 +675,10 @@ enum PlayerSettingsSearchTarget: String, Hashable {
         case .subtitleDefaults,
              .enableSubtitlesByDefault,
              .defaultSubtitleLanguage,
-             .subtitleDelay,
-             .autoAudioLanguage,
-             .preferredAnimeAudio:
+             .subtitleDelay:
             return "subDefaults"
+        case .autoAudioLanguage, .preferredAnimeAudio:
+            return "autoAudio"
         case .subtitleAppearance,
              .subtitleEditMenu,
              .subtitleTextColor,
@@ -1697,7 +1697,8 @@ private struct PlayerSubtitleDefaultsGroup: View {
 
             NavigationLink(destination: PlayerLanguageSelectionView(
                 title: "Default Subtitle Language",
-                selectedLanguage: $defaultSubtitleLanguage
+                selectedLanguage: $defaultSubtitleLanguage,
+                allowedLanguageIDs: ["eng", "spa"]
             )) {
                 GlassDetailRow(title: "Default Subtitle Language", subtitle: "Language preference for subtitles.") {
                     valueChevron(getLanguageName(defaultSubtitleLanguage))
