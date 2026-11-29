@@ -660,7 +660,7 @@ struct EclipseIsolatedAmbientMotionBackground: View {
             topClearance: topClearance,
             ambientColor: ambientColor,
             accentColor: accentColor,
-            motionEnabled: motionEnabled,
+            motionEnabled: motionEnabled
         )
 #else
         EclipseAmbientMotionBackground(
