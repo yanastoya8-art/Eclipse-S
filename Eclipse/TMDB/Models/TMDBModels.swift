@@ -268,6 +268,7 @@ enum AnimeSpecialFormatPolicy {
 }
 
 enum VerifiedCatalogSource: String, Codable, Sendable {
+    case soloLatino
     case aniKoto
 }
 
