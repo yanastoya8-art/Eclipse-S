@@ -1253,6 +1253,28 @@ struct TMDBTVShowDetail: Codable, Identifiable {
         guard let runtime = episodeRunTime?.first, runtime > 0 else { return "Unknown" }
         return "\(runtime)m"
     }
+
+    var asSearchResult: TMDBSearchResult {
+        TMDBSearchResult(
+            id: id,
+            mediaType: "tv",
+            title: nil,
+            name: name,
+            originalName: originalName,
+            overview: overview,
+            posterPath: posterPath,
+            backdropPath: backdropPath,
+            releaseDate: nil,
+            firstAirDate: firstAirDate,
+            voteAverage: voteAverage,
+            popularity: popularity,
+            adult: adult,
+            genreIds: genres.map(\.id),
+            originalLanguage: originalLanguage,
+            originCountry: originCountry,
+            voteCount: voteCount
+        )
+    }
 }
 
 struct TMDBGenre: Codable, Identifiable {
