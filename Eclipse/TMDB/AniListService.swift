@@ -9250,9 +9250,9 @@ final class AniListService {
         if !primaryGenreLabels.isEmpty {
             resolvedGenreLabels = primaryGenreLabels
         } else {
-            // Genre source priority: AniList, then MAL, then the two curated
-            // dub catalogues. Website requests happen only when both metadata
-            // databases have no usable genre labels.
+            // Genre source priority: AniList, then MAL, then Anikoto.
+            // Avoid an extra catalogue request when the metadata databases
+            // already provide genre labels.
             let malGenres: [String]
             if let resolvedMALID {
                 malGenres = await MALMetadataService.shared.fetchGenreLabels(malID: resolvedMALID)
@@ -9261,18 +9261,10 @@ final class AniListService {
             }
             if !malGenres.isEmpty {
                 resolvedGenreLabels = malGenres
-            } else if let soloMetadata = await VerifiedDubCatalogueService.shared.fetchFallbackMetadata(
-                title: title,
-                source: .soloLatino
-            ), !soloMetadata.genres.isEmpty {
-                resolvedGenreLabels = soloMetadata.genres
             } else if let anikotoMetadata = await VerifiedDubCatalogueService.shared.fetchFallbackMetadata(
                 title: title,
                 source: .aniKoto
             ), !anikotoMetadata.genres.isEmpty {
-                // Anikoto is a final genre fallback only. Its title pages can
-                // expose mixed Sub/Dub episode listings, so never use its
-                // unfiltered episode list as authoritative episode metadata.
                 resolvedGenreLabels = anikotoMetadata.genres
             } else {
                 resolvedGenreLabels = []
@@ -11046,25 +11038,36 @@ final class AniListService {
         let rateLimitDeadline = isDetailReadyPath
             ? Date().addingTimeInterval(2.5)
             : nil
-        var request = URLRequest(url: graphQLEndpoint)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.timeoutInterval = isDetailReadyPath ? 8 : 30
+        var directRequest = URLRequest(url: graphQLEndpoint)
+        directRequest.httpMethod = "POST"
+        directRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        directRequest.timeoutInterval = isDetailReadyPath ? 8 : 30
+        if let token {
+            directRequest.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        }
+        var body: [String: Any] = ["query": query]
+        if let variables { body["variables"] = variables }
+        directRequest.httpBody = try JSONSerialization.data(withJSONObject: body)
+
+        // Public AniList reads go through Eclipse's server-side CDN cache.
+        // Authenticated or unusually large operations remain direct requests.
+        var request = directRequest
+        var isUsingBackendProxy = false
+        if token == nil,
+           AniListGraphQLDocumentPolicy.isReadOnly(query),
+           let cachedRequest = makeCachedBackendGraphQLRequest(
+                query: query,
+                variables: variables,
+                timeout: isDetailReadyPath ? 8 : 30
+           ) {
+            request = cachedRequest
+            isUsingBackendProxy = true
+        }
 #if DEBUG
         if AnimeMetadataLoadingValidation.session != nil {
             request.cachePolicy = .reloadIgnoringLocalCacheData
         }
 #endif
-
-        if let token = token {
-            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        }
-
-        var body: [String: Any] = ["query": query]
-        if let variables {
-            body["variables"] = variables
-        }
-        request.httpBody = try JSONSerialization.data(withJSONObject: body)
 
         var lastError: Error?
         let effectiveMaxRetries = isDetailReadyPath ? 1 : maxRetries
@@ -11103,10 +11106,38 @@ final class AniListService {
                 session = AnimeMetadataLoadingValidation.session ?? session
                 await AnimeMetadataLoadingValidation.requestLedger?.record(provider: "AniList")
 #endif
-                (data, response) = try await session.boundedData(
-                    for: request,
-                    maximumResponseBytes: RemoteMediaNumericBoundary.maximumMetadataResponseBytes
-                )
+                var responsePair: (Data, URLResponse)?
+                do {
+                    responsePair = try await session.boundedData(
+                        for: request,
+                        maximumResponseBytes: RemoteMediaNumericBoundary.maximumMetadataResponseBytes
+                    )
+                } catch {
+                    guard isUsingBackendProxy else { throw error }
+                    // Keep the feature resilient if the optional backend is
+                    // unavailable: fall back to AniList's public GraphQL API.
+                    isUsingBackendProxy = false
+                    request = directRequest
+                    responsePair = try await session.boundedData(
+                        for: request,
+                        maximumResponseBytes: RemoteMediaNumericBoundary.maximumMetadataResponseBytes
+                    )
+                }
+                if isUsingBackendProxy,
+                   (responsePair?.1 as? HTTPURLResponse)?.statusCode != 200 {
+                    isUsingBackendProxy = false
+                    request = directRequest
+                    responsePair = try await session.boundedData(
+                        for: request,
+                        maximumResponseBytes: RemoteMediaNumericBoundary.maximumMetadataResponseBytes
+                    )
+                }
+                guard let responsePair else {
+                    throw NSError(domain: "AniList", code: -1,
+                                  userInfo: [NSLocalizedDescriptionKey: "Missing AniList response"])
+                }
+                data = responsePair.0
+                response = responsePair.1
 #if DEBUG
                 let requestElapsed = ProcessInfo.processInfo.systemUptime - requestStart
                 await AnimeMetadataLoadingValidation.requestLedger?.recordDuration(
@@ -11215,6 +11246,35 @@ final class AniListService {
         }
 
         throw lastError ?? NSError(domain: "AniList", code: 429, userInfo: [NSLocalizedDescriptionKey: "AniList rate limited after \(effectiveMaxRetries) retries"])
+    }
+
+    private func makeCachedBackendGraphQLRequest(
+        query: String,
+        variables: [String: String]?,
+        timeout: TimeInterval
+    ) -> URLRequest? {
+        guard query.utf8.count <= 7_000 else { return nil }
+        let configuredBase = UserDefaults.standard.string(forKey: "eclipseShareAPIBaseURL")
+            ?? "https://eclipse-spanish-dub-research.vercel.app"
+        guard var components = URLComponents(string: configuredBase.trimmingCharacters(in: .whitespacesAndNewlines)),
+              components.scheme?.lowercased() == "https",
+              let host = components.host?.lowercased(),
+              !host.isEmpty,
+              components.user == nil,
+              components.password == nil else { return nil }
+        components.path = "/api/anime/anilist"
+        components.queryItems = [URLQueryItem(name: "query", value: query)]
+        if let variables,
+           let data = try? JSONSerialization.data(withJSONObject: variables, options: [.sortedKeys]),
+           let value = String(data: data, encoding: .utf8) {
+            components.queryItems?.append(URLQueryItem(name: "variables", value: value))
+        }
+        guard let url = components.url, url.absoluteString.utf8.count <= 12_000 else { return nil }
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.timeoutInterval = timeout
+        return request
     }
 
     private func shouldRetryAniListTransportError(_ error: Error) -> Bool {
