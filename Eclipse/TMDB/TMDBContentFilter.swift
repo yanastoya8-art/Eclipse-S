@@ -200,6 +200,8 @@ final class MyDubListDubFilter: @unchecked Sendable {
     private static let cachedAniListIDsKey = "myDubListCachedAniListIDsV1"
     private static let cachedEnglishMALIDsKey = "myDubListCachedEnglishMALIDsV1"
     private static let cachedEnglishAniListIDsKey = "myDubListCachedEnglishAniListIDsV1"
+    private static let cachedSpanishMALIDsKey = "myDubListCachedSpanishMALIDsV1"
+    private static let cachedSpanishAniListIDsKey = "myDubListCachedSpanishAniListIDsV1"
 
     private struct ServerLanguageIndex: Decodable {
         let available: Bool
@@ -228,6 +230,8 @@ final class MyDubListDubFilter: @unchecked Sendable {
     private var allowedAniListIDs: Set<Int> = []
     private var allowedEnglishMALIDs: Set<Int> = []
     private var allowedEnglishAniListIDs: Set<Int> = []
+    private var allowedSpanishMALIDs: Set<Int> = []
+    private var allowedSpanishAniListIDs: Set<Int> = []
     private var loadedLanguages: Set<String> = []
     private var isLoaded = false
 
@@ -360,6 +364,8 @@ final class MyDubListDubFilter: @unchecked Sendable {
                 aniListIDs: aniListIDs,
                 englishMALIDs: englishMALIDs,
                 englishAniListIDs: englishAniListIDs,
+                spanishMALIDs: spanishMALIDs,
+                spanishAniListIDs: spanishAniListIDs,
                 languages: languages
             )
 
@@ -370,6 +376,8 @@ final class MyDubListDubFilter: @unchecked Sendable {
                 defaults.set(aniListIDs.sorted(), forKey: Self.cachedAniListIDsKey)
                 defaults.set(englishMALIDs.sorted(), forKey: Self.cachedEnglishMALIDsKey)
                 defaults.set(englishAniListIDs.sorted(), forKey: Self.cachedEnglishAniListIDsKey)
+                defaults.set(spanishMALIDs.sorted(), forKey: Self.cachedSpanishMALIDsKey)
+                defaults.set(spanishAniListIDs.sorted(), forKey: Self.cachedSpanishAniListIDsKey)
             } else {
                 // MAL identifiers remain valid when the optional AniList
                 // mapping file is unavailable, but don't persist an incomplete
@@ -379,6 +387,8 @@ final class MyDubListDubFilter: @unchecked Sendable {
                 defaults.removeObject(forKey: Self.cachedAniListIDsKey)
                 defaults.removeObject(forKey: Self.cachedEnglishMALIDsKey)
                 defaults.removeObject(forKey: Self.cachedEnglishAniListIDsKey)
+                defaults.removeObject(forKey: Self.cachedSpanishMALIDsKey)
+                defaults.removeObject(forKey: Self.cachedSpanishAniListIDsKey)
             }
 
             notifyRefreshObservers()
@@ -476,6 +486,17 @@ final class MyDubListDubFilter: @unchecked Sendable {
         return false
     }
 
+    func shouldIncludeSpanishSchedule(anilistID: Int?, malID: Int?) -> Bool {
+        let languages = selectedLanguagesIncludingCatalogAudioRequirement
+        guard languages.contains(MyDubListLanguage.spanish.rawValue) else { return false }
+        lock.lock()
+        defer { lock.unlock() }
+        guard isLoaded, loadedLanguages == languages else { return false }
+        if let anilistID, anilistID > 0, allowedSpanishAniListIDs.contains(anilistID) { return true }
+        if let malID, malID > 0, allowedSpanishMALIDs.contains(malID) { return true }
+        return false
+    }
+
     func shouldInclude(anilistID: Int?, malID: Int?) -> Bool {
         let languages = selectedLanguagesIncludingCatalogAudioRequirement
         guard !languages.isEmpty else { return true }
@@ -499,6 +520,8 @@ final class MyDubListDubFilter: @unchecked Sendable {
         allowedAniListIDs = []
         allowedEnglishMALIDs = []
         allowedEnglishAniListIDs = []
+        allowedSpanishMALIDs = []
+        allowedSpanishAniListIDs = []
         loadedLanguages = []
         isLoaded = true
         lock.unlock()
@@ -509,6 +532,8 @@ final class MyDubListDubFilter: @unchecked Sendable {
         aniListIDs: Set<Int>,
         englishMALIDs: Set<Int>,
         englishAniListIDs: Set<Int>,
+        spanishMALIDs: Set<Int>,
+        spanishAniListIDs: Set<Int>,
         languages: Set<String>
     ) {
         lock.lock()
@@ -516,6 +541,8 @@ final class MyDubListDubFilter: @unchecked Sendable {
         allowedAniListIDs = aniListIDs
         allowedEnglishMALIDs = englishMALIDs
         allowedEnglishAniListIDs = englishAniListIDs
+        allowedSpanishMALIDs = spanishMALIDs
+        allowedSpanishAniListIDs = spanishAniListIDs
         loadedLanguages = languages
         isLoaded = true
         lock.unlock()
@@ -529,11 +556,15 @@ final class MyDubListDubFilter: @unchecked Sendable {
         let aniListIDs = Set((defaults.array(forKey: Self.cachedAniListIDsKey) as? [Int] ?? []).filter { $0 > 0 })
         let englishMALIDs = Set((defaults.array(forKey: Self.cachedEnglishMALIDsKey) as? [Int] ?? []).filter { $0 > 0 })
         let englishAniListIDs = Set((defaults.array(forKey: Self.cachedEnglishAniListIDsKey) as? [Int] ?? []).filter { $0 > 0 })
+        let spanishMALIDs = Set((defaults.array(forKey: Self.cachedSpanishMALIDsKey) as? [Int] ?? []).filter { $0 > 0 })
+        let spanishAniListIDs = Set((defaults.array(forKey: Self.cachedSpanishAniListIDsKey) as? [Int] ?? []).filter { $0 > 0 })
         lock.lock()
         allowedMALIDs = malIDs
         allowedAniListIDs = aniListIDs
         allowedEnglishMALIDs = englishMALIDs
         allowedEnglishAniListIDs = englishAniListIDs
+        allowedSpanishMALIDs = spanishMALIDs
+        allowedSpanishAniListIDs = spanishAniListIDs
         loadedLanguages = languages
         isLoaded = true
         lock.unlock()
