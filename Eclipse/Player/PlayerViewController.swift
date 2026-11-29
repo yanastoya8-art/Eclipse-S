@@ -11874,6 +11874,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
                 return nil
             }
             let name = index < subtitleNames.count ? subtitleNames[index] : "Subtitle \(index + 1)"
+            guard supportedSubtitleLanguageID(languageTag: nil, displayName: name) != nil else { return nil }
             return (index, name)
         }
     }
@@ -11886,6 +11887,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
             .filter {
                 $0.id >= 0 &&
                 !isDisabledTrackName($0.name) &&
+                supportedSubtitleLanguageID(languageTag: metadataByID[$0.id]?.language, displayName: $0.name) != nil &&
                 !onlineSubtitleLoadedRendererTrackIds.contains($0.id) &&
                 !isOnlineSubtitleRendererTrack($0, metadata: metadataByID[$0.id])
             }
@@ -12574,6 +12576,26 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         return true
     }
 
+
+    private func supportedSubtitleLanguageID(languageTag: String?, displayName: String) -> String? {
+        let combined = [languageTag, displayName].compactMap { $0 }.joined(separator: " ").lowercased()
+        if combined.contains("latino") || combined.contains("latam") || combined.contains("latin american") || combined.contains("es-419") || combined.contains("spa-latam") {
+            return "es-419"
+        }
+        if combined.contains("english") || combined.contains("eng") || combined.range(of: #"(^|[^a-z])en([_-][a-z]{2,4})?([^a-z]|$)"#, options: .regularExpression) != nil {
+            return "en"
+        }
+        if combined.contains("spanish") || combined.contains("español") || combined.contains("espanol") || combined.contains("castellano") || combined.contains("castilian") || combined.contains("spa") || combined.range(of: #"(^|[^a-z])es([_-][a-z]{2,4})?([^a-z]|$)"#, options: .regularExpression) != nil {
+            return "es"
+        }
+        if let canonical = MediaLanguageCatalog.canonicalID(for: languageTag ?? displayName) {
+            if canonical == "en" || canonical.hasPrefix("en-") { return "en" }
+            if canonical == "es-419" { return "es-419" }
+            if canonical == "es" || canonical.hasPrefix("es-") { return "es" }
+        }
+        return nil
+    }
+
     private func isDisabledTrackName(_ name: String) -> Bool {
         let lower = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         return ["disable", "disabled", "off", "none", "no subtitles", "subtitles off"].contains(lower)
@@ -12725,7 +12747,9 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
                 self?.fetchStremioSubtitles(autoSelect: false, reason: "manual-refresh", forceRefresh: true)
             })
 
-            let subtitleActions: [UIMenuElement] = stremioSubtitleResults.prefix(20).map { result in
+            let subtitleActions: [UIMenuElement] = stremioSubtitleResults.filter {
+                supportedSubtitleLanguageID(languageTag: $0.subtitle.lang, displayName: openSubtitleDisplayName($0.subtitle)) != nil
+            }.prefix(20).map { result in
                 makeSubtitleMenuAction(
                     title: stremioSubtitleDisplayName(result),
                     image: UIImage(systemName: "captions.bubble"),
@@ -12763,7 +12787,9 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
                 self?.fetchOpenSubtitles(autoSelect: false, reason: "manual-refresh", forceRefresh: true)
             })
 
-            let subtitleActions: [UIMenuElement] = openSubtitlesResults.prefix(20).map { subtitle in
+            let subtitleActions: [UIMenuElement] = openSubtitlesResults.filter {
+                supportedSubtitleLanguageID(languageTag: $0.lang, displayName: openSubtitleDisplayName($0)) != nil
+            }.prefix(20).map { subtitle in
                 makeSubtitleMenuAction(
                     title: openSubtitleDisplayName(subtitle),
                     image: UIImage(systemName: "captions.bubble")
