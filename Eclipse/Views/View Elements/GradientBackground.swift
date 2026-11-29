@@ -445,7 +445,6 @@ struct SettingsGradientBackground: View {
     @ObservedObject private var theme = EclipseTheme.shared
     @AppStorage(HomeAnimatedBackgroundSettings.enabledKey, store: ProfileSettingsStore.active) private var animatedBackgroundEnabled = HomeAnimatedBackgroundSettings.defaultEnabled
     var allowsAnimatedBackground: Bool = true
-    var allowsAnimatedShape: Bool = false
 
     @ViewBuilder
     var body: some View {
@@ -460,7 +459,6 @@ struct SettingsGradientBackground: View {
                         ambientColor: nil,
                         accentColor: theme.atmosphereBackdropColor(),
                         motionEnabled: !reduceMotion && scenePhase == .active,
-                        allowsAnimatedShape: allowsAnimatedShape
                     )
                 }
             }
@@ -558,95 +556,11 @@ enum HomeAnimatedBackgroundParticleColor: String, CaseIterable, Identifiable {
     }
 }
 
-enum HomeAnimatedBackgroundShape: String, CaseIterable, Identifiable {
-    case toothless, phoenix, wolf, kitsune, paw, siren
-    // Legacy values remain decodable for preference migration, but are never selectable.
-    case dragon, fox, mermaid, cat, bird, snake, stars, crescentMoon, sun, spiral
-
-    static let storageKey = "homeAnimatedBackgroundShape"
-    static let defaultValue: HomeAnimatedBackgroundShape = .toothless
-    static let allCases: [HomeAnimatedBackgroundShape] = [.toothless, .phoenix, .wolf, .kitsune, .paw, .siren]
-    var id: String { rawValue }
-
-    var displayName: String {
-        switch self {
-        case .toothless, .dragon: return "Toothless"
-        case .phoenix: return "Phoenix"
-        case .wolf: return "Wolf"
-        case .kitsune, .fox: return "Kitsune"
-        case .paw: return "Paw"
-        case .siren, .mermaid: return "Siren"
-        case .cat: return "Cat"
-        case .bird: return "Hawk"
-        case .snake: return "Cobra"
-        case .stars: return "Star"
-        case .crescentMoon: return "Moon"
-        case .sun: return "Sun"
-        case .spiral: return "Spiral Sun"
-        }
-    }
-
-    var glyph: String {
-        switch self {
-        case .toothless, .dragon: return "🐉︎"
-        case .phoenix: return "🔥︎"
-        case .wolf: return "🐺︎"
-        case .kitsune, .fox: return "🦊︎"
-        case .paw: return "🐾︎"
-        case .siren, .mermaid: return "🧜︎"
-        case .cat: return "🐈︎"
-        case .bird: return "🦅︎"
-        case .snake: return "🐍︎"
-        case .stars: return "✦"
-        case .crescentMoon: return "☾"
-        case .sun: return "☀"
-        case .spiral: return "✺"
-        }
-    }
-
-    static func resolved(_ rawValue: String?) -> HomeAnimatedBackgroundShape {
-        guard let rawValue, let shape = Self(rawValue: rawValue) else { return defaultValue }
-        switch shape {
-        case .dragon: return .toothless
-        case .fox: return .kitsune
-        case .mermaid: return .siren
-        case .cat, .bird, .snake, .stars, .crescentMoon, .sun, .spiral: return defaultValue
-        default: return shape
-        }
-    }
-}
-
-enum HomeAnimatedCreatureColorMode: String, CaseIterable, Identifiable {
-    case original, custom, silver
-    static let storageKey = "homeAnimatedBackgroundCreatureColorMode"
-    static let defaultValue: HomeAnimatedCreatureColorMode = .original
-    var id: String { rawValue }
-    var displayName: String {
-        switch self {
-        case .original: return "Original"
-        case .custom: return "Custom"
-        case .silver: return "Silver"
-        }
-    }
-}
-
 enum HomeAnimatedBackgroundSettings {
     static let enabledKey = "homeAnimatedBackgroundEnabled"
-    static let shapeEnabledKey = "homeAnimatedBackgroundShapeEnabled"
-    static let shapeOpacityKey = "homeAnimatedBackgroundShapeOpacity"
-    static let shapeSizeKey = "homeAnimatedBackgroundShapeSize"
-    static let shapeGlowKey = "homeAnimatedBackgroundShapeGlow"
-    static let shapeBrightnessKey = "homeAnimatedBackgroundShapeBrightness"
     static let detailBackgroundKey = "detailAnimatedBackgroundEnabled"
-    static let detailShapeKey = "detailAnimatedShapeEnabled"
     static let downloadsBackgroundKey = "downloadsAnimatedBackgroundEnabled"
-    static let downloadsShapeKey = "downloadsAnimatedShapeEnabled"
     static let defaultEnabled = true
-    static let defaultShapeEnabled = true
-    static let defaultShapeOpacity = 0.82
-    static let defaultShapeSize = 1.0
-    static let defaultShapeGlow = 0.72
-    static let defaultShapeBrightness = 1.2
 
     static func isEnabled(defaults: UserDefaults = ProfileSettingsStore.active) -> Bool {
         defaults.object(forKey: enabledKey) == nil ? defaultEnabled : defaults.bool(forKey: enabledKey)
@@ -739,7 +653,6 @@ struct EclipseIsolatedAmbientMotionBackground: View {
     let ambientColor: Color?
     let accentColor: Color
     let motionEnabled: Bool
-    var allowsAnimatedShape: Bool = true
 
     var body: some View {
 #if os(iOS)
@@ -748,7 +661,6 @@ struct EclipseIsolatedAmbientMotionBackground: View {
             ambientColor: ambientColor,
             accentColor: accentColor,
             motionEnabled: motionEnabled,
-            allowsAnimatedShape: allowsAnimatedShape
         )
 #else
         EclipseAmbientMotionBackground(
@@ -787,7 +699,6 @@ private struct EclipseAmbientConfig: Equatable {
     let ambientColor: Color?
     let accentColor: Color
     let motionEnabled: Bool
-    let allowsAnimatedShape: Bool
 }
 
 private struct EclipseAmbientMotionHostingBoundary: UIViewControllerRepresentable {
@@ -795,7 +706,6 @@ private struct EclipseAmbientMotionHostingBoundary: UIViewControllerRepresentabl
     let ambientColor: Color?
     let accentColor: Color
     let motionEnabled: Bool
-    let allowsAnimatedShape: Bool
 
     private var hostedRoot: EclipseAmbientMotionHostedRoot {
         EclipseAmbientMotionHostedRoot(
