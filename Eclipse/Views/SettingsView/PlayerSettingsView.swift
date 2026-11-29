@@ -1698,7 +1698,7 @@ private struct PlayerSubtitleDefaultsGroup: View {
             NavigationLink(destination: PlayerLanguageSelectionView(
                 title: "Default Subtitle Language",
                 selectedLanguage: $defaultSubtitleLanguage,
-                allowedLanguageIDs: ["eng", "spa"]
+                allowedLanguageIDs: ["en", "es"]
             )) {
                 GlassDetailRow(title: "Default Subtitle Language", subtitle: "Language preference for subtitles.") {
                     valueChevron(getLanguageName(defaultSubtitleLanguage))
