@@ -683,6 +683,13 @@ struct SettingsView: View {
 
                         GlassDivider()
 
+                        NavigationLink(destination: settingsSearchableContent(SoloLatinoSettingsView())) {
+                            GlassSettingsRow(icon: "play.rectangle.on.rectangle", iconColor: .cyan, title: "SoloLatino")
+                        }
+                        .buttonStyle(.plain)
+
+                        GlassDivider()
+
                         NavigationLink(destination: settingsSearchableContent(PlayerSettingsView())) {
                             GlassSettingsRow(icon: "play.fill", iconColor: .white, title: "Media Player")
                         }
@@ -5422,6 +5429,54 @@ private struct CloudSyncHealthSection: View {
 }
 #endif
 
+
+
+private struct SoloLatinoSettingsView: View {
+    @StateObject private var accentColorManager = AccentColorManager.shared
+    @AppStorage("soloLatinoScrapingEnabled") private var scrapingEnabled = false
+    @AppStorage("soloLatinoSelectedQualities") private var selectedQualitiesRaw = "1080p,720p"
+
+    private let qualities = ["4K", "2160p", "1080p", "720p", "480p", "360p"]
+
+    private var selectedQualities: Set<String> {
+        Set(selectedQualitiesRaw.split(separator: ",").map(String.init))
+    }
+
+    private func setQuality(_ quality: String, enabled: Bool) {
+        var selected = selectedQualities
+        if enabled { selected.insert(quality) } else { selected.remove(quality) }
+        selectedQualitiesRaw = qualities.filter { selected.contains($0) }.joined(separator: ",")
+    }
+
+    var body: some View {
+        List {
+            Section {
+                Toggle("Enable SoloLatino stream scraping", isOn: $scrapingEnabled)
+                    .accessibilityIdentifier("settings.soloLatino.enabled")
+            } footer: {
+                Text("When enabled, SoloLatino can be used as an additional source for playable streams. Only direct media streams should be returned; advertising and promotional content must be excluded.")
+            }
+
+            Section {
+                ForEach(qualities, id: \.self) { quality in
+                    Toggle(quality, isOn: Binding(
+                        get: { selectedQualities.contains(quality) },
+                        set: { setQuality(quality, enabled: $0) }
+                    ))
+                    .accessibilityIdentifier("settings.soloLatino.quality.\(quality)")
+                }
+            } header: {
+                Text("Stream Qualities")
+            } footer: {
+                Text("Select multiple qualities. If none are selected, SoloLatino scraping will not return a stream until at least one quality is enabled.")
+            }
+        }
+        .eclipsePageTitle("SoloLatino")
+        .eclipseSettingsStyle()
+        .tint(accentColorManager.currentAccentColor)
+        .preferredColorScheme(.dark)
+    }
+}
 
 private struct SearchPrivacySettingsView: View {
     @StateObject private var accentColorManager = AccentColorManager.shared
