@@ -105,8 +105,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   const english = englishResult.status === "fulfilled" ? englishResult.value : null;
   const spanish = spanishResult.status === "fulfilled" ? spanishResult.value : null;
-  if (!english && !spanish) {
-    return json(res, 503, { error: "mydublist_unavailable" });
+  // Do not publish a one-language index as complete: the client applies an
+  // English OR Spanish filter and must never accidentally hide the missing
+  // language's titles because one upstream dataset failed.
+  if (!english || !spanish) {
+    return json(res, 503, { error: "mydublist_language_index_incomplete" });
   }
 
   const mappings = mappingsResult.status === "fulfilled" ? mappingsResult.value : new Map<number, number>();
