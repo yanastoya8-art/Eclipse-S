@@ -56,7 +56,15 @@ enum DubLanguageSelectionPolicy {
         selectedLanguages: Set<String>,
         requiresEnglishSpanishAudio: Bool
     ) -> Set<String> {
-        requiredLanguages
+        // An explicit selection is authoritative. The global requirement only
+        // supplies the two-language default when the user has not selected a
+        // language; it must never broaden an English-only or Spanish-only
+        // selection.
+        let selected = selectedLanguages.intersection(requiredLanguages)
+        if !selected.isEmpty {
+            return selected
+        }
+        return requiresEnglishSpanishAudio ? requiredLanguages : []
     }
 }
 
