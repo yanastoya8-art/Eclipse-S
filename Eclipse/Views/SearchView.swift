@@ -938,7 +938,6 @@ struct SearchView: View {
         activeSearchTask = Task {
             do {
                 let selectedDubLanguages = MyDubListDubFilter.shared.selectedLanguages
-                let spanishDubSelected = selectedDubLanguages.contains(MyDubListLanguage.spanish.rawValue)
                 let englishDubSelected = selectedDubLanguages.contains(MyDubListLanguage.english.rawValue)
                 let shouldSearchTMDB = searchFilter != .anime
                 // Search localized and English TMDB indexes concurrently.
@@ -947,8 +946,6 @@ struct SearchView: View {
                 // without the old four ten-page serial wait.
                 let shouldSearchTVEndpoint = shouldSearchTMDB && searchFilter != .movies
                 let shouldSearchEnglish = selectedLanguage.caseInsensitiveCompare("en-US") != .orderedSame
-                let wantsMovies = searchFilter == .all || searchFilter == .movies
-                let wantsSeries = searchFilter == .all || searchFilter == .tvShows
                 let wantsAnime = searchFilter == .all || searchFilter == .anime
 
                 // Start every selected source together with TMDB and AniList.
@@ -3161,10 +3158,7 @@ struct BrowseMediaView: View {
         let selectedKeywordNames = genres.compactMap(\.keyword)
         let excludedKeywordNames = excludedGenres.compactMap(\.keyword)
         let selectedDubLanguages = MyDubListDubFilter.shared.selectedLanguages
-        let spanishDubSelected = selectedDubLanguages.contains(MyDubListLanguage.spanish.rawValue)
         let englishDubSelected = selectedDubLanguages.contains(MyDubListLanguage.english.rawValue)
-        let spanishOnlyNonAnime = spanishDubSelected && !englishDubSelected && !isAnime
-        let dualDubCatalogueMode = spanishDubSelected && englishDubSelected
         let catalogueSort: String = {
             if sort == .rank { return "rank" }
             if sort == .title { return "title" }
@@ -3181,9 +3175,8 @@ struct BrowseMediaView: View {
             : []
         let allKeywordNames = Array(Set(selectedKeywordNames + excludedKeywordNames + unofficialKeywordNames)).sorted()
         let keywordIDsByName: [String: Int]
-        if isAnime || spanishOnlyNonAnime || dualDubCatalogueMode {
-            // These catalogue-only paths do not call TMDB discover, so avoid
-            // an otherwise redundant keyword lookup before loading results.
+        if isAnime {
+            // Anime catalogue paths do not call TMDB discover.
             keywordIDsByName = [:]
         } else {
             keywordIDsByName = await tmdbService.keywordIDs(for: allKeywordNames)
@@ -3207,8 +3200,7 @@ struct BrowseMediaView: View {
         let tmdbSortValue = sort.tmdbValue(for: mediaType == "tv" ? .tv : .movie)
         let aniListCatalogKind: AniListService.AniListCatalogKind =
             sort == .rank ? .topRated : (sort == .newest ? .trending : .popular)
-        // Start the AniList/MAL anime catalogue alongside the external dub
-        // catalogues; Anime Browse no longer requests TMDB discover results.
+        // Start the AniList/MAL anime catalogue alongside Anikoto.
         let aniListCatalogTask = Task { () -> AniListCatalogPageResult? in
             guard isAnime else { return nil }
             return await fetchAnimeBrowseCatalog(kind: aniListCatalogKind, page: page)
@@ -3220,11 +3212,8 @@ struct BrowseMediaView: View {
             minimumRating: minimumRating
         )
         let passesExternalBrowseFilters: (TMDBSearchResult) -> Bool = { result in
-            // Anikoto already applies year and selected-genre filters in its
-            // own /filter catalogue request. Repeating those checks against
-            // incomplete TMDB genre/date metadata can incorrectly discard
-            // valid, explicitly dubbed catalogue entries. SoloLatino has no
-            // equivalent filter UI, so its rows still use the app-side checks.
+            // Anikoto applies year and selected-genre filters in its own
+            // /filter request; other catalogue rows use the app-side checks.
             let anikotoAppliedWebsiteFilters = result.catalogSource == .aniKoto
             if !anikotoAppliedWebsiteFilters, !requestedYears.isEmpty {
                 guard let year = Int(result.displayDate.prefix(4)), requestedYears.contains(year) else { return false }
@@ -3266,7 +3255,6 @@ struct BrowseMediaView: View {
         }
 
         guard !requestedYears.isEmpty else {
-            let fetched: (results: [TMDBSearchResult], hasMore: Bool)
             let fetched: (results: [TMDBSearchResult], hasMore: Bool)
             if isAnime {
                 fetched = (results: [], hasMore: false)
@@ -3342,8 +3330,7 @@ struct BrowseMediaView: View {
 
         return try await withThrowingTaskGroup(of: BrowsePageResult.self) { group in
             if !isAnime {
-                // Spanish-only movie/TV browsing must remain exclusively on
-                // SoloLatino even when the user narrows the year range.
+                // Split year queries so TMDB can apply each selected year.
                 for year in requestedYears {
                     group.addTask {
                         let fetched = try await tmdbService.discoverMedia(
