@@ -3884,6 +3884,24 @@ actor VerifiedDubCatalogueService {
         let title: String
         let year: Int?
         let detailURL: URL?
+        let animeIdentitySeed: AnimeMediaIdentitySeed? = nil
+    }
+
+    private struct AniDubCatalogueRecord: Decodable, Sendable {
+        let anilistId: Int
+        let malId: Int?
+        let titleEnglish: String?
+        let titleRomaji: String?
+        let titleNative: String?
+        let format: String?
+        let seasonYear: Int?
+        let isAdult: Bool?
+        let dubStatus: String?
+    }
+
+    private struct AniDubCatalogueResponse: Decodable, Sendable {
+        let results: [AniDubCatalogueRecord]
+        let hasMore: Bool?
     }
 
     private struct CachedPage {
@@ -3907,6 +3925,124 @@ actor VerifiedDubCatalogueService {
 
         private func session(for source: VerifiedCatalogSource, referer: URL) async -> URLSession {
         .shared
+    }
+
+    private func aniDubCatalogueURL(language: String, page: Int, sort: String, backend: Bool) -> URL? {
+        var components: URLComponents?
+        if backend {
+            let rawBase = UserDefaults.standard.string(forKey: "eclipseShareAPIBaseURL")
+                ?? "https://eclipse-spanish-dub-research.vercel.app"
+            guard var base = URLComponents(string: rawBase.trimmingCharacters(in: .whitespacesAndNewlines)),
+                  base.scheme?.lowercased() == "https",
+                  base.host != nil,
+                  base.user == nil,
+                  base.password == nil else { return nil }
+            base.path = "/api/anime/anidub"
+            base.queryItems = [
+                URLQueryItem(name: "language", value: language),
+                URLQueryItem(name: "page", value: String(max(1, page))),
+                URLQueryItem(name: "limit", value: "24"),
+                URLQueryItem(name: "adult", value: "hide"),
+                URLQueryItem(name: "dubStatus", value: "dubbed"),
+                URLQueryItem(name: "dubbed", value: "any"),
+                URLQueryItem(name: "sort", value: sort)
+            ]
+            components = base
+        } else {
+            var direct = URLComponents(string: "https://api.anidub.moe/v1/anime/browse")
+            direct?.queryItems = [
+                URLQueryItem(name: "language", value: language),
+                URLQueryItem(name: "page", value: String(max(1, page))),
+                URLQueryItem(name: "limit", value: "24"),
+                URLQueryItem(name: "adult", value: "hide"),
+                URLQueryItem(name: "dubStatus", value: "dubbed"),
+                URLQueryItem(name: "dubbed", value: "any"),
+                URLQueryItem(name: "sort", value: sort)
+            ]
+            components = direct
+        }
+        return components?.url
+    }
+
+    private func fetchAniDubRecords(language: String, page: Int, sort: String) async -> (records: [AniDubCatalogueRecord], hasMore: Bool) {
+        for useBackend in [true, false] {
+            guard let url = aniDubCatalogueURL(language: language, page: page, sort: sort, backend: useBackend) else {
+                continue
+            }
+            do {
+                var request = URLRequest(url: url)
+                request.httpMethod = "GET"
+                request.timeoutInterval = 10
+                request.setValue("application/json", forHTTPHeaderField: "Accept")
+                let (data, response) = try await URLSession.shared.data(for: request)
+                guard data.count <= 3 * 1_024 * 1_024,
+                      let http = response as? HTTPURLResponse,
+                      http.statusCode == 200 else { continue }
+                let decoded = try JSONDecoder().decode(AniDubCatalogueResponse.self, from: data)
+                let valid = decoded.results.filter {
+                    $0.anilistId > 0 &&
+                    $0.dubStatus?.lowercased() == "dubbed" &&
+                    $0.isAdult != true &&
+                    !($0.titleEnglish ?? $0.titleRomaji ?? $0.titleNative ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                }
+                return (valid, decoded.hasMore ?? (valid.count >= 24))
+            } catch {
+                if useBackend {
+                    Logger.shared.log("AniDub backend catalogue unavailable; trying the provider endpoint: \(error.localizedDescription)", type: "Browse")
+                }
+            }
+        }
+        return ([], false)
+    }
+
+    /// Additional English and Spanish anime-dub catalogue. The API supplies
+    /// stable AniList/MAL IDs, so matching and later detail enrichment do not
+    /// depend on title-only guesses. Spanish regional variants are combined
+    /// because Eclipse treats Latino and Castellano as one selected language.
+    func fetchAniDubAnimePage(
+        page: Int,
+        sort: String = "popularity",
+        tmdbService: TMDBService
+    ) async -> VerifiedCataloguePageResult {
+        async let english = fetchAniDubRecords(language: "en", page: page, sort: sort)
+        async let latino = fetchAniDubRecords(language: "es-419", page: page, sort: sort)
+        async let castilian: (records: [AniDubCatalogueRecord], hasMore: Bool) =
+            page == 1
+                ? fetchAniDubRecords(language: "es-es", page: page, sort: sort)
+                : ([], false)
+        let (englishPage, latinoPage, castilianPage) = await (english, latino, castilian)
+
+        var seenIDs = Set<Int>()
+        var seenTitles = Set<String>()
+        let records = englishPage.records + latinoPage.records + castilianPage.records
+        let entries: [Entry] = records.compactMap { record in
+            let title = [record.titleEnglish, record.titleRomaji, record.titleNative]
+                .compactMap { $0 }
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .first { !$0.isEmpty }
+            guard let title else { return nil }
+            let titleKey = Self.normalizedTitle(title) + "|" + String(record.seasonYear ?? 0)
+            guard seenIDs.insert(record.anilistId).inserted,
+                  seenTitles.insert(titleKey).inserted else { return nil }
+            return Entry(
+                title: title,
+                year: record.seasonYear,
+                detailURL: nil,
+                animeIdentitySeed: AnimeMediaIdentitySeed(
+                    anilistId: record.anilistId,
+                    malId: record.malId,
+                    format: record.format
+                )
+            )
+        }
+
+        async let series = resolve(entries, mediaType: "tv", source: .aniDub, tmdbService: tmdbService)
+        async let movies = resolve(entries, mediaType: "movie", source: .aniDub, tmdbService: tmdbService)
+        let resolved = (await (series + movies)).map { $0.withAnimeHint(true) }
+        return VerifiedCataloguePageResult(
+            results: await attachAnimeIdentitySeedsIfNeeded(resolved),
+            hasMore: englishPage.hasMore || latinoPage.hasMore || castilianPage.hasMore
+        )
     }
 
     func fetchAnikotoEnglishAnimePage(
@@ -4477,7 +4613,8 @@ actor VerifiedDubCatalogueService {
             matches.append(contentsOf: localizedResults.flatMap { $0 })
             resolved = matchingResult(in: matches)
         }
-        return resolved?.withCatalogSource(source, releaseYear: entry.year)
+        let sourced = resolved?.withCatalogSource(source, releaseYear: entry.year)
+        return sourced?.withAnimeIdentitySeed(entry.animeIdentitySeed)
     }
 
     /// Coalesces concurrent lookups for the same title and locale.
