@@ -2047,13 +2047,14 @@ struct BrowseMediaView: View {
         )
     }
 
-    init(settingsOnly: Bool = false) {
+    init(settingsOnly: Bool = false, preloadMediaType: String? = nil) {
         self.settingsOnly = settingsOnly
         let owner = ProfileManager.shared.activeProfileID
         let restored = Self.restoredFilters(for: owner)
+        let initialType = preloadMediaType.flatMap(BrowseMediaType.init(rawValue:)) ?? restored.mediaType
 
         _filterOwner = State(initialValue: owner)
-        _mediaType = State(initialValue: restored.mediaType)
+        _mediaType = State(initialValue: initialType)
         _filterConfigurations = State(initialValue: restored.configurations)
     }
 
