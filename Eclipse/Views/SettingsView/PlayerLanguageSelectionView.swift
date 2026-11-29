@@ -3,6 +3,7 @@ import SwiftUI
 struct PlayerLanguageSelectionView: View {
     let title: String
     @Binding var selectedLanguage: String
+    var allowedLanguageIDs: Set<String>? = nil
     @Environment(\.dismiss) private var dismiss
     @StateObject private var accentColorManager = AccentColorManager.shared
     @StateObject private var profileManager = ProfileManager.shared
@@ -56,7 +57,7 @@ struct PlayerLanguageSelectionView: View {
             }
 
             Section {
-                ForEach(visibleLanguages) { language in
+                ForEach(visibleLanguages.filter { allowedLanguageIDs?.contains($0.id) ?? true }) { language in
                     Button {
                         guard canSelect else { return }
                         selectedLanguage = language.id
@@ -78,7 +79,7 @@ struct PlayerLanguageSelectionView: View {
             }
             .eclipseExperimentalSettingsRows()
 
-            if visibleLanguages.isEmpty, savedVariant?.matches(query: searchText) != true {
+            if visibleLanguages.filter({ allowedLanguageIDs?.contains($0.id) ?? true }).isEmpty, savedVariant?.matches(query: searchText) != true {
                 Text("No matching languages")
                     .foregroundColor(.secondary)
             }
