@@ -3067,7 +3067,11 @@ struct BrowseMediaView: View {
                     }
 
                     currentPage = lastSuccessfulPage
-                    hasMorePages = hasMoreAfterBatch && !filterDataUnavailable
+                    // A metadata-filter failure can pause automatic fill, but
+                    // it must not mark the provider catalogue as exhausted.
+                    // Keep the source cursor available for continued paging
+                    // or retry once metadata lookups recover.
+                    hasMorePages = hasMoreAfterBatch
                     if let failedPage {
                         failedBrowseLoad = (page: failedPage, replacing: false)
                         errorMessage = "Couldn't load more results. Check your connection and try again."
