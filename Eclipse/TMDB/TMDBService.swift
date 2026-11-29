@@ -4014,35 +4014,75 @@ actor VerifiedDubCatalogueService {
             castilianPage = (records: [], hasMore: false)
         }
 
-        var seenIDs = Set<Int>()
-        var seenTitles = Set<String>()
-        let records = englishPage.records + latinoPage.records + castilianPage.records
-        let entries: [Entry] = records.compactMap { record in
-            let title = [record.titleEnglish, record.titleRomaji, record.titleNative]
-                .compactMap { $0 }
-                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-                .first { !$0.isEmpty }
-            guard let title else { return nil }
-            let titleKey = Self.normalizedTitle(title) + "|" + String(record.seasonYear ?? 0)
-            guard seenIDs.insert(record.anilistId).inserted,
-                  seenTitles.insert(titleKey).inserted else { return nil }
-            return Entry(
-                title: title,
-                year: record.seasonYear,
-                detailURL: nil,
-                animeIdentitySeed: AnimeMediaIdentitySeed(
-                    anilistId: record.anilistId,
-                    malId: record.malId,
-                    format: record.format
+        func makeEntries(_ records: [AniDubCatalogueRecord]) -> [Entry] {
+            var seenIDs = Set<Int>()
+            var seenTitles = Set<String>()
+            return records.compactMap { record in
+                let title = [record.titleEnglish, record.titleRomaji, record.titleNative]
+                    .compactMap { $0 }
+                    .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                    .first { !$0.isEmpty }
+                guard let title else { return nil }
+                let titleKey = Self.normalizedTitle(title) + "|" + String(record.seasonYear ?? 0)
+                guard seenIDs.insert(record.anilistId).inserted,
+                      seenTitles.insert(titleKey).inserted else { return nil }
+                return Entry(
+                    title: title,
+                    year: record.seasonYear,
+                    detailURL: nil,
+                    animeIdentitySeed: AnimeMediaIdentitySeed(
+                        anilistId: record.anilistId,
+                        malId: record.malId,
+                        format: record.format
+                    )
                 )
-            )
+            }
         }
 
-        async let series = resolve(entries, mediaType: "tv", source: .aniDub, tmdbService: tmdbService)
-        async let movies = resolve(entries, mediaType: "movie", source: .aniDub, tmdbService: tmdbService)
-        let resolved = (await (series + movies)).map { $0.withAnimeHint(true) }
+        let englishEntries = makeEntries(englishPage.records)
+        let spanishEntries = makeEntries(latinoPage.records + castilianPage.records)
+        async let englishSeries = resolve(englishEntries, mediaType: "tv", source: .aniDubEnglish, tmdbService: tmdbService)
+        async let englishMovies = resolve(englishEntries, mediaType: "movie", source: .aniDubEnglish, tmdbService: tmdbService)
+        async let spanishSeries = resolve(spanishEntries, mediaType: "tv", source: .aniDubSpanish, tmdbService: tmdbService)
+        async let spanishMovies = resolve(spanishEntries, mediaType: "movie", source: .aniDubSpanish, tmdbService: tmdbService)
+
+        let resolvedPages = await (
+            englishSeries + englishMovies,
+            spanishSeries + spanishMovies
+        )
+        var output: [TMDBSearchResult] = []
+        var stableIndexes: [String: Int] = [:]
+        var aniListIndexes: [Int: Int] = [:]
+        var malIndexes: [Int: Int] = [:]
+
+        for candidate in (resolvedPages.0 + resolvedPages.1).map({ $0.withAnimeHint(true) }) {
+            let seed = candidate.animeIdentitySeed
+            let existingIndex = stableIndexes[candidate.stableIdentity]
+                ?? seed.flatMap { aniListIndexes[$0.anilistId] }
+                ?? seed?.malId.flatMap { malIndexes[$0] }
+            if let existingIndex {
+                let existing = output[existingIndex]
+                let mergedSeed = existing.animeIdentitySeed?.merging(seed) ?? seed
+                let year = Int(existing.displayDate.prefix(4))
+                output[existingIndex] = existing
+                    .withCatalogSource(.aniDubBoth, releaseYear: year)
+                    .withAnimeIdentitySeed(mergedSeed)
+                continue
+            }
+
+            let index = output.count
+            output.append(candidate)
+            stableIndexes[candidate.stableIdentity] = index
+            if let seed {
+                aniListIndexes[seed.anilistId] = index
+                if let malID = seed.malId {
+                    malIndexes[malID] = index
+                }
+            }
+        }
+
         return VerifiedCataloguePageResult(
-            results: await attachAnimeIdentitySeedsIfNeeded(resolved),
+            results: await attachAnimeIdentitySeedsIfNeeded(output),
             hasMore: englishPage.hasMore || latinoPage.hasMore || castilianPage.hasMore
         )
     }
