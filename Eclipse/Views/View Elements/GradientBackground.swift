@@ -787,6 +787,18 @@ struct EclipseAmbientMotionBackground: View {
         resolvedCustomParticleColor
     }
 
+    private var usesExactCustomParticleColor: Bool {
+        HomeAnimatedBackgroundParticleColor.resolved(particleColorRawValue) == .custom
+    }
+
+    /// Keep the solid centres of animated circles on the selected RGB value.
+    /// Their opacity may still animate for preset colours, but alpha blending
+    /// a custom colour with each page's different backdrop made it look as if
+    /// the custom selection changed while navigating between sections.
+    private func animatedCircleColor(_ color: Color, opacity: Double) -> Color {
+        usesExactCustomParticleColor ? color : color.opacity(opacity)
+    }
+
     private func refreshCustomParticleColor() {
         guard let archived = try? PortableColorArchive.color(from: customParticleColorData, allowingLegacyNonSecure: true) else {
             resolvedCustomParticleColor = .purple
@@ -1006,7 +1018,7 @@ struct EclipseAmbientMotionBackground: View {
                 context: &context,
                 center: glintCenter,
                 diameter: glintSize,
-                color: Color.white.opacity(lerpDouble(0.30, 0.46, pulse))
+                color: animatedCircleColor(primaryColor, opacity: lerpDouble(0.30, 0.46, pulse))
             )
         }
 
@@ -1020,13 +1032,15 @@ struct EclipseAmbientMotionBackground: View {
                 context: &context,
                 center: particleCenter,
                 diameter: particleSize,
-                color: primaryColor.opacity(particle.opacity + lerpDouble(0, 0.08, pulse))
+                color: animatedCircleColor(primaryColor, opacity: particle.opacity + lerpDouble(0, 0.08, pulse))
             )
             drawCircle(
                 context: &context,
                 center: particleCenter,
                 diameter: particleSize,
-                color: Color.white.opacity(particle.opacity * lerpDouble(0.38, 0.55, pulse))
+                color: usesExactCustomParticleColor
+                    ? primaryColor
+                    : Color.white.opacity(particle.opacity * lerpDouble(0.38, 0.55, pulse))
             )
         }
 
@@ -1274,7 +1288,7 @@ struct EclipseAmbientMotionBackground: View {
                     coreOpacity: alpha * 0.38
                 )
             }
-            drawCircle(context: &context, center: position, diameter: coreDiameter, color: palette.bright.opacity(min(alpha, 0.86)))
+            drawCircle(context: &context, center: position, diameter: coreDiameter, color: animatedCircleColor(palette.bright, opacity: min(alpha, 0.86)))
         }
     }
 
@@ -1329,7 +1343,7 @@ struct EclipseAmbientMotionBackground: View {
                 context: &context,
                 center: position,
                 diameter: diameter,
-                color: palette.bright.opacity(min(intensity * (0.34 + 0.48 * twinkle), 0.92))
+                color: animatedCircleColor(palette.bright, opacity: min(intensity * (0.34 + 0.48 * twinkle), 0.92))
             )
         }
     }
@@ -1412,7 +1426,7 @@ struct EclipseAmbientMotionBackground: View {
                 context: &context,
                 center: node,
                 diameter: lerp(1.2, 3.3, pulse),
-                color: color.opacity(lerpDouble(0.25, 0.68, pulse))
+                color: animatedCircleColor(color, opacity: lerpDouble(0.25, 0.68, pulse))
             )
         }
     }
@@ -1466,7 +1480,7 @@ struct EclipseAmbientMotionBackground: View {
                 style: StrokeStyle(lineWidth: 1.6, lineCap: .round)
             )
             drawSoftGlow(context: &context, center: head, radius: 8, color: color, coreOpacity: 0.32 * visibility)
-            drawCircle(context: &context, center: head, diameter: 2.4, color: palette.bright.opacity(0.78 * visibility))
+            drawCircle(context: &context, center: head, diameter: 2.4, color: animatedCircleColor(palette.bright, opacity: 0.78 * visibility))
         }
     }
 
