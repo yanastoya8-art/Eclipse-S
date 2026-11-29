@@ -1633,10 +1633,11 @@ private struct PlayerSettingsValueChevron: View {
 
 private struct PlayerAutoAudioGroup: View {
     @Binding var expandedGroups: Set<String>
-    @AppStorage("preferredAutoAudioLanguage") private var preferredAutoAudioLanguage = "eng"
-    @AppStorage("preferredAnimeAudioLanguage") private var preferredAnimeAudioLanguage = "jpn"
+    @AppStorage("preferredAutoAudioLanguage") private var preferredAutoAudioLanguage = "en"
+    @AppStorage("preferredAnimeAudioLanguage") private var preferredAnimeAudioLanguage = "en"
 
     var body: some View {
+        Group {
         disclosureHeader("Auto audio", icon: "waveform", iconColor: .mint, key: "autoAudio")
             .id(PlayerSettingsSearchTarget.autoAudioLanguage.anchorID)
         if expandedGroups.contains("autoAudio") {
@@ -1665,6 +1666,17 @@ private struct PlayerAutoAudioGroup: View {
             .playerSettingsRowButtonStyle()
             .id(PlayerSettingsSearchTarget.preferredAnimeAudio.anchorID)
         }
+        }
+        .onAppear {
+            normalizeLanguagePreference(&preferredAutoAudioLanguage)
+            normalizeLanguagePreference(&preferredAnimeAudioLanguage)
+        }
+    }
+
+    private func normalizeLanguagePreference(_ value: inout String) {
+        let allowed = Set(["en", "es", "es-419"])
+        let canonical = MediaLanguageCatalog.canonicalID(for: value) ?? value
+        value = allowed.contains(canonical) ? canonical : "en"
     }
 }
 
@@ -1675,9 +1687,6 @@ private struct PlayerSubtitleDefaultsGroup: View {
     @AppStorage("playerSubtitleDelaySeconds") private var subtitleDelaySeconds = 0.0
     @AppStorage("enableSubtitlesByDefault") private var enableSubtitlesByDefault = false
     @AppStorage("defaultSubtitleLanguage") private var defaultSubtitleLanguage = "eng"
-    @AppStorage("preferredAutoAudioLanguage") private var preferredAutoAudioLanguage = "eng"
-    @AppStorage("preferredAnimeAudioLanguage") private var preferredAnimeAudioLanguage = "jpn"
-
     var body: some View {
         subtitleDefaultsGroup
     }
