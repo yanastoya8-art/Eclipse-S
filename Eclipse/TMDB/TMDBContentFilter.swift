@@ -447,10 +447,15 @@ final class MyDubListDubFilter: @unchecked Sendable {
         if result.catalogSource == .soloLatino {
             return languages.contains(MyDubListLanguage.spanish.rawValue)
         }
-        // AniDub's page is assembled from the English and Spanish catalogues;
-        // the title has a positive dub record in at least one selected language.
-        if result.catalogSource == .aniDub {
-            return !languages.isEmpty
+        if result.catalogSource == .aniDubEnglish {
+            return languages.contains(MyDubListLanguage.english.rawValue)
+        }
+        if result.catalogSource == .aniDubSpanish {
+            return languages.contains(MyDubListLanguage.spanish.rawValue)
+        }
+        if result.catalogSource == .aniDubBoth {
+            return languages.contains(MyDubListLanguage.english.rawValue)
+                || languages.contains(MyDubListLanguage.spanish.rawValue)
         }
         guard !languages.isEmpty else { return true }
         let animeCountries: Set<String> = ["JP", "CN", "KR", "TW"]
