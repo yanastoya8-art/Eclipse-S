@@ -190,8 +190,6 @@ struct SettingsView: View {
             .init(id: "appearance-palette", title: "Color Palette", location: "Appearance > Theme", icon: "paintpalette", color: .purple, keywords: ["theme colors", "palette", "gradient colors"], action: .destination(.appearanceTarget(.palette))),
             .init(id: "appearance-solid-color-source", title: "Solid Color Source", location: "Appearance > Theme", icon: "circle.lefthalf.filled", color: .purple, keywords: ["poster color", "custom solid background", "background source"], action: .destination(.appearanceTarget(.backgroundStyle))),
             .init(id: "appearance-custom-background-color", title: "Custom Background Color", location: "Appearance > Theme", icon: "eyedropper", color: .purple, keywords: ["custom palette", "color picker", "background color"], action: .destination(.appearanceTarget(.palette))),
-            .init(id: "appearance-home-hero-logo-position", title: "Home Hero Title Logo Position", location: "Appearance > Home Layout > Hero", icon: "arrow.up.and.down", color: .purple, keywords: ["home banner logo", "move home title logo", "hero title position"], action: .destination(.homeLayout)),
-            .init(id: "appearance-home-hero-bleed-intensity", title: "Hero Banner Color Bleed Intensity", location: "Appearance > Home Layout > Hero", icon: "paintbrush.pointed", color: .purple, keywords: ["home banner bleed", "hero banner color intensity", "home banner color strength"], action: .destination(.homeLayout)),
             .init(id: "appearance-background-style", title: "Background Style", location: "Appearance > Theme", icon: "rectangle.fill", color: .purple, keywords: ["gradient", "solid", "background"], action: .destination(.appearanceTarget(.backgroundStyle))),
             .init(id: "appearance-background-intensity", title: "Background Intensity", location: "Appearance > Theme", icon: "sun.max", color: .purple, keywords: ["lighten", "darken", "background brightness"], action: .destination(.appearanceTarget(.backgroundIntensity))),
             .init(id: "appearance-interface", title: "Interface", location: "Appearance > Interface", icon: "rectangle.3.group", color: .purple, keywords: ["modern", "classic", "restart", "layout style"], action: .destination(.appearanceTarget(.interface))),
@@ -250,7 +248,6 @@ struct SettingsView: View {
             .init(id: "notification-following", title: "Following", location: "Notifications > Manage", icon: "bell.badge", color: .orange, keywords: ["followed shows", "episodes", "automatic reminders", "subscriptions"], action: .destination(.notificationFollowing)),
             .init(id: "future-season-alerts", title: "Future Season Alerts", location: "Notifications > Following", icon: "calendar.badge.clock", color: .orange, keywords: ["upcoming season", "sequel", "premiere", "announcement"], action: .destination(.notificationFollowing)),
             .init(id: "notification-individual-episodes", title: "Individual Episodes", location: "Notifications > Manage", icon: "calendar.badge.plus", color: .orange, keywords: ["one-off reminder", "schedule bell", "upcoming episode"], action: .destination(.notificationEpisodes)),
-            .init(id: "catalogs", title: "Catalogs", location: "Basic", icon: "square.grid.2x2", color: .green, keywords: ["home rows", "discover", "TMDB"], action: .destination(.catalogs)),
             .init(id: "services-auto-update", title: "Auto-Update Sources", location: "Services", icon: "arrow.triangle.2.circlepath", color: .mint, keywords: ["service updates", "auto-update services", "update sources", "startup"], action: .destination(.servicesTarget(.autoUpdateServices))),
             .init(id: "remember-playback-choice", title: "Remember Last Choice per Show", location: "Services > Auto Mode", icon: "clock.arrow.circlepath", color: .purple, keywords: ["last source", "last stream", "last search result"], action: .destination(.servicesTarget(.autoMode))),
             .init(id: "services-auto-mode", title: "Auto Mode", location: "Services", icon: "wand.and.stars", color: .indigo, keywords: ["automatic source", "source order", "auto download"], action: .destination(.servicesTarget(.autoMode))),
@@ -743,13 +740,6 @@ struct SettingsView: View {
 
                         GlassDivider()
 
-                        NavigationLink(destination: settingsSearchableContent(CatalogsSettingsView())) {
-                            GlassSettingsRow(icon: "square.grid.2x2", iconColor: .green, title: "Catalogs")
-                        }
-                        .buttonStyle(.plain)
-
-                        GlassDivider()
-
                         NavigationLink(destination: settingsSearchableContent(RatingsSettingsView())) {
                             GlassSettingsRow(icon: "star.bubble", iconColor: .yellow, title: "Ratings & Notes")
                         }
@@ -1027,8 +1017,6 @@ struct SettingsView: View {
             return AnyView(settingsSearchableContent(PlayerSettingsView(initialSearchTarget: target)))
         case .appearance:
             return AnyView(settingsSearchableContent(AlternativeUIView()))
-        case .homeLayout:
-            return AnyView(settingsSearchableContent(HomeLayoutView()))
         case .appearanceTarget(let target):
             return AnyView(settingsSearchableContent(AlternativeUIView(initialSearchTarget: target)))
         case .animeFilters:
@@ -1060,8 +1048,6 @@ struct SettingsView: View {
             return AnyView(settingsSearchableContent(NotificationFollowingSettingsView()))
         case .notificationEpisodes:
             return AnyView(settingsSearchableContent(NotificationEpisodeRemindersSettingsView()))
-        case .catalogs:
-            return AnyView(settingsSearchableContent(CatalogsSettingsView()))
         case .services:
             return AnyView(settingsSearchableContent(ServicesView()))
         case .soloLatino:
@@ -1157,10 +1143,6 @@ struct SettingsView: View {
                 NavigationLink(destination: ScheduleSettingsView().eclipseHideTabBar()) {
                     Text("Schedule")
                 }
-                NavigationLink(destination: CatalogsSettingsView().eclipseHideTabBar()) {
-                    Text("Catalogs")
-                }
-                .accessibilityIdentifier("tv.settings.catalogs")
             }
 
             Section("Data") {
@@ -1989,7 +1971,6 @@ private enum SettingsSearchDestination: Hashable {
     case playerTarget(PlayerSettingsSearchTarget)
     case appearance
     case appearanceTarget(AppearanceSettingsSearchTarget)
-    case homeLayout
     case animeFilters
     case runtimeFilters
     case productions
@@ -2001,7 +1982,6 @@ private enum SettingsSearchDestination: Hashable {
     case notificationHistory
     case notificationFollowing
     case notificationEpisodes
-    case catalogs
     case services
     case soloLatino
     case servicesTarget(ServicesSettingsSearchTarget)
