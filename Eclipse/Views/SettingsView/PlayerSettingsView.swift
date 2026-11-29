@@ -1645,7 +1645,8 @@ private struct PlayerAutoAudioGroup: View {
             NavigationLink(destination: PlayerLanguageSelectionView(
                 title: "Auto Audio Language",
                 selectedLanguage: $preferredAutoAudioLanguage,
-                allowedLanguageIDs: ["en", "es", "es-419"]
+                allowedLanguageIDs: ["en", "es", "es-419"],
+                displayNameOverrides: ["es-419": "Latino"]
             )) {
                 GlassDetailRow(title: "Auto Audio Language", subtitle: "Preferred audio language for movies and non-anime shows.") {
                     valueChevron(MediaLanguageCatalog.displayName(for: preferredAutoAudioLanguage))
@@ -1657,7 +1658,8 @@ private struct PlayerAutoAudioGroup: View {
             NavigationLink(destination: PlayerLanguageSelectionView(
                 title: "Preferred Anime Audio",
                 selectedLanguage: $preferredAnimeAudioLanguage,
-                allowedLanguageIDs: ["en", "es", "es-419"]
+                allowedLanguageIDs: ["en", "es", "es-419"],
+                displayNameOverrides: ["es-419": "Latino"]
             )) {
                 GlassDetailRow(title: "Preferred Anime Audio", subtitle: "Preferred audio language for anime.") {
                     valueChevron(MediaLanguageCatalog.displayName(for: preferredAnimeAudioLanguage))
