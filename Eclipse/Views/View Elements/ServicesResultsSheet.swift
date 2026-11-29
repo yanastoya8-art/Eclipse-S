@@ -3597,10 +3597,6 @@ struct ModulesSearchResultsSheet: View {
         let configuration = StreamLanguageFilter.configuration(sourceId: sourceId)
         return Array(
             streams.lazy
-                .filter { stream in
-                    guard let url = stream.url else { return true }
-                    return !StreamURLBlocklistSettings.contains(url)
-                }
                 .filter {
                     guard let configuration else { return true }
                     return !StreamLanguageFilter.shouldHide(
@@ -3632,7 +3628,6 @@ struct ModulesSearchResultsSheet: View {
         _ option: StreamOption,
         configuration: StreamLanguageFilter.Configuration?
     ) -> Bool {
-        guard !StreamURLBlocklistSettings.contains(option.url) else { return false }
         guard let configuration else { return true }
         return !StreamLanguageFilter.shouldHide(
             languageHints: option.languageHints,
@@ -3723,7 +3718,6 @@ struct ModulesSearchResultsSheet: View {
         if downloadMode {
             retained = retained.filter(isSkyStreamDownloadCompatible)
         }
-        retained = retained.filter { !StreamURLBlocklistSettings.contains($0.option.url) }
         let configuration = StreamLanguageFilter.configuration(sourceId: provider.id)
         return Array(retained.lazy.filter {
             serviceStreamOptionIsVisible($0.option, configuration: configuration)
@@ -3807,7 +3801,6 @@ struct ModulesSearchResultsSheet: View {
         if downloadMode {
             retained = retained.filter(isNuvioDownloadCompatible)
         }
-        retained = retained.filter { !StreamURLBlocklistSettings.contains($0.option.url) }
         let configuration = StreamLanguageFilter.configuration(sourceId: scraper.id)
         return Array(retained.lazy.filter {
             serviceStreamOptionIsVisible($0.option, configuration: configuration)
