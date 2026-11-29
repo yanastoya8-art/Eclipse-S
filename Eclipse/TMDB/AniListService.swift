@@ -10989,6 +10989,41 @@ final class AniListService {
         )
     }
 
+    func fetchAnimeBannerImage(anilistID: Int) async -> String? {
+        guard (1...1_000_000_000).contains(anilistID) else { return nil }
+        let query = """
+        query ($id: Int) {
+            Media(id: $id, type: ANIME) {
+                bannerImage
+            }
+        }
+        """
+        do {
+            let data = try await executeGraphQLQuery(
+                query,
+                token: nil,
+                variables: ["id": String(anilistID)],
+                maxRetries: 1
+            )
+            guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  (root["errors"] as? [Any])?.isEmpty != false,
+                  let payload = root["data"] as? [String: Any],
+                  let media = payload["Media"] as? [String: Any],
+                  let rawURL = media["bannerImage"] as? String,
+                  let url = URL(string: rawURL),
+                  url.scheme?.lowercased() == "https",
+                  url.host?.lowercased() == "s4.anilist.co",
+                  url.user == nil, url.password == nil else { return nil }
+            return url.absoluteString
+        } catch {
+            Logger.shared.log(
+                "AniList: banner artwork lookup failed for id=\(anilistID): \(error.localizedDescription)",
+                type: "AniList"
+            )
+            return nil
+        }
+    }
+
     private func executeGraphQLQuery(
         _ query: String,
         token: String?,
