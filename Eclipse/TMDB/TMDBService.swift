@@ -3501,6 +3501,11 @@ actor TitlelessHeroArtworkService {
     private var resolvedURLs: [String: String] = [:]
     private let persistedCachePrefix = "Eclipse.TitlelessHeroBackdrop.v1."
 
+    private struct ExternalIdentity: Sendable {
+        let imdbID: String?
+        let tvdbID: Int?
+    }
+
     private struct FanartImage: Decodable {
         let url: String
         let lang: String?
@@ -3525,6 +3530,19 @@ actor TitlelessHeroArtworkService {
             resolvedURLs[cacheKey] = cached
             return cached
         }
+        let externalIdentityTask = Task<ExternalIdentity, Never> {
+            if isMovie {
+                if let imdbID { return ExternalIdentity(imdbID: imdbID, tvdbID: nil) }
+                let detail = try? await TMDBService.shared.getMovieDetails(id: tmdbID)
+                return ExternalIdentity(imdbID: detail?.imdbId, tvdbID: nil)
+            }
+            if imdbID != nil || tvdbID != nil {
+                return ExternalIdentity(imdbID: imdbID, tvdbID: tvdbID)
+            }
+            let detail = try? await TMDBService.shared.getTVShowDetails(id: tmdbID)
+            return ExternalIdentity(imdbID: detail?.externalIds?.imdbId, tvdbID: detail?.externalIds?.tvdbId)
+        }
+
         return await withTaskGroup(of: String?.self, returning: String?.self) { group in
             group.addTask {
                 let images = isMovie
@@ -3542,14 +3560,17 @@ actor TitlelessHeroArtworkService {
             }
 
             group.addTask {
-                await self.fanartBackgroundURL(isMovie: isMovie, imdbID: imdbID, tvdbID: tvdbID)
+                let identity = await externalIdentityTask.value
+                return await self.fanartBackgroundURL(
+                    isMovie: isMovie,
+                    imdbID: identity.imdbID,
+                    tvdbID: identity.tvdbID
+                )
             }
 
-            if let imdbID, imdbID.range(of: #"^tt[0-9]{7,12}$"#, options: .regularExpression) != nil {
-                group.addTask {
-                    let url = "https://images.metahub.space/background/original/\(imdbID)/img"
-                    return await self.firstValidated([url], allowedHost: "images.metahub.space")
-                }
+            group.addTask {
+                let identity = await externalIdentityTask.value
+                return await self.metaHubBackgroundURL(imdbID: identity.imdbID)
             }
 
             for await candidate in group {
@@ -3563,6 +3584,13 @@ actor TitlelessHeroArtworkService {
             }
             return nil
         }
+    }
+
+    private func metaHubBackgroundURL(imdbID: String?) async -> String? {
+        guard let imdbID,
+              imdbID.range(of: #"^tt[0-9]{7,12}$"#, options: .regularExpression) != nil else { return nil }
+        let url = "https://images.metahub.space/background/original/\(imdbID)/img"
+        return await firstValidated([url], allowedHost: "images.metahub.space")
     }
 
     private func fanartBackgroundURL(isMovie: Bool, imdbID: String?, tvdbID: Int?) async -> String? {
