@@ -3523,7 +3523,6 @@ actor TitlelessHeroArtworkService {
                     ? try? await TMDBService.shared.getMovieImages(id: tmdbID, preferredLanguage: "en")
                     : try? await TMDBService.shared.getTVShowImages(id: tmdbID, preferredLanguage: "en")
                 let candidates = (images?.backdrops ?? [])
-                    .filter { $0.iso6391 == nil || $0.iso6391 == "" }
                     .sorted {
                         let lhsPixels = $0.width * $0.height
                         let rhsPixels = $1.width * $1.height
