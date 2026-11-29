@@ -201,17 +201,21 @@ final class MyDubListDubFilter: @unchecked Sendable {
     private static let cachedEnglishMALIDsKey = "myDubListCachedEnglishMALIDsV1"
     private static let cachedEnglishAniListIDsKey = "myDubListCachedEnglishAniListIDsV1"
 
-    private struct DubDataset: Decodable {
-        let dubbed: [Int]
+    private struct ServerLanguageIndex: Decodable {
+        let available: Bool
+        let malIds: [Int]
+        let aniListIds: [Int]
     }
 
-    private struct AniListMapping: Decodable {
-        let malID: Int
-        let aniListID: Int
-        enum CodingKeys: String, CodingKey {
-            case malID = "mal_id"
-            case aniListID = "anilist_id"
-        }
+    private struct ServerLanguageIndexes: Decodable {
+        let english: ServerLanguageIndex
+        let spanish: ServerLanguageIndex
+    }
+
+    private struct ServerIndexResponse: Decodable {
+        let source: String
+        let mappingAvailable: Bool
+        let languages: ServerLanguageIndexes
     }
 
     private let lock = NSLock()
@@ -330,61 +334,25 @@ final class MyDubListDubFilter: @unchecked Sendable {
         loadCachedSnapshot(for: languages)
 
         do {
-            var malIDs = Set<Int>()
-            var englishMALIDs = Set<Int>()
-            var downloadedLanguages = Set<String>()
-            // English and Spanish are independent selections. A failure in one
-            // mirror must not discard the other language's valid dataset: this
-            // previously hid English-dubbed anime whenever the Spanish fetch
-            // failed, even though English IDs had downloaded successfully.
-            await withTaskGroup(of: (String, Data?).self) { group in
-                for language in languages.sorted() {
-                    group.addTask {
-                        guard !Task.isCancelled else { return (language, nil) }
-                        let url = URL(string: "https://raw.githubusercontent.com/Joelis57/MyDubList/main/dubs/confidence/low/dubbed_\(language).json")!
-                        return (language, try? await Self.download(url, maximumBytes: 1_000_000))
-                    }
-                }
-                for await (language, data) in group {
-                    guard !Task.isCancelled,
-                          let data,
-                          let dataset = try? JSONDecoder().decode(DubDataset.self, from: data),
-                          dataset.dubbed.count <= 250_000 else {
-                        continue
-                    }
-                    let validIDs = Set(dataset.dubbed.filter { $0 > 0 && $0 <= 100_000_000 })
-                    malIDs.formUnion(validIDs)
-                    downloadedLanguages.insert(language)
-                    if language == MyDubListLanguage.english.rawValue {
-                        englishMALIDs = validIDs
-                    }
-                }
+            let payload = try await Self.fetchServerIndex()
+            guard payload.source == "MyDubList",
+                  payload.languages.english.available,
+                  payload.languages.spanish.available else {
+                throw URLError(.cannotLoadFromNetwork)
             }
-            guard !downloadedLanguages.isEmpty else { throw URLError(.cannotLoadFromNetwork) }
+
+            // The server requests the English and Spanish MyDubList datasets
+            // concurrently. Keep the two sets separate for language-specific
+            // schedules, then union them for the catalogue's OR semantics.
+            let englishMALIDs = Set(payload.languages.english.malIds.filter { $0 > 0 && $0 <= 100_000_000 })
+            let spanishMALIDs = Set(payload.languages.spanish.malIds.filter { $0 > 0 && $0 <= 100_000_000 })
+            let englishAniListIDs = Set(payload.languages.english.aniListIds.filter { $0 > 0 && $0 <= 100_000_000 })
+            let spanishAniListIDs = Set(payload.languages.spanish.aniListIds.filter { $0 > 0 && $0 <= 100_000_000 })
+            let malIDs = englishMALIDs.union(spanishMALIDs)
+            let aniListIDs = englishAniListIDs.union(spanishAniListIDs)
 
             try Task.checkCancellation()
-            let mappingURL = URL(string: "https://raw.githubusercontent.com/Joelis57/MyDubList/main/dubs/mappings/mappings_anilist.jsonl")!
-            let mappingData = try? await Self.download(mappingURL, maximumBytes: 4_000_000)
-            let didLoadMapping = mappingData != nil
-            // MAL IDs remain usable even if the AniList mapping mirror is
-            // temporarily unavailable; do not throw away a successfully loaded
-            // English dataset because this optional mapping file failed.
-            let mappingText = mappingData.flatMap { String(data: $0, encoding: .utf8) } ?? ""
-
-            var aniListIDs = Set<Int>()
-            var englishAniListIDs = Set<Int>()
-            let decoder = JSONDecoder()
-            for line in mappingText.split(whereSeparator: \.isNewline) {
-                guard let row = try? decoder.decode(AniListMapping.self, from: Data(line.utf8)),
-                      malIDs.contains(row.malID), row.aniListID > 0 else { continue }
-                aniListIDs.insert(row.aniListID)
-                if englishMALIDs.contains(row.malID) {
-                    englishAniListIDs.insert(row.aniListID)
-                }
-            }
-
-            guard !Task.isCancelled,
-                  languages == selectedLanguagesIncludingCatalogAudioRequirement else {
+            guard languages == selectedLanguagesIncludingCatalogAudioRequirement else {
                 return hasSnapshot(for: selectedLanguagesIncludingCatalogAudioRequirement)
             }
             publishSnapshot(
@@ -394,39 +362,67 @@ final class MyDubListDubFilter: @unchecked Sendable {
                 englishAniListIDs: englishAniListIDs,
                 languages: languages
             )
+
             let defaults = ProfileSettingsStore.active
-            // Persist only a complete selection snapshot. A partial success is
-            // still useful in this session, but must be retried on next launch
-            // so the missing language can recover without blocking the one that
-            // did load.
-            if downloadedLanguages == languages && didLoadMapping {
+            if payload.mappingAvailable {
                 defaults.set(languages.sorted(), forKey: Self.cachedLanguagesKey)
                 defaults.set(malIDs.sorted(), forKey: Self.cachedMALIDsKey)
                 defaults.set(aniListIDs.sorted(), forKey: Self.cachedAniListIDsKey)
                 defaults.set(englishMALIDs.sorted(), forKey: Self.cachedEnglishMALIDsKey)
                 defaults.set(englishAniListIDs.sorted(), forKey: Self.cachedEnglishAniListIDsKey)
             } else {
+                // MAL identifiers remain valid when the optional AniList
+                // mapping file is unavailable, but don't persist an incomplete
+                // cross-provider snapshot as a complete cache.
                 defaults.removeObject(forKey: Self.cachedLanguagesKey)
                 defaults.removeObject(forKey: Self.cachedMALIDsKey)
                 defaults.removeObject(forKey: Self.cachedAniListIDsKey)
                 defaults.removeObject(forKey: Self.cachedEnglishMALIDsKey)
                 defaults.removeObject(forKey: Self.cachedEnglishAniListIDsKey)
             }
+
             notifyRefreshObservers()
             Logger.shared.log(
-                "MyDubList: loaded languages=\(downloadedLanguages.sorted().joined(separator: ",")) requested=\(languages.sorted().joined(separator: ",")) MAL=\(malIDs.count) AniList=\(aniListIDs.count)",
+                "MyDubList server index: English MAL=\(englishMALIDs.count), Spanish MAL=\(spanishMALIDs.count), OR total=\(malIDs.count), AniList mappings=\(aniListIDs.count)",
                 type: "Anime"
             )
             return true
         } catch {
             if !Task.isCancelled {
-                Logger.shared.log("MyDubList: dub filter refresh failed: \(error.localizedDescription)", type: "Anime")
+                Logger.shared.log("MyDubList server index refresh failed: \(error.localizedDescription)", type: "Anime")
             }
-            // A failed refresh has not changed the available snapshot. Do not
-            // broadcast a filter-change event here: Browse and Schedule respond
-            // to that event by retrying, which used to create a refresh loop.
+            // Keep the last complete snapshot when the backend or either
+            // language dataset is temporarily unavailable.
             return hasSnapshot(for: languages)
         }
+    }
+
+    private static func fetchServerIndex() async throws -> ServerIndexResponse {
+        let configuredBase = UserDefaults.standard.string(forKey: "eclipseShareAPIBaseURL")
+            ?? "https://eclipse-spanish-dub-research.vercel.app"
+        guard var components = URLComponents(string: configuredBase.trimmingCharacters(in: .whitespacesAndNewlines)),
+              components.scheme?.lowercased() == "https",
+              let host = components.host?.lowercased(),
+              !host.isEmpty,
+              components.user == nil,
+              components.password == nil else {
+            throw URLError(.badURL)
+        }
+        components.path = "/api/anime/mydublist"
+        components.queryItems = nil
+        guard let url = components.url else { throw URLError(.badURL) }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.timeoutInterval = 18
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard data.count <= 8 * 1_024 * 1_024,
+              let http = response as? HTTPURLResponse,
+              http.statusCode == 200 else {
+            throw URLError(.badServerResponse)
+        }
+        return try JSONDecoder().decode(ServerIndexResponse.self, from: data)
     }
 
     func shouldInclude(_ result: TMDBSearchResult) -> Bool {
@@ -543,20 +539,7 @@ final class MyDubListDubFilter: @unchecked Sendable {
         lock.unlock()
     }
 
-    private static func download(_ url: URL, maximumBytes: Int) async throws -> Data {
-        var request = URLRequest(url: url)
-        // Dub metadata refresh is awaited only when no cached language
-        // snapshot exists. Keep each download bounded so Browse cannot remain
-        // in its loading state indefinitely on a slow mirror/network.
-        request.timeoutInterval = 12
-        request.cachePolicy = .reloadIgnoringLocalCacheData
-        let (data, response) = try await URLSession.shared.data(for: request)
-        guard let response = response as? HTTPURLResponse, response.statusCode == 200,
-              data.count <= maximumBytes else {
-            throw URLError(.badServerResponse)
-        }
-        return data
-    }
+
 }
 
 struct KidsPolicyDetails: Codable, Hashable {
