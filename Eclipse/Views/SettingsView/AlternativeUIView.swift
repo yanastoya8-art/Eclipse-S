@@ -631,7 +631,7 @@ struct AlternativeUIView: View {
                     title: "Custom Animation Color",
                     description: "Choose the exact color used by all animated background particles and motion layers."
                 ) {
-                    ColorPicker("Custom Animation Color", selection: customAnimationParticleColorBinding)
+                    ColorPicker("Custom Animation Color", selection: customAnimationParticleColorBinding, supportsOpacity: false)
                         .labelsHidden()
                         .accessibilityIdentifier("settings.appearance.customAnimationColor")
                         .id(AppearanceSettingsSearchTarget.customAnimationColor.anchorID)
