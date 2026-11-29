@@ -33,13 +33,6 @@ enum AppearanceSettingsSearchTarget: String, Hashable {
     case animationColor
     case customAnimationColor
     case animationFrameRate
-    case animationShape
-    case animationCreatureColorMode
-    case animationShapeEnabled
-    case animationShapeOpacity
-    case animationShapeGlow
-    case animationShapeBrightness
-    case animationShapeSize
     case appPerformanceOverlay
     case hideSplashScreen
     case splashScreenDuration
@@ -84,7 +77,7 @@ enum AppearanceSettingsSearchTarget: String, Hashable {
             return "theme"
         case .interface, .globalAppearance, .accentColor, .liquidGlassDarkBarColor, .liquidGlassLightBarColor, .liquidGlassBottomBarColor, .browseFilterChipColor, .browseFilterButtonColor, .browseFilterOptionsColor:
             return "interface"
-        case .animatedBackground, .animationQuality, .animationColor, .customAnimationColor, .animationFrameRate, .animationShape, .animationCreatureColorMode, .animationShapeEnabled, .animationShapeOpacity, .animationShapeGlow, .animationShapeBrightness, .animationShapeSize, .appPerformanceOverlay:
+        case .animatedBackground, .animationQuality, .animationColor, .customAnimationColor, .animationFrameRate, .appPerformanceOverlay:
             return "animation"
         case .hideSplashScreen, .splashScreenDuration, .splashScreenMaximumDuration, .openInLibrary:
             return "startup"
@@ -143,17 +136,8 @@ struct AlternativeUIView: View {
     @AppStorage(HomeAnimatedBackgroundQuality.storageKey) private var homeAnimatedBackgroundQuality = HomeAnimatedBackgroundQuality.defaultValue.rawValue
     @AppStorage(HomeAnimatedBackgroundFrameRate.storageKey) private var homeAnimatedBackgroundFrameRate = HomeAnimatedBackgroundFrameRate.defaultValue.rawValue
     @AppStorage(HomeAnimatedBackgroundParticleColor.storageKey) private var homeAnimatedBackgroundParticleColor = HomeAnimatedBackgroundParticleColor.defaultValue.rawValue
-    @AppStorage(HomeAnimatedBackgroundShape.storageKey) private var homeAnimatedBackgroundShape = HomeAnimatedBackgroundShape.defaultValue.rawValue
-    @AppStorage(HomeAnimatedCreatureColorMode.storageKey) private var homeAnimatedCreatureColorMode = HomeAnimatedCreatureColorMode.defaultValue.rawValue
-    @AppStorage(HomeAnimatedBackgroundSettings.shapeEnabledKey) private var homeAnimatedBackgroundShapeEnabled = HomeAnimatedBackgroundSettings.defaultShapeEnabled
-    @AppStorage(HomeAnimatedBackgroundSettings.shapeOpacityKey) private var homeAnimatedBackgroundShapeOpacity = HomeAnimatedBackgroundSettings.defaultShapeOpacity
-    @AppStorage(HomeAnimatedBackgroundSettings.shapeSizeKey) private var homeAnimatedBackgroundShapeSize = HomeAnimatedBackgroundSettings.defaultShapeSize
-    @AppStorage(HomeAnimatedBackgroundSettings.shapeGlowKey) private var homeAnimatedBackgroundShapeGlow = HomeAnimatedBackgroundSettings.defaultShapeGlow
-    @AppStorage(HomeAnimatedBackgroundSettings.shapeBrightnessKey) private var homeAnimatedBackgroundShapeBrightness = HomeAnimatedBackgroundSettings.defaultShapeBrightness
     @AppStorage(HomeAnimatedBackgroundSettings.detailBackgroundKey) private var detailAnimatedBackgroundEnabled = true
-    @AppStorage(HomeAnimatedBackgroundSettings.detailShapeKey) private var detailAnimatedShapeEnabled = true
     @AppStorage(HomeAnimatedBackgroundSettings.downloadsBackgroundKey) private var downloadsAnimatedBackgroundEnabled = true
-    @AppStorage(HomeAnimatedBackgroundSettings.downloadsShapeKey) private var downloadsAnimatedShapeEnabled = true
     @AppStorage(HomeAnimatedBackgroundParticleColor.customColorDataKey) private var customAnimationParticleColorData = Data()
     @AppStorage(AppPerformanceOverlaySettings.enabledKey) private var appPerformanceOverlayEnabled = AppPerformanceOverlaySettings.defaultEnabled
 #if !os(tvOS)
@@ -609,102 +593,10 @@ struct AlternativeUIView: View {
 
             Section {
                 toggleRow(title: "Detail Page Animated Background", description: "Show ambient motion on media detail pages.", isOn: $detailAnimatedBackgroundEnabled)
-                toggleRow(title: "Detail Page Animation Shape", description: "Show the selected floating shape on media detail pages.", isOn: $detailAnimatedShapeEnabled)
                 toggleRow(title: "Downloads Animated Background", description: "Show ambient motion on Downloads and downloaded-show pages.", isOn: $downloadsAnimatedBackgroundEnabled)
-                toggleRow(title: "Downloads Animation Shape", description: "Show the selected floating shape on Downloads and downloaded-show pages.", isOn: $downloadsAnimatedShapeEnabled)
             } header: {
                 Text("Page Appearance")
             }
-
-            settingRow(
-                title: "Animation Shape Color Mode",
-                description: "Keep each creature's original colors, apply your selected custom tint, or use a metallic silver finish."
-            ) {
-                Picker("", selection: $homeAnimatedCreatureColorMode) {
-                    ForEach(HomeAnimatedCreatureColorMode.allCases) { mode in
-                        Text(mode.displayName).tag(mode.rawValue)
-                    }
-                }
-                .pickerStyle(.menu)
-                .accessibilityLabel("Animation Shape Color Mode")
-                .accessibilityIdentifier("settings.appearance.animationCreatureColorMode")
-            }
-            .id(AppearanceSettingsSearchTarget.animationCreatureColorMode.anchorID)
-
-            if HomeAnimatedCreatureColorMode(rawValue: homeAnimatedCreatureColorMode) == .custom {
-                settingRow(
-                    title: "Custom Creature Color",
-                    description: "Uses the custom animation colour selected below."
-                ) {
-                    ColorPicker("Custom Creature Color", selection: customAnimationParticleColorBinding)
-                        .labelsHidden()
-                }
-            }
-
-            settingRow(
-                title: "Animation Shape",
-                description: "Choose the glowing motif that floats through the animated background."
-            ) {
-                Picker("", selection: $homeAnimatedBackgroundShape) {
-                    ForEach(HomeAnimatedBackgroundShape.allCases) { shape in
-                        Text(shape.displayName).tag(shape.rawValue)
-                    }
-                }
-                .pickerStyle(.menu)
-                .onAppear {
-                    let resolved = HomeAnimatedBackgroundShape.resolved(homeAnimatedBackgroundShape)
-                    if homeAnimatedBackgroundShape != resolved.rawValue {
-                        homeAnimatedBackgroundShape = resolved.rawValue
-                    }
-                }
-                .accessibilityLabel("Animation Shape")
-                .accessibilityIdentifier("settings.appearance.animationShape")
-                .accessibilityValue(HomeAnimatedBackgroundShape.resolved(homeAnimatedBackgroundShape).displayName)
-                .id(AppearanceSettingsSearchTarget.animationShape.anchorID)
-            }
-
-            toggleRow(
-                title: "Show Animation Shape",
-                description: "Hide the floating motif while keeping the ambient rings and particles animated.",
-                isOn: $homeAnimatedBackgroundShapeEnabled
-            )
-            .id(AppearanceSettingsSearchTarget.animationShapeEnabled.anchorID)
-
-            sliderRow(
-                title: "Animation Shape Opacity",
-                description: "Adjust how transparent the floating motif appears.",
-                value: $homeAnimatedBackgroundShapeOpacity,
-                range: 0...1,
-                step: 0.05
-            )
-            .id(AppearanceSettingsSearchTarget.animationShapeOpacity.anchorID)
-
-            sliderRow(
-                title: "Animation Shape Glow",
-                description: "Adjust the strength of the soft halo surrounding the floating motif, independently of its opacity.",
-                value: $homeAnimatedBackgroundShapeGlow,
-                range: 0...1,
-                step: 0.05
-            )
-            .id(AppearanceSettingsSearchTarget.animationShapeGlow.anchorID)
-
-            sliderRow(
-                title: "Animation Shape Brightness",
-                description: "Make the floating motif's fill and details brighter or more subtle without changing the background circles.",
-                value: $homeAnimatedBackgroundShapeBrightness,
-                range: 0.5...2.0,
-                step: 0.05
-            )
-            .id(AppearanceSettingsSearchTarget.animationShapeBrightness.anchorID)
-
-            sliderRow(
-                title: "Animation Shape Size",
-                description: "Scale the floating motif independently of the rest of the animated background.",
-                value: $homeAnimatedBackgroundShapeSize,
-                range: 0.5...1.8,
-                step: 0.05
-            )
-            .id(AppearanceSettingsSearchTarget.animationShapeSize.anchorID)
 
             settingRow(
                 title: "Animation Quality",
