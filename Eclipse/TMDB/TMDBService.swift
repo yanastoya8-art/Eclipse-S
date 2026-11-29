@@ -3698,8 +3698,6 @@ actor VerifiedDubCatalogueService {
         mediaType: String,
         isAnime: Bool,
         page: Int,
-        years: [Int],
-        genreNames: [String],
         sort: String
     ) -> URL? {
         let cleanedQuery = query?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -3766,9 +3764,7 @@ actor VerifiedDubCatalogueService {
                 mediaType: mediaType,
                 isAnime: isAnime,
                 page: 1,
-                years: years,
-                genreNames: genreNames,
-                                sort: sort
+                sort: sort
             ), let directEntries = await fetchEntries(url: url, source: .soloLatino) {
                 entries.append(contentsOf: directEntries)
             }
@@ -3807,9 +3803,7 @@ actor VerifiedDubCatalogueService {
                                 mediaType: mediaType,
                                 isAnime: isAnime,
                                 page: 1,
-                                years: years,
-                                genreNames: genreNames,
-                                                                sort: sort
+                                sort: sort
                             ) else { return [] }
                             return await self.fetchEntries(url: url, source: .soloLatino) ?? []
                         }
@@ -3833,9 +3827,7 @@ actor VerifiedDubCatalogueService {
                 mediaType: mediaType,
                 isAnime: isAnime,
                 page: page,
-                years: years,
-                genreNames: genreNames,
-                                sort: sort
+                sort: sort
             ), let pageEntries = await fetchEntries(url: url, source: .soloLatino) {
                 entries.append(contentsOf: pageEntries)
             }
@@ -4008,8 +4000,6 @@ actor VerifiedDubCatalogueService {
         (await fetchAnikotoEnglishAnimePage(
             page: page,
             query: query,
-            years: years,
-            genreNames: genreNames,
             sort: sort,
             tmdbService: tmdbService
         )).results
