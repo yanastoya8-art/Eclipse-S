@@ -1301,6 +1301,9 @@ struct MediaDetailContentView: View {
                 (isMovie: searchResult.isMovie, id: searchResult.id)
             ])
         }
+        .task(id: searchResult.stableIdentity) {
+            await loadTitlelessHeroBackdrop()
+        }
         .onChangeComp(of: isAnimeShow) { _, isAnime in
             guard isAnime else {
                 animeAgeRatingRequestID = UUID()
@@ -3060,6 +3063,42 @@ struct MediaDetailContentView: View {
 
     private var detailHeroImageURL: String? {
         resolvedHeroBackdropURL
+    }
+
+    @MainActor
+    private func loadTitlelessHeroBackdrop() async {
+        let identity = searchResult.stableIdentity
+        let id = searchResult.id
+        let isMovie = searchResult.isMovie
+        guard resolvedHeroBackdropURL == nil else { return }
+
+        let imdbID: String?
+        let tvdbID: Int?
+        if isMovie {
+            let detail = movieDetail ?? (try? await tmdbService.getMovieDetails(id: id))
+            imdbID = detail?.imdbId
+            tvdbID = nil
+        } else {
+            let detail = tvShowDetail ?? (try? await tmdbService.getTVShowDetails(id: id))
+            imdbID = detail?.externalIds?.imdbId
+            tvdbID = detail?.externalIds?.tvdbId
+        }
+        guard !Task.isCancelled, searchResult.stableIdentity == identity else { return }
+
+        let candidate = await TitlelessHeroArtworkService.shared.firstTitlelessURL(
+            tmdbID: id,
+            isMovie: isMovie,
+            imdbID: imdbID,
+            tvdbID: tvdbID
+        )
+        guard !Task.isCancelled,
+              searchResult.stableIdentity == identity,
+              resolvedHeroBackdropURL == nil,
+              let candidate else { return }
+        resolvedHeroBackdropURL = candidate
+        if let url = URL(string: candidate) {
+            KingfisherManager.shared.retrieveImage(with: url, options: [.backgroundDecode]) { _ in }
+        }
     }
     @ViewBuilder
     private var tvAwareHeroImageSection: some View {
@@ -7468,28 +7507,6 @@ struct MediaDetailContentView: View {
         let cacheKey = detailCacheKeyForCurrentRoute()
         let startedAt = ProcessInfo.processInfo.systemUptime
         optionalPresentationTask = Task { @MainActor in
-            // Resolve clean hero backdrops from TMDB, Fanart.tv and MetaHub
-            // concurrently. The first image to pass OCR is retained for this title.
-            let heroIdentity = identity
-            let heroIsMovie = isMovie
-            let heroIMDbID = isMovie ? movieDetail?.imdbId : tvShowDetail?.externalIds?.imdbId
-            let heroTVDBID = tvShowDetail?.externalIds?.tvdbId
-            Task {
-                let heroURL = await TitlelessHeroArtworkService.shared.firstTitlelessURL(
-                    tmdbID: id,
-                    isMovie: heroIsMovie,
-                    imdbID: heroIMDbID,
-                    tvdbID: heroTVDBID
-                )
-                guard let heroURL,
-                      self.searchResult.stableIdentity == heroIdentity,
-                      self.resolvedHeroBackdropURL == nil else { return }
-                self.resolvedHeroBackdropURL = heroURL
-                if let url = URL(string: heroURL) {
-                    KingfisherManager.shared.retrieveImage(with: url, options: [.backgroundDecode]) { _ in }
-                }
-            }
-
             defer {
                 if optionalPresentationGeneration == generation { optionalPresentationTask = nil }
             }
