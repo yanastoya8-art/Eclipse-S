@@ -3743,7 +3743,7 @@ actor VerifiedDubCatalogueService {
                     }
                 }
 
-                var seenQueries = Set<String>()
+                var seenQueries = Set([Self.normalizedTitle(query)])
                 for searchQuery in searchQueries {
                     let key = Self.normalizedTitle(searchQuery)
                     guard !key.isEmpty, seenQueries.insert(key).inserted else { continue }
@@ -4387,9 +4387,8 @@ actor VerifiedDubCatalogueService {
         if resolved == nil {
             // Search only the relevant fallback locales for each source.
             // SoloLatino cards are commonly Spanish-localized; Anikoto's
-            // English-dub catalogue generally exposes English titles. Trying
-            // every locale serially for every card multiplied catalogue load
-            // time without improving the common match path.
+            // English-dub catalogue generally exposes English titles. Fetch
+            // the small relevant locale set concurrently to avoid serial waits.
             let fallbackLocales = source == .soloLatino ? ["es-MX", "es-ES"] : ["en-US"]
             let localizedResults = await withTaskGroup(of: [TMDBSearchResult].self) { group in
                 for locale in fallbackLocales {
