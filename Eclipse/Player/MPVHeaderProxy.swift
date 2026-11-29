@@ -5547,6 +5547,11 @@ private final class MPVHeaderProxyCore {
                 )
                 if responseHeadersSent {
                     if mode == .stream {
+                        // The upstream is terminally failed. Stop accepting any
+                        // more producer bytes now, but leave already-admitted
+                        // downstream sends alive so a paused reader can drain
+                        // the complete prefix before the response is closed.
+                        flowControl?.close()
                         pendingStreamFailure = true
                         finishStreamIfReady(expected: "incomplete")
                         return
