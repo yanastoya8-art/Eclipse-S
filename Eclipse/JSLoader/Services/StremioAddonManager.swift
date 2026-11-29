@@ -390,6 +390,7 @@ class StremioAddonManager: ObservableObject {
 
         let selected = reference.selectStremioStream(from: streams)
         guard let selected,
+              !selected.isDiscordOrKoFiPromotion,
               selected.isDirectHTTP,
               let streamURL = selected.url else {
             Logger.shared.log(
@@ -1806,6 +1807,7 @@ class StremioAddonManager: ObservableObject {
     private static func dedupeStreams(_ streams: [StremioStream]) -> [StremioStream] {
         var seen = Set<String>()
         return streams.filter { stream in
+            guard !stream.isDiscordOrKoFiPromotion else { return false }
             let key = stream.url ?? stream.infoHash ?? stream.id
             return seen.insert(key).inserted
         }
