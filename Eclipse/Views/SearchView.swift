@@ -2865,74 +2865,97 @@ struct BrowseMediaView: View {
 
                 while pagesScanned < maximumPagesPerTrigger && hasMoreAfterBatch {
                     try Task.checkCancellation()
-                    let pageResult: BrowsePageResult
-                    do {
-                        pageResult = try await fetchDiscoverPage(
-                            mediaType: mediaType,
-                            isAnime: isAnime,
-                            genres: selectedGenres,
-                            excludedGenres: excludedGenres,
-                            years: years,
-                            upcomingOnly: upcomingOnly,
-                            excludedYears: excludedYears,
-                            originCountries: countries,
-                            sort: sort,
-                            minimumRating: minimumRating,
-                            page: nextPage
+                    // TMDB supplies 20 rows per page. Fetch five provider pages
+                    // concurrently so one pagination action can fill a 100-row
+                    // batch without serial network round trips. Filters are still
+                    // applied in source-page order before rows are published.
+                    let batchCount = min(5, maximumPagesPerTrigger - pagesScanned)
+                    let batchPageNumbers = Array(nextPage..<(nextPage + batchCount))
+                    let fetchedBatch = await withTaskGroup(of: (Int, BrowsePageResult?).self) { group in
+                        for requestedPage in batchPageNumbers {
+                            group.addTask {
+                                do {
+                                    let result = try await fetchDiscoverPage(
+                                        mediaType: mediaType,
+                                        isAnime: isAnime,
+                                        genres: selectedGenres,
+                                        excludedGenres: excludedGenres,
+                                        years: years,
+                                        upcomingOnly: upcomingOnly,
+                                        excludedYears: excludedYears,
+                                        originCountries: countries,
+                                        sort: sort,
+                                        minimumRating: minimumRating,
+                                        page: requestedPage
+                                    )
+                                    return (requestedPage, result)
+                                } catch {
+                                    return (requestedPage, nil)
+                                }
+                            }
+                        }
+                        var values: [(Int, BrowsePageResult?)] = []
+                        for await value in group { values.append(value) }
+                        return values.sorted { $0.0 < $1.0 }
+                    }
+
+                    var reachedTarget = false
+                    for (requestedPage, optionalPageResult) in fetchedBatch {
+                        try Task.checkCancellation()
+                        guard let pageResult = optionalPageResult else {
+                            failedPage = requestedPage
+                            hasMoreAfterBatch = true
+                            break
+                        }
+
+                        pagesScanned += 1
+                        lastSuccessfulPage = requestedPage
+                        nextPage = requestedPage + 1
+                        accumulatedPageResults.append(contentsOf: pageResult.results)
+
+                        // Resolve only the newly fetched page. Previously loaded
+                        // pages already have their identity seeds and metadata.
+                        let filteredPage = await filterResultsForBrowseType(
+                            pageResult.results,
+                            mediaType: browseMediaType,
+                            ageRating: ageRating
                         )
-                    } catch is CancellationError {
-                        throw CancellationError()
-                    } catch {
-                        if pagesScanned == 0 { throw error }
-                        failedPage = nextPage
+                        accumulatedBrowseTypeResults.append(contentsOf: filteredPage)
+                        hasMoreAfterBatch = pageResult.hasMore
+
+                        let candidateRawResults = sortedDeduplicatedResults(
+                            existingRawResults + accumulatedBrowseTypeResults,
+                            by: sort
+                        )
+                        let candidateContentResults = contentFilter.filterSearchResults(
+                            filterExcludedResults(
+                                candidateRawResults,
+                                excludedGenreIds: excludedGenres.compactMap(\\.tmdbGenreID),
+                                excludedYears: excludedYears
+                            ),
+                            allowUpcomingContent: upcomingOnly,
+                            resolveMetadataInBackground: false
+                        )
+                        let candidateVisibleResults = regionGuardedResults(
+                            candidateContentResults,
+                            countries: Set(countries)
+                        )
+                        let newlyVisibleCount = candidateVisibleResults.reduce(into: 0) { count, result in
+                            if !previouslyVisibleIDs.contains(result.stableIdentity) { count += 1 }
+                        }
+                        filterDataUnavailable = await MainActor.run { errorMessage != nil }
+
+                        if filterDataUnavailable
+                            || newlyVisibleCount >= targetNewVisibleItems
+                            || !hasMoreAfterBatch {
+                            reachedTarget = true
+                            break
+                        }
+                    }
+
+                    if failedPage != nil || reachedTarget || filterDataUnavailable || !hasMoreAfterBatch {
                         break
                     }
-
-                    pagesScanned += 1
-                    lastSuccessfulPage = nextPage
-                    accumulatedPageResults.append(contentsOf: pageResult.results)
-
-                    // Resolve only the newly fetched page. Previously loaded
-                    // pages already have their identity seeds and metadata.
-                    let filteredPage = await filterResultsForBrowseType(
-                        pageResult.results,
-                        mediaType: browseMediaType,
-                        ageRating: ageRating
-                    )
-                    accumulatedBrowseTypeResults.append(contentsOf: filteredPage)
-                    // The website can return valid catalogue cards that
-                    // fail TMDB identity matching. Trust its source-page
-                    // continuation signal even when this mapped page is empty.
-                    hasMoreAfterBatch = pageResult.hasMore
-
-                    let candidateRawResults = sortedDeduplicatedResults(
-                        existingRawResults + accumulatedBrowseTypeResults,
-                        by: sort
-                    )
-                    let candidateContentResults = contentFilter.filterSearchResults(
-                        filterExcludedResults(
-                            candidateRawResults,
-                            excludedGenreIds: excludedGenres.compactMap(\.tmdbGenreID),
-                            excludedYears: excludedYears
-                        ),
-                        allowUpcomingContent: upcomingOnly,
-                        resolveMetadataInBackground: false
-                    )
-                    let candidateVisibleResults = regionGuardedResults(
-                        candidateContentResults,
-                        countries: Set(countries)
-                    )
-                    let newlyVisibleCount = candidateVisibleResults.reduce(into: 0) { count, result in
-                        if !previouslyVisibleIDs.contains(result.stableIdentity) { count += 1 }
-                    }
-                    filterDataUnavailable = await MainActor.run { errorMessage != nil }
-
-                    if filterDataUnavailable
-                        || newlyVisibleCount >= targetNewVisibleItems
-                        || !hasMoreAfterBatch {
-                        break
-                    }
-                    nextPage += 1
                 }
 
                 try Task.checkCancellation()
