@@ -7058,7 +7058,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         showControlsTemporarily()
     }
     private func updateSubtitleMenu() {
-        var trackActions: [UIAction] = []
+        var trackActions: [UIMenuElement] = []
 
         let disableAction = makeSubtitleMenuAction(
             title: "Disable Subtitles",
@@ -12508,78 +12508,85 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
             let noTracksAction = makeSubtitleMenuAction(title: "No subtitles in stream", state: .off) { _ in }
             trackActions.append(noTracksAction)
         } else {
-            let externalSubtitleActions = externalTracks.map { (id, name) in
-                makeSubtitleMenuAction(
-                    title: name,
-                    image: UIImage(systemName: "captions.bubble"),
-                    state: subtitleModel.isVisible && {
-                        if case .external(let selectedIndex) = self.vlcSubtitleSelection {
-                            return selectedIndex == id
-                        }
-                        return false
-                    }() ? .on : .off
-                ) { [weak self] _ in
-                    guard let self else { return }
-                    self.setSessionAwareSubtitleVisible(true)
-                    self.userSelectedSubtitleTrack = true
-                    self.recordUserSubtitleSelection(enabled: true, displayName: name)
-                    self.currentSubtitleIndex = id
-                    self.vlcSubtitleSelection = .external(index: id)
-                    Logger.shared.log("[PlayerVC.Subtitles] user selected external subtitle index=\(id) name=\(name)", type: "Player")
-                    self.loadCurrentSubtitle()
-                    self.rendererDisableSubtitles()
-                    self.updateVLCSubtitleOverlay(for: self.cachedPosition)
-                    self.updateSubtitleButtonAppearance()
+            let nativeMetadata = subtitleMetadataByID(cachedMenuSubtitleTrackDiagnostics)
+            for groupTitle in subtitleLanguageGroupOrder {
+                let groupedExternal = externalTracks.filter {
+                    subtitleLanguageGroupTitle(languageTag: nil, displayName: $0.1) == groupTitle
+                }
+                let groupedNative = nativeSubtitleTracks.filter {
+                    subtitleLanguageGroupTitle(languageTag: nativeMetadata[$0.id]?.language, displayName: $0.name) == groupTitle
+                }
+                var groupedActions: [UIMenuElement] = []
 
-                    self.subtitleMenuDebounceTimer?.invalidate()
-                    self.subtitleMenuDebounceTimer = Timer.scheduledTimer(withTimeInterval: 0.3, repeats: false) { _ in
-                        DispatchQueue.main.async { [weak self] in
-                            self?.updateSubtitleTracksMenu()
+                groupedActions.append(contentsOf: groupedExternal.map { (id, name) in
+                    makeSubtitleMenuAction(
+                        title: name,
+                        image: UIImage(systemName: "captions.bubble"),
+                        state: subtitleModel.isVisible && {
+                            if case .external(let selectedIndex) = self.vlcSubtitleSelection {
+                                return selectedIndex == id
+                            }
+                            return false
+                        }() ? .on : .off
+                    ) { [weak self] _ in
+                        guard let self else { return }
+                        self.setSessionAwareSubtitleVisible(true)
+                        self.userSelectedSubtitleTrack = true
+                        self.recordUserSubtitleSelection(enabled: true, displayName: name)
+                        self.currentSubtitleIndex = id
+                        self.vlcSubtitleSelection = .external(index: id)
+                        Logger.shared.log("[PlayerVC.Subtitles] user selected external subtitle index=\\(id) name=\\(name)", type: "Player")
+                        self.loadCurrentSubtitle()
+                        self.rendererDisableSubtitles()
+                        self.updateVLCSubtitleOverlay(for: self.cachedPosition)
+                        self.updateSubtitleButtonAppearance()
+                        self.subtitleMenuDebounceTimer?.invalidate()
+                        self.subtitleMenuDebounceTimer = Timer.scheduledTimer(withTimeInterval: 0.3, repeats: false) { _ in
+                            DispatchQueue.main.async { [weak self] in
+                                self?.updateSubtitleTracksMenu()
+                            }
                         }
                     }
-                }
-            }
+                })
 
-            let embeddedSubtitleActions: [UIAction] = nativeSubtitleTracks.map { track -> UIAction in
-                let id = track.id
-                let name = track.name
-                let blocksMPVDefault = !canAutoSelectNativeSubtitleTrack(track)
-                return makeSubtitleMenuAction(
-                    title: blocksMPVDefault ? "\(name) [\(subtitleBitmapCodecLabel(track.codec))]" : name,
-                    image: UIImage(systemName: blocksMPVDefault ? "exclamationmark.triangle" : "captions.bubble"),
-                    attributes: blocksMPVDefault ? .disabled : [],
-                    state: subtitleModel.isVisible && {
-                        if case .embedded(let selectedTrackId) = self.vlcSubtitleSelection {
-                            return selectedTrackId == id
-                        }
-                        return false
-                    }() ? .on : .off
-                ) { [weak self] _ in
-                    guard let self else { return }
-                    self.setSessionAwareSubtitleVisible(true)
-                    self.userSelectedSubtitleTrack = true
-                    self.recordUserSubtitleSelection(enabled: true, displayName: name)
-                    self.vlcSubtitleSelection = .embedded(trackId: id)
-                    Logger.shared.log("[PlayerVC.Subtitles] user selected embedded subtitle id=\(id) name=\(name)", type: "Player")
-                    self.subtitleEntries.removeAll()
-                    self.updateVLCSubtitleOverlay(for: self.cachedPosition)
-                    self.rendererSetSubtitleTrack(id: id)
-                    self.rendererApplySubtitleStyle(self.currentSubtitleStyle())
-                    self.updateSubtitleButtonAppearance()
-                    self.subtitleMenuDebounceTimer?.invalidate()
-                    self.subtitleMenuDebounceTimer = Timer.scheduledTimer(withTimeInterval: 0.3, repeats: false) { _ in
-                        DispatchQueue.main.async { [weak self] in
-                            self?.updateSubtitleTracksMenu()
+                groupedActions.append(contentsOf: groupedNative.map { track -> UIAction in
+                    let id = track.id
+                    let name = track.name
+                    let blocksMPVDefault = !canAutoSelectNativeSubtitleTrack(track)
+                    return makeSubtitleMenuAction(
+                        title: blocksMPVDefault ? "\\(name) [\\(subtitleBitmapCodecLabel(track.codec))]" : name,
+                        image: UIImage(systemName: blocksMPVDefault ? "exclamationmark.triangle" : "captions.bubble"),
+                        attributes: blocksMPVDefault ? .disabled : [],
+                        state: subtitleModel.isVisible && {
+                            if case .embedded(let selectedTrackId) = self.vlcSubtitleSelection {
+                                return selectedTrackId == id
+                            }
+                            return false
+                        }() ? .on : .off
+                    ) { [weak self] _ in
+                        guard let self else { return }
+                        self.setSessionAwareSubtitleVisible(true)
+                        self.userSelectedSubtitleTrack = true
+                        self.recordUserSubtitleSelection(enabled: true, displayName: name)
+                        self.vlcSubtitleSelection = .embedded(trackId: id)
+                        Logger.shared.log("[PlayerVC.Subtitles] user selected embedded subtitle id=\\(id) name=\\(name)", type: "Player")
+                        self.subtitleEntries.removeAll()
+                        self.updateVLCSubtitleOverlay(for: self.cachedPosition)
+                        self.rendererSetSubtitleTrack(id: id)
+                        self.rendererApplySubtitleStyle(self.currentSubtitleStyle())
+                        self.updateSubtitleButtonAppearance()
+                        self.subtitleMenuDebounceTimer?.invalidate()
+                        self.subtitleMenuDebounceTimer = Timer.scheduledTimer(withTimeInterval: 0.3, repeats: false) { _ in
+                            DispatchQueue.main.async { [weak self] in
+                                self?.updateSubtitleTracksMenu()
+                            }
                         }
                     }
-                }
-            }
+                })
 
-            if !externalSubtitleActions.isEmpty {
-                trackActions.append(contentsOf: externalSubtitleActions)
-            }
-            if !embeddedSubtitleActions.isEmpty {
-                trackActions.append(contentsOf: embeddedSubtitleActions)
+                if !groupedActions.isEmpty {
+                    trackActions.append(UIMenu(title: groupTitle, image: UIImage(systemName: "captions.bubble"), children: groupedActions))
+                }
             }
         }
 
