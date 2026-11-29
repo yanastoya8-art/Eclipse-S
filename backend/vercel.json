@@ -24,6 +24,9 @@
     "api/catalog/anikoto.ts": {
       "maxDuration": 12
     },
+    "api/catalog/mdblist.ts": {
+      "maxDuration": 12
+    },
     "api/catalog/tmdb.ts": {
       "maxDuration": 12
     }
