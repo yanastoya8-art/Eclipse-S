@@ -1649,7 +1649,7 @@ private struct PlayerAutoAudioGroup: View {
                 displayNameOverrides: ["es-419": "Latino"]
             )) {
                 GlassDetailRow(title: "Auto Audio Language", subtitle: "Preferred audio language for movies and non-anime shows.") {
-                    valueChevron(MediaLanguageCatalog.displayName(for: preferredAutoAudioLanguage))
+                    valueChevron(preferredAutoAudioLanguage == "es-419" ? "Latino" : MediaLanguageCatalog.displayName(for: preferredAutoAudioLanguage))
                 }
             }
             .playerSettingsRowButtonStyle()
@@ -1662,7 +1662,7 @@ private struct PlayerAutoAudioGroup: View {
                 displayNameOverrides: ["es-419": "Latino"]
             )) {
                 GlassDetailRow(title: "Preferred Anime Audio", subtitle: "Preferred audio language for anime.") {
-                    valueChevron(MediaLanguageCatalog.displayName(for: preferredAnimeAudioLanguage))
+                    valueChevron(preferredAnimeAudioLanguage == "es-419" ? "Latino" : MediaLanguageCatalog.displayName(for: preferredAnimeAudioLanguage))
                 }
             }
             .playerSettingsRowButtonStyle()
