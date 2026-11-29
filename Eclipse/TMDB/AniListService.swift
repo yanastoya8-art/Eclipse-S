@@ -6583,7 +6583,7 @@ final class AniListService {
                     hydrationPolicy: hydrationPolicy,
                     knownTMDBShowDetail: knownTMDBShowDetail
                 )
-                guard value.satisfiesIdentitySeeds(aniListID: seedAniListId, malID: seedMALId) else {
+                if let seedMALId, !value.satisfiesMALSeed(seedMALId) {
                     throw NSError(
                         domain: "MALMetadata",
                         code: -4,
@@ -6641,7 +6641,6 @@ final class AniListService {
             guard let secondaryValue = secondary.value,
                   !Task.isCancelled else { return }
             let enriched = primary.enrichingMissingMetadata(from: secondaryValue)
-            guard enriched.satisfiesIdentitySeeds(aniListID: seedAniListId, malID: seedMALId) else { return }
 
             self.cacheAnimeDetails(enriched, forKey: cacheKey)
             if self.animeMetadataCacheReadsAllowed {
