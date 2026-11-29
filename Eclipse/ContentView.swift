@@ -139,7 +139,7 @@ final class MainTabConfiguration: ObservableObject {
 struct MainTabCustomizationView: View {
     @StateObject private var configuration = MainTabConfiguration.shared
     @StateObject private var accentColorManager = AccentColorManager.shared
-    @AppStorage("hideDownloadsTabWhenEmpty") private var hideDownloadsTabWhenEmpty = false
+    @AppStorage("hideDownloadsTabWhenEmpty", store: ProfileSettingsStore.active) private var hideDownloadsTabWhenEmpty = false
 
     var body: some View {
         List {
