@@ -303,7 +303,7 @@ extension Notification.Name {
     static let animeMetadataDidEnrichFromSecondaryProvider = Notification.Name("animeMetadataDidEnrichFromSecondaryProvider")
 }
 
-private enum AnimeMetadataProvider: Sendable {
+private enum AnimeMetadataProvider: Sendable, Equatable {
     case aniList
     case mal
 }
@@ -13165,6 +13165,40 @@ struct AniListAnimeWithSeasons: Codable {
 
         if aniListID.map({ $0 > 0 }) == true { return true }
         return satisfiesMALSeed(malID)
+    }
+}
+
+extension AniListAnimeWithSeasons: @unchecked Sendable {
+    /// Preserve the first provider's identity and episode graph. The secondary
+    /// provider may only fill missing descriptive metadata.
+    func enrichingMissingMetadata(from secondary: AniListAnimeWithSeasons) -> AniListAnimeWithSeasons {
+        let primaryGenres = genres ?? []
+        let secondaryGenres = secondary.genres ?? []
+        var seenGenres = Set(primaryGenres.map {
+            $0.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
+        })
+        let mergedGenres = primaryGenres + secondaryGenres.filter {
+            seenGenres.insert(
+                $0.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
+            ).inserted
+        }
+
+        return AniListAnimeWithSeasons(
+            id: id,
+            malId: malId ?? secondary.malId,
+            title: title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? secondary.title : title,
+            genres: mergedGenres.isEmpty ? nil : mergedGenres,
+            seasons: seasons,
+            totalEpisodes: totalEpisodes > 0 ? totalEpisodes : secondary.totalEpisodes,
+            status: status.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? secondary.status : status,
+            rating: rating ?? secondary.rating,
+            tags: (tags?.isEmpty == false) ? tags : secondary.tags,
+            isAdult: isAdult ?? secondary.isAdult,
+            seasonYear: seasonYear ?? secondary.seasonYear,
+            season: season ?? secondary.season,
+            format: format ?? secondary.format,
+            nextAiringEpisode: nextAiringEpisode ?? secondary.nextAiringEpisode
+        )
     }
 }
 
