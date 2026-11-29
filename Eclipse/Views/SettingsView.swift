@@ -5427,6 +5427,7 @@ private struct SearchPrivacySettingsView: View {
     @StateObject private var accentColorManager = AccentColorManager.shared
     @AppStorage("searchHistorySavingEnabled") private var saveSearchHistory = false
     @AppStorage("searchHistory") private var searchHistoryData: Data = Data()
+    @AppStorage("hideMoviesBrowsingSection") private var hideMoviesBrowsingSection = false
 
     var body: some View {
         List {
@@ -5441,8 +5442,17 @@ private struct SearchPrivacySettingsView: View {
             } footer: {
                 Text("When disabled, Eclipse does not save new searches and clears the search history stored on this device.")
             }
+
+            Section {
+                Toggle("Hide Movies Browsing Section", isOn: $hideMoviesBrowsingSection)
+                    .accessibilityIdentifier("settings.browsingSections.hideMovies")
+            } header: {
+                Text("Browsing Sections")
+            } footer: {
+                Text("Hide the Movies section from the Browse navigation without affecting movie search results or your other browsing sections.")
+            }
         }
-        .eclipsePageTitle("Search History")
+        .eclipsePageTitle("Search & Privacy")
         .eclipseSettingsStyle()
         .tint(accentColorManager.currentAccentColor)
         .preferredColorScheme(.dark)
