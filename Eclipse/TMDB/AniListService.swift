@@ -1299,13 +1299,13 @@ final class AnimeMetadataService {
         try await aniListService.fetchAllAnimeCatalogs(limit: limit, tmdbService: tmdbService)
     }
 
-    func fetchAnimeCatalogWithMAL(
+    func fetchAnimeCatalogPageWithMAL(
         _ kind: AniListService.AniListCatalogKind,
         page: Int = 1,
         limit: Int = 20,
         tmdbService: TMDBService
-    ) async -> [TMDBSearchResult] {
-        async let aniListTask: [TMDBSearchResult]? = try? await aniListService.fetchAnimeCatalog(
+    ) async -> AniListCatalogPageResult? {
+        async let aniListTask: AniListCatalogPageResult? = try? await aniListService.fetchAnimeCatalogPage(
             kind,
             page: page,
             limit: limit,
@@ -1317,10 +1317,30 @@ final class AnimeMetadataService {
             limit: limit,
             tmdbService: tmdbService
         )
-        let aniListResults = await aniListTask ?? []
+        let aniListPage = await aniListTask
         let malResults = await malTask ?? []
-        let merged = mergeAnimeCatalogueResults(aniListResults, malResults)
-        return await enrichAnimeIdentitiesForActiveFilters(merged)
+        guard aniListPage != nil || !malResults.isEmpty else { return nil }
+
+        let merged = mergeAnimeCatalogueResults(aniListPage?.results ?? [], malResults)
+        let enriched = await enrichAnimeIdentitiesForActiveFilters(merged)
+        return AniListCatalogPageResult(
+            results: enriched,
+            hasMore: (aniListPage?.hasMore ?? false) || malResults.count >= limit
+        )
+    }
+
+    func fetchAnimeCatalogWithMAL(
+        _ kind: AniListService.AniListCatalogKind,
+        page: Int = 1,
+        limit: Int = 20,
+        tmdbService: TMDBService
+    ) async -> [TMDBSearchResult] {
+        await fetchAnimeCatalogPageWithMAL(
+            kind,
+            page: page,
+            limit: limit,
+            tmdbService: tmdbService
+        )?.results ?? []
     }
 
     private func enrichAnimeIdentitiesForActiveFilters(
@@ -2792,6 +2812,11 @@ struct AniListCatalogPageRequest: Equatable {
     var graphQLArguments: String {
         "page: \(page), perPage: \(perPage)"
     }
+}
+
+struct AniListCatalogPageResult {
+    let results: [TMDBSearchResult]
+    let hasMore: Bool
 }
 
 struct AnimeStructureOrderingCandidate: Equatable {
@@ -5523,12 +5548,12 @@ final class AniListService {
         return result
     }
 
-    func fetchAnimeCatalog(
+    func fetchAnimeCatalogPage(
         _ kind: AniListCatalogKind,
         page: Int = 1,
         limit: Int = 20,
         tmdbService: TMDBService
-    ) async throws -> [TMDBSearchResult] {
+    ) async throws -> AniListCatalogPageResult {
         let pageRequest = AniListCatalogPageRequest(page: page, requestedPageSize: limit)
         let sort: String
         let status: String?
@@ -5553,6 +5578,7 @@ final class AniListService {
         let query = """
         query {
             Page(\(pageRequest.graphQLArguments)) {
+                pageInfo { hasNextPage }
                 media(type: ANIME, sort: [\(sort)]\(statusClause)) {
                     id
                     idMal
@@ -5572,14 +5598,35 @@ final class AniListService {
         struct CatalogResponse: Codable {
             let data: DataWrapper
             struct DataWrapper: Codable { let Page: PageData }
-            struct PageData: Codable { let media: [AniListAnime] }
+            struct PageData: Codable {
+                let pageInfo: PageInfo
+                let media: [AniListAnime]
+            }
+            struct PageInfo: Codable { let hasNextPage: Bool }
         }
 
         let data = try await executeGraphQLQuery(query, token: nil)
         let decoded = try JSONDecoder().decode(CatalogResponse.self, from: data)
         let animeList = decoded.data.Page.media
         let tmdbMap = await batchMapAniListToTMDB(animeList, tmdbService: tmdbService)
-        return animeList.compactMap { tmdbMap[$0.id] }
+        return AniListCatalogPageResult(
+            results: animeList.compactMap { tmdbMap[$0.id] },
+            hasMore: decoded.data.Page.pageInfo.hasNextPage
+        )
+    }
+
+    func fetchAnimeCatalog(
+        _ kind: AniListCatalogKind,
+        page: Int = 1,
+        limit: Int = 20,
+        tmdbService: TMDBService
+    ) async throws -> [TMDBSearchResult] {
+        try await fetchAnimeCatalogPage(
+            kind,
+            page: page,
+            limit: limit,
+            tmdbService: tmdbService
+        ).results
     }
 
     func fetchAiringSchedule(daysAhead: Int = 7, perPage: Int = 50) async throws -> [AniListAiringScheduleEntry] {
