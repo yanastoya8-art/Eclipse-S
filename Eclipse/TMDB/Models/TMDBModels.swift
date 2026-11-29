@@ -270,7 +270,9 @@ enum AnimeSpecialFormatPolicy {
 enum VerifiedCatalogSource: String, Codable, Sendable {
     case soloLatino
     case aniKoto
-    case aniDub
+    case aniDubEnglish
+    case aniDubSpanish
+    case aniDubBoth
 }
 
 struct TMDBSearchResult: Codable, Identifiable, Sendable {
@@ -304,7 +306,10 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
     let catalogSource: VerifiedCatalogSource?
 
     var bypassesUnofficialProducerFilter: Bool {
-        catalogSource == .aniKoto || catalogSource == .aniDub
+        catalogSource == .aniKoto
+            || catalogSource == .aniDubEnglish
+            || catalogSource == .aniDubSpanish
+            || catalogSource == .aniDubBoth
     }
 
     enum CodingKeys: String, CodingKey {
