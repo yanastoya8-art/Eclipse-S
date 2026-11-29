@@ -3086,6 +3086,7 @@ struct MediaDetailContentView: View {
         guard !Task.isCancelled, searchResult.stableIdentity == identity else { return }
 
         let candidate = await TitlelessHeroArtworkService.shared.firstTitlelessURL(
+            cacheKey: identity,
             tmdbID: id,
             isMovie: isMovie,
             imdbID: imdbID,
