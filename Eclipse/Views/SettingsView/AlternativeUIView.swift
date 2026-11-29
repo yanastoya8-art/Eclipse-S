@@ -135,10 +135,10 @@ struct AlternativeUIView: View {
     @AppStorage(HomeAnimatedBackgroundSettings.enabledKey) private var homeAnimatedBackgroundEnabled = HomeAnimatedBackgroundSettings.defaultEnabled
     @AppStorage(HomeAnimatedBackgroundQuality.storageKey) private var homeAnimatedBackgroundQuality = HomeAnimatedBackgroundQuality.defaultValue.rawValue
     @AppStorage(HomeAnimatedBackgroundFrameRate.storageKey) private var homeAnimatedBackgroundFrameRate = HomeAnimatedBackgroundFrameRate.defaultValue.rawValue
-    @AppStorage(HomeAnimatedBackgroundParticleColor.storageKey) private var homeAnimatedBackgroundParticleColor = HomeAnimatedBackgroundParticleColor.defaultValue.rawValue
+    @AppStorage(HomeAnimatedBackgroundParticleColor.storageKey, store: ProfileSettingsStore.active) private var homeAnimatedBackgroundParticleColor = HomeAnimatedBackgroundParticleColor.defaultValue.rawValue
     @AppStorage(HomeAnimatedBackgroundSettings.detailBackgroundKey) private var detailAnimatedBackgroundEnabled = true
     @AppStorage(HomeAnimatedBackgroundSettings.downloadsBackgroundKey) private var downloadsAnimatedBackgroundEnabled = true
-    @AppStorage(HomeAnimatedBackgroundParticleColor.customColorDataKey) private var customAnimationParticleColorData = Data()
+    @AppStorage(HomeAnimatedBackgroundParticleColor.customColorDataKey, store: ProfileSettingsStore.active) private var customAnimationParticleColorData = Data()
     @AppStorage(AppPerformanceOverlaySettings.enabledKey) private var appPerformanceOverlayEnabled = AppPerformanceOverlaySettings.defaultEnabled
 #if !os(tvOS)
     @AppStorage("hideSplashScreen", store: ProfileSettingsStore.device) private var hideSplashScreen = false
@@ -726,7 +726,7 @@ struct AlternativeUIView: View {
 #else
                 let archived = UIColor(color)
 #endif
-                if let data = try? PortableColorArchive.data(for: archived, requiringSecureCoding: false) {
+                if let data = try? PortableColorArchive.data(for: archived, requiringSecureCoding: true) {
                     episodeCardColorData = data
                 }
             }
@@ -763,7 +763,7 @@ struct AlternativeUIView: View {
     private var customAnimationParticleColorBinding: Binding<Color> {
         Binding(
             get: {
-                guard let archived = try? PortableColorArchive.color(from: customAnimationParticleColorData) else { return .purple }
+                guard let archived = try? PortableColorArchive.color(from: customAnimationParticleColorData, allowingLegacyNonSecure: true) else { return .purple }
 #if os(macOS)
                 return Color(nsColor: archived)
 #else
