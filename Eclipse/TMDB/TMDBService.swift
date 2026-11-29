@@ -3916,25 +3916,22 @@ actor VerifiedDubCatalogueService {
     private func scrapeSoloLatinoSubtitles(from playerURL: URL, referer: URL) async -> [VerifiedSoloLatinoSubtitle] {
         do {
             let html = try await soloLatinoHTML(at: playerURL, referer: referer)
-            let patterns = [
-                #"(?is)<track\\b([^>]+)>"#,
-                #"(?is)["'](?:tracks|captions|subtitles)["']\\s*:\\s*(\\[[\\s\\S]*?\\])"#
-            ]
+            let trackPattern = #"(?is)<track\\b([^>]+)>"#
             var tracks: [VerifiedSoloLatinoSubtitle] = []
-            for match in Self.captureGroups(patterns[0], in: html, group: 1) {
-                guard let rawURL = Self.firstCapture(#"(?i)(?:src|href)\\s*=\\s*["']([^"']+)["']"#, in: match),
+            for match in Self.captureGroups(trackPattern, in: html, group: 1) {
+                guard let rawURL = Self.firstCapture(#"(?i)(?:src|href)\s*=\s*["']([^"']+)["']"#, in: match),
                       let url = URL(string: Self.decodeHTML(rawURL), relativeTo: playerURL)?.absoluteURL,
                       ["https", "http"].contains(url.scheme?.lowercased() ?? ""),
                       let host = url.host?.lowercased(),
                       !host.isEmpty else { continue }
-                let language = Self.firstCapture(#"(?i)\\bsrclang\\s*=\\s*["']([^"']+)["']"#, in: match)
-                let label = Self.firstCapture(#"(?i)\\blabel\\s*=\\s*["']([^"']+)["']"#, in: match)
+                let language = Self.firstCapture(#"(?i)\bsrclang\s*=\s*["']([^"']+)["']"#, in: match)
+                let label = Self.firstCapture(#"(?i)\blabel\s*=\s*["']([^"']+)["']"#, in: match)
                     ?? language?.uppercased()
                     ?? "Subtitle"
                 tracks.append(VerifiedSoloLatinoSubtitle(name: label, language: language, url: url))
             }
             if tracks.isEmpty,
-               let manifestURL = Self.firstCapture(#"(?i)(https?://[^"'\\s]+\\.m3u8(?:\\?[^"'\\s]*)?)"#, in: html)
+               let manifestURL = Self.firstCapture(#"(?i)(https?://[^"'\s]+\.m3u8(?:\?[^"'\s]*)?)"#, in: html)
                     .flatMap(URL.init(string:)) {
                 var request = URLRequest(url: manifestURL)
                 request.setValue(playerURL.absoluteString, forHTTPHeaderField: "Referer")
