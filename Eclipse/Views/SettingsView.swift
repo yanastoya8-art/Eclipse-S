@@ -6,6 +6,9 @@
 //
 
 import SwiftUI
+#if os(iOS)
+import WebKit
+#endif
 #if DEBUG && os(iOS)
 import UIKit
 #endif
@@ -675,6 +678,15 @@ struct SettingsView: View {
                             GlassSettingsRow(icon: "play.rectangle.on.rectangle", iconColor: .cyan, title: "SoloLatino")
                         }
                         .buttonStyle(.plain)
+
+#if os(iOS)
+                        GlassDivider()
+
+                        NavigationLink(destination: SoloLatinoSessionBrowserView()) {
+                            GlassSettingsRow(icon: "safari", iconColor: .cyan, title: "Refresh SoloLatino Website Session")
+                        }
+                        .buttonStyle(.plain)
+#endif
 
                         GlassDivider()
 
@@ -5690,3 +5702,97 @@ private struct RuntimeFiltersSettingsView: View {
         .preferredColorScheme(.dark)
     }
 }
+
+
+#if os(iOS)
+/// Opens SoloLatino in a normal interactive WebKit session so the user can
+/// complete any site-provided verification themselves. Cookies are copied
+/// into the app's shared HTTP cookie store for subsequent first-party requests.
+private struct SoloLatinoSessionBrowserView: View {
+    @State private var webView: WKWebView?
+    @State private var status = "Open SoloLatino and complete any verification shown by the website."
+    @State private var isSyncing = false
+
+    var body: some View {
+        VStack(spacing: 12) {
+            HStack(spacing: 10) {
+                Image(systemName: "info.circle")
+                    .foregroundStyle(.cyan)
+                Text(status)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(.horizontal)
+
+            SoloLatinoInteractiveWebView(webView: $webView)
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+
+            Button {
+                syncCookies()
+            } label: {
+                HStack {
+                    if isSyncing { ProgressView().tint(.white) }
+                    Text(isSyncing ? "Saving session…" : "Use This Website Session")
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 12)
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(isSyncing || webView == nil)
+            .padding(.horizontal)
+        }
+        .padding(.vertical, 12)
+        .background(Color.black.ignoresSafeArea())
+        .navigationTitle("SoloLatino Session")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func syncCookies() {
+        guard let webView else { return }
+        isSyncing = true
+        webView.configuration.websiteDataStore.httpCookieStore.getAllCookies { cookies in
+            let siteCookies = cookies.filter {
+                let domain = $0.domain.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
+                return domain == "sololatino.net" || domain.hasSuffix(".sololatino.net")
+            }
+            let group = DispatchGroup()
+            for cookie in siteCookies {
+                group.enter()
+                HTTPCookieStorage.shared.setCookie(cookie)
+                group.leave()
+            }
+            DispatchQueue.main.async {
+                isSyncing = false
+                if siteCookies.contains(where: { $0.name == "XSRF-TOKEN" }) {
+                    status = "SoloLatino session saved. Return to browsing and try loading the title again."
+                } else if siteCookies.isEmpty {
+                    status = "No SoloLatino cookies were found. Complete the website verification first, then try again."
+                } else {
+                    status = "Website cookies saved. If playback still fails, the site may require a fresh verification."
+                }
+            }
+        }
+    }
+}
+
+#if os(iOS)
+private struct SoloLatinoInteractiveWebView: UIViewRepresentable {
+    @Binding var webView: WKWebView?
+
+    func makeUIView(context: Context) -> WKWebView {
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .default()
+        let view = WKWebView(frame: .zero, configuration: configuration)
+        view.isOpaque = false
+        view.backgroundColor = .black
+        view.scrollView.backgroundColor = .black
+        view.load(URLRequest(url: URL(string: "https://sololatino.net/")!))
+        DispatchQueue.main.async { webView = view }
+        return view
+    }
+
+    func updateUIView(_ uiView: WKWebView, context: Context) {}
+}
+#endif
+#endif
