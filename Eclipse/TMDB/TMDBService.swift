@@ -3498,6 +3498,8 @@ enum RatingTitleLookupPolicy {
 /// artwork providers in parallel. The first image that passes OCR wins.
 actor TitlelessHeroArtworkService {
     static let shared = TitlelessHeroArtworkService()
+    private var resolvedURLs: [String: String] = [:]
+    private let persistedCachePrefix = "Eclipse.TitlelessHeroBackdrop.v1."
 
     private struct FanartImage: Decodable {
         let url: String
@@ -3512,12 +3514,18 @@ actor TitlelessHeroArtworkService {
     }
 
     func firstTitlelessURL(
+        cacheKey: String,
         tmdbID: Int,
         isMovie: Bool,
         imdbID: String?,
         tvdbID: Int?
     ) async -> String? {
-        await withTaskGroup(of: String?.self, returning: String?.self) { group in
+        let storageKey = persistedCachePrefix + cacheKey
+        if let cached = resolvedURLs[cacheKey] ?? UserDefaults.standard.string(forKey: storageKey) {
+            resolvedURLs[cacheKey] = cached
+            return cached
+        }
+        return await withTaskGroup(of: String?.self, returning: String?.self) { group in
             group.addTask {
                 let images = isMovie
                     ? try? await TMDBService.shared.getMovieImages(id: tmdbID, preferredLanguage: "en")
@@ -3547,7 +3555,10 @@ actor TitlelessHeroArtworkService {
             for await candidate in group {
                 if let candidate {
                     group.cancelAll()
-                    return candidate
+                    let winner = self.resolvedURLs[cacheKey] ?? candidate
+                    self.resolvedURLs[cacheKey] = winner
+                    UserDefaults.standard.set(winner, forKey: storageKey)
+                    return winner
                 }
             }
             return nil
