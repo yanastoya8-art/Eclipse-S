@@ -678,7 +678,7 @@ final class HomeCatalogRequestDiagnosticTests: XCTestCase {
 
         XCTAssertEqual(
             diagnostic,
-            "transport_domain=NSURLErrorDomain transport_code=\(URLError.notConnectedToInternet.rawValue)"
+            "transport_domain=NSURLErrorDomain transport_code=\(URLError.Code.notConnectedToInternet.rawValue)"
         )
     }
 
