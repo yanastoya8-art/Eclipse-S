@@ -596,18 +596,6 @@ struct SettingsView: View {
                         }
                         .buttonStyle(.plain)
 
-                        GlassDivider()
-
-                        Toggle(isOn: $hideDownloadsTabWhenEmpty) {
-                            GlassSettingsRow(icon: "eye.slash", iconColor: .blue, title: "Hide Downloads Tab When Empty")
-                        }
-                        .tint(accentColorManager.currentAccentColor)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 10)
-                        .onChangeComp(of: hideDownloadsTabWhenEmpty) { _, _ in
-                            MainTabConfiguration.shared.reload()
-                        }
-                        .id("settings-downloads-empty-visibility")
                     }
                 }
 
