@@ -3709,34 +3709,55 @@ actor VerifiedDubCatalogueService {
         var usedSiteSearch = false
 
         if let query, !query.isEmpty {
-            // Try SoloLatino's public search page; if its query field changes,
-            // bounded category-page fallback below still keeps Search usable.
+            // SoloLatino's search route indexes the site's own localized title
+            // cards. Start with the exact query, then expand only when that
+            // search returns no cards: TMDB's English and Spanish indexes can
+            // supply alternate display/original titles for the same work.
+            var searchQueries = [query]
             var components = URLComponents(string: "https://sololatino.net/buscar")
-            // The public search route's query field is confirmed; type
-            // selection is applied by the media-type resolver in Eclipse.
-            var items = [
+            components?.queryItems = [
                 URLQueryItem(name: "q", value: query),
                 URLQueryItem(name: "page", value: "1")
             ]
-            components?.queryItems = items
             if let url = components?.url,
-               let searchEntries = await fetchEntries(url: url, source: .soloLatino) {
-                entries = searchEntries
-                usedSiteSearch = !searchEntries.isEmpty
+               let directEntries = await fetchEntries(url: url, source: .soloLatino) {
+                entries.append(contentsOf: directEntries)
             }
 
-            // If the site search is temporarily unavailable, fall back to a
-            // bounded set of public category pages and apply the query locally.
             if entries.isEmpty {
-                for requestedPage in 1...5 {
-                    var fallback = URLComponents(string: "https://sololatino.net/\(kind)")
-                    fallback?.queryItems = [URLQueryItem(name: "page", value: String(requestedPage))]
-                    guard let fallbackURL = fallback?.url else { continue }
-                    if let pageEntries = await fetchEntries(url: fallbackURL, source: .soloLatino) {
-                        entries.append(contentsOf: pageEntries)
+                async let englishMatches = try? await tmdbService.searchMulti(
+                    query: query,
+                    languageOverride: "en-US",
+                    maxPages: 1
+                )
+                async let spanishMatches = try? await tmdbService.searchMulti(
+                    query: query,
+                    languageOverride: "es-MX",
+                    maxPages: 1
+                )
+                let aliases = (await englishMatches ?? []) + (await spanishMatches ?? [])
+                for candidate in aliases {
+                    for title in [candidate.displayTitle, candidate.originalName ?? ""] {
+                        let cleaned = title.trimmingCharacters(in: .whitespacesAndNewlines)
+                        if !cleaned.isEmpty { searchQueries.append(cleaned) }
                     }
                 }
+
+                var seenQueries = Set<String>()
+                for searchQuery in searchQueries {
+                    let key = Self.normalizedTitle(searchQuery)
+                    guard !key.isEmpty, seenQueries.insert(key).inserted else { continue }
+                    var aliasURL = URLComponents(string: "https://sololatino.net/buscar")
+                    aliasURL?.queryItems = [
+                        URLQueryItem(name: "q", value: searchQuery),
+                        URLQueryItem(name: "page", value: "1")
+                    ]
+                    guard let url = aliasURL?.url,
+                          let aliasEntries = await fetchEntries(url: url, source: .soloLatino) else { continue }
+                    entries.append(contentsOf: aliasEntries)
+                }
             }
+            usedSiteSearch = !entries.isEmpty
         } else {
             // The public category pages expose year/genre/rating/sort controls,
             // but their GET field names are not stable/confirmed. Send only the
@@ -4283,10 +4304,10 @@ actor VerifiedDubCatalogueService {
         source: VerifiedCatalogSource,
         tmdbService: TMDBService
     ) async -> [TMDBSearchResult] {
-        let candidates = Array(entries.prefix(30))
+        let candidates = Array(entries.prefix(50))
         return await withTaskGroup(of: (Int, TMDBSearchResult?).self) { group in
             var iterator = candidates.enumerated().makeIterator()
-            for _ in 0..<min(5, candidates.count) {
+            for _ in 0..<min(8, candidates.count) {
                 guard let (index, entry) = iterator.next() else { continue }
                 group.addTask {
                     (index, await self.resolveEntry(entry, mediaType: mediaType, source: source, tmdbService: tmdbService))
@@ -4370,17 +4391,25 @@ actor VerifiedDubCatalogueService {
             // every locale serially for every card multiplied catalogue load
             // time without improving the common match path.
             let fallbackLocales = source == .soloLatino ? ["es-MX", "es-ES"] : ["en-US"]
-            for locale in fallbackLocales {
-                let localized = await fetchTMDBMatches(
-                    title: entry.title,
-                    locale: locale,
-                    cacheKey: key,
-                    tmdbService: tmdbService
-                )
-                matches.append(contentsOf: localized)
-                resolved = matchingResult(in: localized)
-                if resolved != nil { break }
+            let localizedResults = await withTaskGroup(of: [TMDBSearchResult].self) { group in
+                for locale in fallbackLocales {
+                    group.addTask {
+                        await self.fetchTMDBMatches(
+                            title: entry.title,
+                            locale: locale,
+                            cacheKey: key,
+                            tmdbService: tmdbService
+                        )
+                    }
+                }
+                var collected: [[TMDBSearchResult]] = []
+                for await localized in group {
+                    collected.append(localized)
+                }
+                return collected
             }
+            matches.append(contentsOf: localizedResults.flatMap { $0 })
+            resolved = matchingResult(in: matches)
         }
         return resolved?.withCatalogSource(source, releaseYear: entry.year)
     }
