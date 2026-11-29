@@ -1358,6 +1358,10 @@ private enum BrowseMediaType: String, CaseIterable, Identifiable {
     case tv = "TV Shows"
     case anime = "Anime"
 
+    static func available(hideMovies: Bool) -> [BrowseMediaType] {
+        allCases.filter { !hideMovies || $0 != .movie }
+    }
+
     var id: String { rawValue }
 
     var tmdbValue: String {
@@ -1797,6 +1801,7 @@ struct BrowseMediaView: View {
     @AppStorage("tvCardDensity") private var tvCardDensity = "standard"
 #endif
     @AppStorage("tmdbLanguage") private var selectedLanguage = "en-US"
+    @AppStorage("hideMoviesBrowsingSection") private var hideMoviesBrowsingSection = false
 
     @State private var mediaType: BrowseMediaType
     @State private var filterConfigurations: [BrowseMediaType: BrowseFilterConfiguration]
@@ -2204,6 +2209,9 @@ struct BrowseMediaView: View {
         .eclipseBackground()
         .onAppear {
             lastBrowseCatalogSettingsSignature = browseCatalogSettingsSignature
+            if !settingsOnly, hideMoviesBrowsingSection, mediaType == .movie {
+                mediaType = .tv
+            }
             guard !settingsOnly else { return }
             if let interrupted = interruptedBrowseLoad {
                 interruptedBrowseLoad = nil
@@ -2279,6 +2287,9 @@ struct BrowseMediaView: View {
             handleBrowseCatalogSettingsChange()
         }
         .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)) { _ in
+            if !settingsOnly, hideMoviesBrowsingSection, mediaType == .movie {
+                mediaType = .tv
+            }
             handleBrowseCatalogSettingsChange()
         }
     }
