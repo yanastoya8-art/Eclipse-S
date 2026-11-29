@@ -1065,6 +1065,8 @@ struct SettingsView: View {
             return AnyView(settingsSearchableContent(CatalogsSettingsView()))
         case .services:
             return AnyView(settingsSearchableContent(ServicesView()))
+        case .soloLatino:
+            return AnyView(settingsSearchableContent(SoloLatinoSettingsView()))
         case .servicesTarget(let target):
             return AnyView(settingsSearchableContent(ServicesView(initialSearchTarget: target)))
         case .trackers:
@@ -2002,6 +2004,7 @@ private enum SettingsSearchDestination: Hashable {
     case notificationEpisodes
     case catalogs
     case services
+    case soloLatino
     case servicesTarget(ServicesSettingsSearchTarget)
     case trackers
     case ratings
