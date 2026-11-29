@@ -5869,13 +5869,16 @@ struct MediaDetailContentView: View {
             set: { if !$0 { soloLatinoPlaybackError = nil } }
         )) {
             Button("OK", role: .cancel) { soloLatinoPlaybackError = nil }
+#if os(iOS)
             Button("Open Session Browser") {
                 soloLatinoPlaybackError = nil
                 showingSoloLatinoSessionBrowser = true
             }
+#endif
         } message: {
             Text(soloLatinoPlaybackError ?? "")
         }
+#if os(iOS)
         .sheet(isPresented: $showingSoloLatinoSessionBrowser) {
             NavigationStack {
                 SoloLatinoSessionBrowserView(initialURL: soloLatinoSessionChallengeURL, onSessionSaved: {
@@ -5885,6 +5888,7 @@ struct MediaDetailContentView: View {
             }
             .preferredColorScheme(.dark)
         }
+#endif
     }
 
     private func searchInServices() {
