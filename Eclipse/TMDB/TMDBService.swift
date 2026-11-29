@@ -3714,9 +3714,10 @@ actor VerifiedDubCatalogueService {
             var components = URLComponents(string: "https://sololatino.net/buscar")
             // The public search route's query field is confirmed; type
             // selection is applied by the media-type resolver in Eclipse.
+            let requestedSearchPage = max(1, page)
             var items = [
                 URLQueryItem(name: "q", value: query),
-                URLQueryItem(name: "page", value: "1")
+                URLQueryItem(name: "page", value: String(requestedSearchPage))
             ]
             components?.queryItems = items
             if let url = components?.url,
@@ -3728,7 +3729,8 @@ actor VerifiedDubCatalogueService {
             // If the site search is temporarily unavailable, fall back to a
             // bounded set of public category pages and apply the query locally.
             if entries.isEmpty {
-                for requestedPage in 1...5 {
+                let firstFallbackPage = (requestedSearchPage - 1) * 5 + 1
+                for requestedPage in firstFallbackPage...(firstFallbackPage + 4) {
                     var fallback = URLComponents(string: "https://sololatino.net/\(kind)")
                     fallback?.queryItems = [URLQueryItem(name: "page", value: String(requestedPage))]
                     guard let fallbackURL = fallback?.url else { continue }
