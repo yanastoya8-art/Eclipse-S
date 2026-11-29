@@ -1328,7 +1328,10 @@ final class AnimeMetadataService {
         let enriched = await enrichAnimeIdentitiesForActiveFilters(merged)
         return AniListCatalogPageResult(
             results: enriched,
-            hasMore: (aniListPage?.hasMore ?? false) || (malPage?.hasMore ?? false)
+            hasMore: AniListCatalogPageResult.shouldContinue(
+                aniListHasNextPage: aniListPage?.hasMore ?? false,
+                malHasNextPage: malPage?.hasMore ?? false
+            )
         )
     }
 
@@ -2820,6 +2823,10 @@ struct AniListCatalogPageRequest: Equatable {
 struct AniListCatalogPageResult {
     let results: [TMDBSearchResult]
     let hasMore: Bool
+
+    static func shouldContinue(aniListHasNextPage: Bool, malHasNextPage: Bool) -> Bool {
+        aniListHasNextPage || malHasNextPage
+    }
 }
 
 struct AnimeStructureOrderingCandidate: Equatable {
