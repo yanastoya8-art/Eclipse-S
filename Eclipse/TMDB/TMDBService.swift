@@ -10,6 +10,7 @@ import CoreGraphics
 import ImageIO
 import Vision
 import CryptoKit
+import CommonCrypto
 #if canImport(zlib)
 import zlib
 #endif
@@ -3666,6 +3667,32 @@ struct VerifiedCatalogueDetailMetadata: Sendable {
     let status: String?
 }
 
+struct VerifiedSoloLatinoServer: Sendable, Identifiable {
+    let language: String
+    let server: String
+    let url: URL
+
+    var id: String { "\(language)|\(server)|\(url.absoluteString)" }
+}
+
+enum VerifiedSoloLatinoPlaybackError: LocalizedError {
+    case invalidReference
+    case sessionRequired
+    case playerAPIUnavailable
+    case embedUnavailable
+    case verificationRequired
+
+    var errorDescription: String? {
+        switch self {
+        case .invalidReference: return "The SoloLatino title or episode reference is invalid."
+        case .sessionRequired: return "Refresh the SoloLatino website session and complete its verification first."
+        case .playerAPIUnavailable: return "SoloLatino did not return a playable player URL."
+        case .embedUnavailable: return "The SoloLatino embed server list could not be loaded."
+        case .verificationRequired: return "The embed provider requires browser verification. Open its player in the SoloLatino session browser and complete the check."
+        }
+    }
+}
+
 actor VerifiedDubCatalogueService {
     static let shared = VerifiedDubCatalogueService()
 
@@ -3741,6 +3768,184 @@ actor VerifiedDubCatalogueService {
             return soloLatinoSession
         }
         return .shared
+    }
+
+    /// Resolves the site's own player API into its advertised language/server
+    /// choices. Embed69 verification is intentionally not automated: if the
+    /// response is a challenge page, the caller receives a user-actionable error.
+    func resolveSoloLatinoServers(
+        slug: String,
+        mediaType: String,
+        season: Int? = nil,
+        episode: Int? = nil
+    ) async throws -> [VerifiedSoloLatinoServer] {
+        let cleanSlug = slug.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanSlug.isEmpty,
+              cleanSlug.range(of: #"^[a-zA-Z0-9-]+$"#, options: .regularExpression) != nil else {
+            throw VerifiedSoloLatinoPlaybackError.invalidReference
+        }
+        let isMovie = mediaType.lowercased() == "movie"
+        let pageString: String
+        if isMovie {
+            pageString = "https://sololatino.net/pelicula/\(cleanSlug)"
+        } else {
+            guard let season, let episode, season > 0, episode > 0 else {
+                throw VerifiedSoloLatinoPlaybackError.invalidReference
+            }
+            pageString = "https://sololatino.net/serie/\(cleanSlug)/temporada-\(season)/episodio-\(episode)"
+        }
+        guard let pageURL = URL(string: pageString),
+              await prepareSoloLatinoSession(referer: pageURL) else {
+            throw VerifiedSoloLatinoPlaybackError.sessionRequired
+        }
+
+        let pageHTML = try await soloLatinoHTML(at: pageURL, referer: URL(string: "https://sololatino.net/")!)
+        let tokenPattern = #"data-lang-group=["']([^"']+)["'][\s\S]*?data-player-token=["']([^"']+)["'][^>]*>\s*([^<]*?)\s*</button>"#
+        let tokens = Self.captureGroups(tokenPattern, in: pageHTML, group: 0)
+        var playerTokens: [(String, String)] = []
+        for group in pageHTML.components(separatedBy: "data-lang-group=\"").dropFirst() {
+            guard let langEnd = group.firstIndex(of: "\"") else { continue }
+            let language = String(group[..<langEnd])
+            let pattern = #"data-player-token=["']([^"']+)["'][^>]*>\s*([^<]*?)\s*</button>"#
+            for token in Self.captureGroups(pattern, in: group, group: 1) {
+                playerTokens.append((language, token))
+            }
+        }
+        guard !playerTokens.isEmpty else { throw VerifiedSoloLatinoPlaybackError.playerAPIUnavailable }
+
+        var embedURL: URL?
+        for (_, token) in playerTokens {
+            guard let apiURL = URL(string: "https://sololatino.net/api/player-url") else { continue }
+            var request = URLRequest(url: apiURL)
+            request.httpMethod = "POST"
+            request.timeoutInterval = 15
+            request.setValue("application/json", forHTTPHeaderField: "Accept")
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.setValue(pageURL.absoluteString, forHTTPHeaderField: "Referer")
+            request.setValue("https://sololatino.net", forHTTPHeaderField: "Origin")
+            request.setValue(
+                "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
+                forHTTPHeaderField: "User-Agent"
+            )
+            if let xsrf = (HTTPCookieStorage.shared.cookies(for: pageURL) ?? []).first(where: { $0.name == "XSRF-TOKEN" })?.value.removingPercentEncoding {
+                request.setValue(xsrf, forHTTPHeaderField: "X-XSRF-TOKEN")
+            }
+            request.httpBody = try JSONSerialization.data(withJSONObject: ["t": token])
+            do {
+                let (data, response) = try await soloLatinoSession.data(for: request)
+                guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+                      let object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      let rawURL = object["url"] as? String,
+                      let candidate = URL(string: rawURL),
+                      candidate.scheme == "https",
+                      candidate.host?.lowercased() == "embed69.org" else { continue }
+                embedURL = candidate
+                break
+            } catch {
+                continue
+            }
+        }
+        guard let embedURL,
+              let id = Self.firstCapture(#"/f/(tt[0-9]+(?:-[0-9]+x[0-9]+)?)"#, in: embedURL.path) else {
+            throw VerifiedSoloLatinoPlaybackError.playerAPIUnavailable
+        }
+
+        let embedPage = URL(string: "https://embed69.org/f/\(id)")!
+        let embedHTML: String
+        do {
+            embedHTML = try await soloLatinoHTML(at: embedPage, referer: URL(string: "https://sololatino.net/")!)
+        } catch {
+            throw VerifiedSoloLatinoPlaybackError.embedUnavailable
+        }
+        if embedHTML.contains("id=\"anubis_challenge\"")
+            || embedHTML.localizedCaseInsensitiveContains("anubis") {
+            throw VerifiedSoloLatinoPlaybackError.verificationRequired
+        }
+        guard let dataLink = Self.firstCapture(#"(?s)let\s+dataLink\s*=\s*(\[.+?\]);"#, in: embedHTML),
+              let challenge = Self.firstCapture(#"LINK_CHALLENGE\s*=\s*'([^']*)'"#, in: embedHTML),
+              let salt = Self.firstCapture(#"LINK_SALT\s*=\s*'([^']*)'"#, in: embedHTML),
+              let jsonData = dataLink.data(using: .utf8),
+              let languages = try JSONSerialization.jsonObject(with: jsonData) as? [[String: Any]] else {
+            throw VerifiedSoloLatinoPlaybackError.embedUnavailable
+        }
+        let key = Data(SHA256.hash(data: Data((challenge + salt).utf8)))
+        var servers: [VerifiedSoloLatinoServer] = []
+        for languageEntry in languages {
+            let language = (languageEntry["video_language"] as? String ?? "SUB").uppercased()
+            let embeds = languageEntry["sortedEmbeds"] as? [[String: Any]] ?? []
+            for embed in embeds {
+                let serverName = embed["servername"] as? String ?? ""
+                guard serverName.lowercased() != "download",
+                      let encrypted = embed["link"] as? String,
+                      let decoded = Data(base64Encoded: encrypted),
+                      decoded.count > 16 else { continue }
+                let iv = decoded.prefix(16)
+                let ciphertext = decoded.dropFirst(16)
+                guard let plaintext = Self.decryptSoloLatinoLink(
+                    ciphertext: Data(ciphertext),
+                    key: key,
+                    iv: Data(iv)
+                ), let raw = String(data: plaintext, encoding: .utf8)?
+                    .replacingOccurrences(of: "`", with: "")
+                    .trimmingCharacters(in: .whitespacesAndNewlines),
+                    let url = URL(string: raw),
+                    url.scheme == "https",
+                    let host = url.host?.lowercased(),
+                    !host.isEmpty else { continue }
+                servers.append(VerifiedSoloLatinoServer(language: language, server: serverName, url: url))
+            }
+        }
+        var seen = Set<String>()
+        return servers.filter { seen.insert($0.url.absoluteString).inserted }
+    }
+
+    private func soloLatinoHTML(at url: URL, referer: URL) async throws -> String {
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 15
+        request.setValue("text/html,application/xhtml+xml,*/*;q=0.8", forHTTPHeaderField: "Accept")
+        request.setValue(referer.absoluteString, forHTTPHeaderField: "Referer")
+        request.setValue(
+            "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
+            forHTTPHeaderField: "User-Agent"
+        )
+        let (data, response) = try await soloLatinoSession.data(for: request)
+        guard let http = response as? HTTPURLResponse,
+              (200..<400).contains(http.statusCode),
+              data.count <= 3_000_000,
+              let html = String(data: data, encoding: .utf8) else {
+            throw VerifiedSoloLatinoPlaybackError.embedUnavailable
+        }
+        return html
+    }
+
+    private static func decryptSoloLatinoLink(ciphertext: Data, key: Data, iv: Data) -> Data? {
+        guard key.count == kCCKeySizeAES256, iv.count == kCCBlockSizeAES128 else { return nil }
+        var output = Data(count: ciphertext.count + kCCBlockSizeAES128)
+        var moved = 0
+        let status = output.withUnsafeMutableBytes { outputBytes in
+            ciphertext.withUnsafeBytes { inputBytes in
+                key.withUnsafeBytes { keyBytes in
+                    iv.withUnsafeBytes { ivBytes in
+                        CCCrypt(
+                            CCOperation(kCCDecrypt),
+                            CCAlgorithm(kCCAlgorithmAES),
+                            CCOptions(kCCOptionPKCS7Padding),
+                            keyBytes.baseAddress,
+                            key.count,
+                            ivBytes.baseAddress,
+                            inputBytes.baseAddress,
+                            ciphertext.count,
+                            outputBytes.baseAddress,
+                            output.count,
+                            &moved
+                        )
+                    }
+                }
+            }
+        }
+        guard status == kCCSuccess else { return nil }
+        output.count = moved
+        return output
     }
 
     private static func soloLatinoSearchURL(
