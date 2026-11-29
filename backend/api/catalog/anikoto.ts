@@ -63,18 +63,38 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (!target) return fail(res, 400, "invalid_catalogue_request");
 
   try {
-    const upstream = await fetch(target, {
-      method: "GET",
-      headers: {
-        "Accept": "text/html,application/xhtml+xml",
-        "User-Agent": "EclipseCatalogue/1.0",
-      },
-      redirect: "follow",
-      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
-    });
-    if (!upstream.ok) {
-      return fail(res, upstream.status === 403 || upstream.status === 429 ? 503 : 502,
-        upstream.status === 403 || upstream.status === 429 ? "catalogue_provider_unavailable" : "catalogue_upstream_error");
+    // Follow only a small number of redirects that remain on the same
+    // approved provider host. Do not turn this catalogue proxy into a general
+    // URL fetcher through an upstream redirect.
+    let upstreamURL = target;
+    let upstream: Response | undefined;
+    for (let redirectCount = 0; redirectCount <= 3; redirectCount += 1) {
+      upstream = await fetch(upstreamURL, {
+        method: "GET",
+        headers: {
+          "Accept": "text/html,application/xhtml+xml",
+          "User-Agent": "EclipseCatalogue/1.0",
+        },
+        redirect: "manual",
+        signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+      });
+      if (![301, 302, 303, 307, 308].includes(upstream.status)) break;
+      const location = upstream.headers.get("location");
+      if (!location || redirectCount === 3) {
+        return fail(res, 502, "catalogue_redirect_limit");
+      }
+      const nextURL = new URL(location, upstreamURL);
+      if (nextURL.protocol !== "https:" ||
+          !["anikoto.cz", "www.anikoto.cz"].includes(nextURL.hostname.toLowerCase()) ||
+          nextURL.username || nextURL.password) {
+        return fail(res, 502, "catalogue_redirect_rejected");
+      }
+      upstreamURL = nextURL;
+    }
+    if (!upstream || !upstream.ok) {
+      const status = upstream?.status ?? 502;
+      return fail(res, status === 403 || status === 429 ? 503 : 502,
+        status === 403 || status === 429 ? "catalogue_provider_unavailable" : "catalogue_upstream_error");
     }
     const html = await upstream.text();
     if (Buffer.byteLength(html, "utf8") > MAX_HTML_BYTES) {
