@@ -3785,7 +3785,7 @@ actor VerifiedDubCatalogueService {
                 query: query,
                 mediaType: mediaType,
                 isAnime: isAnime,
-                page: 1,
+                page: page,
                 sort: sort
             ), let directEntries = await fetchEntries(url: url, source: .soloLatino) {
                 entries.append(contentsOf: directEntries)
@@ -3824,7 +3824,7 @@ actor VerifiedDubCatalogueService {
                                 query: searchQuery,
                                 mediaType: mediaType,
                                 isAnime: isAnime,
-                                page: 1,
+                                page: page,
                                 sort: sort
                             ) else { return [] }
                             return await self.fetchEntries(url: url, source: .soloLatino) ?? []
