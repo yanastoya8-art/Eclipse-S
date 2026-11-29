@@ -5754,7 +5754,7 @@ private struct SoloLatinoSessionBrowserView: View {
         webView.configuration.websiteDataStore.httpCookieStore.getAllCookies { cookies in
             let siteCookies = cookies.filter {
                 let domain = $0.domain.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
-                return domain == "sololatino.net" || domain.hasSuffix(".sololatino.net")
+                return domain == "sololatino.net" || domain.hasSuffix(".sololatino.net") || domain == "embed69.org" || domain.hasSuffix(".embed69.org")
             }
             for cookie in siteCookies {
                 HTTPCookieStorage.shared.setCookie(cookie)
@@ -5762,9 +5762,9 @@ private struct SoloLatinoSessionBrowserView: View {
             DispatchQueue.main.async {
                 isSyncing = false
                 if siteCookies.contains(where: { $0.name == "XSRF-TOKEN" }) {
-                    status = "SoloLatino session saved. Return to browsing and try loading the title again."
+                    status = "SoloLatino session saved. If Embed69 asked for verification, visit its player page here too, complete the check, then save again."
                 } else if siteCookies.isEmpty {
-                    status = "No SoloLatino cookies were found. Complete the website verification first, then try again."
+                    status = "No SoloLatino or Embed69 cookies were found. Complete the website verification first, then try again."
                 } else {
                     status = "Website cookies saved. If playback still fails, the site may require a fresh verification."
                 }
