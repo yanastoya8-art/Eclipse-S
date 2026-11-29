@@ -257,6 +257,26 @@ enum HomeCatalogRequestDiagnostic {
         failureDetails(for: error, nestingDepth: 0)
     }
 
+    private static func sanitizedEndpointPath(_ rawPath: String) -> String? {
+        guard rawPath.count <= 512,
+              let components = URLComponents(string: rawPath),
+              components.scheme == nil,
+              components.host == nil else {
+            return nil
+        }
+
+        let path = components.path
+        guard path.hasPrefix("/") else { return nil }
+        let allowedCharacters = CharacterSet(
+            charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/_-.~"
+        )
+        let safeScalars = path.unicodeScalars
+            .filter { allowedCharacters.contains($0) }
+            .prefix(160)
+        let sanitized = String(String.UnicodeScalarView(safeScalars))
+        return sanitized.isEmpty ? nil : sanitized
+    }
+
     private static func failureDetails(for error: Error, nestingDepth: Int) -> String {
         guard nestingDepth < 5 else { return "failure=nested_error" }
 
@@ -264,7 +284,10 @@ enum HomeCatalogRequestDiagnostic {
             switch tmdbError {
             case .missingAPIKey:
                 return "failure=missing_api_key"
-            case .httpError(let statusCode, _, _):
+            case .httpError(let statusCode, let path, _):
+                if let endpoint = sanitizedEndpointPath(path) {
+                    return "http_status=\(statusCode) endpoint=\(endpoint)"
+                }
                 return "http_status=\(statusCode)"
             case .networkError(let underlying):
                 return failureDetails(for: underlying, nestingDepth: nestingDepth + 1)
