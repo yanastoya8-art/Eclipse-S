@@ -7058,7 +7058,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         showControlsTemporarily()
     }
     private func updateSubtitleMenu() {
-        var trackActions: [UIMenuElement] = []
+        var trackActions: [UIAction] = []
 
         let disableAction = makeSubtitleMenuAction(
             title: "Disable Subtitles",
@@ -12482,7 +12482,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
             return
         }
 
-        var trackActions: [UIAction] = []
+        var trackActions: [UIMenuElement] = []
 
         let disableAction = makeSubtitleMenuAction(
             title: "Disable Subtitles",
