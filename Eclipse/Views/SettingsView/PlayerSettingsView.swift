@@ -1675,6 +1675,20 @@ private struct PlayerAutoAudioGroup: View {
         }
     }
 
+    private func disclosureHeader(_ title: String, icon: String, iconColor: Color, key: String) -> some View {
+        PlayerSettingsDisclosureHeader(
+            title: title,
+            icon: icon,
+            iconColor: iconColor,
+            key: key,
+            expandedGroups: $expandedGroups
+        )
+    }
+
+    private func valueChevron(_ text: String) -> some View {
+        PlayerSettingsValueChevron(text: text)
+    }
+
     private func normalizeLanguagePreference(_ value: inout String) {
         let allowed = Set(["en", "es", "es-419"])
         let canonical = MediaLanguageCatalog.canonicalID(for: value) ?? value
