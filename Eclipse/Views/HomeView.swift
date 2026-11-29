@@ -2084,6 +2084,9 @@ struct HomeView: View {
             cacheKey: identity,
             tmdbID: hero.id,
             isMovie: hero.isMovie,
+            isAnime: hero.isAnimeHint == true || hero.animeIdentitySeed != nil,
+            title: hero.displayTitle,
+            anilistID: hero.animeIdentitySeed?.anilistId,
             imdbID: nil,
             tvdbID: nil
         )
