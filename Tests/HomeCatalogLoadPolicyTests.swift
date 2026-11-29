@@ -652,3 +652,31 @@ final class HomeCatalogFailureRedactionTests: XCTestCase {
         XCTAssertTrue(message.contains("tap Retry"))
     }
 }
+
+
+final class AniListCatalogPaginationTests: XCTestCase {
+    func testAniListContinuationKeepsPagingWhenCurrentPageHasNoTMDBMatches() {
+        let page = AniListCatalogPageResult(results: [], hasMore: true)
+
+        XCTAssertTrue(page.results.isEmpty)
+        XCTAssertTrue(page.hasMore)
+        XCTAssertTrue(AniListCatalogPageResult.shouldContinue(
+            aniListHasNextPage: page.hasMore,
+            malHasNextPage: false
+        ))
+    }
+
+    func testMALContinuationCanKeepPagingWhenAniListHasEnded() {
+        XCTAssertTrue(AniListCatalogPageResult.shouldContinue(
+            aniListHasNextPage: false,
+            malHasNextPage: true
+        ))
+    }
+
+    func testAnimePaginationStopsWhenBothProvidersHaveEnded() {
+        XCTAssertFalse(AniListCatalogPageResult.shouldContinue(
+            aniListHasNextPage: false,
+            malHasNextPage: false
+        ))
+    }
+}
