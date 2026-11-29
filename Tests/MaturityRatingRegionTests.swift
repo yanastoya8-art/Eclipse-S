@@ -790,6 +790,26 @@ final class MaturityRatingRegionTests: XCTestCase {
         XCTAssertEqual(MaturityRating.classify(certification: "R21", region: "SG"), .adult)
     }
 
+    func testSoloLatinoAgeCertificationParserReadsVisibleAndStructuredLabels() {
+        XCTAssertEqual(
+            VerifiedDubCatalogueService.parseSoloLatinoAgeCertification(
+                #"<div class="meta"><span>Clasificación</span><strong>B-15</strong></div>"#
+            ),
+            "B-15"
+        )
+        XCTAssertEqual(
+            VerifiedDubCatalogueService.parseSoloLatinoAgeCertification(
+                #"<meta itemprop="contentRating" content="TV-MA">"#
+            ),
+            "TV-MA"
+        )
+        XCTAssertNil(
+            VerifiedDubCatalogueService.parseSoloLatinoAgeCertification(
+                #"<div class="rating">6.2</div>"#
+            )
+        )
+    }
+
     func testSoloLatinoMexicanAgeClassificationsUseTheirIssuingBoard() {
         XCTAssertEqual(MaturityRating.classify(certification: "AA", region: "MX"), .general)
         XCTAssertEqual(MaturityRating.classify(certification: "A", region: "MX"), .general)
