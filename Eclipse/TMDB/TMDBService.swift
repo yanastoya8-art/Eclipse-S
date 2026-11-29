@@ -3786,6 +3786,8 @@ actor VerifiedDubCatalogueService {
                 mediaType: mediaType,
                 isAnime: isAnime,
                 page: page,
+                years: years,
+                genreNames: genreNames,
                 sort: sort
             ), let directEntries = await fetchEntries(url: url, source: .soloLatino) {
                 entries.append(contentsOf: directEntries)
@@ -3849,6 +3851,8 @@ actor VerifiedDubCatalogueService {
                 mediaType: mediaType,
                 isAnime: isAnime,
                 page: page,
+                years: years,
+                genreNames: genreNames,
                 sort: sort
             ), let pageEntries = await fetchEntries(url: url, source: .soloLatino) {
                 entries.append(contentsOf: pageEntries)
