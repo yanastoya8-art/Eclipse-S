@@ -4002,7 +4002,7 @@ actor VerifiedDubCatalogueService {
         guard slug.range(of: #"^[a-zA-Z0-9-]+$"#, options: .regularExpression) != nil else {
             throw VerifiedSoloLatinoPlaybackError.invalidReference
         }
-        return try await soloLatinoPlaybackRequests(
+        return try await soloLatinoPlaybackOptions(
             slug: slug,
             mediaType: mediaType,
             title: cleanedTitle,
