@@ -52,11 +52,10 @@ private func autoUpdateSkyStreamSourcesIfNeeded() async {
 
 
 enum MainAppSection: String, CaseIterable, Identifiable {
-    case home, schedule, downloads, search, library
+    case schedule, downloads, search, library
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .home: return "Home"
         case .schedule: return "Schedule"
         case .downloads: return "Downloads"
         case .search: return "Search"
@@ -65,7 +64,6 @@ enum MainAppSection: String, CaseIterable, Identifiable {
     }
     var systemImage: String {
         switch self {
-        case .home: return "house.fill"
         case .schedule: return "calendar"
         case .downloads: return "arrow.down.circle.fill"
         case .search: return "magnifyingglass"
@@ -97,7 +95,7 @@ final class MainTabConfiguration: ObservableObject {
         if ProfileSettingsStore.device.bool(forKey: "openAppInLibrary"), !visible.contains(.library) {
             visible.append(.library)
         }
-        visibleSections = visible.isEmpty ? [.home] : visible
+        visibleSections = visible.isEmpty ? [.schedule] : visible
         let savedOrder = defaults.stringArray(forKey: orderKey) ?? []
         let decoded = savedOrder.compactMap(MainAppSection.init(rawValue:))
         orderedSections = (decoded + all.filter { !decoded.contains($0) }).reduce(into: [MainAppSection]()) { result, item in
@@ -180,7 +178,7 @@ struct MainTabCustomizationView: View {
 
 struct ContentView: View {
     private enum AppTab: String, Hashable {
-        case home, schedule, downloads, library, search
+        case schedule, downloads, library, search
     }
 
     @ObservedObject private var downloadManager = DownloadManager.shared
@@ -191,7 +189,7 @@ struct ContentView: View {
     @AppStorage("githubReleaseLatestVersion", store: .standard) private var githubReleaseLatestVersion = ""
     @AppStorage("githubReleaseURL", store: .standard) private var githubReleaseURL = ""
 
-    @State private var selectedTab: AppTab = .home
+    @State private var selectedTab: AppTab = .schedule
     @AppStorage("openAppInLibrary", store: ProfileSettingsStore.device) private var openAppInLibrary = false
     @State private var didApplyStartupTab = false
     @State private var showingSettings = false
@@ -249,7 +247,7 @@ struct ContentView: View {
                         .appHub(
                             showingSettings: $showingSettings,
                             isSuppressed: showingSettings || playerCoversInterface,
-                            tvPlacementActive: selectedTab == .home || selectedTab == .schedule
+                            tvPlacementActive: selectedTab == .schedule
                         )
 
                     if showingSettings {
@@ -268,7 +266,7 @@ struct ContentView: View {
                         .appHub(
                             showingSettings: $showingSettings,
                             isSuppressed: showingSettings || playerCoversInterface,
-                            tvPlacementActive: selectedTab == .home || selectedTab == .schedule
+                            tvPlacementActive: selectedTab == .schedule
                         )
 
                     if showingSettings {
@@ -288,7 +286,7 @@ struct ContentView: View {
                     .appHub(
                         showingSettings: $showingSettings,
                         isSuppressed: showingSettings || playerCoversInterface,
-                        tvPlacementActive: selectedTab == .home || selectedTab == .schedule
+                        tvPlacementActive: selectedTab == .schedule
                     )
 
                 if showingSettings {
@@ -319,6 +317,7 @@ struct ContentView: View {
             }
         }
         .onAppear {
+            onStartupReady()
             if openAppInLibrary && !didApplyStartupTab {
                 selectedTab = .library
                 didApplyStartupTab = true
@@ -345,7 +344,7 @@ struct ContentView: View {
         }
         .onReceive(tabConfiguration.$visibleSections) { visible in
             if !visible.contains(where: { AppTab(rawValue: $0.rawValue) == selectedTab }) {
-                selectedTab = visible.first.map { AppTab(rawValue: $0.rawValue) ?? .home } ?? .home
+                selectedTab = visible.first.map { AppTab(rawValue: $0.rawValue) ?? .schedule } ?? .schedule
             }
         }
         .onChange(of: showingSettings) { _ in
@@ -375,7 +374,6 @@ struct ContentView: View {
             guard let raw = notification.userInfo?["tab"] as? String else { return }
             showingSettings = false
             switch raw {
-            case "home": selectedTab = .home
             case "schedule": selectedTab = .schedule
             case "downloads": selectedTab = .downloads
             case "library": selectedTab = .library
@@ -448,10 +446,6 @@ struct ContentView: View {
         TabView(selection: $selectedTab) {
             ForEach(tabConfiguration.tabsForDisplay) { section in
                 switch section {
-                case .home:
-                    Tab("Home", systemImage: "house.fill", value: AppTab.home) {
-                        HomeView(isActive: selectedTab == .home && !showingSettings && !playerCoversInterface, onStartupReady: onStartupReady)
-                    }
                 case .schedule:
                     Tab("Schedule", systemImage: "calendar", value: AppTab.schedule) {
                         ScheduleView(isActive: selectedTab == .schedule)
@@ -570,7 +564,6 @@ struct ContentView: View {
             return
         }
         switch selectedTab {
-        case .home: AppPerformanceRuntimeContext.shared.setSurface("home")
         case .schedule: AppPerformanceRuntimeContext.shared.setSurface("schedule")
         case .downloads: AppPerformanceRuntimeContext.shared.setSurface("downloads")
         case .library: AppPerformanceRuntimeContext.shared.setSurface("library")
@@ -583,10 +576,6 @@ struct ContentView: View {
             ForEach(tabConfiguration.tabsForDisplay) { section in
                 Group {
                     switch section {
-                    case .home:
-                        HomeView(isActive: selectedTab == .home && !showingSettings && !playerCoversInterface, onStartupReady: onStartupReady)
-                            .tabItem { Image(systemName: section.systemImage); Text(section.title) }
-                            .tag(AppTab.home)
                     case .schedule:
                         ScheduleView(isActive: selectedTab == .schedule)
                             .tabItem { Image(systemName: section.systemImage); Text(section.title) }
@@ -621,7 +610,6 @@ struct ContentView: View {
 
 #if !os(tvOS)
 private enum ExperimentalMediaTab: String, Hashable {
-    case home
     case schedule
     case downloads
     case library
@@ -636,7 +624,7 @@ struct ExperimentalContentView: View {
     @AppStorage("githubReleaseLatestVersion", store: .standard) private var githubReleaseLatestVersion = ""
     @AppStorage("githubReleaseURL", store: .standard) private var githubReleaseURL = ""
 
-    @State private var selectedTab: ExperimentalMediaTab = .home
+    @State private var selectedTab: ExperimentalMediaTab = .schedule
     @AppStorage("openAppInLibrary", store: ProfileSettingsStore.device) private var openAppInLibrary = false
     @State private var didApplyStartupTab = false
     @StateObject private var tabConfiguration = MainTabConfiguration.shared
@@ -691,7 +679,7 @@ struct ExperimentalContentView: View {
                 .appHub(
                     showingSettings: $showingSettings,
                     isSuppressed: showingSettings || playerCoversInterface,
-                    tvPlacementActive: selectedTab == .home || selectedTab == .schedule
+                    tvPlacementActive: selectedTab == .schedule
                 )
 
             if showingSettings {
@@ -760,7 +748,6 @@ struct ExperimentalContentView: View {
             guard let raw = notification.userInfo?["tab"] as? String else { return }
             showingSettings = false
             switch raw {
-            case "home": selectedTab = .home
             case "schedule": selectedTab = .schedule
             case "downloads": selectedTab = .downloads
             case "library": selectedTab = .library
@@ -795,7 +782,7 @@ struct ExperimentalContentView: View {
     private func synchronizeSelectedTab(with visible: [MainAppSection]) {
         let visibleTabs = visible.map { ExperimentalMediaTab(rawValue: $0.rawValue) }
         guard !visibleTabs.contains(where: { $0 == selectedTab }) else { return }
-        selectedTab = visibleTabs.compactMap { $0 }.first ?? .home
+        selectedTab = visibleTabs.compactMap { $0 }.first ?? .schedule
     }
 
     private var experimentalTabView: some View {
@@ -803,13 +790,6 @@ struct ExperimentalContentView: View {
             ForEach(tabConfiguration.tabsForDisplay) { section in
                 Group {
                     switch section {
-                    case .home:
-                        HomeView(
-                            isActive: selectedTab == .home && !showingSettings && !playerCoversInterface,
-                            onStartupReady: onStartupReady
-                        )
-                        .tabItem { Image(systemName: section.systemImage); Text(section.title) }
-                        .tag(ExperimentalMediaTab.home)
                     case .schedule:
                         ScheduleView(isActive: selectedTab == .schedule)
                             .tabItem { Image(systemName: section.systemImage); Text(section.title) }
@@ -906,7 +886,6 @@ struct ExperimentalContentView: View {
             return
         }
         switch selectedTab {
-        case .home: AppPerformanceRuntimeContext.shared.setSurface("home")
         case .schedule: AppPerformanceRuntimeContext.shared.setSurface("schedule")
         case .downloads: AppPerformanceRuntimeContext.shared.setSurface("downloads")
         case .library: AppPerformanceRuntimeContext.shared.setSurface("library")
