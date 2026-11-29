@@ -3667,10 +3667,18 @@ struct VerifiedCatalogueDetailMetadata: Sendable {
     let status: String?
 }
 
+struct VerifiedSoloLatinoSubtitle: Sendable, Identifiable {
+    let name: String
+    let language: String?
+    let url: URL
+    var id: String { url.absoluteString }
+}
+
 struct VerifiedSoloLatinoServer: Sendable, Identifiable {
     let language: String
     let server: String
     let url: URL
+    let subtitles: [VerifiedSoloLatinoSubtitle]
 
     var id: String { "\(language)|\(server)|\(url.absoluteString)" }
 }
@@ -3892,11 +3900,62 @@ actor VerifiedDubCatalogueService {
                     url.scheme == "https",
                     let host = url.host?.lowercased(),
                     !host.isEmpty else { continue }
-                servers.append(VerifiedSoloLatinoServer(language: language, server: serverName, url: url))
+                let subtitles = await scrapeSoloLatinoSubtitles(from: url, referer: embedPage)
+                servers.append(VerifiedSoloLatinoServer(
+                    language: language,
+                    server: serverName,
+                    url: url,
+                    subtitles: subtitles
+                ))
             }
         }
         var seen = Set<String>()
         return servers.filter { seen.insert($0.url.absoluteString).inserted }
+    }
+
+    private func scrapeSoloLatinoSubtitles(from playerURL: URL, referer: URL) async -> [VerifiedSoloLatinoSubtitle] {
+        do {
+            let html = try await soloLatinoHTML(at: playerURL, referer: referer)
+            let patterns = [
+                #"(?is)<track\\b([^>]+)>"#,
+                #"(?is)["'](?:tracks|captions|subtitles)["']\\s*:\\s*(\\[[\\s\\S]*?\\])"#
+            ]
+            var tracks: [VerifiedSoloLatinoSubtitle] = []
+            for match in Self.captureGroups(patterns[0], in: html, group: 1) {
+                guard let rawURL = Self.firstCapture(#"(?i)(?:src|href)\\s*=\\s*["']([^"']+)["']"#, in: match),
+                      let url = URL(string: Self.decodeHTML(rawURL), relativeTo: playerURL)?.absoluteURL,
+                      ["https", "http"].contains(url.scheme?.lowercased() ?? ""),
+                      let host = url.host?.lowercased(),
+                      !host.isEmpty else { continue }
+                let language = Self.firstCapture(#"(?i)\\bsrclang\\s*=\\s*["']([^"']+)["']"#, in: match)
+                let label = Self.firstCapture(#"(?i)\\blabel\\s*=\\s*["']([^"']+)["']"#, in: match)
+                    ?? language?.uppercased()
+                    ?? "Subtitle"
+                tracks.append(VerifiedSoloLatinoSubtitle(name: label, language: language, url: url))
+            }
+            if tracks.isEmpty,
+               let manifestURL = Self.firstCapture(#"(?i)(https?://[^"'\\s]+\\.m3u8(?:\\?[^"'\\s]*)?)"#, in: html)
+                    .flatMap(URL.init(string:)) {
+                var request = URLRequest(url: manifestURL)
+                request.setValue(playerURL.absoluteString, forHTTPHeaderField: "Referer")
+                request.setValue("application/vnd.apple.mpegurl,*/*", forHTTPHeaderField: "Accept")
+                let (data, response) = try await soloLatinoSession.data(for: request)
+                if let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+                   data.count <= 2_000_000, let manifest = String(data: data, encoding: .utf8) {
+                    for line in manifest.components(separatedBy: .newlines) where line.hasPrefix("#EXT-X-MEDIA:") && line.localizedCaseInsensitiveContains("TYPE=SUBTITLES") {
+                        guard let rawURI = Self.firstCapture(#"URI=["']([^"']+)["']"#, in: line),
+                              let url = URL(string: rawURI, relativeTo: manifestURL)?.absoluteURL else { continue }
+                        let language = Self.firstCapture(#"LANGUAGE=["']([^"']+)["']"#, in: line)
+                        let name = Self.firstCapture(#"NAME=["']([^"']+)["']"#, in: line) ?? language ?? "Subtitle"
+                        tracks.append(VerifiedSoloLatinoSubtitle(name: name, language: language, url: url))
+                    }
+                }
+            }
+            var seen = Set<String>()
+            return tracks.filter { seen.insert($0.url.absoluteString).inserted }
+        } catch {
+            return []
+        }
     }
 
     private func soloLatinoHTML(at url: URL, referer: URL) async throws -> String {
