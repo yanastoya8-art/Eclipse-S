@@ -1463,6 +1463,21 @@ struct MediaDetailContentView: View {
             handleMediaDetailLayoutPreferenceChange()
         }
 
+        .onReceive(NotificationCenter.default.publisher(for: .animeMetadataDidEnrichFromSecondaryProvider)) { notification in
+            guard let tmdbShowId = notification.userInfo?["tmdbShowId"] as? Int,
+                  tmdbShowId == searchResult.id,
+                  let enriched = notification.object as? AniListAnimeWithSeasons,
+                  let current = animeMetadata,
+                  current.id == enriched.id || current.malId == enriched.malId else {
+                return
+            }
+            // The first provider remains the primary result. This notification
+            // only supplies fields that were absent from that first response.
+            animeMetadata = enriched
+            if animeRating == nil, let rating = enriched.rating {
+                animeRating = rating
+            }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .activeProfileDidChange)) { _ in
             similarTitles = []
             similarTitlesLoadFailed = false
