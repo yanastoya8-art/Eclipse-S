@@ -5858,10 +5858,6 @@ struct MediaDetailContentView: View {
             set: { if !$0 { soloLatinoPlaybackError = nil } }
         )) {
             Button("OK", role: .cancel) { soloLatinoPlaybackError = nil }
-            Button("Open Session Browser") {
-                NotificationCenter.default.post(name: .openSoloLatinoSessionBrowser, object: nil)
-                soloLatinoPlaybackError = nil
-            }
         } message: {
             Text(soloLatinoPlaybackError ?? "")
         }
