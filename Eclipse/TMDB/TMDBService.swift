@@ -10,6 +10,7 @@ import CoreGraphics
 import ImageIO
 import Vision
 import CryptoKit
+import CommonCrypto
 #if canImport(zlib)
 import zlib
 #endif
@@ -3659,10 +3660,91 @@ struct VerifiedCatalogueDetailMetadata: Sendable {
     let genres: [String]
     let releaseDate: String?
     let rating: Double?
+    let ageCertification: String?
     let runtimeMinutes: Int?
     let episodeCount: Int?
     let episodes: [VerifiedCatalogueEpisodeMetadata]
     let status: String?
+}
+
+struct VerifiedSoloLatinoSubtitle: Sendable, Identifiable {
+    let name: String
+    let language: String?
+    let url: URL
+    var id: String { url.absoluteString }
+}
+
+struct VerifiedSoloLatinoServer: Sendable, Identifiable {
+    let language: String
+    let server: String
+    let url: URL
+    let subtitles: [VerifiedSoloLatinoSubtitle]
+
+    var id: String { "\(language)|\(server)|\(url.absoluteString)" }
+}
+
+struct VerifiedSoloLatinoPlaybackOption: Sendable, Identifiable {
+    let language: String
+    let server: String
+    let url: URL
+    let subtitles: [VerifiedSoloLatinoSubtitle]
+
+    var id: String { "\(language)|\(server)|\(url.absoluteString)" }
+
+    func makePlaybackRequest(
+        title: String,
+        artworkURL: URL? = nil,
+        isAnime: Bool = false
+    ) -> PlaybackRequest {
+        let userAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
+        let tracks = subtitles.filter {
+            ["https", "http"].contains($0.url.scheme?.lowercased() ?? "")
+                && $0.url.host != nil
+        }
+        let subtitleURLs = tracks.map { $0.url.absoluteString }
+        let subtitleNames = tracks.map { track in
+            let language = track.language?.trimmingCharacters(in: .whitespacesAndNewlines)
+            return language?.isEmpty == false ? "\(track.name) (\(language!))" : track.name
+        }
+        let subtitleHeaders = Dictionary(
+            uniqueKeysWithValues: tracks.map { track in
+                (track.url.absoluteString, [
+                    "Referer": url.absoluteString,
+                    "User-Agent": userAgent
+                ])
+            }
+        )
+        return PlaybackRequest(
+            url: url,
+            headers: ["Referer": "https://embed69.org/", "User-Agent": userAgent],
+            subtitles: subtitleURLs,
+            subtitleNames: subtitleNames.isEmpty ? nil : subtitleNames,
+            subtitleHeadersByURL: subtitleHeaders.isEmpty ? nil : subtitleHeaders,
+            title: title,
+            subtitle: "\(language) · \(server)",
+            artworkURL: artworkURL,
+            isAnime: isAnime,
+            isAnimation: isAnime
+        )
+    }
+}
+
+enum VerifiedSoloLatinoPlaybackError: LocalizedError {
+    case invalidReference
+    case sessionRequired
+    case playerAPIUnavailable
+    case embedUnavailable
+    case verificationRequired(URL)
+
+    var errorDescription: String? {
+        switch self {
+        case .invalidReference: return "The SoloLatino title or episode reference is invalid."
+        case .sessionRequired: return "Refresh the SoloLatino website session and complete its verification first."
+        case .playerAPIUnavailable: return "SoloLatino did not return a playable player URL."
+        case .embedUnavailable: return "The SoloLatino embed server list could not be loaded."
+        case .verificationRequired(let url): return "The embed provider requires browser verification at \(url.host ?? "the player site"). Open the page in Eclipse's session browser and complete the check."
+        }
+    }
 }
 
 actor VerifiedDubCatalogueService {
@@ -3692,6 +3774,352 @@ actor VerifiedDubCatalogueService {
     private var tmdbSearchCache: [String: CachedTMDBSearch] = [:]
     private var tmdbSearchTasks: [String: Task<[TMDBSearchResult], Never>] = [:]
     private let cacheLifetime: TimeInterval = 10 * 60
+
+    // SoloLatino issues its player API's XSRF cookie before returning player
+    // URLs. Keep a dedicated cookie-aware session so the catalogue, detail,
+    // and later player requests share the same first-party session.
+    private let soloLatinoSession: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.httpCookieStorage = HTTPCookieStorage.shared
+        configuration.httpShouldSetCookies = true
+        configuration.httpCookieAcceptPolicy = .always
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        configuration.timeoutIntervalForRequest = 14
+        configuration.timeoutIntervalForResource = 24
+        return URLSession(configuration: configuration)
+    }()
+
+    private func prepareSoloLatinoSession(referer: URL) async -> Bool {
+        guard let url = URL(string: "https://sololatino.net/sanctum/csrf-cookie") else { return false }
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.timeoutInterval = 10
+        request.setValue("application/json, text/plain, */*", forHTTPHeaderField: "Accept")
+        request.setValue(referer.absoluteString, forHTTPHeaderField: "Referer")
+        request.setValue("https://sololatino.net", forHTTPHeaderField: "Origin")
+        request.setValue(
+            "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
+            forHTTPHeaderField: "User-Agent"
+        )
+        do {
+            let (_, response) = try await soloLatinoSession.data(for: request)
+            guard let http = response as? HTTPURLResponse,
+                  (200..<400).contains(http.statusCode) else { return false }
+            let cookies = HTTPCookieStorage.shared.cookies(for: url) ?? []
+            return cookies.contains { $0.name == "XSRF-TOKEN" }
+        } catch {
+            Logger.shared.log(
+                "VerifiedDubCatalogueService: SoloLatino session bootstrap failed: \(error.localizedDescription)",
+                type: "Browse"
+            )
+            return false
+        }
+    }
+
+    private func session(for source: VerifiedCatalogSource, referer: URL) async -> URLSession {
+        if source == .soloLatino {
+            _ = await prepareSoloLatinoSession(referer: referer)
+            return soloLatinoSession
+        }
+        return .shared
+    }
+
+    /// Resolves the site's own player API into its advertised language/server
+    /// choices. Embed69 verification is intentionally not automated: if the
+    /// response is a challenge page, the caller receives a user-actionable error.
+    func resolveSoloLatinoServers(
+        slug: String,
+        mediaType: String,
+        season: Int? = nil,
+        episode: Int? = nil
+    ) async throws -> [VerifiedSoloLatinoServer] {
+        let cleanSlug = slug.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanSlug.isEmpty,
+              cleanSlug.range(of: #"^[a-zA-Z0-9-]+$"#, options: .regularExpression) != nil else {
+            throw VerifiedSoloLatinoPlaybackError.invalidReference
+        }
+        let isMovie = mediaType.lowercased() == "movie"
+        let pageString: String
+        if isMovie {
+            pageString = "https://sololatino.net/pelicula/\(cleanSlug)"
+        } else {
+            guard let season, let episode, season > 0, episode > 0 else {
+                throw VerifiedSoloLatinoPlaybackError.invalidReference
+            }
+            pageString = "https://sololatino.net/serie/\(cleanSlug)/temporada-\(season)/episodio-\(episode)"
+        }
+        guard let pageURL = URL(string: pageString),
+              await prepareSoloLatinoSession(referer: pageURL) else {
+            throw VerifiedSoloLatinoPlaybackError.sessionRequired
+        }
+
+        let pageHTML = try await soloLatinoHTML(at: pageURL, referer: URL(string: "https://sololatino.net/")!)
+        let tokenPattern = #"data-lang-group=["']([^"']+)["'][\s\S]*?data-player-token=["']([^"']+)["'][^>]*>\s*([^<]*?)\s*</button>"#
+        let tokens = Self.captureGroups(tokenPattern, in: pageHTML, group: 0)
+        var playerTokens: [(String, String)] = []
+        for group in pageHTML.components(separatedBy: "data-lang-group=\"").dropFirst() {
+            guard let langEnd = group.firstIndex(of: "\"") else { continue }
+            let language = String(group[..<langEnd])
+            let pattern = #"data-player-token=["']([^"']+)["'][^>]*>\s*([^<]*?)\s*</button>"#
+            for token in Self.captureGroups(pattern, in: group, group: 1) {
+                playerTokens.append((language, token))
+            }
+        }
+        guard !playerTokens.isEmpty else { throw VerifiedSoloLatinoPlaybackError.playerAPIUnavailable }
+
+        var embedURL: URL?
+        for (_, token) in playerTokens {
+            guard let apiURL = URL(string: "https://sololatino.net/api/player-url") else { continue }
+            var request = URLRequest(url: apiURL)
+            request.httpMethod = "POST"
+            request.timeoutInterval = 15
+            request.setValue("application/json", forHTTPHeaderField: "Accept")
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.setValue(pageURL.absoluteString, forHTTPHeaderField: "Referer")
+            request.setValue("https://sololatino.net", forHTTPHeaderField: "Origin")
+            request.setValue(
+                "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
+                forHTTPHeaderField: "User-Agent"
+            )
+            if let xsrf = (HTTPCookieStorage.shared.cookies(for: pageURL) ?? []).first(where: { $0.name == "XSRF-TOKEN" })?.value.removingPercentEncoding {
+                request.setValue(xsrf, forHTTPHeaderField: "X-XSRF-TOKEN")
+            }
+            request.httpBody = try JSONSerialization.data(withJSONObject: ["t": token])
+            do {
+                let (data, response) = try await soloLatinoSession.data(for: request)
+                guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+                      let object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      let rawURL = object["url"] as? String,
+                      let candidate = URL(string: rawURL),
+                      candidate.scheme == "https",
+                      candidate.host?.lowercased() == "embed69.org" else { continue }
+                embedURL = candidate
+                break
+            } catch {
+                continue
+            }
+        }
+        guard let embedURL,
+              let id = Self.firstCapture(#"/f/(tt[0-9]+(?:-[0-9]+x[0-9]+)?)"#, in: embedURL.path) else {
+            throw VerifiedSoloLatinoPlaybackError.playerAPIUnavailable
+        }
+
+        let embedPage = URL(string: "https://embed69.org/f/\(id)")!
+        let embedHTML: String
+        do {
+            embedHTML = try await soloLatinoHTML(at: embedPage, referer: URL(string: "https://sololatino.net/")!)
+        } catch {
+            throw VerifiedSoloLatinoPlaybackError.embedUnavailable
+        }
+        if embedHTML.contains("id=\"anubis_challenge\"")
+            || embedHTML.localizedCaseInsensitiveContains("anubis") {
+            throw VerifiedSoloLatinoPlaybackError.verificationRequired(embedPage)
+        }
+        guard let dataLink = Self.firstCapture(#"(?s)let\s+dataLink\s*=\s*(\[.+?\]);"#, in: embedHTML),
+              let challenge = Self.firstCapture(#"LINK_CHALLENGE\s*=\s*'([^']*)'"#, in: embedHTML),
+              let salt = Self.firstCapture(#"LINK_SALT\s*=\s*'([^']*)'"#, in: embedHTML),
+              let jsonData = dataLink.data(using: .utf8),
+              let languages = try JSONSerialization.jsonObject(with: jsonData) as? [[String: Any]] else {
+            throw VerifiedSoloLatinoPlaybackError.embedUnavailable
+        }
+        let key = Data(SHA256.hash(data: Data((challenge + salt).utf8)))
+        var servers: [VerifiedSoloLatinoServer] = []
+        for languageEntry in languages {
+            let language = (languageEntry["video_language"] as? String ?? "SUB").uppercased()
+            let embeds = languageEntry["sortedEmbeds"] as? [[String: Any]] ?? []
+            for embed in embeds {
+                let serverName = embed["servername"] as? String ?? ""
+                guard serverName.lowercased() != "download",
+                      let encrypted = embed["link"] as? String,
+                      let decoded = Data(base64Encoded: encrypted),
+                      decoded.count > 16 else { continue }
+                let iv = decoded.prefix(16)
+                let ciphertext = decoded.dropFirst(16)
+                guard let plaintext = Self.decryptSoloLatinoLink(
+                    ciphertext: Data(ciphertext),
+                    key: key,
+                    iv: Data(iv)
+                ), let raw = String(data: plaintext, encoding: .utf8)?
+                    .replacingOccurrences(of: "`", with: "")
+                    .trimmingCharacters(in: .whitespacesAndNewlines),
+                    let url = URL(string: raw),
+                    url.scheme == "https",
+                    let host = url.host?.lowercased(),
+                    !host.isEmpty else { continue }
+                let subtitles = await scrapeSoloLatinoSubtitles(from: url, referer: embedPage)
+                servers.append(VerifiedSoloLatinoServer(
+                    language: language,
+                    server: serverName,
+                    url: url,
+                    subtitles: subtitles
+                ))
+            }
+        }
+        var seen = Set<String>()
+        return servers.filter { seen.insert($0.url.absoluteString).inserted }
+    }
+
+    /// Converts the verified server list into ordinary Eclipse playback requests.
+    /// Subtitle URLs and their request headers are carried through the existing
+    /// PlaybackRequest pipeline, so the player's Subtitles menu can display them.
+    func soloLatinoPlaybackOptions(
+        slug: String,
+        mediaType: String,
+        season: Int? = nil,
+        episode: Int? = nil
+    ) async throws -> [VerifiedSoloLatinoPlaybackOption] {
+        let servers = try await resolveSoloLatinoServers(
+            slug: slug,
+            mediaType: mediaType,
+            season: season,
+            episode: episode
+        )
+        return servers.map {
+            VerifiedSoloLatinoPlaybackOption(
+                language: $0.language,
+                server: $0.server,
+                url: $0.url,
+                subtitles: $0.subtitles
+            )
+        }
+    }
+
+    /// Resolves a catalogue title to its first-party SoloLatino detail slug.
+    func soloLatinoPlaybackOptions(
+        title: String,
+        mediaType: String,
+        season: Int? = nil,
+        episode: Int? = nil
+    ) async throws -> [VerifiedSoloLatinoPlaybackOption] {
+        let cleanedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanedTitle.isEmpty else {
+            throw VerifiedSoloLatinoPlaybackError.invalidReference
+        }
+        var components = URLComponents(string: "https://sololatino.net/buscar")!
+        components.queryItems = [
+            URLQueryItem(name: "q", value: cleanedTitle),
+            URLQueryItem(name: "page", value: "1")
+        ]
+        guard let url = components.url,
+              let entries = await fetchEntries(url: url, source: .soloLatino),
+              let entry = entries.first(where: {
+                  Self.normalizedTitle($0.title) == Self.normalizedTitle(cleanedTitle)
+              }) ?? entries.first(where: {
+                  let candidate = Self.normalizedTitle($0.title)
+                  let requested = Self.normalizedTitle(cleanedTitle)
+                  return candidate.contains(requested) || requested.contains(candidate)
+              }),
+              let detailURL = entry.detailURL,
+              Self.isAllowedCatalogueDetailURL(detailURL, source: .soloLatino) else {
+            throw VerifiedSoloLatinoPlaybackError.invalidReference
+        }
+        let path = detailURL.pathComponents
+        let expectedRoute = mediaType.lowercased() == "movie" ? "pelicula" : "serie"
+        guard let routeIndex = path.firstIndex(of: expectedRoute),
+              path.indices.contains(routeIndex + 1) else {
+            throw VerifiedSoloLatinoPlaybackError.invalidReference
+        }
+        let slug = path[routeIndex + 1]
+        guard slug.range(of: #"^[a-zA-Z0-9-]+$"#, options: .regularExpression) != nil else {
+            throw VerifiedSoloLatinoPlaybackError.invalidReference
+        }
+        return try await soloLatinoPlaybackOptions(
+            slug: slug,
+            mediaType: mediaType,
+            season: season,
+            episode: episode
+        )
+    }
+
+    private func scrapeSoloLatinoSubtitles(from playerURL: URL, referer: URL) async -> [VerifiedSoloLatinoSubtitle] {
+        do {
+            let html = try await soloLatinoHTML(at: playerURL, referer: referer)
+            let trackPattern = #"(?is)<track\b([^>]+)>"#
+            var tracks: [VerifiedSoloLatinoSubtitle] = []
+            for match in Self.captureGroups(trackPattern, in: html, group: 1) {
+                guard let rawURL = Self.firstCapture(#"(?i)(?:src|href)\s*=\s*["']([^"']+)["']"#, in: match),
+                      let url = URL(string: Self.decodeHTML(rawURL), relativeTo: playerURL)?.absoluteURL,
+                      ["https", "http"].contains(url.scheme?.lowercased() ?? ""),
+                      let host = url.host?.lowercased(),
+                      !host.isEmpty else { continue }
+                let language = Self.firstCapture(#"(?i)\bsrclang\s*=\s*["']([^"']+)["']"#, in: match)
+                let label = Self.firstCapture(#"(?i)\blabel\s*=\s*["']([^"']+)["']"#, in: match)
+                    ?? language?.uppercased()
+                    ?? "Subtitle"
+                tracks.append(VerifiedSoloLatinoSubtitle(name: label, language: language, url: url))
+            }
+            if let manifestURL = Self.firstCapture(#"(?i)(https?://[^"'\s]+\.m3u8(?:\?[^"'\s]*)?)"#, in: html)
+                    .flatMap(URL.init(string:)) {
+                var request = URLRequest(url: manifestURL)
+                request.setValue(playerURL.absoluteString, forHTTPHeaderField: "Referer")
+                request.setValue("application/vnd.apple.mpegurl,*/*", forHTTPHeaderField: "Accept")
+                let (data, response) = try await soloLatinoSession.data(for: request)
+                if let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+                   data.count <= 2_000_000, let manifest = String(data: data, encoding: .utf8) {
+                    for line in manifest.components(separatedBy: .newlines) where line.hasPrefix("#EXT-X-MEDIA:") && line.localizedCaseInsensitiveContains("TYPE=SUBTITLES") {
+                        guard let rawURI = Self.firstCapture(#"URI=["']([^"']+)["']"#, in: line),
+                              let url = URL(string: rawURI, relativeTo: manifestURL)?.absoluteURL else { continue }
+                        let language = Self.firstCapture(#"LANGUAGE=["']([^"']+)["']"#, in: line)
+                        let name = Self.firstCapture(#"NAME=["']([^"']+)["']"#, in: line) ?? language ?? "Subtitle"
+                        tracks.append(VerifiedSoloLatinoSubtitle(name: name, language: language, url: url))
+                    }
+                }
+            }
+            var seen = Set<String>()
+            return tracks.filter { seen.insert($0.url.absoluteString).inserted }
+        } catch {
+            return []
+        }
+    }
+
+    private func soloLatinoHTML(at url: URL, referer: URL) async throws -> String {
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 15
+        request.setValue("text/html,application/xhtml+xml,*/*;q=0.8", forHTTPHeaderField: "Accept")
+        request.setValue(referer.absoluteString, forHTTPHeaderField: "Referer")
+        request.setValue(
+            "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
+            forHTTPHeaderField: "User-Agent"
+        )
+        let (data, response) = try await soloLatinoSession.data(for: request)
+        guard let http = response as? HTTPURLResponse,
+              (200..<400).contains(http.statusCode),
+              data.count <= 3_000_000,
+              let html = String(data: data, encoding: .utf8) else {
+            throw VerifiedSoloLatinoPlaybackError.embedUnavailable
+        }
+        return html
+    }
+
+    private static func decryptSoloLatinoLink(ciphertext: Data, key: Data, iv: Data) -> Data? {
+        guard key.count == kCCKeySizeAES256, iv.count == kCCBlockSizeAES128 else { return nil }
+        var output = Data(count: ciphertext.count + kCCBlockSizeAES128)
+        var moved = 0
+        let status = output.withUnsafeMutableBytes { outputBytes in
+            ciphertext.withUnsafeBytes { inputBytes in
+                key.withUnsafeBytes { keyBytes in
+                    iv.withUnsafeBytes { ivBytes in
+                        CCCrypt(
+                            CCOperation(kCCDecrypt),
+                            CCAlgorithm(kCCAlgorithmAES),
+                            CCOptions(kCCOptionPKCS7Padding),
+                            keyBytes.baseAddress,
+                            key.count,
+                            ivBytes.baseAddress,
+                            inputBytes.baseAddress,
+                            ciphertext.count,
+                            outputBytes.baseAddress,
+                            output.count,
+                            &moved
+                        )
+                    }
+                }
+            }
+        }
+        guard status == kCCSuccess else { return nil }
+        output.count = moved
+        return output
+    }
 
     private static func soloLatinoSearchURL(
         query: String?,
@@ -4165,7 +4593,8 @@ actor VerifiedDubCatalogueService {
             request.timeoutInterval = 12
             request.setValue("text/html,application/xhtml+xml,*/*;q=0.8", forHTTPHeaderField: "Accept")
             request.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1", forHTTPHeaderField: "User-Agent")
-            let (data, response) = try await URLSession.shared.data(for: request)
+            let requestSession = await session(for: source, referer: searchURL)
+            let (data, response) = try await requestSession.data(for: request)
             guard let response = response as? HTTPURLResponse,
                   (200..<300).contains(response.statusCode),
                   let finalURL = response.url,
@@ -4217,6 +4646,9 @@ actor VerifiedDubCatalogueService {
             let rating = rawRating.flatMap(Double.init).flatMap { value in
                 (0.0...10.0).contains(value) ? value : nil
             }
+            let ageCertification = source == .soloLatino
+                ? Self.parseSoloLatinoAgeCertification(html)
+                : nil
             let runtimeSource = Self.firstCapture(
                 #"(?is)(?:itemprop=["']duration["'][^>]*content=["']|class=["'][^"']*(?:runtime|duration)[^"']*["'][^>]*>)([^<]{1,60})"#,
                 in: html
@@ -4246,7 +4678,7 @@ actor VerifiedDubCatalogueService {
                 knownStatuses.first(where: { value.localizedCaseInsensitiveContains($0) })
             }.map { $0.capitalized }
             guard synopsis != nil || posterURL != nil || !genres.isEmpty || releaseDate != nil
-                || rating != nil || runtimeMinutes != nil || episodeCount != nil
+                || rating != nil || ageCertification != nil || runtimeMinutes != nil || episodeCount != nil
                 || !episodeMetadata.isEmpty || status != nil else { return nil }
             let metadata = VerifiedCatalogueDetailMetadata(
                 synopsis: synopsis,
@@ -4254,6 +4686,7 @@ actor VerifiedDubCatalogueService {
                 genres: Array(genres),
                 releaseDate: releaseDate,
                 rating: rating,
+                ageCertification: ageCertification,
                 runtimeMinutes: runtimeMinutes,
                 episodeCount: episodeCount,
                 episodes: episodeMetadata,
@@ -4270,6 +4703,29 @@ actor VerifiedDubCatalogueService {
             Logger.shared.log("VerifiedDubCatalogueService: detail metadata fallback failed: \(error.localizedDescription)", type: "TMDB")
             return nil
         }
+    }
+
+    static func parseSoloLatinoAgeCertification(_ html: String) -> String? {
+        // SoloLatino exposes its board value as a visible "Clasificación"
+        // field (for example B-15, C, TV-MA or TV-14). Prefer explicit
+        // content-rating metadata, then read the value adjacent to that label.
+        let rawCandidates = [
+            firstCapture(#"(?is)<meta[^>]+(?:itemprop|property|name)=["'](?:contentRating|content-rating|certification)["'][^>]+content=["']([^"']{1,48})["']"#, in: html),
+            firstCapture(#"(?is)<meta[^>]+content=["']([^"']{1,48})["'][^>]+(?:itemprop|property|name)=["'](?:contentRating|content-rating|certification)["']"#, in: html),
+            firstCapture(#"(?is)(?:Clasificación|Clasificacion)\s*</(?:dt|span|div|strong|b|label)>\s*<(?:dd|span|div|strong|b)[^>]*>([\s\S]{1,80}?)</(?:dd|span|div|strong|b)>"#, in: html),
+            firstCapture(#"(?is)(?:Clasificación|Clasificacion)[\s\S]{0,180}?>([^<]{1,48})<"#, in: html),
+            firstCapture(#"(?is)<(?:span|div|li)[^>]*class=["'][^"']*(?:certification|clasificacion|content-rating)[^"']*["'][^>]*>([\s\S]{1,120}?)</(?:span|div|li)>"#, in: html)
+        ]
+        let accepted = #"(?:TV\s*-?\s*(?:MA|14|PG|Y7|Y)|NC\s*-?\s*17|PG\s*-?\s*13|B\s*-?\s*15|R\+?|RX|AA|A|B|C|D|G|PG|(?:6|7|8|9|10|11|12|13|14|15|16|17|18)\+?)"#
+        for raw in rawCandidates.compactMap({ $0 }) {
+            let value = cleanText(decodeHTML(stripTags(raw)))
+            guard !value.isEmpty,
+                  let match = value.range(of: accepted, options: [.regularExpression, .caseInsensitive]) else {
+                continue
+            }
+            return String(value[match]).uppercased().replacingOccurrences(of: " ", with: "")
+        }
+        return nil
     }
 
     private static func parseSoloLatinoEpisodeMetadata(_ html: String) -> [VerifiedCatalogueEpisodeMetadata] {
@@ -4364,7 +4820,8 @@ actor VerifiedDubCatalogueService {
             request.setValue("text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", forHTTPHeaderField: "Accept")
             request.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1", forHTTPHeaderField: "User-Agent")
             request.setValue(source == .soloLatino ? "https://sololatino.net/" : "https://anikoto.cz/", forHTTPHeaderField: "Referer")
-            let (data, response) = try await URLSession.shared.data(for: request)
+            let requestSession = await session(for: source, referer: URL(string: source == .soloLatino ? "https://sololatino.net/" : "https://anikoto.cz/")!)
+            let (data, response) = try await requestSession.data(for: request)
             guard let response = response as? HTTPURLResponse,
                   (200..<300).contains(response.statusCode),
                   data.count <= 3_000_000,

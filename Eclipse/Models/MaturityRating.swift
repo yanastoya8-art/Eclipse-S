@@ -336,6 +336,10 @@ enum MaturityRating: Int, Comparable, Codable, Sendable {
             "G": .general, "PG": .general, "14A": .age14,
             "18A": .adult, "R": .adult, "A": .adult
         ],
+        "MX": [
+            "AA": .general, "A": .general, "B": .age12,
+            "B15": .mature, "C": .adult, "D": .adult
+        ],
         "GB": [
             "U": .general, "PG": .general, "12A": .age12,
             "12": .age12, "15": .mature, "18": .adult, "R18": .adult

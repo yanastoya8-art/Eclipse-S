@@ -445,7 +445,6 @@ struct SettingsGradientBackground: View {
     @ObservedObject private var theme = EclipseTheme.shared
     @AppStorage(HomeAnimatedBackgroundSettings.enabledKey, store: ProfileSettingsStore.active) private var animatedBackgroundEnabled = HomeAnimatedBackgroundSettings.defaultEnabled
     var allowsAnimatedBackground: Bool = true
-    var allowsAnimatedShape: Bool = true
 
     @ViewBuilder
     var body: some View {
@@ -460,7 +459,6 @@ struct SettingsGradientBackground: View {
                         ambientColor: nil,
                         accentColor: theme.atmosphereBackdropColor(),
                         motionEnabled: !reduceMotion && scenePhase == .active,
-                        allowsAnimatedShape: allowsAnimatedShape
                     )
                 }
             }
@@ -558,95 +556,11 @@ enum HomeAnimatedBackgroundParticleColor: String, CaseIterable, Identifiable {
     }
 }
 
-enum HomeAnimatedBackgroundShape: String, CaseIterable, Identifiable {
-    case toothless, phoenix, wolf, kitsune, paw, siren
-    // Legacy values remain decodable for preference migration, but are never selectable.
-    case dragon, fox, mermaid, cat, bird, snake, stars, crescentMoon, sun, spiral
-
-    static let storageKey = "homeAnimatedBackgroundShape"
-    static let defaultValue: HomeAnimatedBackgroundShape = .toothless
-    static let allCases: [HomeAnimatedBackgroundShape] = [.toothless, .phoenix, .wolf, .kitsune, .paw, .siren]
-    var id: String { rawValue }
-
-    var displayName: String {
-        switch self {
-        case .toothless, .dragon: return "Toothless"
-        case .phoenix: return "Phoenix"
-        case .wolf: return "Wolf"
-        case .kitsune, .fox: return "Kitsune"
-        case .paw: return "Paw"
-        case .siren, .mermaid: return "Siren"
-        case .cat: return "Cat"
-        case .bird: return "Hawk"
-        case .snake: return "Cobra"
-        case .stars: return "Star"
-        case .crescentMoon: return "Moon"
-        case .sun: return "Sun"
-        case .spiral: return "Spiral Sun"
-        }
-    }
-
-    var glyph: String {
-        switch self {
-        case .toothless, .dragon: return "🐉︎"
-        case .phoenix: return "🔥︎"
-        case .wolf: return "🐺︎"
-        case .kitsune, .fox: return "🦊︎"
-        case .paw: return "🐾︎"
-        case .siren, .mermaid: return "🧜︎"
-        case .cat: return "🐈︎"
-        case .bird: return "🦅︎"
-        case .snake: return "🐍︎"
-        case .stars: return "✦"
-        case .crescentMoon: return "☾"
-        case .sun: return "☀"
-        case .spiral: return "✺"
-        }
-    }
-
-    static func resolved(_ rawValue: String?) -> HomeAnimatedBackgroundShape {
-        guard let rawValue, let shape = Self(rawValue: rawValue) else { return defaultValue }
-        switch shape {
-        case .dragon: return .toothless
-        case .fox: return .kitsune
-        case .mermaid: return .siren
-        case .cat, .bird, .snake, .stars, .crescentMoon, .sun, .spiral: return defaultValue
-        default: return shape
-        }
-    }
-}
-
-enum HomeAnimatedCreatureColorMode: String, CaseIterable, Identifiable {
-    case original, custom, silver
-    static let storageKey = "homeAnimatedBackgroundCreatureColorMode"
-    static let defaultValue: HomeAnimatedCreatureColorMode = .original
-    var id: String { rawValue }
-    var displayName: String {
-        switch self {
-        case .original: return "Original"
-        case .custom: return "Custom"
-        case .silver: return "Silver"
-        }
-    }
-}
-
 enum HomeAnimatedBackgroundSettings {
     static let enabledKey = "homeAnimatedBackgroundEnabled"
-    static let shapeEnabledKey = "homeAnimatedBackgroundShapeEnabled"
-    static let shapeOpacityKey = "homeAnimatedBackgroundShapeOpacity"
-    static let shapeSizeKey = "homeAnimatedBackgroundShapeSize"
-    static let shapeGlowKey = "homeAnimatedBackgroundShapeGlow"
-    static let shapeBrightnessKey = "homeAnimatedBackgroundShapeBrightness"
     static let detailBackgroundKey = "detailAnimatedBackgroundEnabled"
-    static let detailShapeKey = "detailAnimatedShapeEnabled"
     static let downloadsBackgroundKey = "downloadsAnimatedBackgroundEnabled"
-    static let downloadsShapeKey = "downloadsAnimatedShapeEnabled"
     static let defaultEnabled = true
-    static let defaultShapeEnabled = true
-    static let defaultShapeOpacity = 0.82
-    static let defaultShapeSize = 1.0
-    static let defaultShapeGlow = 0.72
-    static let defaultShapeBrightness = 1.2
 
     static func isEnabled(defaults: UserDefaults = ProfileSettingsStore.active) -> Bool {
         defaults.object(forKey: enabledKey) == nil ? defaultEnabled : defaults.bool(forKey: enabledKey)
@@ -739,7 +653,6 @@ struct EclipseIsolatedAmbientMotionBackground: View {
     let ambientColor: Color?
     let accentColor: Color
     let motionEnabled: Bool
-    var allowsAnimatedShape: Bool = true
 
     var body: some View {
 #if os(iOS)
@@ -747,8 +660,7 @@ struct EclipseIsolatedAmbientMotionBackground: View {
             topClearance: topClearance,
             ambientColor: ambientColor,
             accentColor: accentColor,
-            motionEnabled: motionEnabled,
-            allowsAnimatedShape: allowsAnimatedShape
+            motionEnabled: motionEnabled
         )
 #else
         EclipseAmbientMotionBackground(
@@ -756,7 +668,6 @@ struct EclipseIsolatedAmbientMotionBackground: View {
             ambientColor: ambientColor,
             accentColor: accentColor,
             motionEnabled: motionEnabled,
-            allowsAnimatedShape: allowsAnimatedShape
         )
 #endif
     }
@@ -768,15 +679,13 @@ private struct EclipseAmbientMotionHostedRoot: View {
     let ambientColor: Color?
     let accentColor: Color
     let motionEnabled: Bool
-    var allowsAnimatedShape: Bool = true
 
     var body: some View {
         EclipseAmbientMotionBackground(
             topClearance: topClearance,
             ambientColor: ambientColor,
             accentColor: accentColor,
-            motionEnabled: motionEnabled,
-            allowsAnimatedShape: allowsAnimatedShape
+            motionEnabled: motionEnabled
         )
         .ignoresSafeArea(.all)
     }
@@ -787,7 +696,6 @@ private struct EclipseAmbientConfig: Equatable {
     let ambientColor: Color?
     let accentColor: Color
     let motionEnabled: Bool
-    let allowsAnimatedShape: Bool
 }
 
 private struct EclipseAmbientMotionHostingBoundary: UIViewControllerRepresentable {
@@ -795,7 +703,6 @@ private struct EclipseAmbientMotionHostingBoundary: UIViewControllerRepresentabl
     let ambientColor: Color?
     let accentColor: Color
     let motionEnabled: Bool
-    let allowsAnimatedShape: Bool
 
     private var hostedRoot: EclipseAmbientMotionHostedRoot {
         EclipseAmbientMotionHostedRoot(
@@ -803,7 +710,6 @@ private struct EclipseAmbientMotionHostingBoundary: UIViewControllerRepresentabl
             ambientColor: ambientColor,
             accentColor: accentColor,
             motionEnabled: motionEnabled,
-            allowsAnimatedShape: allowsAnimatedShape
         )
     }
 
@@ -812,8 +718,7 @@ private struct EclipseAmbientMotionHostingBoundary: UIViewControllerRepresentabl
             topClearance: topClearance,
             ambientColor: ambientColor,
             accentColor: accentColor,
-            motionEnabled: motionEnabled,
-            allowsAnimatedShape: allowsAnimatedShape
+            motionEnabled: motionEnabled
         )
     }
 
@@ -849,67 +754,15 @@ private struct EclipseAmbientMotionHostingBoundary: UIViewControllerRepresentabl
 #endif
 
 
-/// Reference-derived animated artwork. Approved concept illustrations are
-/// converted to layered vector paths so their fine detail, tonal depth and anatomy
-/// remain crisp while following the selected animation tint.
-private struct HomeAnimatedCreatureMotif: View {
-    let shape: HomeAnimatedBackgroundShape
-    let color: Color
-    let opacity: Double
-    let brightness: Double
-    let size: CGSize
-    let phase: Double
-    let colorMode: HomeAnimatedCreatureColorMode
-
-    var body: some View {
-        creatureImage
-            .resizable()
-            .interpolation(.high)
-            .scaledToFit()
-            .saturation(colorMode == .silver ? 0 : 1)
-            .colorMultiply(
-                colorMode == .custom
-                    ? color
-                    : (colorMode == .silver ? Color(red: 0.78, green: 0.83, blue: 0.90) : .white)
-            )
-            .frame(width: size.width, height: size.height)
-            .background(Color.clear)
-            .opacity(min(1, opacity * brightness))
-            .rotationEffect(.degrees(sin(phase * 0.55) * 1.1))
-            .scaleEffect(1.0 + sin(phase * 1.1) * 0.008)
-            .accessibilityHidden(true)
-    }
-
-    private var creatureImage: Image {
-        switch shape {
-        case .toothless: return Image("HomeCreatureDragon")
-        case .phoenix: return Image("HomeCreaturePhoenix")
-        case .wolf: return Image("HomeCreatureWolf")
-        case .kitsune: return Image("HomeCreatureFox")
-        case .paw: return Image("HomeCreaturePaw")
-        case .siren: return Image("HomeCreatureMermaid")
-        default: return Image("HomeCreatureWolf")
-        }
-    }
-}
-
 struct EclipseAmbientMotionBackground: View {
     let topClearance: CGFloat
     let ambientColor: Color?
     let accentColor: Color
     let motionEnabled: Bool
-    var allowsAnimatedShape: Bool = true
     @ObservedObject private var theme = EclipseTheme.shared
     @AppStorage(HomeAnimatedBackgroundQuality.storageKey, store: ProfileSettingsStore.active) private var qualityRawValue = HomeAnimatedBackgroundQuality.defaultValue.rawValue
     @AppStorage(HomeAnimatedBackgroundFrameRate.storageKey, store: ProfileSettingsStore.active) private var frameRateRawValue = HomeAnimatedBackgroundFrameRate.defaultValue.rawValue
     @AppStorage(HomeAnimatedBackgroundParticleColor.storageKey, store: ProfileSettingsStore.active) private var particleColorRawValue = HomeAnimatedBackgroundParticleColor.defaultValue.rawValue
-    @AppStorage(HomeAnimatedBackgroundShape.storageKey, store: ProfileSettingsStore.active) private var shapeRawValue = HomeAnimatedBackgroundShape.defaultValue.rawValue
-    @AppStorage(HomeAnimatedCreatureColorMode.storageKey, store: ProfileSettingsStore.active) private var creatureColorModeRawValue = HomeAnimatedCreatureColorMode.defaultValue.rawValue
-    @AppStorage(HomeAnimatedBackgroundSettings.shapeEnabledKey, store: ProfileSettingsStore.active) private var shapeEnabled = HomeAnimatedBackgroundSettings.defaultShapeEnabled
-    @AppStorage(HomeAnimatedBackgroundSettings.shapeOpacityKey, store: ProfileSettingsStore.active) private var shapeOpacity = HomeAnimatedBackgroundSettings.defaultShapeOpacity
-    @AppStorage(HomeAnimatedBackgroundSettings.shapeSizeKey, store: ProfileSettingsStore.active) private var shapeSize = HomeAnimatedBackgroundSettings.defaultShapeSize
-    @AppStorage(HomeAnimatedBackgroundSettings.shapeGlowKey, store: ProfileSettingsStore.active) private var shapeGlow = HomeAnimatedBackgroundSettings.defaultShapeGlow
-    @AppStorage(HomeAnimatedBackgroundSettings.shapeBrightnessKey, store: ProfileSettingsStore.active) private var shapeBrightness = HomeAnimatedBackgroundSettings.defaultShapeBrightness
     @AppStorage(HomeAnimatedBackgroundParticleColor.customColorDataKey, store: ProfileSettingsStore.active) private var customParticleColorData = Data()
 
     private let particles: [(x: CGFloat, y: CGFloat, size: CGFloat, drift: CGFloat, opacity: Double)] = [
@@ -963,10 +816,6 @@ struct EclipseAmbientMotionBackground: View {
         HomeAnimatedBackgroundFrameRate.resolved(frameRateRawValue).frameInterval
     }
 
-    private var selectedShape: HomeAnimatedBackgroundShape {
-        HomeAnimatedBackgroundShape.resolved(shapeRawValue)
-    }
-
     var body: some View {
         GeometryReader { proxy in
             let size = proxy.size
@@ -994,11 +843,6 @@ struct EclipseAmbientMotionBackground: View {
         }
         .onAppear {
             refreshCustomParticleColor()
-            // Migrate legacy and retired shape IDs to one of the six approved choices.
-            let resolved = HomeAnimatedBackgroundShape.resolved(shapeRawValue)
-            if shapeRawValue != resolved.rawValue {
-                shapeRawValue = resolved.rawValue
-            }
         }
         .onChange(of: customParticleColorData) { _ in
             refreshCustomParticleColor()
@@ -1043,50 +887,12 @@ struct EclipseAmbientMotionBackground: View {
                     .blendMode(.normal)
                     // Keep the approved creature artwork outside the particle
                     // compositing pass so its transparent SVG canvas stays clear.
-                    creatureOverlay(size: canvasSize, date: date, motionEnabled: motionEnabled)
                 }
                 .frame(width: canvasSize.width, height: canvasSize.height)
             }
         }
         .opacity(quality.layerOpacity)
         .compositingGroup()
-    }
-
-    @ViewBuilder
-    private func creatureOverlay(size: CGSize, date: Date, motionEnabled: Bool) -> some View {
-        if shapeEnabled && allowsAnimatedShape && shapeOpacity > 0 {
-            let width = max(size.width, 1)
-            let height = max(size.height, 1)
-            let seconds = date.timeIntervalSinceReferenceDate
-            let drift = motionEnabled ? wave(seconds: seconds, period: 19.0) : 0.5
-            let pulse = motionEnabled ? wave(seconds: seconds, period: 9.6) : 0.5
-            let center = CGPoint(x: width * 0.5, y: height * 0.5)
-            let driftX = lerp(-width * 0.018, width * 0.018, drift)
-            let driftY = lerp(height * 0.012, -height * 0.012, drift)
-            let shapeCenter = CGPoint(x: center.x + driftX * 0.55, y: center.y + driftY * 0.55)
-            let shapePulse = lerp(0.94, 1.06, pulse)
-            let safeShapeScale = min(max(shapeSize, 0.5), 1.8)
-            let motifSize = min(max(min(width, height) * 0.34, 112), 270) * shapePulse * safeShapeScale
-            let colorMode = HomeAnimatedCreatureColorMode(rawValue: creatureColorModeRawValue) ?? .original
-            let motif = HomeAnimatedCreatureMotif(
-                shape: selectedShape,
-                color: colorMode == .custom ? customParticleColor : primaryColor,
-                opacity: shapeOpacity,
-                brightness: shapeBrightness,
-                size: CGSize(width: motifSize * 4 / 3, height: motifSize),
-                phase: seconds,
-                colorMode: colorMode
-            )
-            ZStack {
-                motif
-                    .blur(radius: 13)
-                    .opacity(shapeGlow)
-                motif
-            }
-            .frame(width: motifSize * 4 / 3, height: motifSize)
-            .position(shapeCenter)
-            .allowsHitTesting(false)
-        }
     }
 
     private func drawAmbientLayer(

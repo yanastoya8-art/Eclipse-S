@@ -138,6 +138,8 @@ final class MainTabConfiguration: ObservableObject {
 
 struct MainTabCustomizationView: View {
     @StateObject private var configuration = MainTabConfiguration.shared
+    @StateObject private var accentColorManager = AccentColorManager.shared
+    @AppStorage("hideDownloadsTabWhenEmpty", store: ProfileSettingsStore.active) private var hideDownloadsTabWhenEmpty = false
 
     var body: some View {
         List {
@@ -157,6 +159,17 @@ struct MainTabCustomizationView: View {
                 .onMove(perform: configuration.move)
             } footer: {
                 Text("Choose which main sections appear in the tab bar. Drag the handles to change their order. At least one section must remain visible.")
+            }
+
+            Section {
+                Toggle("Hide Downloads Tab When Empty", isOn: $hideDownloadsTabWhenEmpty)
+                    .tint(accentColorManager.currentAccentColor)
+                    .accessibilityIdentifier("settings.tabs.hideDownloadsWhenEmpty")
+                    .onChange(of: hideDownloadsTabWhenEmpty) { _ in
+                        configuration.reload()
+                    }
+            } footer: {
+                Text("Automatically hide Downloads from the tab bar when there are no active or completed downloads.")
             }
         }
         .navigationTitle("Main Sections")
@@ -288,6 +301,11 @@ struct ContentView: View {
                 }
             }
 #endif
+        }
+        .overlay(alignment: .topLeading) {
+            if scenePhase == .active && !playerCoversInterface {
+                BrowseCatalogPreloadHost()
+            }
         }
         .animation(.spring(response: 0.35, dampingFraction: 0.86), value: showingSettings)
         .task { await runBackgroundAutoChecks() }

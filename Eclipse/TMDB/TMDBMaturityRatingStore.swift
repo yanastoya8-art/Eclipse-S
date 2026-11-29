@@ -228,11 +228,16 @@ final class TMDBMaturityRatingStore: ObservableObject {
                     overview: detail.overview
                 )
 
-                guard let releaseDates = detail.releaseDates else {
-                    return .resolved(.unknown, kidsDetailPolicyAllows: detailPolicyAllows)
+                let tmdbRating = detail.releaseDates?.filterRating ?? .unknown
+                let resolvedRating: MaturityRating
+                if tmdbRating == .unknown,
+                   let fallback = await soloLatinoFallbackRating(title: detail.title) {
+                    resolvedRating = fallback
+                } else {
+                    resolvedRating = tmdbRating
                 }
                 return .resolved(
-                    releaseDates.filterRating,
+                    resolvedRating,
                     kidsDetailPolicyAllows: detailPolicyAllows
                 )
             }
@@ -244,11 +249,16 @@ final class TMDBMaturityRatingStore: ObservableObject {
                 genreIds: detail.genres.map(\.id),
                 overview: detail.overview
             )
-            guard let contentRatings = detail.contentRatings else {
-                return .resolved(.unknown, kidsDetailPolicyAllows: detailPolicyAllows)
+            let tmdbRating = detail.contentRatings?.filterRating ?? .unknown
+            let resolvedRating: MaturityRating
+            if tmdbRating == .unknown,
+               let fallback = await soloLatinoFallbackRating(title: detail.name) {
+                resolvedRating = fallback
+            } else {
+                resolvedRating = tmdbRating
             }
             return .resolved(
-                contentRatings.filterRating,
+                resolvedRating,
                 kidsDetailPolicyAllows: detailPolicyAllows
             )
         } catch {
@@ -259,6 +269,16 @@ final class TMDBMaturityRatingStore: ObservableObject {
             )
             return .transient
         }
+    }
+
+    private static func soloLatinoFallbackRating(title: String) async -> MaturityRating? {
+        let metadata = await VerifiedDubCatalogueService.shared.fetchFallbackMetadata(
+            title: title,
+            source: .soloLatino
+        )
+        guard let certification = metadata?.ageCertification else { return nil }
+        let rating = MaturityRating.classify(certification: certification, region: "MX")
+        return rating == .unknown ? nil : rating
     }
 
     private func loadFromDisk() {

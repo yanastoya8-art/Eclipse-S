@@ -3,6 +3,8 @@ import SwiftUI
 struct PlayerLanguageSelectionView: View {
     let title: String
     @Binding var selectedLanguage: String
+    var allowedLanguageIDs: Set<String>? = nil
+    var displayNameOverrides: [String: String] = [:]
     @Environment(\.dismiss) private var dismiss
     @StateObject private var accentColorManager = AccentColorManager.shared
     @StateObject private var profileManager = ProfileManager.shared
@@ -43,7 +45,8 @@ struct PlayerLanguageSelectionView: View {
                         LanguageCatalogRow(
                             language: language,
                             isSelected: true,
-                            accent: accentColorManager.currentAccentColor
+                            accent: accentColorManager.currentAccentColor,
+                            displayName: displayNameOverrides[language.id]
                         )
                     }
                     .buttonStyle(.plain)
@@ -56,7 +59,7 @@ struct PlayerLanguageSelectionView: View {
             }
 
             Section {
-                ForEach(visibleLanguages) { language in
+                ForEach(visibleLanguages.filter { allowedLanguageIDs?.contains($0.id) ?? true }) { language in
                     Button {
                         guard canSelect else { return }
                         selectedLanguage = language.id
@@ -66,7 +69,8 @@ struct PlayerLanguageSelectionView: View {
                         LanguageCatalogRow(
                             language: language,
                             isSelected: MediaLanguageCatalog.canonicalID(for: selectedLanguage) == language.id,
-                            accent: accentColorManager.currentAccentColor
+                            accent: accentColorManager.currentAccentColor,
+                            displayName: displayNameOverrides[language.id]
                         )
                     }
                     .buttonStyle(.plain)
@@ -78,7 +82,7 @@ struct PlayerLanguageSelectionView: View {
             }
             .eclipseExperimentalSettingsRows()
 
-            if visibleLanguages.isEmpty, savedVariant?.matches(query: searchText) != true {
+            if visibleLanguages.filter({ allowedLanguageIDs?.contains($0.id) ?? true }).isEmpty, savedVariant?.matches(query: searchText) != true {
                 Text("No matching languages")
                     .foregroundColor(.secondary)
             }
@@ -351,13 +355,15 @@ private struct LanguageCatalogRow: View {
     let language: MediaLanguageCatalog.Entry
     let isSelected: Bool
     let accent: Color
+    var displayName: String? = nil
 
     var body: some View {
+        let resolvedName = displayName ?? language.name
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(language.name)
+                Text(resolvedName)
                     .foregroundColor(.primary)
-                Text(language.nativeName == language.name
+                Text(language.nativeName == resolvedName
                      ? language.id.uppercased()
                      : "\(language.nativeName) · \(language.id.uppercased())")
                     .font(.caption)

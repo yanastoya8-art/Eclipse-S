@@ -6,6 +6,9 @@
 //
 
 import SwiftUI
+#if os(iOS)
+import WebKit
+#endif
 #if DEBUG && os(iOS)
 import UIKit
 #endif
@@ -33,7 +36,6 @@ struct SettingsView: View {
     }
 
     @AppStorage("githubReleaseAutoCheckEnabled", store: .standard) private var autoCheckGitHubReleases = true
-    @AppStorage("hideDownloadsTabWhenEmpty", store: ProfileSettingsStore.active) private var hideDownloadsTabWhenEmpty = false
     @AppStorage("githubReleaseUpdateAvailable", store: .standard) private var githubReleaseUpdateAvailable = false
     @AppStorage("githubReleaseLatestVersion", store: .standard) private var githubReleaseLatestVersion = ""
     @AppStorage("githubReleaseURL", store: .standard) private var githubReleaseURL = ""
@@ -206,13 +208,6 @@ struct SettingsView: View {
             .init(id: "appearance-animation-color", title: "Animation Color", location: "Appearance > Animation", icon: "paintpalette", color: .purple, keywords: ["stars", "circles", "particles", "rings", "ambient color"], action: .destination(.appearanceTarget(.animationColor))),
             .init(id: "appearance-custom-animation-color", title: "Custom Animation Color", location: "Appearance > Animation", icon: "paintpalette", color: .purple, keywords: ["custom particles", "hex color", "background particle tint"], action: .destination(.appearanceTarget(.customAnimationColor))),
             .init(id: "appearance-animation-frame-rate", title: "Animation Frame Rate", location: "Appearance > Animation", icon: "speedometer", color: .purple, keywords: ["20 FPS", "30 FPS", "60 FPS", "120 FPS", "smooth", "battery", "background motion"], action: .destination(.appearanceTarget(.animationFrameRate))),
-            .init(id: "appearance-animation-shape", title: "Animation Shape", location: "Appearance > Animation", icon: "sparkles", color: .purple, keywords: ["wolf", "kitsune", "nine-tailed fox", "phoenix", "paw", "siren", "mermaid", "toothless", "dragon", "background motif"], action: .destination(.appearanceTarget(.animationShape))),
-            .init(id: "appearance-animation-creature-color-mode", title: "Animation Shape Color Mode", location: "Appearance > Animation", icon: "paintpalette", color: .purple, keywords: ["original colours", "custom tint", "silver", "metallic", "creature color"], action: .destination(.appearanceTarget(.animationCreatureColorMode))),
-            .init(id: "appearance-animation-shape-enabled", title: "Show Animation Shape", location: "Appearance > Animation", icon: "eye", color: .purple, keywords: ["hide motif", "disable shape", "turn off floating animation shape"], action: .destination(.appearanceTarget(.animationShapeEnabled))),
-            .init(id: "appearance-animation-shape-opacity", title: "Animation Shape Opacity", location: "Appearance > Animation", icon: "circle.lefthalf.filled", color: .purple, keywords: ["transparency", "motif opacity", "shape visibility"], action: .destination(.appearanceTarget(.animationShapeOpacity))),
-            .init(id: "appearance-animation-shape-glow", title: "Animation Shape Glow", location: "Appearance > Animation", icon: "sun.max", color: .purple, keywords: ["halo", "soft glow", "blur", "glow intensity"], action: .destination(.appearanceTarget(.animationShapeGlow))),
-            .init(id: "appearance-animation-shape-brightness", title: "Animation Shape Brightness", location: "Appearance > Animation", icon: "sun.max.fill", color: .purple, keywords: ["light", "intensity", "vivid", "shape colour"], action: .destination(.appearanceTarget(.animationShapeBrightness))),
-            .init(id: "appearance-animation-shape-size", title: "Animation Shape Size", location: "Appearance > Animation", icon: "arrow.up.left.and.arrow.down.right", color: .purple, keywords: ["scale", "larger motif", "smaller motif"], action: .destination(.appearanceTarget(.animationShapeSize))),
             .init(id: "image-data-saver", title: "Image Data Saver", location: "Appearance", icon: "photo", color: .purple, keywords: ["lower quality", "images", "data saver", "bandwidth"], action: .destination(.appearanceTarget(.dataSaver))),
             .init(id: "appearance-app-performance-overlay", title: "App Performance Overlay", location: "Appearance > Animation", icon: "gauge.with.dots.needle.67percent", color: .cyan, keywords: ["CPU", "RAM", "memory", "thermal", "stats", "logs", "spikes", "app performance", "home performance"], action: .destination(.appearanceTarget(.appPerformanceOverlay))),
             .init(id: "appearance-hide-splash", title: "Hide Splash Screen", location: "Appearance > Startup", icon: "rectangle.slash", color: .purple, keywords: ["launch screen", "startup", "splash"], action: .destination(.appearanceTarget(.hideSplashScreen))),
@@ -273,7 +268,6 @@ struct SettingsView: View {
             .init(id: "services-stream-card-color", title: "Stream Card Color", location: "Services > Extra Source Settings > Stream Results Appearance", icon: "rectangle.fill", color: .blue, keywords: ["stream background", "source result card tint", "stream appearance"], action: .destination(.servicesTarget(.streamCardColor))),
             .init(id: "services-stream-icon-color", title: "Stream Icon Color", location: "Services > Extra Source Settings > Stream Results Appearance", icon: "play.circle.fill", color: .green, keywords: ["play icon", "download icon", "stream icon tint"], action: .destination(.servicesTarget(.streamIconColor))),
             .init(id: "services-hide-addon-messages", title: "Hide Add-on Messages", location: "Services > Extra Source Settings > Stream Results Appearance", icon: "message.slash", color: .orange, keywords: ["hide addon messages", "hide addon errors", "provider status messages"], action: .destination(.servicesTarget(.hideAddonMessages))),
-            .init(id: "services-blocked-stream-urls", title: "Blocked Stream URLs", location: "Services > Extra Source Settings > Blocked Stream URLs", icon: "nosign", color: .red, keywords: ["blacklist", "block stream", "paste URL", "hide specific stream", "disable provider stream"], action: .destination(.servicesTarget(.blockedStreamURLs))),
             .init(id: "services-stream-frame", title: "Stream Frame", location: "Services > Extra Source Settings > Stream Results Appearance", icon: "square", color: .blue, keywords: ["stream border", "frame color", "frame thickness", "border boldness"], action: .destination(.servicesTarget(.streamFrame))),
             .init(id: "services-ranking-similarity", title: "Ranking Similarity", location: "Services > Extra Source Settings", icon: "chart.bar.xaxis", color: .orange, keywords: ["similarity percentage", "matching threshold", "rank results", "title match"], action: .destination(.servicesTarget(.rankingSimilarity))),
             .init(id: "services-drop-unmatched", title: "Drop Unmatched Search Results", location: "Services > Extra Source Settings", icon: "line.3.horizontal.decrease.circle", color: .orange, keywords: ["drop streams", "drop unmatched service results", "similarity filter", "mismatched results", "auto mode"], action: .destination(.servicesTarget(.dropMismatchedResults))),
@@ -282,6 +276,7 @@ struct SettingsView: View {
             .init(id: "services-hide-qualityless", title: "Hide Streams Without Detected Quality", location: "Services > Extra Source Settings", icon: "questionmark.bubble", color: .orange, keywords: ["unknown quality", "missing resolution", "untagged quality"], action: .destination(.servicesTarget(.hideStreamsWithoutDetectedQuality))),
             .init(id: "services-extra-rules-sources", title: "Apply Extra Rules To", location: "Services > Extra Source Settings", icon: "line.3.horizontal.decrease.circle", color: .orange, keywords: ["service filter scope", "addon filter scope", "source rules"], action: .destination(.servicesTarget(.applyExtraRulesTo))),
             .init(id: "stremio-addons", title: "Stremio Addons", location: "Services", icon: "shippingbox", color: .blue, keywords: ["addon", "configure", "install"], action: .destination(.services)),
+            .init(id: "solo-latino", title: "SoloLatino", location: "Basic", icon: "play.rectangle.on.rectangle", color: .cyan, keywords: ["scraping", "stream source", "quality", "subtitles"], action: .destination(.soloLatino)),
             .init(id: "trackers", title: "Trackers", location: "Basic", icon: "chart.bar.fill", color: .pink, keywords: ["Trakt", "MyAnimeList", "MAL", "AniList", "SIMKL"], action: .destination(.trackers)),
             .init(id: "ratings-notes", title: "Ratings & Notes", location: "Basic", icon: "star.bubble", color: .yellow, keywords: ["reviews", "ratings", "notes", "stars", "season", "lock ratings", "lock notes"], action: .destination(.ratings)),
             .init(id: "ratings-follow-season", title: "Lock Ratings & Notes to Season", location: "Ratings & Notes", icon: "lock", color: .yellow, keywords: ["reviews", "ratings", "season selector", "anime", "score"], action: .destination(.ratings)),
@@ -602,6 +597,7 @@ struct SettingsView: View {
                             GlassSettingsRow(icon: "rectangle.3.group", iconColor: .purple, title: "Main Sections")
                         }
                         .buttonStyle(.plain)
+
                     }
                 }
 
@@ -652,7 +648,7 @@ struct SettingsView: View {
                 GlassSection(header: "Search & Privacy") {
                     VStack(spacing: 0) {
                         NavigationLink(destination: settingsSearchableContent(SearchPrivacySettingsView())) {
-                            GlassSettingsRow(icon: "magnifyingglass", iconColor: .cyan, title: "Search History")
+                            GlassSettingsRow(icon: "magnifyingglass", iconColor: .cyan, title: "Search & Privacy")
                         }
                         .buttonStyle(.plain)
 
@@ -675,6 +671,22 @@ struct SettingsView: View {
                             GlassSettingsRow(icon: "server.rack", iconColor: .indigo, title: "Services")
                         }
                         .buttonStyle(.plain)
+
+                        GlassDivider()
+
+                        NavigationLink(destination: settingsSearchableContent(SoloLatinoSettingsView())) {
+                            GlassSettingsRow(icon: "play.rectangle.on.rectangle", iconColor: .cyan, title: "SoloLatino")
+                        }
+                        .buttonStyle(.plain)
+
+#if os(iOS)
+                        GlassDivider()
+
+                        NavigationLink(destination: SoloLatinoSessionBrowserView()) {
+                            GlassSettingsRow(icon: "safari", iconColor: .cyan, title: "Refresh SoloLatino Website Session")
+                        }
+                        .buttonStyle(.plain)
+#endif
 
                         GlassDivider()
 
@@ -751,19 +763,6 @@ struct SettingsView: View {
                             GlassSettingsRow(icon: "arrow.down.circle.fill", iconColor: .blue, title: "Downloads")
                         }
                         .buttonStyle(.plain)
-
-                        GlassDivider()
-
-                        Toggle(isOn: $hideDownloadsTabWhenEmpty) {
-                            GlassSettingsRow(icon: "eye.slash", iconColor: .blue, title: "Hide Downloads Tab When Empty")
-                        }
-                        .tint(.blue)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 10)
-                        .onChangeComp(of: hideDownloadsTabWhenEmpty) { _, _ in
-                            MainTabConfiguration.shared.reload()
-                        }
-                        .id("settings-downloads-empty-visibility")
 
                         GlassDivider()
 
@@ -1065,6 +1064,8 @@ struct SettingsView: View {
             return AnyView(settingsSearchableContent(CatalogsSettingsView()))
         case .services:
             return AnyView(settingsSearchableContent(ServicesView()))
+        case .soloLatino:
+            return AnyView(settingsSearchableContent(SoloLatinoSettingsView()))
         case .servicesTarget(let target):
             return AnyView(settingsSearchableContent(ServicesView(initialSearchTarget: target)))
         case .trackers:
@@ -2002,6 +2003,7 @@ private enum SettingsSearchDestination: Hashable {
     case notificationEpisodes
     case catalogs
     case services
+    case soloLatino
     case servicesTarget(ServicesSettingsSearchTarget)
     case trackers
     case ratings
@@ -5431,10 +5433,59 @@ private struct CloudSyncHealthSection: View {
 #endif
 
 
+
+private struct SoloLatinoSettingsView: View {
+    @StateObject private var accentColorManager = AccentColorManager.shared
+    @AppStorage("soloLatinoScrapingEnabled") private var scrapingEnabled = false
+    @AppStorage("soloLatinoSelectedQualities") private var selectedQualitiesRaw = "1080p,720p"
+
+    private let qualities = ["4K", "1080p", "720p", "480p", "360p"]
+
+    private var selectedQualities: Set<String> {
+        Set(selectedQualitiesRaw.split(separator: ",").map(String.init))
+    }
+
+    private func setQuality(_ quality: String, enabled: Bool) {
+        var selected = selectedQualities
+        if enabled { selected.insert(quality) } else { selected.remove(quality) }
+        selectedQualitiesRaw = qualities.filter { selected.contains($0) }.joined(separator: ",")
+    }
+
+    var body: some View {
+        List {
+            Section {
+                Toggle("Enable SoloLatino stream scraping", isOn: $scrapingEnabled)
+                    .accessibilityIdentifier("settings.soloLatino.enabled")
+            } footer: {
+                Text("The enable switch and quality preferences are saved. The SoloLatino stream extractor is not yet connected to playback, so enabling this setting does not currently fetch or play streams. The integration must return media streams only, never page advertisements.")
+            }
+
+            Section {
+                ForEach(qualities, id: \.self) { quality in
+                    Toggle(quality, isOn: Binding(
+                        get: { selectedQualities.contains(quality) },
+                        set: { setQuality(quality, enabled: $0) }
+                    ))
+                    .accessibilityIdentifier("settings.soloLatino.quality.\(quality)")
+                }
+            } header: {
+                Text("Stream Qualities")
+            } footer: {
+                Text("Select multiple preferred qualities. These preferences will be applied when SoloLatino stream extraction is connected.")
+            }
+        }
+        .eclipsePageTitle("SoloLatino")
+        .eclipseSettingsStyle()
+        .tint(accentColorManager.currentAccentColor)
+        .preferredColorScheme(.dark)
+    }
+}
+
 private struct SearchPrivacySettingsView: View {
     @StateObject private var accentColorManager = AccentColorManager.shared
     @AppStorage("searchHistorySavingEnabled") private var saveSearchHistory = false
     @AppStorage("searchHistory") private var searchHistoryData: Data = Data()
+    @AppStorage("hideMoviesBrowsingSection") private var hideMoviesBrowsingSection = false
 
     var body: some View {
         List {
@@ -5449,8 +5500,17 @@ private struct SearchPrivacySettingsView: View {
             } footer: {
                 Text("When disabled, Eclipse does not save new searches and clears the search history stored on this device.")
             }
+
+            Section {
+                Toggle("Hide Movies Browsing Section", isOn: $hideMoviesBrowsingSection)
+                    .accessibilityIdentifier("settings.browsingSections.hideMovies")
+            } header: {
+                Text("Browsing Sections")
+            } footer: {
+                Text("Hide the Movies section from the Browse navigation without affecting movie search results or your other browsing sections.")
+            }
         }
-        .eclipsePageTitle("Search History")
+        .eclipsePageTitle("Search & Privacy")
         .eclipseSettingsStyle()
         .tint(accentColorManager.currentAccentColor)
         .preferredColorScheme(.dark)
@@ -5642,3 +5702,137 @@ private struct RuntimeFiltersSettingsView: View {
         .preferredColorScheme(.dark)
     }
 }
+
+
+#if os(iOS)
+/// Opens SoloLatino in a normal interactive WebKit session so the user can
+/// complete any site-provided verification themselves. Cookies are copied
+/// into the app's shared HTTP cookie store for subsequent first-party requests.
+struct SoloLatinoSessionBrowserView: View {
+    var initialURL: URL?
+    var onSessionSaved: (() -> Void)?
+
+    @State private var webView: WKWebView?
+    @State private var address: String
+
+    init(initialURL: URL? = nil, onSessionSaved: (() -> Void)? = nil) {
+        self.initialURL = initialURL
+        self.onSessionSaved = onSessionSaved
+        _address = State(initialValue: initialURL?.absoluteString ?? "https://sololatino.net/")
+    }
+    @State private var status = "Open SoloLatino or paste the affected player URL, complete any verification, then save the session."
+    @State private var isSyncing = false
+
+    var body: some View {
+        VStack(spacing: 12) {
+            HStack(spacing: 10) {
+                Image(systemName: "info.circle")
+                    .foregroundStyle(.cyan)
+                Text(status)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(.horizontal)
+
+            HStack(spacing: 8) {
+                TextField("SoloLatino or player URL", text: $address)
+                    .textInputAutocapitalization(.never)
+                    .keyboardType(.URL)
+                    .autocorrectionDisabled()
+                    .textFieldStyle(.roundedBorder)
+                Button("Open") {
+                    openAddress()
+                }
+                .buttonStyle(.bordered)
+                .disabled(URL(string: address)?.scheme?.lowercased() != "https")
+            }
+            .padding(.horizontal)
+
+            SoloLatinoInteractiveWebView(webView: $webView, initialURL: initialURL)
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+
+            Button {
+                syncCookies()
+            } label: {
+                HStack {
+                    if isSyncing { ProgressView().tint(.white) }
+                    Text(isSyncing ? "Saving session…" : "Use This Website Session")
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 12)
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(isSyncing || webView == nil)
+            .padding(.horizontal)
+        }
+        .padding(.vertical, 12)
+        .background(Color.black.ignoresSafeArea())
+        .navigationTitle("SoloLatino Session")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func openAddress() {
+        guard let webView,
+              let url = URL(string: address.trimmingCharacters(in: .whitespacesAndNewlines)),
+              url.scheme?.lowercased() == "https",
+              let host = url.host?.lowercased(),
+              host == "sololatino.net" || host.hasSuffix(".sololatino.net")
+                || host == "embed69.org" || host.hasSuffix(".embed69.org") else {
+            status = "Enter an HTTPS SoloLatino or Embed69 page address."
+            return
+        }
+        address = url.absoluteString
+        status = "Complete any verification shown on this page, then save the website session."
+        webView.load(URLRequest(url: url))
+    }
+
+    private func syncCookies() {
+        guard let webView else { return }
+        isSyncing = true
+        webView.configuration.websiteDataStore.httpCookieStore.getAllCookies { cookies in
+            let siteCookies = cookies.filter {
+                let domain = $0.domain.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
+                return domain == "sololatino.net" || domain.hasSuffix(".sololatino.net") || domain == "embed69.org" || domain.hasSuffix(".embed69.org")
+            }
+            for cookie in siteCookies {
+                HTTPCookieStorage.shared.setCookie(cookie)
+            }
+            DispatchQueue.main.async {
+                isSyncing = false
+                if siteCookies.contains(where: { $0.name == "XSRF-TOKEN" }) {
+                    status = "SoloLatino session saved. If Embed69 asked for verification, visit its player page here too, complete the check, then save again."
+                } else if siteCookies.isEmpty {
+                    status = "No SoloLatino or Embed69 cookies were found. Complete the website verification first, then try again."
+                } else {
+                    status = "Website cookies saved. If playback still fails, the site may require a fresh verification."
+                }
+                if !siteCookies.isEmpty {
+                    onSessionSaved?()
+                }
+            }
+        }
+    }
+}
+
+#if os(iOS)
+private struct SoloLatinoInteractiveWebView: UIViewRepresentable {
+    @Binding var webView: WKWebView?
+    let initialURL: URL?
+
+    func makeUIView(context: Context) -> WKWebView {
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .default()
+        let view = WKWebView(frame: .zero, configuration: configuration)
+        view.isOpaque = false
+        view.backgroundColor = .black
+        view.scrollView.backgroundColor = .black
+        view.load(URLRequest(url: initialURL ?? URL(string: "https://sololatino.net/")!))
+        DispatchQueue.main.async { webView = view }
+        return view
+    }
+
+    func updateUIView(_ uiView: WKWebView, context: Context) {}
+}
+#endif
+#endif

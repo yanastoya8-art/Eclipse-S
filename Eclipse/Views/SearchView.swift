@@ -1357,6 +1357,10 @@ private enum BrowseMediaType: String, CaseIterable, Identifiable {
     case tv = "TV Shows"
     case anime = "Anime"
 
+    static func available(hideMovies: Bool) -> [BrowseMediaType] {
+        allCases.filter { !hideMovies || $0 != .movie }
+    }
+
     var id: String { rawValue }
 
     var tmdbValue: String {
@@ -1796,6 +1800,7 @@ struct BrowseMediaView: View {
     @AppStorage("tvCardDensity") private var tvCardDensity = "standard"
 #endif
     @AppStorage("tmdbLanguage") private var selectedLanguage = "en-US"
+    @AppStorage("hideMoviesBrowsingSection") private var hideMoviesBrowsingSection = false
 
     @State private var mediaType: BrowseMediaType
     @State private var filterConfigurations: [BrowseMediaType: BrowseFilterConfiguration]
@@ -2041,13 +2046,14 @@ struct BrowseMediaView: View {
         )
     }
 
-    init(settingsOnly: Bool = false) {
+    init(settingsOnly: Bool = false, preloadMediaType: String? = nil) {
         self.settingsOnly = settingsOnly
         let owner = ProfileManager.shared.activeProfileID
         let restored = Self.restoredFilters(for: owner)
+        let initialType = preloadMediaType.flatMap { BrowseMediaType(rawValue: $0) } ?? restored.mediaType
 
         _filterOwner = State(initialValue: owner)
-        _mediaType = State(initialValue: restored.mediaType)
+        _mediaType = State(initialValue: initialType)
         _filterConfigurations = State(initialValue: restored.configurations)
     }
 
@@ -2203,6 +2209,9 @@ struct BrowseMediaView: View {
         .eclipseBackground()
         .onAppear {
             lastBrowseCatalogSettingsSignature = browseCatalogSettingsSignature
+            if !settingsOnly, hideMoviesBrowsingSection, mediaType == .movie {
+                mediaType = .tv
+            }
             guard !settingsOnly else { return }
             if let interrupted = interruptedBrowseLoad {
                 interruptedBrowseLoad = nil
@@ -2267,6 +2276,10 @@ struct BrowseMediaView: View {
         .onChangeComp(of: selectedLanguage) { _, _ in
             reloadResults()
         }
+        .onChangeComp(of: hideMoviesBrowsingSection) { _, hidden in
+            guard !settingsOnly, hidden, mediaType == .movie else { return }
+            mediaType = .tv
+        }
         .onReceive(NotificationCenter.default.publisher(for: .activeProfileDidChange)) { _ in
             applyProfileChange()
         }
@@ -2274,13 +2287,16 @@ struct BrowseMediaView: View {
             handleBrowseCatalogSettingsChange()
         }
         .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)) { _ in
+            if !settingsOnly, hideMoviesBrowsingSection, mediaType == .movie {
+                mediaType = .tv
+            }
             handleBrowseCatalogSettingsChange()
         }
     }
 
     private var mediaTypeSelector: some View {
         Picker("Type", selection: $mediaType) {
-            ForEach(BrowseMediaType.allCases) { type in
+            ForEach(settingsOnly ? BrowseMediaType.allCases : BrowseMediaType.available(hideMovies: hideMoviesBrowsingSection)) { type in
                 Text(type.rawValue).tag(type)
             }
         }
@@ -4297,5 +4313,24 @@ struct SearchBarEclipse: View {
         )
 #endif
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+}
+
+
+/// Keeps the TV and Anime Browse catalog sessions warm while the app is open.
+/// These views use BrowseMediaView's normal filters, pagination and shared
+/// session cache; they are removed while the player covers the app interface.
+struct BrowseCatalogPreloadHost: View {
+    var body: some View {
+        ZStack {
+            BrowseMediaView(preloadMediaType: "TV Shows")
+                .id("browse-preload-tv")
+            BrowseMediaView(preloadMediaType: "Anime")
+                .id("browse-preload-anime")
+        }
+        .frame(width: 1, height: 1)
+        .opacity(0)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
