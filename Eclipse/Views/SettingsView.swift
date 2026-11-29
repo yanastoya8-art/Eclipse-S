@@ -5756,11 +5756,8 @@ private struct SoloLatinoSessionBrowserView: View {
                 let domain = $0.domain.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
                 return domain == "sololatino.net" || domain.hasSuffix(".sololatino.net")
             }
-            let group = DispatchGroup()
             for cookie in siteCookies {
-                group.enter()
                 HTTPCookieStorage.shared.setCookie(cookie)
-                group.leave()
             }
             DispatchQueue.main.async {
                 isSyncing = false
