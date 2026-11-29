@@ -2976,8 +2976,8 @@ struct BrowseMediaView: View {
                 // next grid batch. Strict dub, age and genre filters can reject
                 // most rows on a provider page, so scan a bounded number of
                 // consecutive pages before returning control to the UI.
-                let targetNewVisibleItems = 12
-                let maximumPagesPerTrigger = 6
+                let targetNewVisibleItems = 100
+                let maximumPagesPerTrigger = 10
 
                 while pagesScanned < maximumPagesPerTrigger && hasMoreAfterBatch {
                     try Task.checkCancellation()
@@ -3253,7 +3253,7 @@ struct BrowseMediaView: View {
         await AnimeMetadataService.shared.fetchAnimeCatalogPageWithMAL(
             kind,
             page: page,
-            limit: 20,
+            limit: 50,
             tmdbService: tmdbService
         )
     }
