@@ -457,7 +457,7 @@ struct SettingsGradientBackground: View {
                     EclipseIsolatedAmbientMotionBackground(
                         topClearance: 0,
                         ambientColor: nil,
-                        accentColor: theme.atmosphereBackdropColor(),
+                        accentColor: AccentColorManager.shared.currentAccentColor,
                         motionEnabled: !reduceMotion && scenePhase == .active,
                     )
                 }
@@ -841,10 +841,7 @@ struct EclipseAmbientMotionBackground: View {
                     .clipped()
             }
         }
-        .onAppear {
-            refreshCustomParticleColor()
-        }
-        .onChange(of: customParticleColorData) { _ in
+        .task(id: customParticleColorData) {
             refreshCustomParticleColor()
         }
         .allowsHitTesting(false)
@@ -1499,6 +1496,12 @@ struct EclipseAmbientMotionBackground: View {
 
     private func celestialPalette() -> CelestialPalette {
         let base = primaryColor
+        if HomeAnimatedBackgroundParticleColor.resolved(particleColorRawValue) == .custom {
+            // A custom selection is a literal animation colour, not a seed hue
+            // from which the high-quality layers can generate theme-dependent
+            // warm/cool variants. Keep every moving layer on the chosen colour.
+            return CelestialPalette(core: base, cool: base, warm: base, bright: base)
+        }
         return CelestialPalette(
             core: base,
             cool: hueShifted(base, by: -26, saturationScale: 0.9, brightnessScale: 1.14),
@@ -1639,7 +1642,7 @@ struct GlobalGradientBackground: View {
                         // Every section uses the same resolved palette accent,
                         // so the ambient animation does not jump to a different
                         // colour when its hosting view changes during navigation.
-                        accentColor: theme.atmosphereBackdropColor(),
+                        accentColor: AccentColorManager.shared.currentAccentColor,
                         motionEnabled: !reduceMotion && scenePhase == .active && isVisible
                     )
                 }
