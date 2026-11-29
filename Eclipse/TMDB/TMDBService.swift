@@ -3694,6 +3694,57 @@ actor VerifiedDubCatalogueService {
     private var tmdbSearchTasks: [String: Task<[TMDBSearchResult], Never>] = [:]
     private let cacheLifetime: TimeInterval = 10 * 60
 
+    // SoloLatino issues its player API's XSRF cookie before returning player
+    // URLs. Keep a dedicated cookie-aware session so the catalogue, detail,
+    // and later player requests share the same first-party session.
+    private let soloLatinoSession: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.httpCookieStorage = HTTPCookieStorage.shared
+        configuration.httpShouldSetCookies = true
+        configuration.httpCookieAcceptPolicy = .always
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        configuration.timeoutIntervalForRequest = 14
+        configuration.timeoutIntervalForResource = 24
+        return URLSession(configuration: configuration)
+    }()
+
+    private func prepareSoloLatinoSession(referer: URL) async -> Bool {
+        guard var components = URLComponents(string: "https://sololatino.net/sanctum/csrf-cookie"),
+              let url = components.url else { return false }
+        components = URLComponents(url: url, resolvingAgainstBaseURL: false) ?? components
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.timeoutInterval = 10
+        request.setValue("application/json, text/plain, */*", forHTTPHeaderField: "Accept")
+        request.setValue(referer.absoluteString, forHTTPHeaderField: "Referer")
+        request.setValue("https://sololatino.net", forHTTPHeaderField: "Origin")
+        request.setValue(
+            "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
+            forHTTPHeaderField: "User-Agent"
+        )
+        do {
+            let (_, response) = try await soloLatinoSession.data(for: request)
+            guard let http = response as? HTTPURLResponse,
+                  (200..<400).contains(http.statusCode) else { return false }
+            let cookies = HTTPCookieStorage.shared.cookies(for: url) ?? []
+            return cookies.contains { $0.name == "XSRF-TOKEN" }
+        } catch {
+            Logger.shared.log(
+                "VerifiedDubCatalogueService: SoloLatino session bootstrap failed: \(error.localizedDescription)",
+                type: "Browse"
+            )
+            return false
+        }
+    }
+
+    private func session(for source: VerifiedCatalogSource, referer: URL) async -> URLSession {
+        if source == .soloLatino {
+            _ = await prepareSoloLatinoSession(referer: referer)
+            return soloLatinoSession
+        }
+        return .shared
+    }
+
     private static func soloLatinoSearchURL(
         query: String?,
         mediaType: String,
@@ -4166,7 +4217,8 @@ actor VerifiedDubCatalogueService {
             request.timeoutInterval = 12
             request.setValue("text/html,application/xhtml+xml,*/*;q=0.8", forHTTPHeaderField: "Accept")
             request.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1", forHTTPHeaderField: "User-Agent")
-            let (data, response) = try await URLSession.shared.data(for: request)
+            let requestSession = await session(for: source, referer: searchURL)
+            let (data, response) = try await requestSession.data(for: request)
             guard let response = response as? HTTPURLResponse,
                   (200..<300).contains(response.statusCode),
                   let finalURL = response.url,
@@ -4392,7 +4444,8 @@ actor VerifiedDubCatalogueService {
             request.setValue("text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", forHTTPHeaderField: "Accept")
             request.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1", forHTTPHeaderField: "User-Agent")
             request.setValue(source == .soloLatino ? "https://sololatino.net/" : "https://anikoto.cz/", forHTTPHeaderField: "Referer")
-            let (data, response) = try await URLSession.shared.data(for: request)
+            let requestSession = await session(for: source, referer: URL(string: source == .soloLatino ? "https://sololatino.net/" : "https://anikoto.cz/")!)
+            let (data, response) = try await requestSession.data(for: request)
             guard let response = response as? HTTPURLResponse,
                   (200..<300).contains(response.statusCode),
                   data.count <= 3_000_000,
