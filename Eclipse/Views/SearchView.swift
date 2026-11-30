@@ -994,10 +994,8 @@ struct SearchView: View {
                     return
                 }
 
-                // With both dub languages enabled, publish verified catalogue
-                // rows as each provider finishes instead of waiting for the
-                // slowest provider before showing anything.
-                // Start every selected source together with TMDB and AniList.
+                // Start the remaining selected anime source together with
+                // TMDB and AniList.
                 async let anikotoAnime: [TMDBSearchResult] = englishDubSelected && wantsAnime
                     ? await VerifiedDubCatalogueService.shared.fetchAnikotoEnglishAnime(
                         page: 1, query: query, tmdbService: tmdbService
