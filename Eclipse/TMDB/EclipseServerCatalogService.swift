@@ -168,9 +168,13 @@ actor EclipseServerCatalogService {
                 "includeOVAs": !defaults.bool(forKey: "catalogHideAnimeSpecialsAndOVAs"),
                 "includeFanmade": !defaults.bool(forKey: "catalogHideUnofficialContent"),
                 "excludedCategories": excluded,
-                "includeUpcoming": !defaults.bool(forKey: "catalogHideUnreleasedAnime")
+                "includeUpcoming": true,
+                "includeUpcomingByMediaType": [
+                    "anime": !defaults.bool(forKey: "catalogHideUnreleasedAnime"),
+                    "movie": !defaults.bool(forKey: "catalogHideUnreleasedMovies"),
+                    "series": !defaults.bool(forKey: "catalogHideUnreleasedTVShows")
+                ]
             ]
-            if let year = minimumYear("catalogHidePre1994Movies") { preferences["minimumReleaseYearByMediaType"] = ["movie": year] }
             var years: [String: Int] = [:]
             if let year = minimumYear("catalogHidePre1994Movies") { years["movie"] = year }
             if let year = minimumYear("catalogHidePre1994TVShows") { years["series"] = year }
