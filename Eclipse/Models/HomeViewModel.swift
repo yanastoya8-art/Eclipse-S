@@ -1995,6 +1995,7 @@ actor EclipseServerCatalogService {
     }
 
     private var browseStates: [String: BrowseState] = [:]
+    private var lastBrowsePreferencesSnapshot: Data?
 
     private struct Candidate: Decodable {
         let id: Int
@@ -2243,8 +2244,12 @@ actor EclipseServerCatalogService {
               let preferencesData = try? JSONSerialization.data(withJSONObject: currentPreferences(), options: [.sortedKeys]) else {
             return nil
         }
+        if lastBrowsePreferencesSnapshot != preferencesData {
+            browseStates.removeAll()
+            lastBrowsePreferencesSnapshot = preferencesData
+        }
         let key = "\(catalogID)|\(mediaType)"
-        var state = browseStates[key] ?? BrowseState()
+        var state = page <= 1 ? BrowseState() : (browseStates[key] ?? BrowseState())
         guard state.hasMore else { return [] }
         let response = await requestDiscovery(
             mediaType: mediaType,
