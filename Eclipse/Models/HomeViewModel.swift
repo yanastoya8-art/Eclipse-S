@@ -475,7 +475,8 @@ final class HomeViewModel: ObservableObject {
             let enabledIDs = await MainActor.run {
                 Set(CatalogManager.shared.getEnabledCatalogs()
                     .filter { $0.source == .tmdb || $0.source == .anilist }
-                    .map(\.id))
+                    .map(\.id)
+                    .union(ProfileManager.shared.isKidsModeActive ? Set(KidsHomeCatalog.allCases.map(\.catalogID)) : []))
             }
             let serverCatalogs = await EclipseServerCatalogService.shared.discoverHomeCatalogs(catalogIDs: enabledIDs)
             guard !Task.isCancelled, self.catalogFilterGeneration == filterGeneration,
@@ -577,6 +578,12 @@ final class HomeViewModel: ObservableObject {
             let serverOwnsCatalogues = await EclipseServerCatalogService.shared.serverOwnsCatalogues
             if serverOwnsCatalogues {
                 var requestedCatalogIDs = enabledCatalogIds
+                let kidsCatalogIDs = await MainActor.run {
+                    ProfileManager.shared.isKidsModeActive
+                        ? Set(KidsHomeCatalog.allCases.map(\.catalogID))
+                        : Set<String>()
+                }
+                requestedCatalogIDs.formUnion(kidsCatalogIDs)
                 if HomeCatalogLoadPolicy.requiresTrendingSeed(enabledCatalogIDs: enabledCatalogIds)
                     || ProfileSettingsStore.active.string(forKey: "heroBannerCatalogId") == "trending" {
                     requestedCatalogIDs.insert("trending")
@@ -599,11 +606,11 @@ final class HomeViewModel: ObservableObject {
                 loadedCatalogs = tmdbLoadedCatalogs.merging(animeLoadedCatalogs) { _, anime in anime }
                 let tmdbLoadedCatalogCount = HomeCatalogLoadPolicy.visibleCatalogCount(
                     tmdbLoadedCatalogs,
-                    enabledCatalogIDs: enabledCatalogIds
+                    enabledCatalogIDs: enabledCatalogIds.union(kidsCatalogIDs)
                 )
                 let animeLoadedCatalogCount = HomeCatalogLoadPolicy.visibleCatalogCount(
                     animeLoadedCatalogs,
-                    enabledCatalogIDs: enabledCatalogIds
+                    enabledCatalogIDs: enabledCatalogIds.union(kidsCatalogIDs)
                 )
                 await MainActor.run {
                     guard self.loadGeneration == generation else { return }
