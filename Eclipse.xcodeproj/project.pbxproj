@@ -270,6 +270,7 @@
 		13F072B82E4B2D9200EF90EB /* LevenshteinDistance.swift in Sources */ = {isa = PBXBuildFile; fileRef = 13F072962E4B2D9100EF90EB /* LevenshteinDistance.swift */; };
 		13F072B92E4B2D9200EF90EB /* TMDBModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 13F072992E4B2D9200EF90EB /* TMDBModels.swift */; };
 		13F072BA2E4B2D9200EF90EB /* TMDBService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 13F0729A2E4B2D9200EF90EB /* TMDBService.swift */; };
+		E1C0CA7A0000000000000002 /* EclipseServerCatalogService.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1C0CA7A0000000000000001 /* EclipseServerCatalogService.swift */; };
 		13F072C22E4B2D9200EF90EB /* AniListService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 13F072C12E4B2D9200EF90EB /* AniListService.swift */; };
 		13F187AC2E6F38CE00747F7E /* LibraryManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 13F187A42E6F38CE00747F7E /* LibraryManager.swift */; };
 		13F187AD2E6F38CE00747F7E /* LibraryItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 13F187A62E6F38CE00747F7E /* LibraryItem.swift */; };
@@ -797,6 +798,7 @@
 		13F072962E4B2D9100EF90EB /* LevenshteinDistance.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = LevenshteinDistance.swift; sourceTree = "<group>"; };
 		13F072992E4B2D9200EF90EB /* TMDBModels.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = TMDBModels.swift; sourceTree = "<group>"; };
 		13F0729A2E4B2D9200EF90EB /* TMDBService.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = TMDBService.swift; sourceTree = "<group>"; };
+		E1C0CA7A0000000000000001 /* EclipseServerCatalogService.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = EclipseServerCatalogService.swift; sourceTree = "<group>"; };
 		ALTPOSTFR000000000000001 /* TMDBAlternatePosterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TMDBAlternatePosterTests.swift; sourceTree = "<group>"; };
 		13F072C12E4B2D9200EF90EB /* AniListService.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = AniListService.swift; sourceTree = "<group>"; };
 		13F187A42E6F38CE00747F7E /* LibraryManager.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = LibraryManager.swift; sourceTree = "<group>"; };
@@ -1590,6 +1592,7 @@
 				A5C900010000000000000003,
 				13F072982E4B2D9200EF90EB /* Models */,
 				13F0729A2E4B2D9200EF90EB /* TMDBService.swift */,
+				E1C0CA7A0000000000000001 /* EclipseServerCatalogService.swift */,
 				13F072C12E4B2D9200EF90EB /* AniListService.swift */,
 				13F5B5942E730CB200565E75 /* TMDBContentFilter.swift */,
 				MATFR0300000000000000003 /* TMDBMaturityRatingStore.swift */,
@@ -2013,6 +2016,7 @@
 				13830AF22E55F51300B3CDE4 /* AlternativeUIView.swift in Sources */,
 				14CC00040000000000CC0004 /* HomeLayoutView.swift in Sources */,
 				13F072BA2E4B2D9200EF90EB /* TMDBService.swift in Sources */,
+				E1C0CA7A0000000000000002 /* EclipseServerCatalogService.swift in Sources */,
 				13F072C22E4B2D9200EF90EB /* AniListService.swift in Sources */,
 				13F0725F2E4B2D3300EF90EB /* SoraApp.swift in Sources */,
 				AD20000B2FE2000000AD200B /* Localization.swift in Sources */,
