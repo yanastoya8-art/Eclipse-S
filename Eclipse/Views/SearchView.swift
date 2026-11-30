@@ -3242,13 +3242,13 @@ struct BrowseMediaView: View {
             minimumRating: minimumRating
         )
         let passesExternalBrowseFilters: (TMDBSearchResult) -> Bool = { result in
-            // Anikoto applies year and genre filters in its /filter request;
-            // other sources use the app-side checks.
-            let anikotoAppliedWebsiteFilters = result.catalogSource == .aniKoto
-            if !anikotoAppliedWebsiteFilters, !requestedYears.isEmpty {
+            // Server results are already enriched with TMDB release, genre,
+            // country, and rating metadata; keep the final UI-side guard for
+            // every provider so an adapter cannot leak off-filter rows.
+            if !requestedYears.isEmpty {
                 guard let year = Int(result.displayDate.prefix(4)), requestedYears.contains(year) else { return false }
             }
-            if !anikotoAppliedWebsiteFilters, !selectedGenreIDs.isEmpty {
+            if !selectedGenreIDs.isEmpty {
                 guard let ids = result.genreIds,
                       ids.contains(where: selectedGenreIDs.contains) else { return false }
             }
