@@ -2141,7 +2141,7 @@ struct HomeView: View {
     ) -> DiscoverDetailView {
         let nativeLoadMore = sectionLoadMoreHandler(for: catalog)
         let serverMediaType: String? = {
-            if HomeCatalogFilterPolicy.usesAnimeFiltering(catalogID: catalog.id) {
+            if PerformanceModeSettings.isAnimeCatalog(catalog) {
                 return "anime"
             }
             switch catalog.id {
