@@ -381,8 +381,9 @@ actor EclipseServerCatalogService {
             let rawType = string("mediaType", "media_type") ?? requestedMediaType
             let identityRow = (row["animeIdentitySeed"] as? [String: Any]) ?? (row["anime_identity_seed"] as? [String: Any])
             let format = identityRow?["format"] as? String
+            let metadataMediaType = string("metadataMediaType", "metadata_media_type")
             let isAnime = requestedMediaType == "anime" || rawType == "anime" || (row["isAnime"] as? Bool == true) || identityRow != nil
-            let mediaType = rawType == "movie" || format?.uppercased() == "MOVIE" ? "movie" : "tv"
+            let mediaType = rawType == "movie" || format?.uppercased() == "MOVIE" || metadataMediaType == "movie" ? "movie" : "tv"
             let sourceText = (string("catalogSource", "catalog_source") ?? "").lowercased()
             let source: VerifiedCatalogSource?
             if sourceText.contains("anikoto") {
