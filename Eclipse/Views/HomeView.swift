@@ -2169,11 +2169,21 @@ struct HomeView: View {
                 return []
             }
         }()
+        let loadInitial: (() async -> [TMDBSearchResult])? = serverMediaType.map { mediaType in
+            {
+                await EclipseServerCatalogService.shared.discoverBrowsePage(
+                    mediaType: mediaType,
+                    catalogID: catalog.id,
+                    page: 1
+                ) ?? []
+            }
+        }
         return DiscoverDetailView(
             catalogID: catalog.id,
             title: title,
             initialItems: homeViewModel.browseItems(for: catalog.id, fallback: initialItems),
             loadMore: loadMore,
+            loadInitial: loadInitial,
             allowsUpcomingContent: catalog.id == "upcomingMovies" || catalog.id == "upcomingTV"
         )
     }
