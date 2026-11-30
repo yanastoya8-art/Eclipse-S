@@ -385,6 +385,7 @@ final class HomeViewModel: ObservableObject {
         }
     }
     private var activeLoadTask: Task<Void, Never>?
+    private var serverCatalogRefreshTask: Task<Void, Never>?
     private let catalogFailureRecorder = HomeCatalogFailureRecorder()
     private weak var activeContentFilter: TMDBContentFilter?
     private var catalogFilterObserver: NSObjectProtocol?
@@ -464,6 +465,53 @@ final class HomeViewModel: ObservableObject {
             errorMessage = nil
         }
         applyHeroBannerSelection()
+
+        // Content-filter changes are sent with the next server request instead
+        // of waiting for Home to be reopened. Cancel obsolete refreshes so a
+        // slower response cannot overwrite the user's newest preferences.
+        serverCatalogRefreshTask?.cancel()
+        serverCatalogRefreshTask = Task { [weak self] in
+            guard let self else { return }
+            let serverItems = await EclipseServerCatalogService.shared.discoverFirstPages()
+            guard !Task.isCancelled, self.catalogFilterGeneration == filterGeneration,
+                  self.loadGeneration == loadGenerationSnapshot, !serverItems.isEmpty else { return }
+            let serverMovies = serverItems.filter { $0.mediaType == "movie" }
+            let serverSeries = serverItems.filter { $0.mediaType == "tv" && $0.isAnimeHint != true }
+            let serverAnime = serverItems.filter { $0.isAnimeHint == true }
+            let resolvedAnime: [TMDBSearchResult]
+            if serverAnime.isEmpty {
+                resolvedAnime = []
+            } else {
+                resolvedAnime = (await self.resolveAnimeCatalogIdentitySeeds([.popular: serverAnime]))[.popular] ?? serverAnime
+            }
+            await contentFilter.prepareMaturityRatings(for: serverMovies + serverSeries + resolvedAnime)
+            guard !Task.isCancelled, self.catalogFilterGeneration == filterGeneration,
+                  self.loadGeneration == loadGenerationSnapshot else { return }
+            let filteredMovies = contentFilter.filterSearchResults(serverMovies)
+            let filteredSeries = contentFilter.filterSearchResults(serverSeries)
+            let filteredAnime = contentFilter.filterFastAnimeSearchResults(resolvedAnime)
+            self.unfilteredCatalogResults["popularMovies"] = Self.mergingServerCatalogue(
+                self.unfilteredCatalogResults["popularMovies"] ?? [], with: serverMovies
+            )
+            self.unfilteredCatalogResults["popularTVShows"] = Self.mergingServerCatalogue(
+                self.unfilteredCatalogResults["popularTVShows"] ?? [], with: serverSeries
+            )
+            self.catalogResults["popularMovies"] = Self.mergingServerCatalogue(
+                self.catalogResults["popularMovies"] ?? [], with: filteredMovies
+            )
+            self.catalogResults["popularTVShows"] = Self.mergingServerCatalogue(
+                self.catalogResults["popularTVShows"] ?? [], with: filteredSeries
+            )
+            for key in ["trendingAnime", "popularAnime"] {
+                self.unfilteredCatalogResults[key] = Self.mergingServerCatalogue(
+                    self.unfilteredCatalogResults[key] ?? [], with: resolvedAnime
+                )
+                self.catalogResults[key] = Self.mergingServerCatalogue(
+                    self.catalogResults[key] ?? [], with: filteredAnime
+                )
+            }
+            self.applyHeroBannerSelection()
+        }
     }
 
     func browseItems(for catalogID: String, fallback: [TMDBSearchResult]) -> [TMDBSearchResult] {
