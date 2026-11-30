@@ -745,9 +745,6 @@ class TMDBContentFilter: ObservableObject {
             "catalogHideYuri": true,
             "catalogHideYaoi": true,
             "catalogHideAnimeSpecialsAndOVAs": true,
-            "catalogHidePre1994Anime": true,
-            "catalogHidePre1994Movies": true,
-            "catalogHidePre1994TVShows": true,
             "catalogHideUnreleasedAnime": true,
             "catalogHideUnreleasedMovies": true,
             "catalogHideUnreleasedTVShows": true,
@@ -2452,12 +2449,11 @@ class TMDBContentFilter: ObservableObject {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withFullDate]
         guard let releaseDate = formatter.date(from: String(rawDate.prefix(10))) else { return false }
-        let before1994Key = isAnime ? "catalogHidePre1994Anime"
-            : (isMovie ? "catalogHidePre1994Movies" : "catalogHidePre1994TVShows")
         let unreleasedKey = isAnime ? "catalogHideUnreleasedAnime"
             : (isMovie ? "catalogHideUnreleasedMovies" : "catalogHideUnreleasedTVShows")
-        if defaults.bool(forKey: before1994Key),
-           Calendar(identifier: .gregorian).component(.year, from: releaseDate) < 1994 {
+        // The catalogue has a permanent minimum release year; this is not a
+        // user-toggleable preference.
+        if Calendar(identifier: .gregorian).component(.year, from: releaseDate) < 1994 {
             return true
         }
         let calendar = Calendar.current
