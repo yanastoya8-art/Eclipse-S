@@ -3679,7 +3679,7 @@ actor TitlelessHeroArtworkService {
     }
 
     private func tvMazeBackgroundURL(imdbID: String?, tvdbID: Int?) async -> String? {
-        guard let identityURL = {
+        guard let identityURL = { () -> URL? in
             var components = URLComponents(string: "https://api.tvmaze.com/lookup/shows")
             if let imdbID, imdbID.range(of: #"^tt[0-9]{7,12}$"#, options: .regularExpression) != nil {
                 components?.queryItems = [URLQueryItem(name: "imdb", value: imdbID)]
