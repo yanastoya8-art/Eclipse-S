@@ -969,7 +969,17 @@ struct SearchView: View {
                     mediaTypes: serverMediaTypes
                 )
                 try Task.checkCancellation()
-                if !serverResults.isEmpty {
+                let serverCoversRequestedTypes = serverMediaTypes.allSatisfy { mediaType in
+                    serverResults.contains { result in
+                        switch mediaType {
+                        case "anime": return result.isAnimeHint == true
+                        case "movie": return result.isMovie
+                        case "series": return result.isTVShow && result.isAnimeHint != true
+                        default: return false
+                        }
+                    }
+                }
+                if !serverResults.isEmpty && serverCoversRequestedTypes {
                     await contentFilter.resolveBrowseFilterMetadata(
                         for: serverResults,
                         requiresAnimeAgeRating: ProfileSettingsStore.active.bool(forKey: "catalogHideBelowPG13Anime")
