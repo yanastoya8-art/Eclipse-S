@@ -590,6 +590,52 @@ final class HomeViewModel: ObservableObject {
             }
 
             let enabledCatalogIds = Set(enabledCatalogSnapshot.map(\.id))
+            var tmdbLoadedCatalogs: [String: [TMDBSearchResult]] = [:]
+            var animeLoadedCatalogs: [String: [TMDBSearchResult]] = [:]
+            var loadedCatalogs: [String: [TMDBSearchResult]] = [:]
+            var rawAnimeByCatalogID: [String: [TMDBSearchResult]] = [:]
+            let serverOwnsCatalogues = await EclipseServerCatalogService.shared.serverOwnsCatalogues
+            if serverOwnsCatalogues {
+                var requestedCatalogIDs = enabledCatalogIds
+                if HomeCatalogLoadPolicy.requiresTrendingSeed(enabledCatalogIDs: enabledCatalogIds)
+                    || ProfileSettingsStore.active.string(forKey: "heroBannerCatalogId") == "trending" {
+                    requestedCatalogIDs.insert("trending")
+                }
+                let serverCatalogs = await EclipseServerCatalogService.shared.discoverHomeCatalogs(
+                    catalogIDs: requestedCatalogIDs
+                )
+                guard !Task.isCancelled else { return }
+                rawAnimeByCatalogID = serverCatalogs.filter { HomeCatalogFilterPolicy.usesAnimeFiltering(catalogID: $0.key) }
+                await contentFilter.prepareMaturityRatings(for: Array(serverCatalogs.values.joined()))
+                let filteredCatalogs = serverCatalogs.map { catalogID, results in
+                    let isUpcoming = HomeCatalogFilterPolicy.allowsUpcomingContent(catalogID: catalogID)
+                    let filtered = HomeCatalogFilterPolicy.usesAnimeFiltering(catalogID: catalogID)
+                        ? contentFilter.filterFastAnimeSearchResults(results)
+                        : contentFilter.filterSearchResults(results, allowUpcomingContent: isUpcoming)
+                    return (catalogID, filtered)
+                }.reduce(into: [String: [TMDBSearchResult]]()) { $0[$1.0] = $1.1 }
+                tmdbLoadedCatalogs = filteredCatalogs.filter { !HomeCatalogFilterPolicy.usesAnimeFiltering(catalogID: $0.key) }
+                animeLoadedCatalogs = filteredCatalogs.filter { HomeCatalogFilterPolicy.usesAnimeFiltering(catalogID: $0.key) }
+                loadedCatalogs = tmdbLoadedCatalogs.merging(animeLoadedCatalogs) { _, anime in anime }
+                let tmdbLoadedCatalogCount = HomeCatalogLoadPolicy.visibleCatalogCount(
+                    tmdbLoadedCatalogs,
+                    enabledCatalogIDs: enabledCatalogIds
+                )
+                let animeLoadedCatalogCount = HomeCatalogLoadPolicy.visibleCatalogCount(
+                    animeLoadedCatalogs,
+                    enabledCatalogIDs: enabledCatalogIds
+                )
+                await MainActor.run {
+                    guard self.loadGeneration == generation else { return }
+                    self.unfilteredCatalogResults = serverCatalogs
+                    self.catalogResults = loadedCatalogs
+                    self.applyHeroBannerSelection()
+                    self.errorMessage = nil
+                    if tmdbLoadedCatalogCount + animeLoadedCatalogCount > 0 {
+                        self.hasRenderableStartupContent = true
+                    }
+                }
+            } else {
             // Start the server-side verified catalogue requests alongside TMDB.
             // If Railway is unavailable, the existing native catalogue loaders remain the fallback.
             let serverCatalogueTask = Task { await EclipseServerCatalogService.shared.discoverFirstPages(force: true) }
@@ -675,7 +721,7 @@ final class HomeViewModel: ObservableObject {
                 guard self.loadGeneration == generation else { return }
                 self.unfilteredCatalogResults.merge(rawKidsCatalogs) { _, kids in kids }
             }
-            var tmdbLoadedCatalogs = rawTMDBLoadedCatalogs
+            tmdbLoadedCatalogs = rawTMDBLoadedCatalogs
                 .map { catalogID, results in
                     let isExplicitUpcomingCatalog = catalogID == "upcomingMovies" || catalogID == "upcomingTV"
                     return (
@@ -746,7 +792,7 @@ final class HomeViewModel: ObservableObject {
             guard !Task.isCancelled else { return }
             await contentFilter.prepareMaturityRatings(for: Array(rawAnimeCatalogs.values.joined()))
             let animeCatalogs = rawAnimeCatalogs.mapValues { contentFilter.filterFastAnimeSearchResults($0) }
-            let rawAnimeByCatalogID: [String: [TMDBSearchResult]] = [
+            rawAnimeByCatalogID = [
                 "trendingAnime": rawAnimeCatalogs[.trending] ?? [],
                 "popularAnime": rawAnimeCatalogs[.popular] ?? [],
                 "topRatedAnime": rawAnimeCatalogs[.topRated] ?? [],
@@ -764,7 +810,7 @@ final class HomeViewModel: ObservableObject {
             let topRatedAnime = animeCatalogs[.topRated] ?? []
             let airingAnime = animeCatalogs[.airing] ?? []
 
-            var animeLoadedCatalogs: [String: [TMDBSearchResult]] = [
+            animeLoadedCatalogs = [
                 "trendingAnime": trendingAnime,
                 "popularAnime": popularAnime,
                 "topRatedAnime": topRatedAnime,
@@ -773,7 +819,7 @@ final class HomeViewModel: ObservableObject {
             if enabledCatalogIds.contains("bestAnime") {
                 animeLoadedCatalogs["bestAnime"] = topRatedAnime
             }
-            let loadedCatalogs = tmdbLoadedCatalogs.merging(animeLoadedCatalogs) { _, anime in anime }
+            loadedCatalogs = tmdbLoadedCatalogs.merging(animeLoadedCatalogs) { _, anime in anime }
             let loadedCatalogCount = HomeCatalogLoadPolicy.visibleCatalogCount(
                 loadedCatalogs,
                 enabledCatalogIDs: enabledCatalogIds
@@ -843,6 +889,7 @@ final class HomeViewModel: ObservableObject {
                 }
             }
 
+            }
             // Recommendation catalogs depend on the first provider snapshot.
             // Start them now, concurrently with widgets and remote catalogs,
             // so one slow recommendation request cannot hold up other shelves.
