@@ -472,72 +472,25 @@ final class HomeViewModel: ObservableObject {
         serverCatalogRefreshTask?.cancel()
         serverCatalogRefreshTask = Task { [weak self] in
             guard let self else { return }
-            let serverOwnsCatalogues = await EclipseServerCatalogService.shared.serverOwnsCatalogues
-            if serverOwnsCatalogues {
-                let enabledIDs = await MainActor.run {
-                    Set(CatalogManager.shared.getEnabledCatalogs()
-                        .filter { $0.source == .tmdb || $0.source == .anilist }
-                        .map(\.id))
-                }
-                let serverCatalogs = await EclipseServerCatalogService.shared.discoverHomeCatalogs(catalogIDs: enabledIDs)
-                guard !Task.isCancelled, self.catalogFilterGeneration == filterGeneration,
-                      self.loadGeneration == loadGenerationSnapshot else { return }
-                await contentFilter.prepareMaturityRatings(for: Array(serverCatalogs.values.joined()))
-                guard !Task.isCancelled, self.catalogFilterGeneration == filterGeneration,
-                      self.loadGeneration == loadGenerationSnapshot else { return }
-                for catalogID in enabledIDs {
-                    let raw = serverCatalogs[catalogID] ?? []
-                    self.unfilteredCatalogResults[catalogID] = raw
-                    self.catalogResults[catalogID] = HomeCatalogFilterPolicy.usesAnimeFiltering(catalogID: catalogID)
-                        ? contentFilter.filterFastAnimeSearchResults(raw)
-                        : contentFilter.filterSearchResults(raw, allowUpcomingContent: HomeCatalogFilterPolicy.allowsUpcomingContent(catalogID: catalogID))
-                }
-                self.applyHeroBannerSelection()
-            } else {
-                // Older clients may still use the legacy fallback path only when
-                // the server explicitly disables server-owned catalogue mode.
-            serverCatalogRefreshTask = Task { [weak self] in
-                guard let self else { return }
-                let serverItems = await EclipseServerCatalogService.shared.discoverFirstPages(force: false)
-                guard !Task.isCancelled, self.catalogFilterGeneration == filterGeneration,
-                      self.loadGeneration == loadGenerationSnapshot, !serverItems.isEmpty else { return }
-                let serverMovies = serverItems.filter { $0.mediaType == "movie" }
-                let serverSeries = serverItems.filter { $0.mediaType == "tv" && $0.isAnimeHint != true }
-                let serverAnime = serverItems.filter { $0.isAnimeHint == true }
-                let resolvedAnime: [TMDBSearchResult]
-                if serverAnime.isEmpty {
-                    resolvedAnime = []
-                } else {
-                    resolvedAnime = (await self.resolveAnimeCatalogIdentitySeeds([.popular: serverAnime]))[.popular] ?? serverAnime
-                }
-                await contentFilter.prepareMaturityRatings(for: serverMovies + serverSeries + resolvedAnime)
-                guard !Task.isCancelled, self.catalogFilterGeneration == filterGeneration,
-                      self.loadGeneration == loadGenerationSnapshot else { return }
-                let filteredMovies = contentFilter.filterSearchResults(serverMovies)
-                let filteredSeries = contentFilter.filterSearchResults(serverSeries)
-                let filteredAnime = contentFilter.filterFastAnimeSearchResults(resolvedAnime)
-                self.unfilteredCatalogResults["popularMovies"] = Self.mergingServerCatalogue(
-                    self.unfilteredCatalogResults["popularMovies"] ?? [], with: serverMovies
-                )
-                self.unfilteredCatalogResults["popularTVShows"] = Self.mergingServerCatalogue(
-                    self.unfilteredCatalogResults["popularTVShows"] ?? [], with: serverSeries
-                )
-                self.catalogResults["popularMovies"] = Self.mergingServerCatalogue(
-                    self.catalogResults["popularMovies"] ?? [], with: filteredMovies
-                )
-                self.catalogResults["popularTVShows"] = Self.mergingServerCatalogue(
-                    self.catalogResults["popularTVShows"] ?? [], with: filteredSeries
-                )
-                for key in ["trendingAnime", "popularAnime"] {
-                    self.unfilteredCatalogResults[key] = Self.mergingServerCatalogue(
-                        self.unfilteredCatalogResults[key] ?? [], with: resolvedAnime
-                    )
-                    self.catalogResults[key] = Self.mergingServerCatalogue(
-                        self.catalogResults[key] ?? [], with: filteredAnime
-                    )
-                }
-                self.applyHeroBannerSelection()
+            let enabledIDs = await MainActor.run {
+                Set(CatalogManager.shared.getEnabledCatalogs()
+                    .filter { $0.source == .tmdb || $0.source == .anilist }
+                    .map(\.id))
             }
+            let serverCatalogs = await EclipseServerCatalogService.shared.discoverHomeCatalogs(catalogIDs: enabledIDs)
+            guard !Task.isCancelled, self.catalogFilterGeneration == filterGeneration,
+                  self.loadGeneration == loadGenerationSnapshot else { return }
+            await contentFilter.prepareMaturityRatings(for: Array(serverCatalogs.values.joined()))
+            guard !Task.isCancelled, self.catalogFilterGeneration == filterGeneration,
+                  self.loadGeneration == loadGenerationSnapshot else { return }
+            for catalogID in enabledIDs {
+                let raw = serverCatalogs[catalogID] ?? []
+                self.unfilteredCatalogResults[catalogID] = raw
+                self.catalogResults[catalogID] = HomeCatalogFilterPolicy.usesAnimeFiltering(catalogID: catalogID)
+                    ? contentFilter.filterFastAnimeSearchResults(raw)
+                    : contentFilter.filterSearchResults(raw, allowUpcomingContent: HomeCatalogFilterPolicy.allowsUpcomingContent(catalogID: catalogID))
+            }
+            self.applyHeroBannerSelection()
         }
     }
 
