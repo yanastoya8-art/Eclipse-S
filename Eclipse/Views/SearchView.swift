@@ -3461,7 +3461,7 @@ struct BrowseMediaView: View {
                         year: year,
                         dateGte: upcomingOnly ? Self.todayDateString() : nil,
                         originCountries: effectiveCountries,
-                        originalLanguage: effectiveLanguage,
+                        originalLanguage: nil,
                         sortBy: tmdbSortValue,
                         minimumVoteCount: voteCountFloor,
                         voteAverageGte: ratingFloor,
@@ -3512,10 +3512,6 @@ struct BrowseMediaView: View {
                         if !selectedCountrySet.isEmpty {
                             guard let countries = anime.originCountry,
                                   countries.contains(where: selectedCountrySet.contains) else { return nil }
-                        }
-                        if let effectiveLanguage {
-                            guard let language = anime.originalLanguage?.lowercased(),
-                                  language == effectiveLanguage.lowercased() else { return nil }
                         }
                         if let ratingFloor, (anime.voteAverage ?? 0) < ratingFloor { return nil }
                         return anime
