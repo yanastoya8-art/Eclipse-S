@@ -162,6 +162,115 @@ actor EclipseServerCatalogService {
         }
     }
 
+    func discoverHomeCatalogs(catalogIDs: Set<String>) async -> [String: [TMDBSearchResult]] {
+        await refreshManifestIfNeeded()
+        guard serverOwnsCatalogues else { return [:] }
+        let preferences = await Self.currentPreferences()
+        var requested = catalogIDs
+        if catalogIDs.contains("forYou") { requested.insert("trending") }
+        if await MainActor.run(body: { ProfileSettingsStore.active.string(forKey: "heroBannerCatalogId") == "anime" }) {
+            requested.formUnion(["trendingAnime", "popularAnime"])
+        }
+
+        let kids: [String: (String, [Int], String, String?, Int?)] = [
+            "kids.familyMovies": ("movie", [10751], "any", "PG", nil),
+            "kids.cartoonMovies": ("movie", [16], "any", "PG", nil),
+            "kids.kidsTV": ("series", [10762], "any", nil, nil),
+            "kids.animatedSeries": ("series", [16, 10751], "all", nil, nil),
+            "kids.adventureMovies": ("movie", [12], "any", "PG", nil),
+            "kids.funnyMovies": ("movie", [35, 10751], "all", "PG", nil),
+            "kids.fantasyMovies": ("movie", [14], "any", "PG", nil),
+            "kids.topRatedFamily": ("movie", [10751], "any", "PG", 500),
+            "kids.newForKids": ("movie", [10751, 16], "any", "PG", 20)
+        ]
+        let animeSorts: [String: String] = [
+            "trendingAnime": "TRENDING_DESC",
+            "popularAnime": "POPULARITY_DESC",
+            "topRatedAnime": "SCORE_DESC",
+            "bestAnime": "SCORE_DESC",
+            "airingAnime": "START_DATE_DESC"
+        ]
+        let movieIDs: Set<String> = ["popularMovies", "nowPlayingMovies", "upcomingMovies", "topRatedMovies", "bestMovies"]
+        let seriesIDs: Set<String> = ["popularTVShows", "onTheAirTV", "airingTodayTV", "topRatedTVShows", "bestTVShows", "upcomingTV"]
+        var requests: [(String, String, [String: Any])] = []
+        for id in requested.sorted() {
+            if let (type, genres, match, certification, minimumVotes) = kids[id] {
+                var filters: [String: Any] = [
+                    "catalogID": id,
+                    "genreIds": genres,
+                    "genreMatch": match,
+                    "sortBy": id == "kids.topRatedFamily" ? "vote_average.desc" : (id == "kids.newForKids" ? "primary_release_date.desc" : "popularity.desc")
+                ]
+                if let certification { filters["certificationLte"] = certification; filters["certificationCountry"] = "US" }
+                if let minimumVotes { filters["minimumVoteCount"] = minimumVotes }
+                requests.append((id, type, filters))
+            } else if let sort = animeSorts[id] {
+                requests.append((id, "anime", ["catalogID": id, "animeSort": sort]))
+            } else if id == "trending" || id == "featured" {
+                requests.append((id, "movie", ["catalogID": id]))
+                requests.append((id, "series", ["catalogID": id]))
+            } else if movieIDs.contains(id) {
+                requests.append((id, "movie", ["catalogID": id]))
+            } else if seriesIDs.contains(id) {
+                requests.append((id, "series", ["catalogID": id]))
+            }
+        }
+
+        let results = await withTaskGroup(of: (String, [TMDBSearchResult]).self) { group in
+            for (catalogID, mediaType, filters) in requests {
+                group.addTask { [baseURL] in
+                    do {
+                        var request = URLRequest(url: baseURL.appendingPathComponent("/api/v1/catalog/discover"))
+                        request.httpMethod = "POST"
+                        request.timeoutInterval = 45
+                        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                        request.setValue("application/json", forHTTPHeaderField: "Accept")
+                        request.httpBody = try JSONSerialization.data(withJSONObject: [
+                            "mediaType": mediaType,
+                            "query": "",
+                            "page": 1,
+                            "pageSize": 40,
+                            "offset": 0,
+                            "preferenceVersion": "home-settings",
+                            "preferences": preferences,
+                            "browseFilters": filters
+                        ], options: [.sortedKeys])
+                        let (data, response) = try await URLSession.shared.data(for: request)
+                        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+                              let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                              let rows = root["results"] as? [[String: Any]] else { return (catalogID, []) }
+                        let mapped = Self.mapResults(rows, requestedMediaType: mediaType)
+                        return (catalogID, mapped)
+                    } catch {
+                        return (catalogID, [])
+                    }
+                }
+            }
+            var output: [String: [TMDBSearchResult]] = [:]
+            for await (catalogID, rows) in group {
+                output[catalogID, default: []].append(contentsOf: rows)
+            }
+            return output
+        }
+
+        var normalized = results
+        if let values = normalized["topRatedMovies"], requested.contains("bestMovies") { normalized["bestMovies"] = values }
+        if let values = normalized["topRatedTVShows"], requested.contains("bestTVShows") { normalized["bestTVShows"] = values }
+        if let values = normalized["topRatedAnime"], requested.contains("bestAnime") { normalized["bestAnime"] = values }
+        return normalized.mapValues { rows in
+            var seen = Set<String>()
+            return rows.filter { seen.insert($0.stableIdentity).inserted }.sorted { $0.popularity > $1.popularity }
+        }
+    }
+
+    func discoverFirstPages(force: Bool) async -> [TMDBSearchResult] {
+        let catalogIDs: Set<String> = [
+            "trending", "popularMovies", "popularTVShows", "trendingAnime", "popularAnime"
+        ]
+        let catalogs = await discoverHomeCatalogs(catalogIDs: catalogIDs)
+        return catalogs.values.flatMap { $0 }
+    }
+
     private func refreshManifestIfNeeded() async {
         let interval = max(60, manifest?.refresh?.intervalSeconds ?? 300)
         if let manifestFetchedAt, Date().timeIntervalSince(manifestFetchedAt) < TimeInterval(interval), manifest != nil {
