@@ -475,8 +475,8 @@ final class HomeViewModel: ObservableObject {
             let enabledIDs = await MainActor.run {
                 Set(CatalogManager.shared.getEnabledCatalogs()
                     .filter { $0.source == .tmdb || $0.source == .anilist }
-                    .map(\.id)
-                    .union(ProfileManager.shared.isKidsModeActive ? Set(KidsHomeCatalog.allCases.map(\.catalogID)) : []))
+                    .map(\.id))
+                    .union(ProfileManager.shared.isKidsModeActive ? Set(KidsHomeCatalog.allCases.map(\.catalogID)) : [])
             }
             let serverCatalogs = await EclipseServerCatalogService.shared.discoverHomeCatalogs(catalogIDs: enabledIDs)
             guard !Task.isCancelled, self.catalogFilterGeneration == filterGeneration,
