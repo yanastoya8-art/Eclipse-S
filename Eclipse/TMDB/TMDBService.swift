@@ -3651,7 +3651,7 @@ actor TitlelessHeroArtworkService {
         }
     }
 
-    private func isLandscapeImage(_ data: Data) -> Bool {
+    private static func isLandscapeImage(_ data: Data) -> Bool {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
               let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
               let width = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.doubleValue,
@@ -4017,7 +4017,7 @@ actor VerifiedDubCatalogueService {
         func makeEntries(_ records: [AniDubCatalogueRecord]) -> [Entry] {
             var seenIDs = Set<Int>()
             var seenTitles = Set<String>()
-            return records.compactMap { record in
+            return records.compactMap { record -> Entry? in
                 let title = [record.titleEnglish, record.titleRomaji, record.titleNative]
                     .compactMap { $0 }
                     .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
