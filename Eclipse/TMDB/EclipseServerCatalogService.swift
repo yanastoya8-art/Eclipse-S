@@ -462,7 +462,7 @@ actor EclipseServerCatalogService {
             let animeIdentity = identityRow?["anilistId"] as? Int
                 ?? identityRow?["malId"] as? Int
             let id = rawID.flatMap { $0 > 0 ? $0 : nil }
-                ?? (isAnime ? stableAnimeID(animeIdentity.map { "anime-identity:\($0)" } ?? providerIdentifier.map { "anime-provider:\($0)" } ?? "anime-title:\(string("title", "name") ?? UUID().uuidString)".lowercased()) : nil)
+                ?? (isAnime ? stableAnimeID(animeIdentity.map { "anime-identity:\($0)" } ?? providerIdentifier.map { "anime-provider:\($0)" } ?? "anime-title:\((string("title", "name") ?? "unknown").lowercased())") : nil)
             guard let id, id > 0 else { return nil }
             let mediaType = rawType == "movie" || format?.uppercased() == "MOVIE" || metadataMediaType == "movie" ? "movie" : "tv"
             let sourceText = (string("catalogSource", "catalog_source") ?? "").lowercased()
