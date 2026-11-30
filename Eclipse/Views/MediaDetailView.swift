@@ -587,6 +587,9 @@ struct MediaDetailContentView: View {
     @State private var isAnimeShow = false
     @State private var animeRating: AnimeMetadataRating?
     @State private var animeMetadata: AniListAnimeWithSeasons?
+    @State private var animeMALGenreLabels: [String] = []
+    @State private var animeGenreLoadTask: Task<Void, Never>?
+    @State private var animeGenreLoadID: Int?
     @State private var anilistEpisodes: [AniListEpisode]? = nil
     @State private var animeSeasonTitles: [Int: String]? = nil
     @State private var animeSeasonRomajiTitles: [Int: String] = [:]
@@ -3306,49 +3309,46 @@ struct MediaDetailContentView: View {
     }
 
     private var detailGenres: [TMDBGenre] {
-        searchResult.isMovie ? (movieDetail?.genres ?? []) : (tvShowDetail?.genres ?? [])
+        if isAnimeShow || searchResult.isAnimeHint == true || searchResult.animeIdentitySeed != nil {
+            return Self.mergedAnimeDetailGenres(
+                animeGenres: (animeMetadata?.genres ?? []) + animeMALGenreLabels
+            )
+        }
+        return searchResult.isMovie ? (movieDetail?.genres ?? []) : (tvShowDetail?.genres ?? [])
     }
 
-    private static func mergedAnimeDetailGenres(
-        tmdbGenres: [TMDBGenre],
-        animeGenres: [String]
-    ) -> [TMDBGenre] {
-        func normalized(_ value: String) -> String {
-            value.lowercased()
+    /// Anime genre labels come exclusively from AniList and MAL. The helper is
+    /// additive: AniList can render immediately, then MAL appends its missing labels.
+    private static func mergedAnimeDetailGenres(animeGenres: [String]) -> [TMDBGenre] {
+        var seen = Set<String>()
+        let unique = animeGenres.compactMap { rawValue -> String? in
+            let value = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            let key = value.lowercased()
+                .folding(options: [.diacriticInsensitive, .widthInsensitive], locale: Locale(identifier: "en_US_POSIX"))
                 .components(separatedBy: CharacterSet.alphanumerics.inverted)
                 .joined()
-        }
-
-        let tmdbKeys = Set(tmdbGenres.map { normalized($0.name) })
-        func isAlreadyRepresented(_ key: String) -> Bool {
-            if tmdbKeys.contains(key) { return true }
-            if ["action", "adventure"].contains(key), tmdbKeys.contains("actionadventure") {
-                return true
-            }
-            if ["scifi", "fantasy"].contains(key), tmdbKeys.contains("scififantasy") {
-                return true
-            }
-            if ["war", "politics"].contains(key), tmdbKeys.contains("warpolitics") {
-                return true
-            }
-            return false
-        }
-
-        var seen = tmdbKeys
-        let additions = animeGenres.compactMap { rawValue -> String? in
-            let value = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
-            let key = normalized(value)
-            guard !value.isEmpty,
-                  !key.isEmpty,
-                  !isAlreadyRepresented(key),
-                  seen.insert(key).inserted else { return nil }
+            guard !value.isEmpty, !key.isEmpty, seen.insert(key).inserted else { return nil }
             return value
         }
-
-        let additionalGenres = additions.enumerated().map { index, name in
+        return unique.enumerated().map { index, name in
             TMDBGenre(id: -2_000_000 - index, name: name)
         }
-        return additionalGenres + tmdbGenres
+    }
+
+    private func startAnimeMALGenreLoad(malId: Int?, routeIdentity: String) {
+        guard let malId = RemoteMediaNumericBoundary.positiveIdentifier(malId),
+              animeGenreLoadID != malId else { return }
+        animeGenreLoadTask?.cancel()
+        animeGenreLoadID = malId
+        animeGenreLoadTask = Task {
+            let labels = await EclipseServerCatalogService.shared.fetchAnimeGenres(malId: malId)
+            guard !Task.isCancelled, !labels.isEmpty else { return }
+            await MainActor.run {
+                guard self.searchResult.stableIdentity == routeIdentity else { return }
+                self.animeMALGenreLabels = labels
+                Logger.shared.log("AnimeGenres: appended MAL genre labels malId=\(malId)", type: "AniList")
+            }
+        }
     }
 
     private var detailVoteAverage: Double? {
@@ -7508,6 +7508,9 @@ struct MediaDetailContentView: View {
                 self.isAnimeShow = cached.isAnimeShow
                 self.animeRating = cached.animeRating
                 self.animeMetadata = nil
+                self.animeMALGenreLabels = []
+                self.animeGenreLoadID = nil
+                self.startAnimeMALGenreLoad(malId: self.searchResult.animeIdentitySeed?.malId, routeIdentity: routeIdentity)
                 self.anilistEpisodes = cached.anilistEpisodes
                 self.animeSeasonTitles = cached.animeSeasonTitles
                 self.animeSeasonRomajiTitles = cached.animeSeasonRomajiTitles
@@ -7583,6 +7586,10 @@ struct MediaDetailContentView: View {
         selectedEpisodeForSearch = nil
         animeRating = nil
         animeMetadata = nil
+        animeMALGenreLabels = []
+        animeGenreLoadID = nil
+        animeGenreLoadTask?.cancel()
+        animeGenreLoadTask = nil
         animeSeasonRomajiTitles = [:]
         animeSeasonAniListIds = [:]
         animeSeasonKitsuIds = [:]
@@ -7721,6 +7728,13 @@ struct MediaDetailContentView: View {
                     let isAnimation = detail.genres.contains { $0.id == 16 }
                     let hasExactAnimeIdentity = hasExactAnimeNavigationContext
                     let detectedAsAnime = hasExactAnimeIdentity || (isAsianAnimation && isAnimation)
+                    if detectedAsAnime {
+                        await MainActor.run {
+                            guard !Task.isCancelled, self.searchResult.stableIdentity == routeIdentity else { return }
+                            self.isAnimeShow = true
+                            self.startAnimeMALGenreLoad(malId: self.searchResult.animeIdentitySeed?.malId, routeIdentity: routeIdentity)
+                        }
+                    }
                     let performanceModeEnabled = PerformanceModeSettings.isEnabled
                     let skipAniListTraversal = PerformanceModeSettings.skipsAniListTraversalForAnimeDetails
                     Logger.shared.log("MediaDetailView: \(detail.name) - isAsianAnimation=\(isAsianAnimation) isAnimation=\(isAnimation) detectedAsAnime=\(detectedAsAnime) originCountry=\(detail.originCountry ?? []) genres=\(detail.genres.map { $0.id })", type: "AniList")
@@ -7775,6 +7789,11 @@ struct MediaDetailContentView: View {
                         )
                     }
                     let animeData = animeMetadata.anime
+                    if detectedAsAnime, let malId = animeData?.malId {
+                        await MainActor.run {
+                            self.startAnimeMALGenreLoad(malId: malId, routeIdentity: routeIdentity)
+                        }
+                    }
                     let resolvedAnimeRating = animeMetadata.rating
                     let resolvedAnimeSpecials = animeMetadata.specialEntries
                     let shouldLoadAnimeSpecialsAfterReveal = animeMetadata.shouldLoadSpecialsAfterReveal
@@ -7896,7 +7915,6 @@ struct MediaDetailContentView: View {
                                 voteAverage: detail.voteAverage,
                                 popularity: detail.popularity,
                                 genres: Self.mergedAnimeDetailGenres(
-                                    tmdbGenres: detail.genres,
                                     animeGenres: animeData.genres ?? []
                                 ),
                                 tagline: detail.tagline,
