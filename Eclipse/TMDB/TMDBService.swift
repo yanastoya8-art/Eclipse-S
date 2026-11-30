@@ -4822,3 +4822,177 @@ actor VerifiedDubCatalogueService {
 
 
 }
+
+/// Server-backed MDBList catalogue for English-original TV series. This is
+/// deliberately separate from dub verification: language=en means the title's
+/// original language is English, not that an English dub exists.
+actor MDBListCatalogService {
+    static let shared = MDBListCatalogService()
+
+    private struct IDs: Decodable, Sendable {
+        let tmdbid: Int?
+        let imdbid: String?
+    }
+
+    private struct Record: Decodable, Sendable {
+        let title: String?
+        let year: Int?
+        let score: Double?
+        let ids: IDs?
+    }
+
+    private struct Pagination: Decodable, Sendable {
+        let has_more: Bool?
+        let next_cursor: String?
+    }
+
+    private struct Response: Decodable, Sendable {
+        let shows: [Record]
+        let pagination: Pagination
+    }
+
+    private struct CachedPage: Sendable {
+        let storedAt: Date
+        let results: [TMDBSearchResult]
+        let nextCursor: String?
+        let hasMore: Bool
+    }
+
+    private var pageCache: [String: [Int: CachedPage]] = [:]
+    private var pageTasks: [String: Task<CachedPage?, Never>] = [:]
+    private let cacheLifetime: TimeInterval = 60 * 60
+    private let allowedSorts: Set<String> = ["tmdbpopular", "score", "released", "imdbpopular", "title"]
+
+    func fetchEnglishOriginalTVResults(
+        upToPage requestedPage: Int,
+        sort: String,
+        tmdbService: TMDBService
+    ) async -> [TMDBSearchResult] {
+        let pageLimit = min(max(requestedPage, 1), 8)
+        let sortKey = allowedSorts.contains(sort) ? sort : "tmdbpopular"
+        var output: [TMDBSearchResult] = []
+        var seenIDs = Set<Int>()
+
+        for page in 1...pageLimit {
+            var cached = pageCache[sortKey]?[page]
+            if let value = cached, Date().timeIntervalSince(value.storedAt) >= cacheLifetime {
+                pageCache[sortKey]?[page] = nil
+                cached = nil
+            }
+
+            if cached == nil {
+                let taskKey = "\(sortKey)|\(page)"
+                if let existingTask = pageTasks[taskKey] {
+                    cached = await existingTask.value
+                } else {
+                    let cursor = page == 1 ? nil : pageCache[sortKey]?[page - 1]?.nextCursor
+                    if page > 1 && cursor == nil { break }
+                    let task = Task<CachedPage?, Never> {
+                        await self.requestPage(sort: sortKey, cursor: cursor, tmdbService: tmdbService)
+                    }
+                    pageTasks[taskKey] = task
+                    cached = await task.value
+                    pageTasks[taskKey] = nil
+                    if let cached {
+                        pageCache[sortKey, default: [:]][page] = cached
+                    }
+                }
+            }
+
+            guard let cached else { break }
+            for result in cached.results where seenIDs.insert(result.id).inserted {
+                output.append(result)
+            }
+            if !cached.hasMore { break }
+        }
+        return output
+    }
+
+    private func requestPage(
+        sort: String,
+        cursor: String?,
+        tmdbService: TMDBService
+    ) async -> CachedPage? {
+        let configuredBase = UserDefaults.standard.string(forKey: "eclipseShareAPIBaseURL")
+            ?? "https://eclipse-spanish-dub-research.vercel.app"
+        guard var components = URLComponents(string: configuredBase.trimmingCharacters(in: .whitespacesAndNewlines)),
+              components.scheme?.lowercased() == "https",
+              components.host != nil,
+              components.user == nil,
+              components.password == nil else { return nil }
+        components.path = "/api/catalog/mdblist"
+        var queryItems = [
+            URLQueryItem(name: "type", value: "show"),
+            URLQueryItem(name: "language", value: "en"),
+            URLQueryItem(name: "limit", value: "24"),
+            URLQueryItem(name: "sort", value: sort),
+            URLQueryItem(name: "sort_order", value: "desc")
+        ]
+        if let cursor, !cursor.isEmpty {
+            queryItems.append(URLQueryItem(name: "cursor", value: cursor))
+        }
+        components.queryItems = queryItems
+        guard let url = components.url else { return nil }
+
+        for attempt in 0..<2 {
+            do {
+                var request = URLRequest(url: url)
+                request.httpMethod = "GET"
+                request.timeoutInterval = 15
+                request.setValue("application/json", forHTTPHeaderField: "Accept")
+                let (data, response) = try await URLSession.shared.data(for: request)
+                guard data.count <= 4 * 1_024 * 1_024,
+                      let http = response as? HTTPURLResponse else { return nil }
+                if http.statusCode == 202, attempt == 0 {
+                    let retryAfter = max(1, min(5, Int(http.value(forHTTPHeaderField: "Retry-After") ?? "5") ?? 5))
+                    try? await Task.sleep(nanoseconds: UInt64(retryAfter) * 1_000_000_000)
+                    continue
+                }
+                guard http.statusCode == 200 else {
+                    Logger.shared.log("MDBList catalogue returned HTTP \(http.statusCode)", type: "Browse")
+                    return nil
+                }
+                let decoded = try JSONDecoder().decode(Response.self, from: data)
+                let mapped = await resolve(decoded.shows, tmdbService: tmdbService)
+                return CachedPage(
+                    storedAt: Date(),
+                    results: mapped,
+                    nextCursor: decoded.pagination.next_cursor,
+                    hasMore: decoded.pagination.has_more ?? false
+                )
+            } catch {
+                Logger.shared.log("MDBList English-original TV catalogue unavailable: \(error.localizedDescription)", type: "Browse")
+                return nil
+            }
+        }
+        return nil
+    }
+
+    private func resolve(_ records: [Record], tmdbService: TMDBService) async -> [TMDBSearchResult] {
+        let candidates = Array(records.prefix(24))
+        return await withTaskGroup(of: (Int, TMDBSearchResult?).self) { group in
+            var iterator = candidates.enumerated().makeIterator()
+            var output: [Int: TMDBSearchResult] = [:]
+
+            func addNext() {
+                guard let (index, record) = iterator.next(),
+                      let tmdbID = record.ids?.tmdbid,
+                      tmdbID > 0 else { return }
+                group.addTask {
+                    guard let detail = try? await tmdbService.getTVShowDetails(id: tmdbID),
+                          detail.originalLanguage?.lowercased() == "en" else {
+                        return (index, nil)
+                    }
+                    return (index, detail.asSearchResult)
+                }
+            }
+
+            for _ in 0..<min(6, candidates.count) { addNext() }
+            while let (index, result) = await group.next() {
+                if let result { output[index] = result }
+                addNext()
+            }
+            return output.keys.sorted().compactMap { output[$0] }
+        }
+    }
+}
