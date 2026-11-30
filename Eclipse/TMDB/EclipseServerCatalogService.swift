@@ -165,6 +165,11 @@ actor EclipseServerCatalogService {
         await refreshManifestIfNeeded()
         guard serverOwnsCatalogues else { return [:] }
         let preferences = await Self.currentPreferences()
+        let unofficialKeywordNames = await MainActor.run {
+            ProfileSettingsStore.active.bool(forKey: "catalogHideUnofficialContent")
+                ? ["fan film", "fan-made", "fan made", "fan fiction", "fanfiction", "unofficial"]
+                : []
+        }
         var requested = catalogIDs
         if catalogIDs.contains("forYou") { requested.insert("trending") }
         if await MainActor.run(body: { ProfileSettingsStore.active.string(forKey: "heroBannerCatalogId") == "anime" }) {
@@ -203,13 +208,14 @@ actor EclipseServerCatalogService {
                 ]
                 if let certification { filters["certificationLte"] = certification; filters["certificationCountry"] = "US" }
                 if let minimumVotes { filters["minimumVoteCount"] = minimumVotes }
+                filters["excludedKeywordNames"] = unofficialKeywordNames
                 requests.append((id, type, filters))
             } else if let sort = animeSorts[id] {
                 let serverID = id == "bestAnime" ? "topRatedAnime" : id
-                requests.append((id, "anime", ["catalogID": serverID, "animeSort": sort]))
+                requests.append((id, "anime", ["catalogID": serverID, "animeSort": sort, "excludedKeywordNames": unofficialKeywordNames]))
             } else if id == "trending" || id == "featured" {
-                requests.append((id, "movie", ["catalogID": id]))
-                requests.append((id, "series", ["catalogID": id]))
+                requests.append((id, "movie", ["catalogID": id, "excludedKeywordNames": unofficialKeywordNames]))
+                requests.append((id, "series", ["catalogID": id, "excludedKeywordNames": unofficialKeywordNames]))
             } else if movieIDs.contains(id) {
                 let serverID = id == "bestMovies" ? "topRatedMovies" : id
                 requests.append((id, "movie", ["catalogID": serverID]))
