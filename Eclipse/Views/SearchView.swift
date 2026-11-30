@@ -2640,12 +2640,18 @@ struct BrowseMediaView: View {
             // each successful append. Re-arm the sentinel after every append
             // so pagination remains
             // automatic at every depth without a manual "Load More" control.
-            if hasMorePages {
+            if hasMorePages && results.count >= 12 {
                 Color.clear
                     .frame(height: 24)
                     .accessibilityHidden(true)
                     .id("browse-search-pagination-\(currentPage)-\(results.count)")
                     .onAppear { loadNextPage() }
+            } else if hasMorePages && !isLoading {
+                Button("Search More Titles") {
+                    loadNextPage()
+                }
+                .buttonStyle(.bordered)
+                .padding(.vertical, 12)
             }
 
             if let errorMessage {
