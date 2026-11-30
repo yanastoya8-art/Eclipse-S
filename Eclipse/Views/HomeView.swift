@@ -2436,7 +2436,18 @@ struct HomeView: View {
                         if let existingIndex {
                             let existing = output[existingIndex]
                             let mergedSeed = existing.animeIdentitySeed?.merging(seed) ?? seed
-                            output[existingIndex] = existing.withAnimeIdentitySeed(mergedSeed)
+                            var enriched = existing.withAnimeIdentitySeed(mergedSeed)
+                            if let candidateSource = candidate.catalogSource {
+                                let mergedSource = existing.catalogSource?.merged(with: candidateSource)
+                                    ?? candidateSource
+                                enriched = enriched.withCatalogSource(
+                                    mergedSource,
+                                    releaseYear: Int(existing.displayDate.prefix(4))
+                                )
+                            }
+                            // Preserve the first provider's title/artwork/metadata,
+                            // but retain later providers' verified language coverage.
+                            output[existingIndex] = enriched
                             continue
                         }
 
