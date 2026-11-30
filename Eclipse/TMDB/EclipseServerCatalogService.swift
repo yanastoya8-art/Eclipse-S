@@ -297,13 +297,14 @@ actor EclipseServerCatalogService {
         await MainActor.run {
             let defaults = ProfileSettingsStore.active
             let selected = MyDubListDubFilter.shared.selectedLanguages
-            let audioLanguages = defaults.bool(forKey: "catalogRequireEnglishSpanishAudio") ? selected.compactMap { value -> String? in
+            let selectedAudioLanguages = Array(Set(selected.compactMap { value -> String? in
                 let normalized = value.lowercased()
                 if normalized == "en" || normalized.contains("english") { return "en" }
                 if normalized == "es" || normalized.contains("spanish") || normalized.contains("latino")
                     || normalized.contains("castellano") { return "es" }
                 return nil
-            } : []
+            })).sorted()
+            let audioLanguages = defaults.bool(forKey: "catalogRequireEnglishSpanishAudio") ? selectedAudioLanguages : []
 
             func minimumYear(_ key: String) -> Int? { defaults.bool(forKey: key) ? 1994 : nil }
             var ageRatings: [String: String] = [:]
@@ -324,6 +325,7 @@ actor EclipseServerCatalogService {
 
             var preferences: [String: Any] = [
                 "audioLanguages": audioLanguages,
+                "animeDubLanguages": selectedAudioLanguages,
                 "minimumAgeRatingByMediaType": ageRatings,
                 "includeSpecials": !defaults.bool(forKey: "catalogHideAnimeSpecialsAndOVAs"),
                 "includeOVAs": !defaults.bool(forKey: "catalogHideAnimeSpecialsAndOVAs"),
