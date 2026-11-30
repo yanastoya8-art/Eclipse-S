@@ -502,12 +502,6 @@ struct MediaDetailContentView: View {
     @State private var synopsis: String = ""
     @State private var isBookmarked: Bool = false
     @State private var showingSearchResults = false
-    @State private var soloLatinoPlaybackOptions: [VerifiedSoloLatinoPlaybackOption] = []
-    @State private var showingSoloLatinoPlaybackOptions = false
-    @State private var soloLatinoPlaybackError: String?
-    @State private var isLoadingSoloLatinoPlayback = false
-    @State private var showingSoloLatinoSessionBrowser = false
-    @State private var soloLatinoSessionChallengeURL: URL?
     @State private var nextEpisodePlaybackContextOverride: EpisodePlaybackContext?
     @State private var nextEpisodeResolvedTargetOverride: ResolvedNextEpisodeTarget?
     @State private var nextEpisodeNotificationRoute = UUID()
@@ -532,6 +526,7 @@ struct MediaDetailContentView: View {
     @State private var trackerPlaybackPresentationGeneration = UUID()
     @State private var romajiTitle: String?
     @State private var logoURL: String?
+    @State private var resolvedHeroBackdropURL: String?
     @AppStorage(MediaDetailRatingNotesPositionSettings.portraitOffsetKey)
     private var portraitRatingNotesOffset = MediaDetailRatingNotesPositionSettings.defaultPortraitOffset
     @AppStorage(MediaDetailRatingNotesPositionSettings.landscapeOffsetKey)
@@ -1306,6 +1301,9 @@ struct MediaDetailContentView: View {
                 (isMovie: searchResult.isMovie, id: searchResult.id)
             ])
         }
+        .task(id: searchResult.stableIdentity) {
+            await loadTitlelessHeroBackdrop()
+        }
         .onChangeComp(of: isAnimeShow) { _, isAnime in
             guard isAnime else {
                 animeAgeRatingRequestID = UUID()
@@ -1465,6 +1463,21 @@ struct MediaDetailContentView: View {
             handleMediaDetailLayoutPreferenceChange()
         }
 
+        .onReceive(NotificationCenter.default.publisher(for: .animeMetadataDidEnrichFromSecondaryProvider)) { notification in
+            guard let tmdbShowId = notification.userInfo?["tmdbShowId"] as? Int,
+                  tmdbShowId == searchResult.id,
+                  let enriched = notification.object as? AniListAnimeWithSeasons,
+                  let current = animeMetadata,
+                  current.id == enriched.id || current.malId == enriched.malId else {
+                return
+            }
+            // The first provider remains the primary result. This notification
+            // only supplies fields that were absent from that first response.
+            animeMetadata = enriched
+            if animeRating == nil, let rating = enriched.rating {
+                animeRating = rating
+            }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .activeProfileDidChange)) { _ in
             similarTitles = []
             similarTitlesLoadFailed = false
@@ -3060,39 +3073,43 @@ struct MediaDetailContentView: View {
     }
 
     private var detailHeroFallbackImageURLs: [String] {
-        guard let primary = detailHeroImageURL else { return [] }
-        let candidates =
-            PosterArtworkURLResolver.candidates(for: searchResult)
-            + [searchResult.fullBackdropURL].compactMap { $0 }
-        var seen: Set<String> = []
-        return candidates.filter { value in
-            guard value != primary,
-                  let url = URL(string: value),
-                  ["https", "http"].contains(url.scheme?.lowercased() ?? ""),
-                  url.host != nil else { return false }
-            return seen.insert(value).inserted
-        }
+        []
     }
 
     private var detailHeroImageURL: String? {
-        let bestPoster = PosterArtworkURLResolver.bestPosterURL(for: searchResult)
-        if usesWideDetailLayout {
-            // Reuse the artwork already loaded for the selected card first.
-            // Wide hero rendering fills the banner, so a poster fallback is
-            // immediately useful instead of waiting for a separate backdrop.
-            return preloadedArtworkURL
-                ?? bestPoster
-                ?? searchResult.fullBackdropURL
-                ?? movieDetail?.fullBackdropURL
-                ?? tvShowDetail?.fullBackdropURL
-        }
-        return preloadedArtworkURL
-            ?? bestPoster
-            ?? searchResult.fullBackdropURL
-            ?? movieDetail?.fullBackdropURL
-            ?? tvShowDetail?.fullBackdropURL
+        resolvedHeroBackdropURL
     }
 
+    @MainActor
+    private func loadTitlelessHeroBackdrop() async {
+        let identity = searchResult.stableIdentity
+        let id = searchResult.id
+        let isMovie = searchResult.isMovie
+        guard resolvedHeroBackdropURL == nil else { return }
+
+        let imdbID = isMovie ? movieDetail?.imdbId : tvShowDetail?.externalIds?.imdbId
+        let tvdbID = isMovie ? nil : tvShowDetail?.externalIds?.tvdbId
+        guard !Task.isCancelled, searchResult.stableIdentity == identity else { return }
+
+        let candidate = await TitlelessHeroArtworkService.shared.firstTitlelessURL(
+            cacheKey: identity,
+            tmdbID: id,
+            isMovie: isMovie,
+            isAnime: searchResult.isAnimeHint == true || searchResult.animeIdentitySeed != nil || isAnimeShow,
+            title: searchResult.displayTitle,
+            anilistID: searchResult.animeIdentitySeed?.anilistId,
+            imdbID: imdbID,
+            tvdbID: tvdbID
+        )
+        guard !Task.isCancelled,
+              searchResult.stableIdentity == identity,
+              resolvedHeroBackdropURL == nil,
+              let candidate else { return }
+        resolvedHeroBackdropURL = candidate
+        if let url = URL(string: candidate) {
+            KingfisherManager.shared.retrieveImage(with: url, options: [.backgroundDecode]) { _ in }
+        }
+    }
     @ViewBuilder
     private var tvAwareHeroImageSection: some View {
 #if os(tvOS)
@@ -3727,11 +3744,6 @@ struct MediaDetailContentView: View {
 #endif
         }
         .padding(.horizontal)
-        if searchResult.catalogSource == .soloLatino {
-            soloLatinoDirectPlayButton
-                .padding(.horizontal)
-                .padding(.top, 8)
-        }
     }
 
     private var playButtonCornerRadius: CGFloat {
@@ -3841,9 +3853,6 @@ struct MediaDetailContentView: View {
                     .disabled(!hasActiveSources || isCurrentlyDownloading)
                 }
 #endif
-            }
-            if searchResult.catalogSource == .soloLatino {
-                soloLatinoDirectPlayButton
             }
         }
         .padding(.horizontal, isTvOS ? 60 : (usesWideDetailLayout ? 36 : 28))
@@ -5783,114 +5792,6 @@ struct MediaDetailContentView: View {
         showingSearchResults = true
     }
 
-    @MainActor
-    private func loadSoloLatinoPlaybackOptions() {
-        guard searchResult.catalogSource == .soloLatino, !isLoadingSoloLatinoPlayback else { return }
-        isLoadingSoloLatinoPlayback = true
-        soloLatinoPlaybackError = nil
-        Task { @MainActor in
-            defer { isLoadingSoloLatinoPlayback = false }
-            do {
-                var episode = selectedEpisodeForSearch
-                if !searchResult.isMovie, episode == nil {
-                    episode = await resolveContinueEpisodeForMainPlay()
-                    selectedEpisodeForSearch = episode
-                }
-                guard searchResult.isMovie || episode != nil else {
-                    soloLatinoPlaybackError = "Choose an available episode before opening SoloLatino playback."
-                    return
-                }
-                let options = try await VerifiedDubCatalogueService.shared.soloLatinoPlaybackOptions(
-                    title: searchResult.displayTitle,
-                    mediaType: searchResult.isMovie ? "movie" : "tv",
-                    season: episode?.seasonNumber,
-                    episode: episode?.episodeNumber
-                )
-                guard !options.isEmpty else {
-                    soloLatinoPlaybackError = "SoloLatino did not return any playable servers."
-                    return
-                }
-                soloLatinoPlaybackOptions = options
-                showingSoloLatinoPlaybackOptions = true
-            } catch {
-                if let playbackError = error as? VerifiedSoloLatinoPlaybackError,
-                   case .verificationRequired(let challengeURL) = playbackError {
-                    soloLatinoSessionChallengeURL = challengeURL
-                    soloLatinoPlaybackError = "Embed69 requires browser verification. Complete the check in the browser; Eclipse will retry playback and subtitle discovery after you save the session."
-                } else {
-                    soloLatinoPlaybackError = error.localizedDescription
-                }
-            }
-        }
-    }
-
-    private func playSoloLatinoOption(_ option: VerifiedSoloLatinoPlaybackOption) {
-        guard let presenter = EclipsePresentation.current() else {
-            soloLatinoPlaybackError = "Eclipse could not find a player presentation window."
-            return
-        }
-        let request = option.makePlaybackRequest(
-            title: searchResult.displayTitle,
-            artworkURL: URL(string: preloadedArtworkURL ?? ""),
-            isAnime: searchResult.isAnimeHint == true
-        )
-        PlaybackCoordinator.shared.present(request, from: presenter)
-    }
-
-    private var soloLatinoDirectPlayButton: some View {
-        Button {
-            loadSoloLatinoPlaybackOptions()
-        } label: {
-            HStack(spacing: 8) {
-                if isLoadingSoloLatinoPlayback {
-                    ProgressView().tint(.white)
-                } else {
-                    Image(systemName: "play.rectangle.on.rectangle")
-                }
-                Text(isLoadingSoloLatinoPlayback ? "Loading SoloLatino…" : "Play from SoloLatino")
-                    .fontWeight(.semibold)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 11)
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .disabled(isLoadingSoloLatinoPlayback)
-        .confirmationDialog("Choose a SoloLatino server", isPresented: $showingSoloLatinoPlaybackOptions, titleVisibility: .visible) {
-            ForEach(soloLatinoPlaybackOptions) { option in
-                Button("\(option.language) · \(option.server)") {
-                    playSoloLatinoOption(option)
-                }
-            }
-            Button("Cancel", role: .cancel) {}
-        }
-        .alert("SoloLatino Playback", isPresented: Binding(
-            get: { soloLatinoPlaybackError != nil },
-            set: { if !$0 { soloLatinoPlaybackError = nil } }
-        )) {
-            Button("OK", role: .cancel) { soloLatinoPlaybackError = nil }
-#if os(iOS)
-            Button("Open Session Browser") {
-                soloLatinoPlaybackError = nil
-                showingSoloLatinoSessionBrowser = true
-            }
-#endif
-        } message: {
-            Text(soloLatinoPlaybackError ?? "")
-        }
-#if os(iOS)
-        .sheet(isPresented: $showingSoloLatinoSessionBrowser) {
-            NavigationStack {
-                SoloLatinoSessionBrowserView(initialURL: soloLatinoSessionChallengeURL, onSessionSaved: {
-                    showingSoloLatinoSessionBrowser = false
-                    loadSoloLatinoPlaybackOptions()
-                })
-            }
-            .preferredColorScheme(.dark)
-        }
-#endif
-    }
-
     private func searchInServices() {
         if let intent = trackerPlaybackIntent {
             guard trackerManager.librarySessionIsCurrent(intent.session) else {
@@ -7292,268 +7193,33 @@ struct MediaDetailContentView: View {
         metadata: ResolvedAnimeDetailMetadata,
         detailCacheKey: String
     ) {
-        guard let animeData = metadata.anime else { return }
-        if trackerPlaybackIntent != nil {
-            trackerPlaybackGeneration = UUID()
-            trackerPlaybackPresentationGeneration = UUID()
-            trackerPlaybackTask?.cancel()
-            trackerPlaybackTask = nil
-            trackerPlaybackLoading = false
-            trackerPlaybackEpisode = nil
-            trackerPlaybackSpecial = nil
-            trackerPlaybackContext = nil
-            trackerPlaybackMovieCaughtUp = false
-            trackerPlaybackResolvedAt = nil
-            trackerPlaybackSnapshot = nil
-            trackerPlaybackWaitingForMetadata = false
-            trackerPlaybackNotice = nil
-        }
-        Logger.shared.log(
-            "MediaDetailView: applying revalidated anime structure tmdbId=\(detail.id) seasons=\(animeData.seasons.count)",
-            type: "AniList"
-        )
+        guard self.searchResult.id == detail.id,
+              let candidate = metadata.anime,
+              let primary = self.animeMetadata else { return }
 
-        let aniSeasons: [TMDBSeason] = animeData.seasons.map { aniSeason in
-            var posterPath: String?
-            if let posterUrl = aniSeason.posterUrl {
-                if posterUrl.contains("image.tmdb.org") {
-                    if let range = posterUrl.range(of: "/original") {
-                        posterPath = String(posterUrl[range.lowerBound...]).replacingOccurrences(of: "/original", with: "")
-                    }
-                } else {
-                    posterPath = posterUrl
-                }
-            } else {
-                posterPath = detail.posterPath
-            }
-
-            return TMDBSeason(
-                id: RemoteMediaNumericBoundary.syntheticIdentifier([
-                    (detail.id, 1_000),
-                    (aniSeason.seasonNumber, 1)
-                ]),
-                name: aniSeason.title,
-                overview: "",
-                posterPath: posterPath,
-                seasonNumber: aniSeason.seasonNumber,
-                episodeCount: aniSeason.episodes.count,
-                airDate: nil
+        // Revalidation may race AniList and MAL again, but the detail page's
+        // original winner remains authoritative. Never replace its ID, season
+        // graph, episode numbering, or episode list with a later response.
+        let sameAniListIdentity = primary.id > 0 && candidate.id == primary.id
+        let sameMALIdentity = primary.malId.map { $0 > 0 && candidate.malId == $0 } ?? false
+        guard sameAniListIdentity || sameMALIdentity else {
+            Logger.shared.log(
+                "MediaDetailView: ignored revalidation from a different anime identity tmdbId=\\(detail.id)",
+                type: "AniList"
             )
+            return
         }
 
-        let detailWithAniSeasons = TMDBTVShowWithSeasons(
-            id: detail.id,
-            name: detail.name,
-            overview: detail.overview,
-            posterPath: detail.posterPath,
-            backdropPath: detail.backdropPath,
-            firstAirDate: detail.firstAirDate,
-            lastAirDate: detail.lastAirDate,
-            voteAverage: detail.voteAverage,
-            popularity: detail.popularity,
-            genres: Self.mergedAnimeDetailGenres(
-                tmdbGenres: detail.genres,
-                animeGenres: animeData.genres ?? []
-            ),
-            tagline: detail.tagline,
-            status: detail.status,
-            originalLanguage: detail.originalLanguage,
-            originalName: detail.originalName,
-            adult: detail.adult,
-            voteCount: detail.voteCount,
-            numberOfSeasons: animeData.seasons.count,
-            numberOfEpisodes: animeData.totalEpisodes,
-            episodeRunTime: detail.episodeRunTime,
-            inProduction: detail.inProduction,
-            languages: detail.languages,
-            originCountry: detail.originCountry,
-            type: detail.type,
-            seasons: aniSeasons,
-            contentRatings: detail.contentRatings,
-            externalIds: detail.externalIds
-        )
-
-        self.tvShowDetail = detailWithAniSeasons
-        self.animeMetadata = animeData
-        if let rating = metadata.rating {
-            self.animeRating = rating
-        }
-
-        var seasonTitles: [Int: String] = [:]
-        var seasonRomajiTitles: [Int: String] = [:]
-        var seasonAniListIds: [Int: Int] = [:]
-        var seasonKitsuIds: [Int: Int] = [:]
-        var allEpisodes: [AniListEpisode] = []
-        var canonicalEpisodeContexts: [EpisodePlaybackContext] = []
-        var absoluteEpisodeOffset = 0
-        for season in animeData.seasons {
-            seasonTitles[season.seasonNumber] = season.title
-            if let romaji = season.romajiTitle?.trimmingCharacters(in: .whitespacesAndNewlines),
-               !romaji.isEmpty {
-                seasonRomajiTitles[season.seasonNumber] = romaji
-            }
-            seasonAniListIds[season.seasonNumber] = season.anilistId
-            if let kitsuId = season.kitsuId, kitsuId > 0 {
-                seasonKitsuIds[season.seasonNumber] = kitsuId
-            }
-            allEpisodes.append(contentsOf: season.episodes)
-            canonicalEpisodeContexts.append(contentsOf: season.episodes.map { episode in
-                EpisodePlaybackContext(
-                    localSeasonNumber: season.seasonNumber,
-                    localEpisodeNumber: episode.number,
-                    anilistMediaId: season.anilistId,
-                    canonicalAniListMediaId: season.canonicalAniListId
-                        ?? (season.anilistId > 0 ? season.anilistId : nil),
-                    malMediaId: season.malId,
-                    kitsuMediaId: season.kitsuId,
-                    tmdbSeasonNumber: episode.tmdbSeasonNumber,
-                    tmdbEpisodeNumber: episode.tmdbEpisodeNumber,
-                    tmdbEpisodeOffset: nil,
-                    animeAbsoluteEpisodeNumber: RemoteMediaNumericBoundary.adding(
-                        absoluteEpisodeOffset,
-                        episode.number
-                    ),
-                    animeSeasonEpisodeCount: season.episodes.count,
-                    isSpecial: false,
-                    titleOnlySearch: episode.unitProjection?.edition == .feature,
-                    unitProjection: episode.unitProjection
-                )
-            })
-            absoluteEpisodeOffset = RemoteMediaNumericBoundary.adding(
-                absoluteEpisodeOffset,
-                season.episodes.count
-            ) ?? RemoteMediaNumericBoundary.maximumTotalEpisodeCount
-        }
-        self.animeSeasonTitles = seasonTitles
-        self.animeSeasonRomajiTitles = seasonRomajiTitles
-        self.animeSeasonAniListIds = seasonAniListIds
-        self.animeSeasonKitsuIds = seasonKitsuIds
-        self.anilistEpisodes = allEpisodes
-
-        let currentSpecialEntries = self.animeSpecialEntries
-        let canonicalProviderIDByStoredID = Self.animeProviderAliasMap(
-            seasons: animeData.seasons,
-            specials: currentSpecialEntries
-        )
-        self.animeProviderAliases = canonicalProviderIDByStoredID
-        let regularSeasonByAniListID = animeData.seasons.reduce(
-            into: [Int: Int]()
-        ) { result, season in
-            result[season.anilistId] = season.seasonNumber
-            if let canonicalID = season.canonicalAniListId {
-                result[canonicalID] = season.seasonNumber
-            }
-            if let providerID = RemoteMediaNumericBoundary.negativeProviderIdentifier(
-                season.malId
-            ) {
-                result[providerID] = season.seasonNumber
-            }
-        }
-        let specialSeasonByAniListID = currentSpecialEntries.reduce(
-            into: [Int: Int]()
-        ) { result, entry in
-            if let context = SpecialEpisodeListContext(
-                entry: entry,
-                tmdbShowId: detail.id
-            ) {
-                result[entry.id] = context.localSeasonNumber
-                if let canonicalID = entry.canonicalAniListId {
-                    result[canonicalID] = context.localSeasonNumber
-                }
-                if let providerID = RemoteMediaNumericBoundary.negativeProviderIdentifier(
-                    entry.malId
-                ) {
-                    result[providerID] = context.localSeasonNumber
-                }
-            }
-        }
-        for entry in currentSpecialEntries {
-            guard let context = SpecialEpisodeListContext(
-                entry: entry,
-                tmdbShowId: detail.id
-            ) else { continue }
-            canonicalEpisodeContexts.append(contentsOf: context.episodes.map {
-                context.playbackContext(for: $0)
-            })
-        }
-#if !os(tvOS)
-        DownloadManager.shared.reconcileAnimeStructuralContexts(
-            tmdbId: detail.id,
-            canonicalContexts: canonicalEpisodeContexts,
-            canonicalProviderIDByStoredID: canonicalProviderIDByStoredID
-        )
-#endif
-        ProgressManager.shared.reconcileAnimeStructuralCoordinates(
-            showId: detail.id,
-            regularSeasonByAniListID: regularSeasonByAniListID,
-            specialSeasonByAniListID: specialSeasonByAniListID,
-            canonicalEpisodeContexts: canonicalEpisodeContexts,
-            canonicalProviderIDByStoredID: canonicalProviderIDByStoredID
-        )
-#if !os(tvOS)
-        LocalNotificationManager.shared.reconcileAnimeStructuralRoles(
-            tmdbID: detail.id,
-            regularMediaIDs: Set(regularSeasonByAniListID.keys),
-            specialMediaIDs: Set(specialSeasonByAniListID.keys),
-            canonicalProviderIDByStoredID: canonicalProviderIDByStoredID
-        )
-#endif
-
-        if let initialSeasonNumber = metadata.initialSeasonNumber,
-           let initialSeason = aniSeasons.first(where: {
-               $0.seasonNumber == initialSeasonNumber
-           }) {
-            self.selectedSpecialEpisodeContext = nil
-            self.selectedSeason = initialSeason
-            self.seasonDetail = metadata.initialSeasonDetail
-            self.selectedEpisodeForSearch = metadata.initialSeasonDetail?.episodes.first
-        } else {
-            self.selectedSeason = nil
-            self.seasonDetail = nil
-            self.selectedEpisodeForSearch = nil
-        }
-
-        if self.initialNotificationSelection == nil {
-            self.optionalPresentationCacheWritable = true
-            MediaDetailCacheStore.shared.set(key: detailCacheKey, detail: .init(
-                movieDetail: nil,
-                tvShowDetail: self.tvShowDetail,
-                selectedSeason: self.selectedSeason,
-                seasonDetail: self.seasonDetail,
-                synopsis: self.synopsis,
-                romajiTitle: self.romajiTitle,
-                logoURL: self.logoURL,
-                alternatePosterURL: self.alternatePosterURL,
-                optionalPresentationIsComplete: self.optionalPresentationIsComplete,
-                alternatePosterWasResolved: self.alternatePosterWasResolved,
-                isAnimeShow: self.isAnimeShow,
-                animeRating: self.animeRating,
-                anilistEpisodes: self.anilistEpisodes,
-                animeSeasonTitles: self.animeSeasonTitles,
-                animeSeasonRomajiTitles: self.animeSeasonRomajiTitles,
-                animeSeasonAniListIds: self.animeSeasonAniListIds,
-                animeSeasonKitsuIds: self.animeSeasonKitsuIds,
-                animeProviderAliases: self.animeProviderAliases,
-                animeSpecialEntries: self.animeSpecialEntries,
-
-                animeSpecialsAreComplete: false,
-                castMembers: self.castMembers,
-                timestamp: Date()
-            ))
+        let enriched = primary.enrichingMissingMetadata(from: candidate)
+        self.animeMetadata = enriched
+        if self.animeRating == nil {
+            self.animeRating = metadata.rating ?? enriched.rating
         }
 
         Logger.shared.log(
-            "AnimeDetailTiming: tmdbId=\(detail.id) stage=revalidated-structure-applied seasons=\(animeData.seasons.count)",
+            "MediaDetailView: enriched missing anime metadata without changing primary provider structure tmdbId=\\(detail.id) cacheKey=\\(detailCacheKey)",
             type: "AniList"
         )
-
-        self.startAnimeSpecialsLoad(
-            tmdbShowId: detail.id,
-            fallbackPosterURL: detail.fullPosterURL,
-            baseAniListIds: animeData.seasons.map(\.anilistId),
-            detailCacheKey: detailCacheKey
-        )
-        startTrackerPlaybackPreparation(force: true)
     }
 
     private func formattedTraktDate(_ raw: String?) -> String? {
@@ -7731,6 +7397,7 @@ struct MediaDetailContentView: View {
     }
 
     private func loadMediaDetails() {
+        resolvedHeroBackdropURL = nil
         errorMessage = nil
 #if DEBUG
         posterAuditSelectorIsPending = false

@@ -580,6 +580,7 @@ struct HomeView: View {
     @State private var heroAlternatePosterURL: String?
     @State private var heroTVMazePosterURLs: [String: String] = [:]
     @State private var heroArtworkIdentity: String?
+    @State private var resolvedHeroBackdropURLs: [String: String] = [:]
     @State private var prefetchedHeroAlternatePosterURLs: [String: String] = [:]
     @State private var resolvedHeroAlternatePosterKeys: Set<String> = []
 #if os(macOS)
@@ -1779,18 +1780,15 @@ struct HomeView: View {
     ]
 
     private func heroImageURL(for hero: TMDBSearchResult) -> String? {
-        // Keep one poster asset as the source of truth for Home and Detail.
-        return PosterArtworkURLResolver.bestPosterURL(for: hero) ?? hero.fullBackdropURL
+        // Home hero banners accept only the first provider backdrop that passed
+        // image validation and OCR. Posters are never eligible here.
+        resolvedHeroBackdropURLs[hero.stableIdentity]
     }
 
     private func heroImageFallbackURLs(for hero: TMDBSearchResult) -> [String] {
-        guard let primary = heroImageURL(for: hero) else { return [] }
-        // Keep TMDB poster paths out of hero fallbacks too: they can contain
-        // baked-in title text. Clean provider posters and the backdrop remain
-        // independent fallbacks.
-        return PosterArtworkURLResolver.candidates(for: hero)
-            .filter { $0 != primary }
-            + [hero.fullBackdropURL].compactMap { $0 }.filter { $0 != primary }
+        // Do not fall back to poster artwork: even provider posters can contain
+        // baked-in titles. The winning titleless backdrop remains stable.
+        []
     }
 
     @ViewBuilder
@@ -1998,6 +1996,11 @@ struct HomeView: View {
         // Start logo metadata and poster warming together. The previous
         // implementation only used AniList's optional logo URL, so movie and
         // TV heroes never received the TMDB transparent title artwork.
+        if resolvedHeroBackdropURLs[identity] == nil {
+            Task { @MainActor in
+                await resolveHomeHeroBackdrop(for: hero, identity: identity)
+            }
+        }
         async let logoLookup: String? = { () async -> String? in
             if let cached = prefetchedHeroLogoURLs[identity] { return cached }
             async let englishImages: TMDBImagesResponse? = try? (hero.isMovie
@@ -2067,6 +2070,34 @@ struct HomeView: View {
                 KingfisherManager.shared.retrieveImage(with: url, options: [.backgroundDecode]) { _ in }
             }
         }
+
+    }
+
+    @MainActor
+    private func resolveHomeHeroBackdrop(for hero: TMDBSearchResult, identity: String) async {
+        guard resolvedHeroBackdropURLs[identity] == nil else { return }
+        guard heroArtworkIsActive,
+              heroArtworkIdentity == identity,
+              homeViewModel.heroContent?.stableIdentity == identity else { return }
+
+        let candidate = await TitlelessHeroArtworkService.shared.firstTitlelessURL(
+            cacheKey: identity,
+            tmdbID: hero.id,
+            isMovie: hero.isMovie,
+            isAnime: hero.isAnimeHint == true || hero.animeIdentitySeed != nil,
+            title: hero.displayTitle,
+            anilistID: hero.animeIdentitySeed?.anilistId,
+            imdbID: nil,
+            tvdbID: nil
+        )
+        guard heroArtworkIsActive,
+              heroArtworkIdentity == identity,
+              homeViewModel.heroContent?.stableIdentity == identity,
+              resolvedHeroBackdropURLs[identity] == nil,
+              let candidate else { return }
+        resolvedHeroBackdropURLs[identity] = candidate
+        let processor = DownsamplingImageProcessor(size: heroImageDecodeSize)
+        _ = await prefetchHeroImage(candidate, processor: processor)
     }
 
     private func prefetchUpcomingHeroImages() async {
@@ -2141,7 +2172,7 @@ struct HomeView: View {
     ) -> DiscoverDetailView {
         let nativeLoadMore = sectionLoadMoreHandler(for: catalog)
         let serverMediaType: String? = {
-            if PerformanceModeSettings.isAnimeCatalog(catalog) {
+            if HomeCatalogFilterPolicy.usesAnimeFiltering(catalogID: catalog.id) {
                 return "anime"
             }
             switch catalog.id {
@@ -2220,35 +2251,35 @@ struct HomeView: View {
             }
         case "upcomingTV":
             return { page in
-                try await loadFilteredSectionPage(
+                try await loadTVSectionPage(
                     catalogId: catalog.id,
                     page: page,
-                    allowUpcomingContent: true
+                    sort: "released"
                 ) {
                     try await tmdbService.getUpcomingTVShows(page: page).map(\.asSearchResult)
                 }
             }
         case "popularTVShows":
             return { page in
-                try await loadFilteredSectionPage(catalogId: catalog.id, page: page) {
+                try await loadTVSectionPage(catalogId: catalog.id, page: page, sort: "tmdbpopular") {
                     try await tmdbService.getPopularTVShows(page: page).map(\.asSearchResult)
                 }
             }
         case "onTheAirTV":
             return { page in
-                try await loadFilteredSectionPage(catalogId: catalog.id, page: page) {
+                try await loadTVSectionPage(catalogId: catalog.id, page: page, sort: "released") {
                     try await tmdbService.getOnTheAirTVShows(page: page).map(\.asSearchResult)
                 }
             }
         case "airingTodayTV":
             return { page in
-                try await loadFilteredSectionPage(catalogId: catalog.id, page: page) {
+                try await loadTVSectionPage(catalogId: catalog.id, page: page, sort: "released") {
                     try await tmdbService.getAiringTodayTVShows(page: page).map(\.asSearchResult)
                 }
             }
         case "topRatedTVShows":
             return { page in
-                try await loadFilteredSectionPage(catalogId: catalog.id, page: page) {
+                try await loadTVSectionPage(catalogId: catalog.id, page: page, sort: "score") {
                     try await tmdbService.getTopRatedTVShows(page: page).map(\.asSearchResult)
                 }
             }
@@ -2287,6 +2318,43 @@ struct HomeView: View {
         } catch {
             Logger.shared.log("HomeView: section \(catalogId) page \(page) failed: \(error.localizedDescription)", type: "TMDB")
             throw error
+        }
+    }
+
+    private func loadTVSectionPage(
+        catalogId: String,
+        page: Int,
+        sort: String,
+        fetch: @escaping @Sendable () async throws -> [TMDBSearchResult]
+    ) async throws -> [TMDBSearchResult] {
+        await withTaskGroup(of: [TMDBSearchResult].self) { group in
+            group.addTask {
+                await MDBListCatalogService.shared.fetchEnglishOriginalTVResults(
+                    upToPage: page,
+                    sort: sort,
+                    tmdbService: tmdbService
+                )
+            }
+            group.addTask {
+                do {
+                    return try await fetch()
+                } catch {
+                    Logger.shared.log(
+                        "HomeView: TMDB page \(page) for \(catalogId) failed: \(error.localizedDescription)",
+                        type: "Browse"
+                    )
+                    return []
+                }
+            }
+
+            var output: [TMDBSearchResult] = []
+            var seen = Set<String>()
+            for await providerPage in group {
+                for result in providerPage where seen.insert(result.stableIdentity).inserted {
+                    output.append(result)
+                }
+            }
+            return output
         }
     }
 
@@ -2350,25 +2418,113 @@ struct HomeView: View {
         }
 
         do {
-            let mapped = try await AniListService.shared.fetchAnimeCatalog(
-                kind,
-                page: boundedPage,
-                limit: pageSize,
-                tmdbService: tmdbService
-            ).map { $0.withAnimeHint(true) }
-            guard !mapped.isEmpty else {
+            let aniDubSort: String
+            let anikotoSort: String
+            switch kind {
+            case .trending, .popular:
+                aniDubSort = "popularity"
+                anikotoSort = "popularity"
+            case .topRated:
+                aniDubSort = "score"
+                anikotoSort = "rank"
+            case .airing:
+                aniDubSort = "recent_dub"
+                anikotoSort = "newest"
+            }
+
+            // Start the three independent catalogue providers together. The
+            // first completed provider establishes the visible ordering;
+            // slower providers append only identities that have not appeared
+            // already. Matching AniList/MAL IDs enrich the first row without
+            // replacing its original metadata.
+            let merged = await withTaskGroup(of: [TMDBSearchResult].self) { group in
+                group.addTask {
+                    (try? await AniListService.shared.fetchAnimeCatalog(
+                        kind,
+                        page: boundedPage,
+                        limit: pageSize,
+                        tmdbService: tmdbService
+                    ).map { $0.withAnimeHint(true) }) ?? []
+                }
+                group.addTask {
+                    (await VerifiedDubCatalogueService.shared.fetchAnikotoEnglishAnimePage(
+                        page: boundedPage,
+                        sort: anikotoSort,
+                        tmdbService: tmdbService
+                    )).results
+                }
+                group.addTask {
+                    (await VerifiedDubCatalogueService.shared.fetchAniDubAnimePage(
+                        page: boundedPage,
+                        sort: aniDubSort,
+                        tmdbService: tmdbService
+                    )).results
+                }
+
+                var output: [TMDBSearchResult] = []
+                var stableIndexes: [String: Int] = [:]
+                var aniListIndexes: [Int: Int] = [:]
+                var malIndexes: [Int: Int] = [:]
+
+                for await providerPage in group {
+                    for candidate in providerPage {
+                        let seed = candidate.animeIdentitySeed
+                        let existingIndex = stableIndexes[candidate.stableIdentity]
+                            ?? seed.flatMap { aniListIndexes[$0.anilistId] }
+                            ?? seed?.malId.flatMap { malIndexes[$0] }
+
+                        if let existingIndex {
+                            let existing = output[existingIndex]
+                            let mergedSeed = existing.animeIdentitySeed?.merging(seed) ?? seed
+                            var enriched = existing.withAnimeIdentitySeed(mergedSeed)
+                            if let candidateSource = candidate.catalogSource {
+                                let mergedSource = existing.catalogSource?.merged(with: candidateSource)
+                                    ?? candidateSource
+                                enriched = enriched.withCatalogSource(
+                                    mergedSource,
+                                    releaseYear: Int(existing.displayDate.prefix(4))
+                                )
+                            }
+                            // Preserve the first provider's title/artwork/metadata,
+                            // but retain later providers' verified language coverage.
+                            output[existingIndex] = enriched
+                            stableIndexes[candidate.stableIdentity] = existingIndex
+                            if let mergedSeed {
+                                aniListIndexes[mergedSeed.anilistId] = existingIndex
+                                if let malID = mergedSeed.malId {
+                                    malIndexes[malID] = existingIndex
+                                }
+                            }
+                            continue
+                        }
+
+                        let index = output.count
+                        output.append(candidate.withAnimeHint(true))
+                        stableIndexes[candidate.stableIdentity] = index
+                        if let seed {
+                            aniListIndexes[seed.anilistId] = index
+                            if let malID = seed.malId {
+                                malIndexes[malID] = index
+                            }
+                        }
+                    }
+                }
+                return output
+            }
+
+            guard !merged.isEmpty else {
                 Logger.shared.log(
-                    "HomeView: AniList page \(boundedPage) for \(catalogId) had no TMDB matches; using cached TMDB anime catalog",
+                    "HomeView: AniList, Anikoto and AniDub returned no mapped titles for page \(boundedPage) of \(catalogId); using cached TMDB anime catalog",
                     type: "AniList"
                 )
                 return try await tmdbFallbackPage()
             }
-            return mapped
+            return merged
         } catch is CancellationError {
             throw CancellationError()
         } catch {
             Logger.shared.log(
-                "HomeView: AniList page \(boundedPage) for \(catalogId) failed; trying TMDB anime fallback: \(error.localizedDescription)",
+                "HomeView: anime catalogue providers failed for page \(boundedPage) of \(catalogId); trying TMDB fallback: \(error.localizedDescription)",
                 type: "AniList"
             )
             return try await tmdbFallbackPage()

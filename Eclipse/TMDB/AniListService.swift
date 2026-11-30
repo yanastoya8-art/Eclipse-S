@@ -300,6 +300,62 @@ enum AniListReadGateError: Error, LocalizedError {
 
 extension Notification.Name {
     static let animeMetadataDidSwitchToMALFallback = Notification.Name("animeMetadataDidSwitchToMALFallback")
+    static let animeMetadataDidEnrichFromSecondaryProvider = Notification.Name("animeMetadataDidEnrichFromSecondaryProvider")
+}
+
+private enum AnimeMetadataProvider: Sendable, Equatable {
+    case aniList
+    case mal
+}
+
+private struct AnimeMetadataProviderAttempt: @unchecked Sendable {
+    let provider: AnimeMetadataProvider
+    let value: AniListAnimeWithSeasons?
+    let error: Error?
+}
+
+private actor AnimeMetadataFirstResultGate {
+    private var continuation: CheckedContinuation<AnimeMetadataProviderAttempt, Never>?
+    private var failureAttempts: [AnimeMetadataProviderAttempt] = []
+    private var hasResumed = false
+
+    func race(
+        aniListTask: Task<AnimeMetadataProviderAttempt, Never>,
+        malTask: Task<AnimeMetadataProviderAttempt, Never>
+    ) async -> AnimeMetadataProviderAttempt {
+        await withCheckedContinuation { continuation in
+            self.continuation = continuation
+            Task { await self.submit(await aniListTask.value) }
+            Task { await self.submit(await malTask.value) }
+        }
+    }
+
+    func cancel() {
+        guard !hasResumed else { return }
+        hasResumed = true
+        let attempt = AnimeMetadataProviderAttempt(
+            provider: .aniList,
+            value: nil,
+            error: CancellationError()
+        )
+        continuation?.resume(returning: attempt)
+        continuation = nil
+    }
+
+    private func submit(_ attempt: AnimeMetadataProviderAttempt) {
+        guard !hasResumed else { return }
+        if attempt.value != nil {
+            hasResumed = true
+            continuation?.resume(returning: attempt)
+            continuation = nil
+            return
+        }
+        failureAttempts.append(attempt)
+        guard failureAttempts.count >= 2 else { return }
+        hasResumed = true
+        continuation?.resume(returning: failureAttempts[0])
+        continuation = nil
+    }
 }
 
 final class AnimeProviderHealthCenter {
@@ -6433,7 +6489,7 @@ final class AniListService {
             AnimeProviderHealthCenter.shared.notifyMALFallbackIfNeeded(
                 reason: "details-known-outage"
             )
-            return try await fetchMALFallbackDetails(
+            let result = try await fetchMALFallbackDetails(
                 title: title,
                 tmdbShowId: tmdbShowId,
                 tmdbService: tmdbService,
@@ -6442,82 +6498,181 @@ final class AniListService {
                 hydrationPolicy: hydrationPolicy,
                 knownTMDBShowDetail: knownTMDBShowDetail
             )
+            cacheAnimeDetails(
+                result,
+                forKey: animeDetailsCacheKey(
+                    tmdbShowId: tmdbShowId,
+                    hydrationPolicy: hydrationPolicy
+                )
+            )
+            return result
         }
 
-        do {
-            let result = try await AniListRequestContext.$isDetailReadyPath.withValue(
-                hydrationPolicy == .initiallyVisible
-            ) {
-                try await fetchAnimeDetailsWithEpisodesFromAniList(
+        return try await fetchAnimeDetailsFromFirstAvailableProvider(
+            title: title,
+            tmdbShowId: tmdbShowId,
+            tmdbService: tmdbService,
+            tmdbShowPoster: tmdbShowPoster,
+            token: token,
+            seedAniListId: seedAniListId,
+            seedMALId: seedMALId,
+            hydrationPolicy: hydrationPolicy,
+            knownTMDBShowDetail: knownTMDBShowDetail
+        )
+    }
+
+    private func fetchAnimeDetailsFromFirstAvailableProvider(
+        title: String,
+        tmdbShowId: Int,
+        tmdbService: TMDBService,
+        tmdbShowPoster: String?,
+        token: String?,
+        seedAniListId: Int?,
+        seedMALId: Int?,
+        hydrationPolicy: AnimeEpisodeHydrationPolicy,
+        knownTMDBShowDetail: TMDBTVShowWithSeasons?
+    ) async throws -> AniListAnimeWithSeasons {
+        let aniListTask = Task<AnimeMetadataProviderAttempt, Never> {
+            do {
+                let value = try await AniListRequestContext.$isDetailReadyPath.withValue(
+                    hydrationPolicy == .initiallyVisible
+                ) {
+                    try await self.fetchAnimeDetailsWithEpisodesFromAniList(
+                        title: title,
+                        tmdbShowId: tmdbShowId,
+                        tmdbService: tmdbService,
+                        tmdbShowPoster: tmdbShowPoster,
+                        token: token,
+                        seedAniListId: seedAniListId,
+                        seedMALId: seedMALId,
+                        hydrationPolicy: hydrationPolicy,
+                        knownTMDBShowDetail: knownTMDBShowDetail
+                    )
+                }
+                AnimeProviderHealthCenter.shared.recordAniListSuccess()
+                guard value.satisfiesIdentitySeeds(aniListID: seedAniListId, malID: seedMALId) else {
+                    throw NSError(
+                        domain: "AniList",
+                        code: -4,
+                        userInfo: [NSLocalizedDescriptionKey: "AniList returned a different anime identity."]
+                    )
+                }
+                return AnimeMetadataProviderAttempt(provider: .aniList, value: value, error: nil)
+            } catch {
+                if Task.isCancelled {
+                    return AnimeMetadataProviderAttempt(provider: .aniList, value: nil, error: CancellationError())
+                }
+                let reason = AnimeProviderHealthCenter.shared.recordAniListFailure(error)
+                if AnimeProviderHealthCenter.shared.shouldUseMALFallback(for: reason) {
+                    AnimeProviderHealthCenter.shared.notifyMALFallbackIfNeeded(
+                        reason: "parallel-details-\(reason.rawValue)"
+                    )
+                }
+                return AnimeMetadataProviderAttempt(provider: .aniList, value: nil, error: error)
+            }
+        }
+
+        let malTask = Task<AnimeMetadataProviderAttempt, Never> {
+            do {
+                let value = try await self.fetchMALFallbackDetails(
                     title: title,
                     tmdbShowId: tmdbShowId,
                     tmdbService: tmdbService,
                     tmdbShowPoster: tmdbShowPoster,
-                    token: token,
-                    seedAniListId: seedAniListId,
                     seedMALId: seedMALId,
                     hydrationPolicy: hydrationPolicy,
                     knownTMDBShowDetail: knownTMDBShowDetail
                 )
+                if let seedMALId, !value.satisfiesMALSeed(seedMALId) {
+                    throw NSError(
+                        domain: "MALMetadata",
+                        code: -4,
+                        userInfo: [NSLocalizedDescriptionKey: "MyAnimeList returned a different anime identity."]
+                    )
+                }
+                return AnimeMetadataProviderAttempt(provider: .mal, value: value, error: nil)
+            } catch {
+                return AnimeMetadataProviderAttempt(provider: .mal, value: nil, error: error)
             }
-            AnimeProviderHealthCenter.shared.recordAniListSuccess()
-            if animeMetadataCacheReadsAllowed, hydrationPolicy == .complete,
-               result.satisfiesIdentitySeeds(aniListID: seedAniListId, malID: seedMALId) {
-                await AnimeIdentityCache.shared.storeAniListDetails(
-                    result,
+        }
+
+        let gate = AnimeMetadataFirstResultGate()
+        let first = await withTaskCancellationHandler {
+            await gate.race(aniListTask: aniListTask, malTask: malTask)
+        } onCancel: {
+            aniListTask.cancel()
+            malTask.cancel()
+            Task { await gate.cancel() }
+        }
+
+        guard let primary = first.value else {
+            aniListTask.cancel()
+            malTask.cancel()
+            throw first.error ?? NSError(
+                domain: "AnimeMetadata",
+                code: -1,
+                userInfo: [NSLocalizedDescriptionKey: "Neither AniList nor MyAnimeList returned usable anime metadata."]
+            )
+        }
+
+        let cacheKey = animeDetailsCacheKey(
+            tmdbShowId: tmdbShowId,
+            hydrationPolicy: hydrationPolicy
+        )
+        cacheAnimeDetails(primary, forKey: cacheKey)
+
+        if animeMetadataCacheReadsAllowed, hydrationPolicy == .initiallyVisible {
+            Task(priority: .utility) {
+                await AnimeDetailPreviewCache.shared.store(
+                    primary,
                     tmdbShowId: tmdbShowId,
-                    title: title,
-                    languageCode: tmdbMatchCacheLanguage
+                    languageCode: self.tmdbMatchCacheLanguage
                 )
-            } else if animeMetadataCacheReadsAllowed, hydrationPolicy == .initiallyVisible,
-                      result.satisfiesIdentitySeeds(aniListID: seedAniListId, malID: seedMALId) {
-                let cacheLanguage = tmdbMatchCacheLanguage
-                Task(priority: .utility) {
+            }
+        }
+
+        // Do not wait for the slower metadata provider before revealing the
+        // detail page. It may fill missing fields on the winning result, but
+        // its title, identity, season structure and episodes never replace the
+        // first provider's values.
+        let secondaryTask = first.provider == .aniList ? malTask : aniListTask
+        Task(priority: .utility) {
+            let secondary = await secondaryTask.value
+            guard let secondaryValue = secondary.value,
+                  !Task.isCancelled else { return }
+            let enriched = primary.enrichingMissingMetadata(from: secondaryValue)
+
+            self.cacheAnimeDetails(enriched, forKey: cacheKey)
+            if animeMetadataCacheReadsAllowed {
+                if hydrationPolicy == .initiallyVisible {
                     await AnimeDetailPreviewCache.shared.store(
-                        result,
+                        enriched,
                         tmdbShowId: tmdbShowId,
-                        languageCode: cacheLanguage
+                        languageCode: self.tmdbMatchCacheLanguage
+                    )
+                } else {
+                    await AnimeIdentityCache.shared.storeAniListDetails(
+                        enriched,
+                        tmdbShowId: tmdbShowId,
+                        title: title,
+                        languageCode: self.tmdbMatchCacheLanguage
                     )
                 }
             }
-            return result
-        } catch {
-            if Task.isCancelled || error is CancellationError {
-                throw CancellationError()
+            await MainActor.run {
+                NotificationCenter.default.post(
+                    name: .animeMetadataDidEnrichFromSecondaryProvider,
+                    object: enriched,
+                    userInfo: ["tmdbShowId": tmdbShowId]
+                )
             }
-            let reason = AnimeProviderHealthCenter.shared.recordAniListFailure(error)
-            if animeMetadataCacheReadsAllowed, hydrationPolicy == .initiallyVisible,
-               let cached = await AnimeDetailPreviewCache.shared.value(
-                   tmdbShowId: tmdbShowId,
-                   languageCode: tmdbMatchCacheLanguage,
-                   seedAniListId: seedAniListId,
-                   seedMALId: seedMALId,
-                   allowStale: true
-               ) {
-                return cached
-            }
-            if animeMetadataCacheReadsAllowed, let cached = await AnimeIdentityCache.shared.cachedDetails(
-                tmdbShowId: tmdbShowId,
-                title: title,
-                languageCode: tmdbMatchCacheLanguage
-            ), cached.satisfiesIdentitySeeds(aniListID: seedAniListId, malID: seedMALId) {
-                if AnimeProviderHealthCenter.shared.shouldUseMALFallback(for: reason) {
-                    AnimeProviderHealthCenter.shared.notifyMALFallbackIfNeeded(reason: "details-cache-\(reason.rawValue)")
-                }
-                return cached
-            }
-            guard AnimeProviderHealthCenter.shared.shouldUseMALFallback(for: reason) else { throw error }
-            AnimeProviderHealthCenter.shared.notifyMALFallbackIfNeeded(reason: "details-\(reason.rawValue)")
-            return try await fetchMALFallbackDetails(
-                title: title,
-                tmdbShowId: tmdbShowId,
-                tmdbService: tmdbService,
-                tmdbShowPoster: tmdbShowPoster,
-                seedMALId: seedMALId,
-                hydrationPolicy: hydrationPolicy,
-                knownTMDBShowDetail: knownTMDBShowDetail
+            Logger.shared.log(
+                "AnimeMetadata: secondary provider enriched first result without replacing its identity or episode structure tmdbId=\(tmdbShowId)",
+                type: "AniList"
             )
         }
+
+        return primary
     }
 
     private func fetchMALFallbackDetails(
@@ -9250,9 +9405,9 @@ final class AniListService {
         if !primaryGenreLabels.isEmpty {
             resolvedGenreLabels = primaryGenreLabels
         } else {
-            // Genre source priority: AniList, then MAL, then the two curated
-            // dub catalogues. Website requests happen only when both metadata
-            // databases have no usable genre labels.
+            // Genre source priority: AniList, then MAL, then Anikoto.
+            // Avoid an extra catalogue request when the metadata databases
+            // already provide genre labels.
             let malGenres: [String]
             if let resolvedMALID {
                 malGenres = await MALMetadataService.shared.fetchGenreLabels(malID: resolvedMALID)
@@ -9261,18 +9416,10 @@ final class AniListService {
             }
             if !malGenres.isEmpty {
                 resolvedGenreLabels = malGenres
-            } else if let soloMetadata = await VerifiedDubCatalogueService.shared.fetchFallbackMetadata(
-                title: title,
-                source: .soloLatino
-            ), !soloMetadata.genres.isEmpty {
-                resolvedGenreLabels = soloMetadata.genres
             } else if let anikotoMetadata = await VerifiedDubCatalogueService.shared.fetchFallbackMetadata(
                 title: title,
                 source: .aniKoto
             ), !anikotoMetadata.genres.isEmpty {
-                // Anikoto is a final genre fallback only. Its title pages can
-                // expose mixed Sub/Dub episode listings, so never use its
-                // unfiltered episode list as authoritative episode metadata.
                 resolvedGenreLabels = anikotoMetadata.genres
             } else {
                 resolvedGenreLabels = []
@@ -10997,6 +11144,41 @@ final class AniListService {
         )
     }
 
+    func fetchAnimeBannerImage(anilistID: Int) async -> String? {
+        guard (1...1_000_000_000).contains(anilistID) else { return nil }
+        let query = """
+        query ($id: Int) {
+            Media(id: $id, type: ANIME) {
+                bannerImage
+            }
+        }
+        """
+        do {
+            let data = try await executeGraphQLQuery(
+                query,
+                token: nil,
+                variables: ["id": String(anilistID)],
+                maxRetries: 1
+            )
+            guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  (root["errors"] as? [Any])?.isEmpty != false,
+                  let payload = root["data"] as? [String: Any],
+                  let media = payload["Media"] as? [String: Any],
+                  let rawURL = media["bannerImage"] as? String,
+                  let url = URL(string: rawURL),
+                  url.scheme?.lowercased() == "https",
+                  url.host?.lowercased() == "s4.anilist.co",
+                  url.user == nil, url.password == nil else { return nil }
+            return url.absoluteString
+        } catch {
+            Logger.shared.log(
+                "AniList: banner artwork lookup failed for id=\(anilistID): \(error.localizedDescription)",
+                type: "AniList"
+            )
+            return nil
+        }
+    }
+
     private func executeGraphQLQuery(
         _ query: String,
         token: String?,
@@ -11046,25 +11228,36 @@ final class AniListService {
         let rateLimitDeadline = isDetailReadyPath
             ? Date().addingTimeInterval(2.5)
             : nil
-        var request = URLRequest(url: graphQLEndpoint)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.timeoutInterval = isDetailReadyPath ? 8 : 30
+        var directRequest = URLRequest(url: graphQLEndpoint)
+        directRequest.httpMethod = "POST"
+        directRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        directRequest.timeoutInterval = isDetailReadyPath ? 8 : 30
+        if let token {
+            directRequest.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        }
+        var body: [String: Any] = ["query": query]
+        if let variables { body["variables"] = variables }
+        directRequest.httpBody = try JSONSerialization.data(withJSONObject: body)
+
+        // Public AniList reads go through Eclipse's server-side CDN cache.
+        // Authenticated or unusually large operations remain direct requests.
+        var request = directRequest
+        var isUsingBackendProxy = false
+        if token == nil,
+           AniListGraphQLDocumentPolicy.isReadOnly(query),
+           let cachedRequest = makeCachedBackendGraphQLRequest(
+                query: query,
+                variables: variables,
+                timeout: isDetailReadyPath ? 8 : 30
+           ) {
+            request = cachedRequest
+            isUsingBackendProxy = true
+        }
 #if DEBUG
         if AnimeMetadataLoadingValidation.session != nil {
             request.cachePolicy = .reloadIgnoringLocalCacheData
         }
 #endif
-
-        if let token = token {
-            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        }
-
-        var body: [String: Any] = ["query": query]
-        if let variables {
-            body["variables"] = variables
-        }
-        request.httpBody = try JSONSerialization.data(withJSONObject: body)
 
         var lastError: Error?
         let effectiveMaxRetries = isDetailReadyPath ? 1 : maxRetries
@@ -11103,10 +11296,38 @@ final class AniListService {
                 session = AnimeMetadataLoadingValidation.session ?? session
                 await AnimeMetadataLoadingValidation.requestLedger?.record(provider: "AniList")
 #endif
-                (data, response) = try await session.boundedData(
-                    for: request,
-                    maximumResponseBytes: RemoteMediaNumericBoundary.maximumMetadataResponseBytes
-                )
+                var responsePair: (Data, URLResponse)?
+                do {
+                    responsePair = try await session.boundedData(
+                        for: request,
+                        maximumResponseBytes: RemoteMediaNumericBoundary.maximumMetadataResponseBytes
+                    )
+                } catch {
+                    guard isUsingBackendProxy else { throw error }
+                    // Keep the feature resilient if the optional backend is
+                    // unavailable: fall back to AniList's public GraphQL API.
+                    isUsingBackendProxy = false
+                    request = directRequest
+                    responsePair = try await session.boundedData(
+                        for: request,
+                        maximumResponseBytes: RemoteMediaNumericBoundary.maximumMetadataResponseBytes
+                    )
+                }
+                if isUsingBackendProxy,
+                   (responsePair?.1 as? HTTPURLResponse)?.statusCode != 200 {
+                    isUsingBackendProxy = false
+                    request = directRequest
+                    responsePair = try await session.boundedData(
+                        for: request,
+                        maximumResponseBytes: RemoteMediaNumericBoundary.maximumMetadataResponseBytes
+                    )
+                }
+                guard let responsePair else {
+                    throw NSError(domain: "AniList", code: -1,
+                                  userInfo: [NSLocalizedDescriptionKey: "Missing AniList response"])
+                }
+                data = responsePair.0
+                response = responsePair.1
 #if DEBUG
                 let requestElapsed = ProcessInfo.processInfo.systemUptime - requestStart
                 await AnimeMetadataLoadingValidation.requestLedger?.recordDuration(
@@ -11215,6 +11436,35 @@ final class AniListService {
         }
 
         throw lastError ?? NSError(domain: "AniList", code: 429, userInfo: [NSLocalizedDescriptionKey: "AniList rate limited after \(effectiveMaxRetries) retries"])
+    }
+
+    private func makeCachedBackendGraphQLRequest(
+        query: String,
+        variables: [String: String]?,
+        timeout: TimeInterval
+    ) -> URLRequest? {
+        guard query.utf8.count <= 7_000 else { return nil }
+        let configuredBase = UserDefaults.standard.string(forKey: "eclipseShareAPIBaseURL")
+            ?? "https://eclipse-spanish-dub-research.vercel.app"
+        guard var components = URLComponents(string: configuredBase.trimmingCharacters(in: .whitespacesAndNewlines)),
+              components.scheme?.lowercased() == "https",
+              let host = components.host?.lowercased(),
+              !host.isEmpty,
+              components.user == nil,
+              components.password == nil else { return nil }
+        components.path = "/api/anime/anilist"
+        components.queryItems = [URLQueryItem(name: "query", value: query)]
+        if let variables,
+           let data = try? JSONSerialization.data(withJSONObject: variables, options: [.sortedKeys]),
+           let value = String(data: data, encoding: .utf8) {
+            components.queryItems?.append(URLQueryItem(name: "variables", value: value))
+        }
+        guard let url = components.url, url.absoluteString.utf8.count <= 12_000 else { return nil }
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.timeoutInterval = timeout
+        return request
     }
 
     private func shouldRetryAniListTransportError(_ error: Error) -> Bool {
@@ -12914,6 +13164,40 @@ struct AniListAnimeWithSeasons: Codable {
 
         if aniListID.map({ $0 > 0 }) == true { return true }
         return satisfiesMALSeed(malID)
+    }
+}
+
+extension AniListAnimeWithSeasons: @unchecked Sendable {
+    /// Preserve the first provider's identity and episode graph. The secondary
+    /// provider may only fill missing descriptive metadata.
+    func enrichingMissingMetadata(from secondary: AniListAnimeWithSeasons) -> AniListAnimeWithSeasons {
+        let primaryGenres = genres ?? []
+        let secondaryGenres = secondary.genres ?? []
+        var seenGenres = Set(primaryGenres.map {
+            $0.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
+        })
+        let mergedGenres = primaryGenres + secondaryGenres.filter {
+            seenGenres.insert(
+                $0.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
+            ).inserted
+        }
+
+        return AniListAnimeWithSeasons(
+            id: id,
+            malId: malId ?? secondary.malId,
+            title: title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? secondary.title : title,
+            genres: mergedGenres.isEmpty ? nil : mergedGenres,
+            seasons: seasons,
+            totalEpisodes: totalEpisodes > 0 ? totalEpisodes : secondary.totalEpisodes,
+            status: status.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? secondary.status : status,
+            rating: rating ?? secondary.rating,
+            tags: (tags?.isEmpty == false) ? tags : secondary.tags,
+            isAdult: isAdult ?? secondary.isAdult,
+            seasonYear: seasonYear ?? secondary.seasonYear,
+            season: season ?? secondary.season,
+            format: format ?? secondary.format,
+            nextAiringEpisode: nextAiringEpisode ?? secondary.nextAiringEpisode
+        )
     }
 }
 

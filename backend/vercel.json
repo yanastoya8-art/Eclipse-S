@@ -11,6 +11,24 @@
     },
     "api/share/stream.ts": {
       "maxDuration": 60
+    },
+    "api/anime/anilist.ts": {
+      "maxDuration": 15
+    },
+    "api/anime/mydublist.ts": {
+      "maxDuration": 12
+    },
+    "api/anime/anidub.ts": {
+      "maxDuration": 12
+    },
+    "api/catalog/anikoto.ts": {
+      "maxDuration": 12
+    },
+    "api/catalog/mdblist.ts": {
+      "maxDuration": 12
+    },
+    "api/catalog/tmdb.ts": {
+      "maxDuration": 12
     }
   },
   "headers": [
