@@ -2019,6 +2019,8 @@ actor EclipseServerCatalogService {
         let releaseYear: Int?
         let catalogSource: String?
         let catalogSourceSnake: String?
+        let catalogSources: [String]?
+        let catalogSourcesSnake: [String]?
 
         enum CodingKeys: String, CodingKey {
             case id, title, name, overview, adult, popularity
@@ -2035,6 +2037,7 @@ actor EclipseServerCatalogService {
             case voteCount, voteCountSnake = "vote_count"
             case isAnime, isAnimeHint, releaseYear, catalogSource
             case catalogSourceSnake = "catalog_source"
+            case catalogSources, catalogSourcesSnake = "catalog_sources"
         }
 
         init(from decoder: Decoder) throws {
@@ -2072,6 +2075,8 @@ actor EclipseServerCatalogService {
             releaseYear = try c.decodeIfPresent(Int.self, forKey: .releaseYear)
             catalogSource = try c.decodeIfPresent(String.self, forKey: .catalogSource)
             catalogSourceSnake = try c.decodeIfPresent(String.self, forKey: .catalogSourceSnake)
+            catalogSources = try c.decodeIfPresent([String].self, forKey: .catalogSources)
+                ?? c.decodeIfPresent([String].self, forKey: .catalogSourcesSnake)
         }
 
         var asSearchResult: TMDBSearchResult? {
@@ -2081,9 +2086,22 @@ actor EclipseServerCatalogService {
             let normalizedType = rawType == "movie" ? "movie" : "tv"
             let yearDate = releaseYear.map { String(format: "%04d-01-01", $0) }
             let source = (catalogSourceSnake ?? catalogSource ?? "").lowercased()
-            let verifiedSource: VerifiedCatalogSource? = source.contains("anikoto") || source == "anikoto"
-                ? .aniKoto
-                : (source.contains("latam") || source.contains("sololatino") ? .soloLatino : nil)
+            let allSources = (catalogSources ?? []) + [source]
+            let hasAnikoto = allSources.contains { $0.localizedCaseInsensitiveContains("anikoto") }
+            let hasSoloLatino = allSources.contains {
+                $0.localizedCaseInsensitiveContains("latam")
+                    || $0.localizedCaseInsensitiveContains("sololatino")
+            }
+            let selectedLanguages = MyDubListDubFilter.shared.selectedLanguages
+            let verifiedSource: VerifiedCatalogSource? = {
+                if hasAnikoto && selectedLanguages.contains(MyDubListLanguage.english.rawValue) { return .aniKoto }
+                if hasSoloLatino && selectedLanguages.contains(MyDubListLanguage.spanish.rawValue) { return .soloLatino }
+                if selectedLanguages.isEmpty && hasAnikoto { return .aniKoto }
+                if selectedLanguages.isEmpty && hasSoloLatino { return .soloLatino }
+                if source.contains("anikoto") { return .aniKoto }
+                if source.contains("latam") || source.contains("sololatino") { return .soloLatino }
+                return nil
+            }()
             return TMDBSearchResult(
                 id: id,
                 mediaType: normalizedType,
