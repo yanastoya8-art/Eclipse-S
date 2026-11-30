@@ -409,7 +409,13 @@ actor EclipseServerCatalogService {
             }
             if !originalLanguages.isEmpty { preferences["originalLanguagesByMediaType"] = originalLanguages }
             if defaults.bool(forKey: "catalogHideUnder20MinuteContent") {
-                preferences["minimumRuntimeMinutesByMediaType"] = ["anime": 20]
+                // Apply the same minimum episode/movie duration to each catalogue type.
+                // The server uses "series" for TV shows.
+                preferences["minimumRuntimeMinutesByMediaType"] = [
+                    "anime": 20,
+                    "movie": 20,
+                    "series": 20
+                ]
             }
             return preferences
         }
