@@ -2139,11 +2139,41 @@ struct HomeView: View {
         title: String,
         initialItems: [TMDBSearchResult]
     ) -> DiscoverDetailView {
-        DiscoverDetailView(
+        let nativeLoadMore = sectionLoadMoreHandler(for: catalog)
+        let serverMediaType: String? = {
+            if HomeCatalogFilterPolicy.usesAnimeFiltering(catalogID: catalog.id) {
+                return "anime"
+            }
+            switch catalog.id {
+            case "popularMovies", "nowPlayingMovies", "upcomingMovies", "topRatedMovies":
+                return "movie"
+            case "popularTVShows", "onTheAirTV", "airingTodayTV", "topRatedTVShows", "upcomingTV":
+                return "series"
+            default:
+                return nil
+            }
+        }()
+        let loadMore: ((Int) async throws -> [TMDBSearchResult])? = {
+            guard let serverMediaType else { return nativeLoadMore }
+            return { page in
+                if let serverResults = await EclipseServerCatalogService.shared.discoverBrowsePage(
+                    mediaType: serverMediaType,
+                    catalogID: catalog.id,
+                    page: page
+                ), !serverResults.isEmpty {
+                    return serverResults
+                }
+                if let nativeLoadMore {
+                    return try await nativeLoadMore(page)
+                }
+                return []
+            }
+        }()
+        return DiscoverDetailView(
             catalogID: catalog.id,
             title: title,
             initialItems: homeViewModel.browseItems(for: catalog.id, fallback: initialItems),
-            loadMore: sectionLoadMoreHandler(for: catalog),
+            loadMore: loadMore,
             allowsUpcomingContent: catalog.id == "upcomingMovies" || catalog.id == "upcomingTV"
         )
     }
