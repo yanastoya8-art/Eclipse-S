@@ -2241,7 +2241,7 @@ struct MediaDetailContentView: View {
             let bleed = 1.0 // Detail-page bleed is controlled only by its orientation-specific settings.
             ZStack {
                 ResilientArtworkImage(
-                    urls: ([detailHeroImageURL].compactMap { $0 } + detailHeroFallbackImageURLs),
+                    urls: detailHeroImageURL.map { [$0] } ?? [],
                     decodeSize: homeImageDecodeSize(width: geometry.size.width, height: geometry.size.height),
                     contentMode: .fill,
                     onImageLoaded: { color in ambientColor = color }
@@ -2518,7 +2518,7 @@ struct MediaDetailContentView: View {
         let bannerWidth = max(proxy.size.width, EclipseViewport.bounds.width)
         ZStack {
             ResilientArtworkImage(
-                urls: ([detailHeroImageURL].compactMap { $0 } + detailHeroFallbackImageURLs),
+                urls: detailHeroImageURL.map { [$0] } ?? [],
                 decodeSize: homeImageDecodeSize(width: bannerWidth, height: bannerHeight),
                 contentMode: .fill,
                 onImageLoaded: { color in ambientColor = color }
@@ -2816,7 +2816,7 @@ struct MediaDetailContentView: View {
                     height: max(heroSectionHeight * EclipseViewport.scale, 1)
                 ),
                 placeholderColor: shouldAnalyzeAlternatePoster ? .clear : Color.gray.opacity(0.3),
-                fallbackImageURLs: detailHeroFallbackImageURLs,
+                fallbackImageURLs: [],
                 preservesArtworkComposition: false,
                 showsBottomFade: true,
                 // Keep the stretchy hero tied to the same coordinate space as
@@ -3070,25 +3070,6 @@ struct MediaDetailContentView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
             .allowsHitTesting(false)
         }
-    }
-
-    private var detailHeroFallbackImageURLs: [String] {
-        // Titleless artwork providers are best-effort. Keep every available
-        // TMDB backdrop in the fallback chain: search results can omit it even
-        // when the detail endpoint supplies one after the first render.
-        var candidates: [String] = []
-        if let url = movieDetail?.fullBackdropURL { candidates.append(url) }
-        if let url = tvShowDetail?.fullBackdropURL { candidates.append(url) }
-        if let path = searchResult.backdropPath?.trimmingCharacters(in: .whitespacesAndNewlines),
-           !path.isEmpty {
-            if path.lowercased().hasPrefix("https://") || path.lowercased().hasPrefix("http://") {
-                candidates.append(path)
-            } else {
-                let normalizedPath = path.hasPrefix("/") ? path : "/" + path
-                candidates.append("https://image.tmdb.org/t/p/w1280" + normalizedPath)
-            }
-        }
-        return Array(NSOrderedSet(array: candidates).compactMap { $0 as? String })
     }
 
     private var detailHeroImageURL: String? {
