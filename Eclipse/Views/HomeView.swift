@@ -2211,9 +2211,10 @@ struct HomeView: View {
             }
         case "upcomingTV":
             return { page in
-                try await loadFilteredSectionPage(
+                try await loadTVSectionPage(
                     catalogId: catalog.id,
                     page: page,
+                    sort: "released",
                     allowUpcomingContent: true
                 ) {
                     try await tmdbService.getUpcomingTVShows(page: page).map(\.asSearchResult)
@@ -2221,25 +2222,25 @@ struct HomeView: View {
             }
         case "popularTVShows":
             return { page in
-                try await loadFilteredSectionPage(catalogId: catalog.id, page: page) {
+                try await loadTVSectionPage(catalogId: catalog.id, page: page, sort: "tmdbpopular") {
                     try await tmdbService.getPopularTVShows(page: page).map(\.asSearchResult)
                 }
             }
         case "onTheAirTV":
             return { page in
-                try await loadFilteredSectionPage(catalogId: catalog.id, page: page) {
+                try await loadTVSectionPage(catalogId: catalog.id, page: page, sort: "released") {
                     try await tmdbService.getOnTheAirTVShows(page: page).map(\.asSearchResult)
                 }
             }
         case "airingTodayTV":
             return { page in
-                try await loadFilteredSectionPage(catalogId: catalog.id, page: page) {
+                try await loadTVSectionPage(catalogId: catalog.id, page: page, sort: "released") {
                     try await tmdbService.getAiringTodayTVShows(page: page).map(\.asSearchResult)
                 }
             }
         case "topRatedTVShows":
             return { page in
-                try await loadFilteredSectionPage(catalogId: catalog.id, page: page) {
+                try await loadTVSectionPage(catalogId: catalog.id, page: page, sort: "score") {
                     try await tmdbService.getTopRatedTVShows(page: page).map(\.asSearchResult)
                 }
             }
@@ -2278,6 +2279,41 @@ struct HomeView: View {
         } catch {
             Logger.shared.log("HomeView: section \(catalogId) page \(page) failed: \(error.localizedDescription)", type: "TMDB")
             throw error
+        }
+    }
+
+    private func loadTVSectionPage(
+        catalogId: String,
+        page: Int,
+        sort: String,
+        allowUpcomingContent: Bool = false,
+        fetch: @escaping () async throws -> [TMDBSearchResult]
+    ) async throws -> [TMDBSearchResult] {
+        await withTaskGroup(of: [TMDBSearchResult].self) { group in
+            group.addTask {
+                await MDBListCatalogService.shared.fetchEnglishOriginalTVResults(
+                    upToPage: page,
+                    sort: sort,
+                    tmdbService: tmdbService
+                )
+            }
+            group.addTask {
+                (try? await loadFilteredSectionPage(
+                    catalogId: catalogId,
+                    page: page,
+                    allowUpcomingContent: allowUpcomingContent,
+                    fetch: fetch
+                )) ?? []
+            }
+
+            var output: [TMDBSearchResult] = []
+            var seen = Set<String>()
+            for await providerPage in group {
+                for result in providerPage where seen.insert(result.stableIdentity).inserted {
+                    output.append(result)
+                }
+            }
+            return output
         }
     }
 
