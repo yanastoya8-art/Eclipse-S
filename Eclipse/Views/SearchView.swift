@@ -955,6 +955,43 @@ struct SearchView: View {
                 let wantsSeries = searchFilter == .all || searchFilter == .tvShows
                 let wantsAnime = searchFilter == .all || searchFilter == .anime
 
+                // Ask the verified server catalogue first. It searches Anikoto,
+                // SoloLatino and MDBList concurrently and applies the active
+                // profile filters before returning candidates. Keep the existing
+                // provider search below as a resilient fallback when the server
+                // is unreachable or has no matching rows.
+                var serverMediaTypes: [String] = []
+                if wantsAnime { serverMediaTypes.append("anime") }
+                if wantsMovies { serverMediaTypes.append("movie") }
+                if wantsSeries { serverMediaTypes.append("series") }
+                let serverResults = await EclipseServerCatalogService.shared.search(
+                    query: query,
+                    mediaTypes: serverMediaTypes
+                )
+                try Task.checkCancellation()
+                if !serverResults.isEmpty {
+                    await contentFilter.resolveBrowseFilterMetadata(
+                        for: serverResults,
+                        requiresAnimeAgeRating: ProfileSettingsStore.active.bool(forKey: "catalogHideBelowPG13Anime")
+                            || ProfileSettingsStore.active.bool(forKey: "catalogHideAllAgesAnime")
+                    )
+                    try Task.checkCancellation()
+                    await MainActor.run {
+                        guard serial == searchRequestSerial else { return }
+                        self.searchResults = serverResults
+                        self.cachedCatalogResults = contentFilter.filterSearchResults(
+                            serverResults,
+                            resolveMetadataInBackground: false
+                        )
+                        self.isLoading = false
+                        self.activeSearchTask = nil
+                        if !self.cachedCatalogResults.isEmpty {
+                            self.addToSearchHistory(query)
+                        }
+                    }
+                    return
+                }
+
                 // With both dub languages enabled, publish verified catalogue
                 // rows as each provider finishes instead of waiting for the
                 // slowest provider before showing anything.
