@@ -3089,15 +3089,23 @@ struct MediaDetailContentView: View {
     // TVDB identifiers. The initial search result often has neither, so tying
     // the task only to stableIdentity permanently cached a failed first attempt.
     private var titlelessHeroLookupKey: String {
-        [
-            searchResult.stableIdentity,
-            movieDetail?.imdbId ?? "",
-            tvShowDetail?.externalIds?.imdbId ?? "",
-            tvShowDetail?.externalIds?.tvdbId.map { String($0) } ?? "",
-            searchResult.animeIdentitySeed?.anilistId.map { String($0) } ?? "",
-            searchResult.animeIdentitySeed?.malId.map { String($0) } ?? "",
-            isAnimeShow ? "anime" : "regular"
-        ].joined(separator: "|")
+        let identity = searchResult.stableIdentity
+        let movieIMDbID = movieDetail?.imdbId ?? ""
+        let showIMDbID = tvShowDetail?.externalIds?.imdbId ?? ""
+        let tvdbID = tvShowDetail?.externalIds?.tvdbId.map { String($0) } ?? ""
+        let anilistID = searchResult.animeIdentitySeed?.anilistId.map { String($0) } ?? ""
+        let malID = searchResult.animeIdentitySeed?.malId.map { String($0) } ?? ""
+        let mediaKind = isAnimeShow ? "anime" : "regular"
+
+        var components: [String] = []
+        components.append(identity)
+        components.append(movieIMDbID)
+        components.append(showIMDbID)
+        components.append(tvdbID)
+        components.append(anilistID)
+        components.append(malID)
+        components.append(mediaKind)
+        return components.joined(separator: "|")
     }
 
     @MainActor
@@ -3113,13 +3121,19 @@ struct MediaDetailContentView: View {
 
         // The artwork service caches misses too. Include late-arriving external identifiers
         // so metadata retries do not reuse the initial empty lookup result.
-        let artworkCacheKey = [
-            identity,
-            imdbID ?? "",
-            tvdbID.map { String($0) } ?? "",
-            searchResult.animeIdentitySeed?.anilistId.map { String($0) } ?? "",
-            searchResult.animeIdentitySeed?.malId.map { String($0) } ?? ""
-        ].joined(separator: "|")
+        let animeIdentity = searchResult.animeIdentitySeed
+        let anilistID = animeIdentity?.anilistId.map { String($0) } ?? ""
+        let malID = animeIdentity?.malId.map { String($0) } ?? ""
+        let resolvedIMDbID = imdbID ?? ""
+        let resolvedTVDBID = tvdbID.map { String($0) } ?? ""
+
+        var artworkCacheComponents: [String] = []
+        artworkCacheComponents.append(identity)
+        artworkCacheComponents.append(resolvedIMDbID)
+        artworkCacheComponents.append(resolvedTVDBID)
+        artworkCacheComponents.append(anilistID)
+        artworkCacheComponents.append(malID)
+        let artworkCacheKey = artworkCacheComponents.joined(separator: "|")
         let candidate = await TitlelessHeroArtworkService.shared.firstTitlelessURL(
             cacheKey: artworkCacheKey,
             tmdbID: id,
