@@ -5477,9 +5477,6 @@ private struct AgeFiltersSettingsView: View {
 
 private struct ReleaseDateFiltersSettingsView: View {
     @StateObject private var accentColorManager = AccentColorManager.shared
-    @AppStorage("catalogHidePre1994Anime", store: .standard) private var hidePre1994Anime = true
-    @AppStorage("catalogHidePre1994Movies", store: .standard) private var hidePre1994Movies = true
-    @AppStorage("catalogHidePre1994TVShows", store: .standard) private var hidePre1994TVShows = true
     @AppStorage("catalogHideUnreleasedAnime", store: .standard) private var hideUnreleasedAnime = true
     @AppStorage("catalogHideUnreleasedMovies", store: .standard) private var hideUnreleasedMovies = true
     @AppStorage("catalogHideUnreleasedTVShows", store: .standard) private var hideUnreleasedTVShows = true
@@ -5491,11 +5488,8 @@ private struct ReleaseDateFiltersSettingsView: View {
     var body: some View {
         List {
             Section {
-                Toggle("Hide anime released before 1994", isOn: $hidePre1994Anime)
-                Toggle("Hide movies released before 1994", isOn: $hidePre1994Movies)
-                Toggle("Hide TV shows released before 1994", isOn: $hidePre1994TVShows)
-            } footer: {
-                Text("Only titles with a confirmed release date before 1994 are hidden. Titles with no verified date remain visible.")
+                Text("The catalogue includes only titles released in 1994 or later.")
+                    .foregroundStyle(.secondary)
             }
 
             Section {
@@ -5506,9 +5500,6 @@ private struct ReleaseDateFiltersSettingsView: View {
                 Text("Hides titles with an officially announced release or first-air date in the future. Titles without a confirmed date are not treated as upcoming.")
             }
         }
-        .onChange(of: hidePre1994Anime) { _ in filtersDidChange() }
-        .onChange(of: hidePre1994Movies) { _ in filtersDidChange() }
-        .onChange(of: hidePre1994TVShows) { _ in filtersDidChange() }
         .onChange(of: hideUnreleasedAnime) { _ in filtersDidChange() }
         .onChange(of: hideUnreleasedMovies) { _ in filtersDidChange() }
         .onChange(of: hideUnreleasedTVShows) { _ in filtersDidChange() }

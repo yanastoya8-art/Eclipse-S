@@ -365,7 +365,6 @@ actor EclipseServerCatalogService {
             })).sorted()
             let audioLanguages = defaults.bool(forKey: "catalogRequireEnglishSpanishAudio") ? selectedAudioLanguages : []
 
-            func minimumYear(_ key: String) -> Int? { defaults.bool(forKey: key) ? 1994 : nil }
             var ageRatings: [String: String] = [:]
             if defaults.bool(forKey: "catalogHideBelowPG13Movies") || defaults.bool(forKey: "catalogHideAllAgesMovies") {
                 ageRatings["movie"] = "PG-13"
@@ -397,11 +396,13 @@ actor EclipseServerCatalogService {
                     "series": !defaults.bool(forKey: "catalogHideUnreleasedTVShows")
                 ]
             ]
-            var years: [String: Int] = [:]
-            if let year = minimumYear("catalogHidePre1994Movies") { years["movie"] = year }
-            if let year = minimumYear("catalogHidePre1994TVShows") { years["series"] = year }
-            if let year = minimumYear("catalogHidePre1994Anime") { years["anime"] = year }
-            if !years.isEmpty { preferences["minimumReleaseYearByMediaType"] = years }
+            // Enforce the catalogue-wide minimum independently of local
+            // settings so every request uses the same release-year boundary.
+            preferences["minimumReleaseYearByMediaType"] = [
+                "anime": 1994,
+                "movie": 1994,
+                "series": 1994
+            ]
             var originalLanguages: [String: [String]] = [:]
             for (mediaType, key) in [("movie", "catalogOriginalLanguagesMovies"), ("series", "catalogOriginalLanguagesTVShows"), ("anime", "catalogOriginalLanguagesAnime")] {
                 let values = (defaults.array(forKey: key) as? [String] ?? []).map { $0.lowercased() }.filter { $0.range(of: "^[a-z]{2,3}$", options: .regularExpression) != nil }

@@ -1746,6 +1746,7 @@ struct BrowseMediaView: View {
     @State private var filterRefreshPending = false
     @State private var currentPage = 1
     @State private var hasMorePages = true
+    @State private var emptyAutoFillBatches = 0
     @State private var isLoading = false
     @State private var errorMessage: String?
     @State private var requestSerial = 0
@@ -2591,9 +2592,15 @@ struct BrowseMediaView: View {
                 .font(.title3.weight(.semibold))
                 .foregroundColor(.secondary)
 
-            if hasMorePages || isLoading {
+            if isLoading {
                 ProgressView("Searching for titles that match your filters…")
                     .font(.caption)
+            } else if hasMorePages {
+                Button("Search More Titles") {
+                    loadNextPage()
+                }
+                .buttonStyle(.bordered)
+                .padding(.top, 4)
             }
         }
         .frame(maxWidth: .infinity)
@@ -2633,12 +2640,18 @@ struct BrowseMediaView: View {
             // each successful append. Re-arm the sentinel after every append
             // so pagination remains
             // automatic at every depth without a manual "Load More" control.
-            if hasMorePages {
+            if hasMorePages && results.count >= 12 {
                 Color.clear
                     .frame(height: 24)
                     .accessibilityHidden(true)
                     .id("browse-search-pagination-\(currentPage)-\(results.count)")
                     .onAppear { loadNextPage() }
+            } else if hasMorePages && !isLoading {
+                Button("Search More Titles") {
+                    loadNextPage()
+                }
+                .buttonStyle(.bordered)
+                .padding(.vertical, 12)
             }
 
             if let errorMessage {
@@ -2847,6 +2860,8 @@ struct BrowseMediaView: View {
 
     private func loadNextPage() {
         guard !isLoading, hasMorePages else { return }
+        // A user-initiated retry/scroll gets a fresh bounded auto-fill budget.
+        emptyAutoFillBatches = 0
         loadPage(currentPage + 1, replacing: false)
     }
 
@@ -2880,7 +2895,10 @@ struct BrowseMediaView: View {
         activeBrowseLoadPage = page
         activeBrowseLoadReplacesResults = replacing
         failedBrowseLoad = nil
-        if replacing { browseQueryGeneration = UUID() }
+        if replacing {
+            browseQueryGeneration = UUID()
+            emptyAutoFillBatches = 0
+        }
         let queryGeneration = browseQueryGeneration
         filterRefreshGeneration += 1
         filterRefreshTask?.cancel()
@@ -2898,6 +2916,7 @@ struct BrowseMediaView: View {
                 var pagesScanned = 0
                 var failedPage: Int?
                 var filterDataUnavailable = false
+                var batchNewVisibleCount = 0
                 let previouslyVisibleIDs = existingVisibleIDs
 
                 // One scroll/pagination trigger should be enough to fill the
@@ -2966,13 +2985,13 @@ struct BrowseMediaView: View {
                         candidateContentResults,
                         countries: Set(countries)
                     )
-                    let newlyVisibleCount = candidateVisibleResults.reduce(into: 0) { count, result in
+                    batchNewVisibleCount = candidateVisibleResults.reduce(into: 0) { count, result in
                         if !previouslyVisibleIDs.contains(result.stableIdentity) { count += 1 }
                     }
                     filterDataUnavailable = await MainActor.run { errorMessage != nil }
 
                     if filterDataUnavailable
-                        || newlyVisibleCount >= targetNewVisibleItems
+                        || batchNewVisibleCount >= targetNewVisibleItems
                         || !hasMoreAfterBatch {
                         break
                     }
@@ -3035,7 +3054,23 @@ struct BrowseMediaView: View {
                        !filterDataUnavailable,
                        hasMorePages,
                        results.count < 12 {
-                        loadNextPage()
+                        if batchNewVisibleCount == 0 {
+                            // Strict language/age filters can reject many source
+                            // pages. Keep looking for a short bounded window,
+                            // but never leave the screen spinning indefinitely
+                            // when the catalogue has no qualifying anime.
+                            if emptyAutoFillBatches < 2 {
+                                emptyAutoFillBatches += 1
+                                loadPage(currentPage + 1, replacing: false)
+                            } else {
+                                emptyAutoFillBatches = 0
+                            }
+                        } else {
+                            emptyAutoFillBatches = 0
+                            loadPage(currentPage + 1, replacing: false)
+                        }
+                    } else {
+                        emptyAutoFillBatches = 0
                     }
 
                     if browseMediaType.isAnime {
