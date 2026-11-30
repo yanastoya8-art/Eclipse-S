@@ -2203,7 +2203,7 @@ actor EclipseServerCatalogService {
             return try JSONDecoder().decode(DiscoveryResponse.self, from: data)
         } catch {
             Logger.shared.log(
-                "EclipseServerCatalogService: \\(mediaType) discovery unavailable; using native provider fallback: \\(error.localizedDescription)",
+                "EclipseServerCatalogService: \(mediaType) discovery unavailable; using native provider fallback: \(error.localizedDescription)",
                 type: "TMDB"
             )
             return nil
@@ -2228,7 +2228,7 @@ actor EclipseServerCatalogService {
                         providerCursors: [:],
                         preferencesData: preferencesData
                     ) else { return [] }
-                    return response.results.compactMap(\\.asSearchResult)
+                    return response.results.compactMap(\.asSearchResult)
                 }
             }
             var results: [TMDBSearchResult] = []
@@ -2243,7 +2243,7 @@ actor EclipseServerCatalogService {
               let preferencesData = try? JSONSerialization.data(withJSONObject: currentPreferences(), options: [.sortedKeys]) else {
             return nil
         }
-        let key = "\\(catalogID)|\\(mediaType)"
+        let key = "\(catalogID)|\(mediaType)"
         var state = browseStates[key] ?? BrowseState()
         guard state.hasMore else { return [] }
         let response = await requestDiscovery(
@@ -2263,7 +2263,7 @@ actor EclipseServerCatalogService {
         }
         state.hasMore = response.hasMore == true
         browseStates[key] = state
-        return response.results.compactMap(\\.asSearchResult)
+        return response.results.compactMap(\.asSearchResult)
     }
 
     func discoverFirstPages(force: Bool) async -> [TMDBSearchResult] {
@@ -2299,7 +2299,7 @@ actor EclipseServerCatalogService {
                         let decoded = try JSONDecoder().decode(DiscoveryResponse.self, from: data)
                         return decoded.results.compactMap(\.asSearchResult)
                     } catch {
-                        Logger.shared.log("EclipseServerCatalogService: \\(mediaType) discovery unavailable; using native provider fallback: \\(error.localizedDescription)", type: "TMDB")
+                        Logger.shared.log("EclipseServerCatalogService: \(mediaType) discovery unavailable; using native provider fallback: \(error.localizedDescription)", type: "TMDB")
                         return []
                     }
                 }
