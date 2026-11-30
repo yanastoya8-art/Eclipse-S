@@ -56,15 +56,9 @@ enum DubLanguageSelectionPolicy {
         selectedLanguages: Set<String>,
         requiresEnglishSpanishAudio: Bool
     ) -> Set<String> {
-        // An explicit selection is authoritative. The global requirement only
-        // supplies the two-language default when the user has not selected a
-        // language; it must never broaden an English-only or Spanish-only
-        // selection.
-        let selected = selectedLanguages.intersection(requiredLanguages)
-        if !selected.isEmpty {
-            return selected
-        }
-        return requiresEnglishSpanishAudio ? requiredLanguages : []
+        // There is no preferred-language setting or opt-out. Always require
+        // either supported audio language, with English and Spanish equal.
+        requiredLanguages
     }
 }
 
@@ -740,7 +734,6 @@ class TMDBContentFilter: ObservableObject {
             "catalogHideAllAgesMovies": true,
             "catalogHideAllAgesSeries": true,
             "catalogHideAllAgesAnime": true,
-            "catalogRequireEnglishSpanishAudio": true,
             "catalogHideHentai": true,
             "catalogHideYuri": true,
             "catalogHideYaoi": true,
@@ -1096,6 +1089,9 @@ class TMDBContentFilter: ObservableObject {
         let dubFilter = MyDubListDubFilter.shared
         let selectedLanguages = dubFilter.selectedLanguagesIncludingCatalogAudioRequirement
         let animeResultsNeedingDubVerification = animeResults.filter { result in
+            // Server-verified rows already passed the mandatory English OR
+            // Spanish audio test. Do not demand a second local cache match.
+            guard !result.isServerCatalogueVerified else { return false }
             if result.catalogSource == .aniKoto,
                selectedLanguages.contains(MyDubListLanguage.english.rawValue) { return false }
             if result.catalogSource == .aniDubEnglish,
@@ -1106,15 +1102,23 @@ class TMDBContentFilter: ObservableObject {
                !selectedLanguages.isEmpty { return false }
             return true
         }
-        let nonAnimeResultsNeedingAudioVerification = nonAnimeResults
+        let nonAnimeResultsNeedingAudioVerification = nonAnimeResults.filter { !$0.isServerCatalogueVerified }
         let resultsNeedingProducerVerification = results.filter {
-            !$0.bypassesUnofficialProducerFilter
+            !$0.isServerCatalogueVerified && !$0.bypassesUnofficialProducerFilter
         }
+        // Server-verified rows already passed the global age filter. Only
+        // locally sourced rows need the device-side global check; an explicit
+        // Browse age menu or Kids Mode still needs local age metadata.
         let needsAnimeAge = requiresAnimeAgeRating
-            || defaults.bool(forKey: "catalogHideBelowPG13Anime")
-            || defaults.bool(forKey: "catalogHideAllAgesAnime")
+            || (animeResults.contains(where: { !$0.isServerCatalogueVerified })
+                && (defaults.bool(forKey: "catalogHideBelowPG13Anime")
+                    || defaults.bool(forKey: "catalogHideAllAgesAnime")))
             || kidsModeEnabled
+        let animeResultsForAgeLookup = animeResults.filter {
+            !$0.isServerCatalogueVerified || requiresAnimeAgeRating || kidsModeEnabled
+        }
         let tmdbRatingResults = nonAnimeResults.filter { result in
+            guard !result.isServerCatalogueVerified || kidsModeEnabled else { return false }
             let minimumEnabled = result.isMovie
                 ? Self.ageFilterEnabled("catalogHideBelowPG13Movies", defaults: defaults)
                 : Self.ageFilterEnabled("catalogHideBelowTV14Shows", defaults: defaults)
@@ -1127,7 +1131,9 @@ class TMDBContentFilter: ObservableObject {
         // Browse must not filter against an uninitialised dub snapshot. In
         // particular, an English-only selection used to reject every Japanese
         // anime card before the language index had finished loading.
-        if !selectedLanguages.isEmpty, !dubFilter.prepareCachedSnapshot() {
+        if !selectedLanguages.isEmpty,
+           (!animeResultsNeedingDubVerification.isEmpty || !nonAnimeResultsNeedingAudioVerification.isEmpty),
+           !dubFilter.prepareCachedSnapshot() {
             // Verified per-title audio lookups can proceed while the shared index
             // refreshes. The catalogue observes the refresh notification and
             // re-filters retained results when the index becomes available.
@@ -1146,13 +1152,13 @@ class TMDBContentFilter: ObservableObject {
         // are still running in the background.
         await withTaskGroup(of: Void.self) { group in
             if defaults.bool(forKey: "catalogHideUnder20MinuteContent") {
-                group.addTask { await self.resolveRuntimeMetadata(for: results) }
+                group.addTask { await self.resolveRuntimeMetadata(for: results.filter { !$0.isServerCatalogueVerified }) }
             }
             if defaults.bool(forKey: "catalogHideUnofficialContent") {
                 group.addTask { await self.resolveProductionMetadata(for: resultsNeedingProducerVerification) }
             }
             if needsAnimeAge, !animeResults.isEmpty {
-                group.addTask { await self.resolveAnimeAgeRatings(for: animeResults) }
+                group.addTask { await self.resolveAnimeAgeRatings(for: animeResultsForAgeLookup) }
             }
             if !selectedLanguages.isEmpty, !animeResultsNeedingDubVerification.isEmpty {
                 group.addTask {
@@ -2348,7 +2354,10 @@ class TMDBContentFilter: ObservableObject {
         // Curated catalogue membership already guarantees the requested dub.
         // Do not invoke MyDubList/Taizen audio verification a second time for
         // Anikoto; retain the app-side age/runtime checks above.
-        if result.catalogSource == nil, !selectedLanguages.isEmpty {
+        // Server-owned catalogue rows have already passed the mandatory
+        // English OR Spanish native/dub check. Do not send AniList-sourced
+        // server rows through the device's MyDubList/Taizen cache again.
+        if result.catalogSource == nil, !result.isServerCatalogueVerified, !selectedLanguages.isEmpty {
             let hasSelectedNativeAudio = result.originalLanguage.map {
                 ScheduleAudioLanguagePolicy.matches(
                     originalLanguage: $0.lowercased(),
