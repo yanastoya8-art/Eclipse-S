@@ -3073,7 +3073,16 @@ struct MediaDetailContentView: View {
     }
 
     private var detailHeroFallbackImageURLs: [String] {
-        []
+        // Titleless artwork providers are best-effort. Always retain TMDB's
+        // backdrop as a dependable image fallback while provider artwork loads
+        // or when every titleless provider is temporarily unavailable.
+        guard let path = searchResult.backdropPath?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !path.isEmpty else { return [] }
+        if path.lowercased().hasPrefix("https://") || path.lowercased().hasPrefix("http://") {
+            return [path]
+        }
+        let normalizedPath = path.hasPrefix("/") ? path : "/" + path
+        return ["https://image.tmdb.org/t/p/w1280" + normalizedPath]
     }
 
     private var detailHeroImageURL: String? {
