@@ -2448,6 +2448,13 @@ struct HomeView: View {
                             // Preserve the first provider's title/artwork/metadata,
                             // but retain later providers' verified language coverage.
                             output[existingIndex] = enriched
+                            stableIndexes[candidate.stableIdentity] = existingIndex
+                            if let mergedSeed {
+                                aniListIndexes[mergedSeed.anilistId] = existingIndex
+                                if let malID = mergedSeed.malId {
+                                    malIndexes[malID] = existingIndex
+                                }
+                            }
                             continue
                         }
 
