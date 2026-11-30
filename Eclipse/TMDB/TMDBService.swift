@@ -413,6 +413,46 @@ class TMDBService: ObservableObject {
         return ProfileSettingsStore.active.string(forKey: "tmdbLanguage") ?? "en-US"
     }
 
+    private func cachedBackendRequest(for tmdbURL: URL, timeout: TimeInterval) -> URLRequest? {
+        guard tmdbURL.host?.lowercased() == "api.themoviedb.org",
+              tmdbURL.path.hasPrefix("/3/"),
+              var tmdbComponents = URLComponents(url: tmdbURL, resolvingAgainstBaseURL: false) else {
+            return nil
+        }
+        let queryItems = (tmdbComponents.queryItems ?? []).filter { $0.name != "api_key" }
+        var groupedParameters: [String: [String]] = [:]
+        for item in queryItems {
+            groupedParameters[item.name, default: []].append(item.value ?? "")
+        }
+        guard let parametersData = try? JSONSerialization.data(
+            withJSONObject: groupedParameters,
+            options: [.sortedKeys]
+        ), let parameters = String(data: parametersData, encoding: .utf8) else {
+            return nil
+        }
+
+        let rawBase = UserDefaults.standard.string(forKey: "eclipseShareAPIBaseURL")
+            ?? "https://eclipse-spanish-dub-research.vercel.app"
+        guard var backendComponents = URLComponents(string: rawBase.trimmingCharacters(in: .whitespacesAndNewlines)),
+              backendComponents.scheme?.lowercased() == "https",
+              backendComponents.host != nil,
+              backendComponents.user == nil,
+              backendComponents.password == nil else { return nil }
+        backendComponents.path = "/api/catalog/tmdb"
+        backendComponents.queryItems = [
+            URLQueryItem(name: "path", value: tmdbComponents.path),
+            URLQueryItem(name: "params", value: parameters)
+        ]
+        guard let backendURL = backendComponents.url,
+              backendURL.absoluteString.utf8.count <= 12_000 else { return nil }
+        var request = URLRequest(url: backendURL)
+        request.httpMethod = "GET"
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue(apiKey, forHTTPHeaderField: "x-tmdb-api-key")
+        request.timeoutInterval = timeout
+        return request
+    }
+
     private func throttledData(from url: URL) async throws -> (Data, URLResponse) {
         guard !apiKey.isEmpty else {
             throw TMDBError.missingAPIKey
@@ -431,7 +471,10 @@ class TMDBService: ObservableObject {
             configuredRequest.cachePolicy = .reloadIgnoringLocalCacheData
         }
 #endif
-        let request = configuredRequest
+        let directRequest = configuredRequest
+        let backendRequest = cachedBackendRequest(for: url, timeout: configuredRequest.timeoutInterval)
+        let request = backendRequest ?? directRequest
+        let isUsingBackendProxy = backendRequest != nil
         var session = URLSession.shared
 #if DEBUG
         session = AnimeMetadataLoadingValidation.session ?? session
@@ -456,12 +499,27 @@ class TMDBService: ObservableObject {
                 )
                 await AnimeMetadataLoadingValidation.requestLedger?.record(provider: "TMDB")
 #endif
-                let result: (Data, URLResponse)
+                var result: (Data, URLResponse)
                 do {
-                    result = try await metadataSession.boundedData(
-                        for: request,
-                        maximumResponseBytes: Self.maximumJSONResponseBytes
-                    )
+                    do {
+                        result = try await metadataSession.boundedData(
+                            for: request,
+                            maximumResponseBytes: Self.maximumJSONResponseBytes
+                        )
+                    } catch {
+                        guard isUsingBackendProxy else { throw error }
+                        result = try await metadataSession.boundedData(
+                            for: directRequest,
+                            maximumResponseBytes: Self.maximumJSONResponseBytes
+                        )
+                    }
+                    if isUsingBackendProxy,
+                       (result.1 as? HTTPURLResponse)?.statusCode != 200 {
+                        result = try await metadataSession.boundedData(
+                            for: directRequest,
+                            maximumResponseBytes: Self.maximumJSONResponseBytes
+                        )
+                    }
 #if DEBUG
                     let requestElapsed = ProcessInfo.processInfo.systemUptime - requestStart
                     await AnimeMetadataLoadingValidation.requestLedger?.recordDuration(provider: "TMDB", seconds: requestElapsed)
@@ -1154,50 +1212,7 @@ class TMDBService: ObservableObject {
                     throw TMDBError.decodingError
                 }
 
-                // SoloLatino's title pages include episode titles, synopses and
-                // air dates. Use those descriptive fields when a matching
-                // episode row is available; TMDB remains the fallback for every
-                // missing field and for seasons the site does not list.
-                var resolvedSeasonDetail = seasonDetail
-                if seasonNumber > 0,
-                   let show = try? await getTVShowDetails(id: tvShowId),
-                   let sourceMetadata = await VerifiedDubCatalogueService.shared.fetchFallbackMetadata(
-                    title: show.name,
-                    source: .soloLatino
-                   ) {
-                    let sourceEpisodes = sourceMetadata.episodes.filter { episode in
-                        episode.seasonNumber == seasonNumber
-                            || (episode.seasonNumber == nil && seasonNumber == 1)
-                    }
-                    if !sourceEpisodes.isEmpty {
-                        let enrichedEpisodes = seasonDetail.episodes.map { episode in
-                            guard let sourceEpisode = sourceEpisodes.first(where: {
-                                $0.episodeNumber == episode.episodeNumber
-                            }) else { return episode }
-                            return TMDBEpisode(
-                                id: episode.id,
-                                name: sourceEpisode.title ?? episode.name,
-                                overview: sourceEpisode.synopsis ?? episode.overview,
-                                stillPath: episode.stillPath,
-                                episodeNumber: episode.episodeNumber,
-                                seasonNumber: episode.seasonNumber,
-                                airDate: sourceEpisode.airDate ?? episode.airDate,
-                                runtime: episode.runtime,
-                                voteAverage: episode.voteAverage,
-                                voteCount: episode.voteCount
-                            )
-                        }
-                        resolvedSeasonDetail = TMDBSeasonDetail(
-                            id: seasonDetail.id,
-                            name: seasonDetail.name,
-                            overview: seasonDetail.overview,
-                            posterPath: seasonDetail.posterPath,
-                            seasonNumber: seasonDetail.seasonNumber,
-                            airDate: seasonDetail.airDate,
-                            episodes: enrichedEpisodes
-                        )
-                    }
-                }
+                let resolvedSeasonDetail = seasonDetail
                 detailCache.set(key: cacheKey, value: resolvedSeasonDetail)
                 return resolvedSeasonDetail
             } catch {
@@ -3478,6 +3493,201 @@ enum RatingTitleLookupPolicy {
 }
 
 
+
+/// Resolves a genuinely text-free landscape hero image from all available
+/// artwork providers in parallel. The first image that passes OCR wins.
+actor TitlelessHeroArtworkService {
+    static let shared = TitlelessHeroArtworkService()
+    private var resolvedURLs: [String: String] = [:]
+    private let persistedCachePrefix = "Eclipse.TitlelessHeroBackdrop.v1."
+
+    private struct ExternalIdentity: Sendable {
+        let imdbID: String?
+        let tvdbID: Int?
+    }
+
+    private struct FanartImage: Decodable {
+        let url: String
+        let lang: String?
+        let likes: String?
+    }
+    private struct FanartMovieResponse: Decodable {
+        let moviebackground: [FanartImage]?
+    }
+    private struct FanartTVResponse: Decodable {
+        let showbackground: [FanartImage]?
+    }
+
+    func firstTitlelessURL(
+        cacheKey: String,
+        tmdbID: Int,
+        isMovie: Bool,
+        isAnime: Bool,
+        title: String,
+        anilistID: Int?,
+        imdbID: String?,
+        tvdbID: Int?
+    ) async -> String? {
+        let storageKey = persistedCachePrefix + cacheKey
+        if let cached = resolvedURLs[cacheKey] ?? UserDefaults.standard.string(forKey: storageKey) {
+            resolvedURLs[cacheKey] = cached
+            return cached
+        }
+        let aniListIdentityTask = Task<Int?, Never> {
+            guard isAnime else { return nil }
+            if let anilistID, anilistID > 0 { return anilistID }
+            return await AniListService.shared.searchAnimeIdentity(title: title)?.anilistId
+        }
+        let externalIdentityTask = Task<ExternalIdentity, Never> {
+            if isMovie {
+                if let imdbID { return ExternalIdentity(imdbID: imdbID, tvdbID: nil) }
+                let detail = try? await TMDBService.shared.getMovieDetails(id: tmdbID)
+                return ExternalIdentity(imdbID: detail?.imdbId, tvdbID: nil)
+            }
+            if imdbID != nil || tvdbID != nil {
+                return ExternalIdentity(imdbID: imdbID, tvdbID: tvdbID)
+            }
+            let detail = try? await TMDBService.shared.getTVShowDetails(id: tmdbID)
+            return ExternalIdentity(imdbID: detail?.externalIds?.imdbId, tvdbID: detail?.externalIds?.tvdbId)
+        }
+
+        return await withTaskGroup(of: String?.self, returning: String?.self) { group in
+            group.addTask {
+                let images = isMovie
+                    ? try? await TMDBService.shared.getMovieImages(id: tmdbID, preferredLanguage: "en")
+                    : try? await TMDBService.shared.getTVShowImages(id: tmdbID, preferredLanguage: "en")
+                let candidates = (images?.backdrops ?? [])
+                    .sorted {
+                        let lhsPixels = $0.width * $0.height
+                        let rhsPixels = $1.width * $1.height
+                        if lhsPixels != rhsPixels { return lhsPixels > rhsPixels }
+                        return ($0.voteCount ?? 0) > ($1.voteCount ?? 0)
+                    }
+                    .compactMap(\.fullURL)
+                return await self.firstValidated(candidates, allowedHost: "image.tmdb.org")
+            }
+
+            group.addTask {
+                let identity = await externalIdentityTask.value
+                return await self.fanartBackgroundURL(
+                    isMovie: isMovie,
+                    imdbID: identity.imdbID,
+                    tvdbID: identity.tvdbID
+                )
+            }
+
+            group.addTask {
+                let identity = await externalIdentityTask.value
+                return await self.metaHubBackgroundURL(imdbID: identity.imdbID)
+            }
+
+            if isAnime {
+                group.addTask {
+                    guard let animeID = await aniListIdentityTask.value,
+                          let bannerURL = await AniListService.shared.fetchAnimeBannerImage(anilistID: animeID) else {
+                        return nil
+                    }
+                    return await self.firstValidated([bannerURL], allowedHost: "s4.anilist.co")
+                }
+            }
+
+            for await candidate in group {
+                if let candidate {
+                    group.cancelAll()
+                    let winner = self.resolvedURLs[cacheKey] ?? candidate
+                    self.resolvedURLs[cacheKey] = winner
+                    UserDefaults.standard.set(winner, forKey: storageKey)
+                    return winner
+                }
+            }
+            return nil
+        }
+    }
+
+    private func metaHubBackgroundURL(imdbID: String?) async -> String? {
+        guard let imdbID,
+              imdbID.range(of: #"^tt[0-9]{7,12}$"#, options: .regularExpression) != nil else { return nil }
+        let url = "https://images.metahub.space/background/original/\(imdbID)/img"
+        return await firstValidated([url], allowedHost: "images.metahub.space")
+    }
+
+    private func fanartBackgroundURL(isMovie: Bool, imdbID: String?, tvdbID: Int?) async -> String? {
+        guard let key = Bundle.main.object(forInfoDictionaryKey: "FanartTVAPIKey") as? String,
+              !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+
+        let endpoint: String
+        if isMovie {
+            guard let imdbID, imdbID.range(of: #"^tt[0-9]{7,12}$"#, options: .regularExpression) != nil else { return nil }
+            endpoint = "https://webservice.fanart.tv/v3/movies/\(imdbID)"
+        } else {
+            guard let tvdbID, tvdbID > 0 else { return nil }
+            endpoint = "https://webservice.fanart.tv/v3/tv/\(tvdbID)"
+        }
+        guard var components = URLComponents(string: endpoint) else { return nil }
+        components.queryItems = [URLQueryItem(name: "api_key", value: key)]
+        guard let url = components.url else { return nil }
+
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 8
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        do {
+            let (data, response) = try await URLSession.shared.boundedData(for: request, maximumResponseBytes: 2 * 1_024 * 1_024)
+            guard let http = response as? HTTPURLResponse,
+                  http.statusCode == 200,
+                  http.url?.host?.lowercased() == "webservice.fanart.tv" else { return nil }
+            let candidates: [FanartImage]
+            if isMovie {
+                candidates = try JSONDecoder().decode(FanartMovieResponse.self, from: data).moviebackground ?? []
+            } else {
+                candidates = try JSONDecoder().decode(FanartTVResponse.self, from: data).showbackground ?? []
+            }
+            let urls = candidates
+                .filter { $0.lang == nil || $0.lang == "" || $0.lang == "00" }
+                .sorted { (Int($0.likes ?? "") ?? 0) > (Int($1.likes ?? "") ?? 0) }
+                .map(\.url)
+            return await firstValidated(urls, allowedHost: "assets.fanart.tv")
+        } catch {
+            return nil
+        }
+    }
+
+    private static func isLandscapeImage(_ data: Data) -> Bool {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.doubleValue,
+              let height = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.doubleValue,
+              width.isFinite, height.isFinite, width > 0, height > 0 else { return false }
+        return width > height
+    }
+
+    private func firstValidated(_ urls: [String], allowedHost: String) async -> String? {
+        for raw in urls {
+            guard !Task.isCancelled,
+                  let url = URL(string: raw),
+                  url.scheme?.lowercased() == "https",
+                  url.host?.lowercased() == allowedHost,
+                  url.user == nil, url.password == nil else { continue }
+            var request = URLRequest(url: url)
+            request.timeoutInterval = 7
+            request.setValue("image/*", forHTTPHeaderField: "Accept")
+            do {
+                let (data, response) = try await URLSession.shared.boundedData(for: request, maximumResponseBytes: 6 * 1_024 * 1_024)
+                guard let http = response as? HTTPURLResponse,
+                      http.statusCode == 200,
+                      http.url?.host?.lowercased() == allowedHost,
+                      http.mimeType?.lowercased().hasPrefix("image/") == true,
+                      Self.isLandscapeImage(data),
+                      let hasText = TMDBService.alternatePosterContainsText(in: data),
+                      !hasText else { continue }
+                return url.absoluteString
+            } catch {
+                continue
+            }
+        }
+        return nil
+    }
+}
+
 /// Fanart.tv provides dedicated transparent movie-logo artwork. The key is
 /// injected through Build.xcconfig/Info.plist and is never persisted in app
 /// preferences or logged.
@@ -3667,86 +3877,6 @@ struct VerifiedCatalogueDetailMetadata: Sendable {
     let status: String?
 }
 
-struct VerifiedSoloLatinoSubtitle: Sendable, Identifiable {
-    let name: String
-    let language: String?
-    let url: URL
-    var id: String { url.absoluteString }
-}
-
-struct VerifiedSoloLatinoServer: Sendable, Identifiable {
-    let language: String
-    let server: String
-    let url: URL
-    let subtitles: [VerifiedSoloLatinoSubtitle]
-
-    var id: String { "\(language)|\(server)|\(url.absoluteString)" }
-}
-
-struct VerifiedSoloLatinoPlaybackOption: Sendable, Identifiable {
-    let language: String
-    let server: String
-    let url: URL
-    let subtitles: [VerifiedSoloLatinoSubtitle]
-
-    var id: String { "\(language)|\(server)|\(url.absoluteString)" }
-
-    func makePlaybackRequest(
-        title: String,
-        artworkURL: URL? = nil,
-        isAnime: Bool = false
-    ) -> PlaybackRequest {
-        let userAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
-        let tracks = subtitles.filter {
-            ["https", "http"].contains($0.url.scheme?.lowercased() ?? "")
-                && $0.url.host != nil
-        }
-        let subtitleURLs = tracks.map { $0.url.absoluteString }
-        let subtitleNames = tracks.map { track in
-            let language = track.language?.trimmingCharacters(in: .whitespacesAndNewlines)
-            return language?.isEmpty == false ? "\(track.name) (\(language!))" : track.name
-        }
-        let subtitleHeaders = Dictionary(
-            uniqueKeysWithValues: tracks.map { track in
-                (track.url.absoluteString, [
-                    "Referer": url.absoluteString,
-                    "User-Agent": userAgent
-                ])
-            }
-        )
-        return PlaybackRequest(
-            url: url,
-            headers: ["Referer": "https://embed69.org/", "User-Agent": userAgent],
-            subtitles: subtitleURLs,
-            subtitleNames: subtitleNames.isEmpty ? nil : subtitleNames,
-            subtitleHeadersByURL: subtitleHeaders.isEmpty ? nil : subtitleHeaders,
-            title: title,
-            subtitle: "\(language) · \(server)",
-            artworkURL: artworkURL,
-            isAnime: isAnime,
-            isAnimation: isAnime
-        )
-    }
-}
-
-enum VerifiedSoloLatinoPlaybackError: LocalizedError {
-    case invalidReference
-    case sessionRequired
-    case playerAPIUnavailable
-    case embedUnavailable
-    case verificationRequired(URL)
-
-    var errorDescription: String? {
-        switch self {
-        case .invalidReference: return "The SoloLatino title or episode reference is invalid."
-        case .sessionRequired: return "Refresh the SoloLatino website session and complete its verification first."
-        case .playerAPIUnavailable: return "SoloLatino did not return a playable player URL."
-        case .embedUnavailable: return "The SoloLatino embed server list could not be loaded."
-        case .verificationRequired(let url): return "The embed provider requires browser verification at \(url.host ?? "the player site"). Open the page in Eclipse's session browser and complete the check."
-        }
-    }
-}
-
 actor VerifiedDubCatalogueService {
     static let shared = VerifiedDubCatalogueService()
 
@@ -3754,6 +3884,36 @@ actor VerifiedDubCatalogueService {
         let title: String
         let year: Int?
         let detailURL: URL?
+        let animeIdentitySeed: AnimeMediaIdentitySeed?
+
+        init(
+            title: String,
+            year: Int?,
+            detailURL: URL?,
+            animeIdentitySeed: AnimeMediaIdentitySeed? = nil
+        ) {
+            self.title = title
+            self.year = year
+            self.detailURL = detailURL
+            self.animeIdentitySeed = animeIdentitySeed
+        }
+    }
+
+    private struct AniDubCatalogueRecord: Decodable, Sendable {
+        let anilistId: Int
+        let malId: Int?
+        let titleEnglish: String?
+        let titleRomaji: String?
+        let titleNative: String?
+        let format: String?
+        let seasonYear: Int?
+        let isAdult: Bool?
+        let dubStatus: String?
+    }
+
+    private struct AniDubCatalogueResponse: Decodable, Sendable {
+        let results: [AniDubCatalogueRecord]
+        let hasMore: Bool?
     }
 
     private struct CachedPage {
@@ -3775,578 +3935,168 @@ actor VerifiedDubCatalogueService {
     private var tmdbSearchTasks: [String: Task<[TMDBSearchResult], Never>] = [:]
     private let cacheLifetime: TimeInterval = 10 * 60
 
-    // SoloLatino issues its player API's XSRF cookie before returning player
-    // URLs. Keep a dedicated cookie-aware session so the catalogue, detail,
-    // and later player requests share the same first-party session.
-    private let soloLatinoSession: URLSession = {
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.httpCookieStorage = HTTPCookieStorage.shared
-        configuration.httpShouldSetCookies = true
-        configuration.httpCookieAcceptPolicy = .always
-        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
-        configuration.timeoutIntervalForRequest = 14
-        configuration.timeoutIntervalForResource = 24
-        return URLSession(configuration: configuration)
-    }()
-
-    private func prepareSoloLatinoSession(referer: URL) async -> Bool {
-        guard let url = URL(string: "https://sololatino.net/sanctum/csrf-cookie") else { return false }
-        var request = URLRequest(url: url)
-        request.httpMethod = "GET"
-        request.timeoutInterval = 10
-        request.setValue("application/json, text/plain, */*", forHTTPHeaderField: "Accept")
-        request.setValue(referer.absoluteString, forHTTPHeaderField: "Referer")
-        request.setValue("https://sololatino.net", forHTTPHeaderField: "Origin")
-        request.setValue(
-            "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
-            forHTTPHeaderField: "User-Agent"
-        )
-        do {
-            let (_, response) = try await soloLatinoSession.data(for: request)
-            guard let http = response as? HTTPURLResponse,
-                  (200..<400).contains(http.statusCode) else { return false }
-            let cookies = HTTPCookieStorage.shared.cookies(for: url) ?? []
-            return cookies.contains { $0.name == "XSRF-TOKEN" }
-        } catch {
-            Logger.shared.log(
-                "VerifiedDubCatalogueService: SoloLatino session bootstrap failed: \(error.localizedDescription)",
-                type: "Browse"
-            )
-            return false
-        }
+        private func session(for source: VerifiedCatalogSource, referer: URL) async -> URLSession {
+        .shared
     }
 
-    private func session(for source: VerifiedCatalogSource, referer: URL) async -> URLSession {
-        if source == .soloLatino {
-            _ = await prepareSoloLatinoSession(referer: referer)
-            return soloLatinoSession
-        }
-        return .shared
-    }
-
-    /// Resolves the site's own player API into its advertised language/server
-    /// choices. Embed69 verification is intentionally not automated: if the
-    /// response is a challenge page, the caller receives a user-actionable error.
-    func resolveSoloLatinoServers(
-        slug: String,
-        mediaType: String,
-        season: Int? = nil,
-        episode: Int? = nil
-    ) async throws -> [VerifiedSoloLatinoServer] {
-        let cleanSlug = slug.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !cleanSlug.isEmpty,
-              cleanSlug.range(of: #"^[a-zA-Z0-9-]+$"#, options: .regularExpression) != nil else {
-            throw VerifiedSoloLatinoPlaybackError.invalidReference
-        }
-        let isMovie = mediaType.lowercased() == "movie"
-        let pageString: String
-        if isMovie {
-            pageString = "https://sololatino.net/pelicula/\(cleanSlug)"
+    private func aniDubCatalogueURL(language: String, page: Int, sort: String, backend: Bool) -> URL? {
+        var components: URLComponents?
+        if backend {
+            let rawBase = UserDefaults.standard.string(forKey: "eclipseShareAPIBaseURL")
+                ?? "https://eclipse-spanish-dub-research.vercel.app"
+            guard var base = URLComponents(string: rawBase.trimmingCharacters(in: .whitespacesAndNewlines)),
+                  base.scheme?.lowercased() == "https",
+                  base.host != nil,
+                  base.user == nil,
+                  base.password == nil else { return nil }
+            base.path = "/api/anime/anidub"
+            base.queryItems = [
+                URLQueryItem(name: "language", value: language),
+                URLQueryItem(name: "page", value: String(max(1, page))),
+                URLQueryItem(name: "limit", value: "24"),
+                URLQueryItem(name: "adult", value: "hide"),
+                URLQueryItem(name: "dubStatus", value: "dubbed"),
+                URLQueryItem(name: "dubbed", value: "any"),
+                URLQueryItem(name: "sort", value: sort)
+            ]
+            components = base
         } else {
-            guard let season, let episode, season > 0, episode > 0 else {
-                throw VerifiedSoloLatinoPlaybackError.invalidReference
-            }
-            pageString = "https://sololatino.net/serie/\(cleanSlug)/temporada-\(season)/episodio-\(episode)"
+            var direct = URLComponents(string: "https://api.anidub.moe/v1/anime/browse")
+            direct?.queryItems = [
+                URLQueryItem(name: "language", value: language),
+                URLQueryItem(name: "page", value: String(max(1, page))),
+                URLQueryItem(name: "limit", value: "24"),
+                URLQueryItem(name: "adult", value: "hide"),
+                URLQueryItem(name: "dubStatus", value: "dubbed"),
+                URLQueryItem(name: "dubbed", value: "any"),
+                URLQueryItem(name: "sort", value: sort)
+            ]
+            components = direct
         }
-        guard let pageURL = URL(string: pageString),
-              await prepareSoloLatinoSession(referer: pageURL) else {
-            throw VerifiedSoloLatinoPlaybackError.sessionRequired
-        }
-
-        let pageHTML = try await soloLatinoHTML(at: pageURL, referer: URL(string: "https://sololatino.net/")!)
-        let tokenPattern = #"data-lang-group=["']([^"']+)["'][\s\S]*?data-player-token=["']([^"']+)["'][^>]*>\s*([^<]*?)\s*</button>"#
-        let tokens = Self.captureGroups(tokenPattern, in: pageHTML, group: 0)
-        var playerTokens: [(String, String)] = []
-        for group in pageHTML.components(separatedBy: "data-lang-group=\"").dropFirst() {
-            guard let langEnd = group.firstIndex(of: "\"") else { continue }
-            let language = String(group[..<langEnd])
-            let pattern = #"data-player-token=["']([^"']+)["'][^>]*>\s*([^<]*?)\s*</button>"#
-            for token in Self.captureGroups(pattern, in: group, group: 1) {
-                playerTokens.append((language, token))
-            }
-        }
-        guard !playerTokens.isEmpty else { throw VerifiedSoloLatinoPlaybackError.playerAPIUnavailable }
-
-        var embedURL: URL?
-        for (_, token) in playerTokens {
-            guard let apiURL = URL(string: "https://sololatino.net/api/player-url") else { continue }
-            var request = URLRequest(url: apiURL)
-            request.httpMethod = "POST"
-            request.timeoutInterval = 15
-            request.setValue("application/json", forHTTPHeaderField: "Accept")
-            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            request.setValue(pageURL.absoluteString, forHTTPHeaderField: "Referer")
-            request.setValue("https://sololatino.net", forHTTPHeaderField: "Origin")
-            request.setValue(
-                "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
-                forHTTPHeaderField: "User-Agent"
-            )
-            if let xsrf = (HTTPCookieStorage.shared.cookies(for: pageURL) ?? []).first(where: { $0.name == "XSRF-TOKEN" })?.value.removingPercentEncoding {
-                request.setValue(xsrf, forHTTPHeaderField: "X-XSRF-TOKEN")
-            }
-            request.httpBody = try JSONSerialization.data(withJSONObject: ["t": token])
-            do {
-                let (data, response) = try await soloLatinoSession.data(for: request)
-                guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-                      let object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                      let rawURL = object["url"] as? String,
-                      let candidate = URL(string: rawURL),
-                      candidate.scheme == "https",
-                      candidate.host?.lowercased() == "embed69.org" else { continue }
-                embedURL = candidate
-                break
-            } catch {
-                continue
-            }
-        }
-        guard let embedURL,
-              let id = Self.firstCapture(#"/f/(tt[0-9]+(?:-[0-9]+x[0-9]+)?)"#, in: embedURL.path) else {
-            throw VerifiedSoloLatinoPlaybackError.playerAPIUnavailable
-        }
-
-        let embedPage = URL(string: "https://embed69.org/f/\(id)")!
-        let embedHTML: String
-        do {
-            embedHTML = try await soloLatinoHTML(at: embedPage, referer: URL(string: "https://sololatino.net/")!)
-        } catch {
-            throw VerifiedSoloLatinoPlaybackError.embedUnavailable
-        }
-        if embedHTML.contains("id=\"anubis_challenge\"")
-            || embedHTML.localizedCaseInsensitiveContains("anubis") {
-            throw VerifiedSoloLatinoPlaybackError.verificationRequired(embedPage)
-        }
-        guard let dataLink = Self.firstCapture(#"(?s)let\s+dataLink\s*=\s*(\[.+?\]);"#, in: embedHTML),
-              let challenge = Self.firstCapture(#"LINK_CHALLENGE\s*=\s*'([^']*)'"#, in: embedHTML),
-              let salt = Self.firstCapture(#"LINK_SALT\s*=\s*'([^']*)'"#, in: embedHTML),
-              let jsonData = dataLink.data(using: .utf8),
-              let languages = try JSONSerialization.jsonObject(with: jsonData) as? [[String: Any]] else {
-            throw VerifiedSoloLatinoPlaybackError.embedUnavailable
-        }
-        let key = Data(SHA256.hash(data: Data((challenge + salt).utf8)))
-        var servers: [VerifiedSoloLatinoServer] = []
-        for languageEntry in languages {
-            let language = (languageEntry["video_language"] as? String ?? "SUB").uppercased()
-            let embeds = languageEntry["sortedEmbeds"] as? [[String: Any]] ?? []
-            for embed in embeds {
-                let serverName = embed["servername"] as? String ?? ""
-                guard serverName.lowercased() != "download",
-                      let encrypted = embed["link"] as? String,
-                      let decoded = Data(base64Encoded: encrypted),
-                      decoded.count > 16 else { continue }
-                let iv = decoded.prefix(16)
-                let ciphertext = decoded.dropFirst(16)
-                guard let plaintext = Self.decryptSoloLatinoLink(
-                    ciphertext: Data(ciphertext),
-                    key: key,
-                    iv: Data(iv)
-                ), let raw = String(data: plaintext, encoding: .utf8)?
-                    .replacingOccurrences(of: "`", with: "")
-                    .trimmingCharacters(in: .whitespacesAndNewlines),
-                    let url = URL(string: raw),
-                    url.scheme == "https",
-                    let host = url.host?.lowercased(),
-                    !host.isEmpty else { continue }
-                let subtitles = await scrapeSoloLatinoSubtitles(from: url, referer: embedPage)
-                servers.append(VerifiedSoloLatinoServer(
-                    language: language,
-                    server: serverName,
-                    url: url,
-                    subtitles: subtitles
-                ))
-            }
-        }
-        var seen = Set<String>()
-        return servers.filter { seen.insert($0.url.absoluteString).inserted }
-    }
-
-    /// Converts the verified server list into ordinary Eclipse playback requests.
-    /// Subtitle URLs and their request headers are carried through the existing
-    /// PlaybackRequest pipeline, so the player's Subtitles menu can display them.
-    func soloLatinoPlaybackOptions(
-        slug: String,
-        mediaType: String,
-        season: Int? = nil,
-        episode: Int? = nil
-    ) async throws -> [VerifiedSoloLatinoPlaybackOption] {
-        let servers = try await resolveSoloLatinoServers(
-            slug: slug,
-            mediaType: mediaType,
-            season: season,
-            episode: episode
-        )
-        return servers.map {
-            VerifiedSoloLatinoPlaybackOption(
-                language: $0.language,
-                server: $0.server,
-                url: $0.url,
-                subtitles: $0.subtitles
-            )
-        }
-    }
-
-    /// Resolves a catalogue title to its first-party SoloLatino detail slug.
-    func soloLatinoPlaybackOptions(
-        title: String,
-        mediaType: String,
-        season: Int? = nil,
-        episode: Int? = nil
-    ) async throws -> [VerifiedSoloLatinoPlaybackOption] {
-        let cleanedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !cleanedTitle.isEmpty else {
-            throw VerifiedSoloLatinoPlaybackError.invalidReference
-        }
-        var components = URLComponents(string: "https://sololatino.net/buscar")!
-        components.queryItems = [
-            URLQueryItem(name: "q", value: cleanedTitle),
-            URLQueryItem(name: "page", value: "1")
-        ]
-        guard let url = components.url,
-              let entries = await fetchEntries(url: url, source: .soloLatino),
-              let entry = entries.first(where: {
-                  Self.normalizedTitle($0.title) == Self.normalizedTitle(cleanedTitle)
-              }) ?? entries.first(where: {
-                  let candidate = Self.normalizedTitle($0.title)
-                  let requested = Self.normalizedTitle(cleanedTitle)
-                  return candidate.contains(requested) || requested.contains(candidate)
-              }),
-              let detailURL = entry.detailURL,
-              Self.isAllowedCatalogueDetailURL(detailURL, source: .soloLatino) else {
-            throw VerifiedSoloLatinoPlaybackError.invalidReference
-        }
-        let path = detailURL.pathComponents
-        let expectedRoute = mediaType.lowercased() == "movie" ? "pelicula" : "serie"
-        guard let routeIndex = path.firstIndex(of: expectedRoute),
-              path.indices.contains(routeIndex + 1) else {
-            throw VerifiedSoloLatinoPlaybackError.invalidReference
-        }
-        let slug = path[routeIndex + 1]
-        guard slug.range(of: #"^[a-zA-Z0-9-]+$"#, options: .regularExpression) != nil else {
-            throw VerifiedSoloLatinoPlaybackError.invalidReference
-        }
-        return try await soloLatinoPlaybackOptions(
-            slug: slug,
-            mediaType: mediaType,
-            season: season,
-            episode: episode
-        )
-    }
-
-    private func scrapeSoloLatinoSubtitles(from playerURL: URL, referer: URL) async -> [VerifiedSoloLatinoSubtitle] {
-        do {
-            let html = try await soloLatinoHTML(at: playerURL, referer: referer)
-            let trackPattern = #"(?is)<track\b([^>]+)>"#
-            var tracks: [VerifiedSoloLatinoSubtitle] = []
-            for match in Self.captureGroups(trackPattern, in: html, group: 1) {
-                guard let rawURL = Self.firstCapture(#"(?i)(?:src|href)\s*=\s*["']([^"']+)["']"#, in: match),
-                      let url = URL(string: Self.decodeHTML(rawURL), relativeTo: playerURL)?.absoluteURL,
-                      ["https", "http"].contains(url.scheme?.lowercased() ?? ""),
-                      let host = url.host?.lowercased(),
-                      !host.isEmpty else { continue }
-                let language = Self.firstCapture(#"(?i)\bsrclang\s*=\s*["']([^"']+)["']"#, in: match)
-                let label = Self.firstCapture(#"(?i)\blabel\s*=\s*["']([^"']+)["']"#, in: match)
-                    ?? language?.uppercased()
-                    ?? "Subtitle"
-                tracks.append(VerifiedSoloLatinoSubtitle(name: label, language: language, url: url))
-            }
-            if let manifestURL = Self.firstCapture(#"(?i)(https?://[^"'\s]+\.m3u8(?:\?[^"'\s]*)?)"#, in: html)
-                    .flatMap(URL.init(string:)) {
-                var request = URLRequest(url: manifestURL)
-                request.setValue(playerURL.absoluteString, forHTTPHeaderField: "Referer")
-                request.setValue("application/vnd.apple.mpegurl,*/*", forHTTPHeaderField: "Accept")
-                let (data, response) = try await soloLatinoSession.data(for: request)
-                if let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-                   data.count <= 2_000_000, let manifest = String(data: data, encoding: .utf8) {
-                    for line in manifest.components(separatedBy: .newlines) where line.hasPrefix("#EXT-X-MEDIA:") && line.localizedCaseInsensitiveContains("TYPE=SUBTITLES") {
-                        guard let rawURI = Self.firstCapture(#"URI=["']([^"']+)["']"#, in: line),
-                              let url = URL(string: rawURI, relativeTo: manifestURL)?.absoluteURL else { continue }
-                        let language = Self.firstCapture(#"LANGUAGE=["']([^"']+)["']"#, in: line)
-                        let name = Self.firstCapture(#"NAME=["']([^"']+)["']"#, in: line) ?? language ?? "Subtitle"
-                        tracks.append(VerifiedSoloLatinoSubtitle(name: name, language: language, url: url))
-                    }
-                }
-            }
-            var seen = Set<String>()
-            return tracks.filter { seen.insert($0.url.absoluteString).inserted }
-        } catch {
-            return []
-        }
-    }
-
-    private func soloLatinoHTML(at url: URL, referer: URL) async throws -> String {
-        var request = URLRequest(url: url)
-        request.timeoutInterval = 15
-        request.setValue("text/html,application/xhtml+xml,*/*;q=0.8", forHTTPHeaderField: "Accept")
-        request.setValue(referer.absoluteString, forHTTPHeaderField: "Referer")
-        request.setValue(
-            "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
-            forHTTPHeaderField: "User-Agent"
-        )
-        let (data, response) = try await soloLatinoSession.data(for: request)
-        guard let http = response as? HTTPURLResponse,
-              (200..<400).contains(http.statusCode),
-              data.count <= 3_000_000,
-              let html = String(data: data, encoding: .utf8) else {
-            throw VerifiedSoloLatinoPlaybackError.embedUnavailable
-        }
-        return html
-    }
-
-    private static func decryptSoloLatinoLink(ciphertext: Data, key: Data, iv: Data) -> Data? {
-        guard key.count == kCCKeySizeAES256, iv.count == kCCBlockSizeAES128 else { return nil }
-        var output = Data(count: ciphertext.count + kCCBlockSizeAES128)
-        let outputCapacity = output.count
-        var moved = 0
-        let status = output.withUnsafeMutableBytes { outputBytes in
-            ciphertext.withUnsafeBytes { inputBytes in
-                key.withUnsafeBytes { keyBytes in
-                    iv.withUnsafeBytes { ivBytes in
-                        CCCrypt(
-                            CCOperation(kCCDecrypt),
-                            CCAlgorithm(kCCAlgorithmAES),
-                            CCOptions(kCCOptionPKCS7Padding),
-                            keyBytes.baseAddress,
-                            key.count,
-                            ivBytes.baseAddress,
-                            inputBytes.baseAddress,
-                            ciphertext.count,
-                            outputBytes.baseAddress,
-                            outputCapacity,
-                            &moved
-                        )
-                    }
-                }
-            }
-        }
-        guard status == kCCSuccess else { return nil }
-        output.count = moved
-        return output
-    }
-
-    private static func soloLatinoSearchURL(
-        query: String?,
-        mediaType: String,
-        isAnime: Bool,
-        page: Int,
-        years: [Int],
-        genreNames: [String],
-        sort: String
-    ) -> URL? {
-        let cleanedQuery = query?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let isSearch = cleanedQuery?.isEmpty == false
-        let route: String
-        if isSearch {
-            route = "https://sololatino.net/buscar"
-        } else if isAnime {
-            route = "https://sololatino.net/animes"
-        } else if mediaType == "movie" {
-            route = "https://sololatino.net/peliculas"
-        } else {
-            route = "https://sololatino.net/series"
-        }
-
-        // SoloLatino's live search form uses "orden"; category pages use
-        // "sort". These endpoints accept different values for the same order.
-        let searchOrder: String
-        switch sort {
-        case "rank": searchOrder = "nota"
-        case "title": searchOrder = "az"
-        case "popularity": searchOrder = "popularidad"
-        case "oldest": searchOrder = "año-asc"
-        case "newest": searchOrder = "año-desc"
-        default: searchOrder = "recientes"
-        }
-
-        let categoryOrder: String?
-        switch sort {
-        case "rank": categoryOrder = "rating"
-        case "title": categoryOrder = "az"
-        case "popularity": categoryOrder = "popular"
-        case "oldest": categoryOrder = "año-asc"
-        case "newest": categoryOrder = "año-desc"
-        default: categoryOrder = nil
-        }
-
-        var items = [URLQueryItem(name: "page", value: String(max(1, page)))]
-        if isSearch {
-            items.append(URLQueryItem(name: "orden", value: searchOrder))
-            if let cleanedQuery, !cleanedQuery.isEmpty {
-                items.append(URLQueryItem(name: "q", value: cleanedQuery))
-            }
-        } else {
-            if let categoryOrder {
-                items.append(URLQueryItem(name: "sort", value: categoryOrder))
-            }
-            if years.count == 1, let year = years.first {
-                items.append(URLQueryItem(name: "año", value: String(year)))
-            }
-            if genreNames.count == 1,
-               let genre = genreNames.first.flatMap({ Self.soloLatinoGenreSlug(for: $0) }) {
-                items.append(URLQueryItem(name: "genero", value: genre))
-            }
-        }
-
-        var components = URLComponents(string: route)
-        components?.queryItems = items
         return components?.url
     }
 
-    func fetchSoloLatinoPage(
-        mediaType: String,
-        isAnime: Bool = false,
-        page: Int,
-        query: String? = nil,
-        years: [Int] = [],
-        genreNames: [String] = [],
-        minimumRating: Double = 0,
-        sort: String = "newest",
-        tmdbService: TMDBService
-    ) async -> VerifiedCataloguePageResult {
-        var entries: [Entry] = []
-        var usedSiteSearch = false
-
-        if let query, !query.isEmpty {
-            // SoloLatino's search route indexes the site's own localized title
-            // cards. Start with the exact query, then expand only when that
-            // search returns no cards: TMDB's English and Spanish indexes can
-            // supply alternate display/original titles for the same work.
-            var searchQueries = [query]
-            if let url = Self.soloLatinoSearchURL(
-                query: query,
-                mediaType: mediaType,
-                isAnime: isAnime,
-                page: page,
-                years: years,
-                genreNames: genreNames,
-                sort: sort
-            ), let directEntries = await fetchEntries(url: url, source: .soloLatino) {
-                entries.append(contentsOf: directEntries)
+    private func fetchAniDubRecords(language: String, page: Int, sort: String) async -> (records: [AniDubCatalogueRecord], hasMore: Bool) {
+        for useBackend in [true, false] {
+            guard let url = aniDubCatalogueURL(language: language, page: page, sort: sort, backend: useBackend) else {
+                continue
             }
-
-            if entries.isEmpty {
-                async let englishMatches = try? await tmdbService.searchMulti(
-                    query: query,
-                    languageOverride: "en-US",
-                    maxPages: 1
-                )
-                async let spanishMatches = try? await tmdbService.searchMulti(
-                    query: query,
-                    languageOverride: "es-MX",
-                    maxPages: 1
-                )
-                let englishResults = await englishMatches ?? []
-                let spanishResults = await spanishMatches ?? []
-                let aliases = englishResults + spanishResults
-                for candidate in aliases.prefix(4) {
-                    for title in [candidate.displayTitle, candidate.originalName ?? ""] {
-                        let cleaned = title.trimmingCharacters(in: .whitespacesAndNewlines)
-                        if !cleaned.isEmpty { searchQueries.append(cleaned) }
-                    }
+            do {
+                var request = URLRequest(url: url)
+                request.httpMethod = "GET"
+                request.timeoutInterval = 10
+                request.setValue("application/json", forHTTPHeaderField: "Accept")
+                let (data, response) = try await URLSession.shared.data(for: request)
+                guard data.count <= 3 * 1_024 * 1_024,
+                      let http = response as? HTTPURLResponse,
+                      http.statusCode == 200 else { continue }
+                let decoded = try JSONDecoder().decode(AniDubCatalogueResponse.self, from: data)
+                let valid = decoded.results.filter {
+                    $0.anilistId > 0 &&
+                    $0.dubStatus?.lowercased() == "dubbed" &&
+                    $0.isAdult != true &&
+                    !($0.titleEnglish ?? $0.titleRomaji ?? $0.titleNative ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 }
-
-                var seenQueries = Set([Self.normalizedTitle(query)])
-                let aliasQueries = Array(searchQueries.filter {
-                    let key = Self.normalizedTitle($0)
-                    return !key.isEmpty && seenQueries.insert(key).inserted
-                }.prefix(6))
-                let aliasResults = await withTaskGroup(of: [Entry].self) { group in
-                    for searchQuery in aliasQueries {
-                        group.addTask {
-                            guard let url = Self.soloLatinoSearchURL(
-                                query: searchQuery,
-                                mediaType: mediaType,
-                                isAnime: isAnime,
-                                page: page,
-                                years: years,
-                                genreNames: genreNames,
-                                sort: sort
-                            ) else { return [] }
-                            return await self.fetchEntries(url: url, source: .soloLatino) ?? []
-                        }
-                    }
-                    var collected: [[Entry]] = []
-                    for await result in group {
-                        collected.append(result)
-                    }
-                    return collected
+                return (valid, decoded.hasMore ?? (valid.count >= 24))
+            } catch {
+                if useBackend {
+                    Logger.shared.log("AniDub backend catalogue unavailable; trying the provider endpoint: \(error.localizedDescription)", type: "Browse")
                 }
-                entries.append(contentsOf: aliasResults.flatMap { $0 })
-            }
-            usedSiteSearch = !entries.isEmpty
-        } else {
-            // Use SoloLatino's unified catalogue endpoint for Browse too.
-            // Its public GET form supports type, genre, year, ordering and
-            // page filters; Eclipse reapplies its TMDB-based rating and other
-            // stricter filters after title identity resolution.
-            if let url = Self.soloLatinoSearchURL(
-                query: nil,
-                mediaType: mediaType,
-                isAnime: isAnime,
-                page: page,
-                years: years,
-                genreNames: genreNames,
-                sort: sort
-            ), let pageEntries = await fetchEntries(url: url, source: .soloLatino) {
-                entries.append(contentsOf: pageEntries)
             }
         }
-
-        let queryKey = query.map(Self.normalizedTitle).flatMap { $0.isEmpty ? nil : $0 }
-        var seenEntries = Set<String>()
-        entries = entries.filter { entry in
-            if let queryKey, !usedSiteSearch,
-               !Self.normalizedTitle(entry.title).contains(queryKey) { return false }
-            // Missing card years are checked against the resolved TMDB date
-            // in Browse instead of discarding otherwise valid catalogue rows.
-            return seenEntries.insert("\(Self.normalizedTitle(entry.title))|\(entry.year ?? 0)").inserted
-        }
-
-        entries = Self.sortEntries(entries, sort: sort)
-        let sourceHadEntries = !entries.isEmpty
-        let entriesToResolve = entries
-        if isAnime {
-            // The Anime catalogue includes both series and feature films.
-            // Resolve both TMDB media types so anime movies are not silently
-            // dropped by the TV-only mapping path.
-            async let series = resolve(entriesToResolve, mediaType: "tv", source: .soloLatino, tmdbService: tmdbService)
-            async let movies = resolve(entriesToResolve, mediaType: "movie", source: .soloLatino, tmdbService: tmdbService)
-            let resolved = Self.sortResolvedCatalogueResults(
-                (await (series + movies)).map { $0.withAnimeHint(true) },
-                sort: sort
-            )
-            return VerifiedCataloguePageResult(
-                results: await attachAnimeIdentitySeedsIfNeeded(resolved),
-                hasMore: sourceHadEntries
-            )
-        }
-        let resolved = await resolve(entries, mediaType: mediaType, source: .soloLatino, tmdbService: tmdbService)
-        return VerifiedCataloguePageResult(
-            results: Self.sortResolvedCatalogueResults(resolved, sort: sort),
-            hasMore: sourceHadEntries
-        )
+        return ([], false)
     }
 
-    func fetchSoloLatino(
-        mediaType: String,
-        isAnime: Bool = false,
+    /// Additional English and Spanish anime-dub catalogue. The API supplies
+    /// stable AniList/MAL IDs, so matching and later detail enrichment do not
+    /// depend on title-only guesses. Spanish regional variants are combined
+    /// because Eclipse treats Latino and Castellano as one selected language.
+    func fetchAniDubAnimePage(
         page: Int,
-        query: String? = nil,
-        years: [Int] = [],
-        genreNames: [String] = [],
-        minimumRating: Double = 0,
-        sort: String = "newest",
+        sort: String = "popularity",
         tmdbService: TMDBService
-    ) async -> [TMDBSearchResult] {
-        (await fetchSoloLatinoPage(
-            mediaType: mediaType,
-            isAnime: isAnime,
-            page: page,
-            query: query,
-            years: years,
-            genreNames: genreNames,
-            minimumRating: minimumRating,
-            sort: sort,
-            tmdbService: tmdbService
-        )).results
+    ) async -> VerifiedCataloguePageResult {
+        async let english = fetchAniDubRecords(language: "en", page: page, sort: sort)
+        async let latino = fetchAniDubRecords(language: "es-419", page: page, sort: sort)
+        let (englishPage, latinoPage) = await (english, latino)
+        let castilianPage: (records: [AniDubCatalogueRecord], hasMore: Bool)
+        if page == 1 {
+            castilianPage = await fetchAniDubRecords(language: "es-es", page: page, sort: sort)
+        } else {
+            castilianPage = (records: [], hasMore: false)
+        }
+
+        func makeEntries(_ records: [AniDubCatalogueRecord]) -> [Entry] {
+            var seenIDs = Set<Int>()
+            var seenTitles = Set<String>()
+            return records.compactMap { record -> Entry? in
+                let title = [record.titleEnglish, record.titleRomaji, record.titleNative]
+                    .compactMap { $0 }
+                    .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                    .first { !$0.isEmpty }
+                guard let title else { return nil }
+                let titleKey = Self.normalizedTitle(title) + "|" + String(record.seasonYear ?? 0)
+                guard seenIDs.insert(record.anilistId).inserted,
+                      seenTitles.insert(titleKey).inserted else { return nil }
+                return Entry(
+                    title: title,
+                    year: record.seasonYear,
+                    detailURL: nil,
+                    animeIdentitySeed: AnimeMediaIdentitySeed(
+                        anilistId: record.anilistId,
+                        malId: record.malId,
+                        format: record.format
+                    )
+                )
+            }
+        }
+
+        let englishEntries = makeEntries(englishPage.records)
+        let spanishEntries = makeEntries(latinoPage.records + castilianPage.records)
+        async let englishSeries = resolve(englishEntries, mediaType: "tv", source: .aniDubEnglish, tmdbService: tmdbService)
+        async let englishMovies = resolve(englishEntries, mediaType: "movie", source: .aniDubEnglish, tmdbService: tmdbService)
+        async let spanishSeries = resolve(spanishEntries, mediaType: "tv", source: .aniDubSpanish, tmdbService: tmdbService)
+        async let spanishMovies = resolve(spanishEntries, mediaType: "movie", source: .aniDubSpanish, tmdbService: tmdbService)
+
+        let resolvedPages = await (
+            englishSeries + englishMovies,
+            spanishSeries + spanishMovies
+        )
+        var output: [TMDBSearchResult] = []
+        var stableIndexes: [String: Int] = [:]
+        var aniListIndexes: [Int: Int] = [:]
+        var malIndexes: [Int: Int] = [:]
+
+        for candidate in (resolvedPages.0 + resolvedPages.1).map({ $0.withAnimeHint(true) }) {
+            let seed = candidate.animeIdentitySeed
+            let existingIndex = stableIndexes[candidate.stableIdentity]
+                ?? seed.flatMap { aniListIndexes[$0.anilistId] }
+                ?? seed?.malId.flatMap { malIndexes[$0] }
+            if let existingIndex {
+                let existing = output[existingIndex]
+                let mergedSeed = existing.animeIdentitySeed?.merging(seed) ?? seed
+                let year = Int(existing.displayDate.prefix(4))
+                output[existingIndex] = existing
+                    .withCatalogSource(.aniDubBoth, releaseYear: year)
+                    .withAnimeIdentitySeed(mergedSeed)
+                continue
+            }
+
+            let index = output.count
+            output.append(candidate)
+            stableIndexes[candidate.stableIdentity] = index
+            if let seed {
+                aniListIndexes[seed.anilistId] = index
+                if let malID = seed.malId {
+                    malIndexes[malID] = index
+                }
+            }
+        }
+
+        return VerifiedCataloguePageResult(
+            results: await attachAnimeIdentitySeedsIfNeeded(output),
+            hasMore: englishPage.hasMore || latinoPage.hasMore || castilianPage.hasMore
+        )
     }
 
     func fetchAnikotoEnglishAnimePage(
@@ -4562,24 +4312,17 @@ actor VerifiedDubCatalogueService {
     /// Fetches descriptive metadata from a matching title page only. It never
     /// follows episode, player, iframe, or stream links.
     func fetchFallbackMetadata(title: String, source: VerifiedCatalogSource) async -> VerifiedCatalogueDetailMetadata? {
-        let cacheKey = "\(source == .soloLatino ? "solo" : "anikoto")|\(Self.normalizedTitle(title))"
+        let cacheKey = "anikoto|\(Self.normalizedTitle(title))"
         if let cached = detailMetadataCache[cacheKey],
            Date().timeIntervalSince(cached.storedAt) < cacheLifetime {
             return cached.value
         }
-        var components: URLComponents?
-        switch source {
-        case .soloLatino:
-            components = URLComponents(string: "https://sololatino.net/buscar")
-            components?.queryItems = [URLQueryItem(name: "q", value: title), URLQueryItem(name: "page", value: "1")]
-        case .aniKoto:
-            components = URLComponents(string: "https://anikoto.cz/filter")
-            components?.queryItems = [
-                URLQueryItem(name: "keyword", value: title),
-                URLQueryItem(name: "language[]", value: "dub"),
-                URLQueryItem(name: "page", value: "1")
-            ]
-        }
+        var components = URLComponents(string: "https://anikoto.cz/filter")
+        components?.queryItems = [
+            URLQueryItem(name: "keyword", value: title),
+            URLQueryItem(name: "language[]", value: "dub"),
+            URLQueryItem(name: "page", value: "1")
+        ]
         guard let searchURL = components?.url,
               let entries = await fetchEntries(url: searchURL, source: source),
               let entry = entries.first(where: { Self.normalizedTitle($0.title) == Self.normalizedTitle(title) })
@@ -4590,16 +4333,39 @@ actor VerifiedDubCatalogueService {
               let detailURL = entry.detailURL,
               Self.isAllowedCatalogueDetailURL(detailURL, source: source) else { return nil }
         do {
-            var request = URLRequest(url: detailURL)
+            let backendURL = anikotoBackendURL(for: detailURL)
+            var request = URLRequest(url: backendURL ?? detailURL)
             request.timeoutInterval = 12
             request.setValue("text/html,application/xhtml+xml,*/*;q=0.8", forHTTPHeaderField: "Accept")
-            request.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1", forHTTPHeaderField: "User-Agent")
-            let requestSession = await session(for: source, referer: searchURL)
-            let (data, response) = try await requestSession.data(for: request)
+            if backendURL == nil {
+                request.setValue("EclipseCatalogue/1.0", forHTTPHeaderField: "User-Agent")
+                request.setValue(searchURL.absoluteString, forHTTPHeaderField: "Referer")
+            }
+            let requestSession = URLSession.shared
+            var data: Data
+            var response: URLResponse
+            do {
+                (data, response) = try await requestSession.data(for: request)
+            } catch {
+                guard backendURL != nil else { throw error }
+                var fallback = URLRequest(url: detailURL)
+                fallback.timeoutInterval = 12
+                fallback.setValue("text/html,application/xhtml+xml,*/*;q=0.8", forHTTPHeaderField: "Accept")
+                fallback.setValue("EclipseCatalogue/1.0", forHTTPHeaderField: "User-Agent")
+                (data, response) = try await requestSession.data(for: fallback)
+            }
+            if backendURL != nil,
+               let http = response as? HTTPURLResponse,
+               !(200..<300).contains(http.statusCode) {
+                var fallback = URLRequest(url: detailURL)
+                fallback.timeoutInterval = 12
+                fallback.setValue("text/html,application/xhtml+xml,*/*;q=0.8", forHTTPHeaderField: "Accept")
+                fallback.setValue("EclipseCatalogue/1.0", forHTTPHeaderField: "User-Agent")
+                (data, response) = try await requestSession.data(for: fallback)
+            }
             guard let response = response as? HTTPURLResponse,
                   (200..<300).contains(response.statusCode),
-                  let finalURL = response.url,
-                  Self.isAllowedCatalogueDetailURL(finalURL, source: source),
+                  (backendURL != nil || response.url.map { Self.isAllowedCatalogueDetailURL($0, source: source) } == true),
                   data.count <= 2_000_000,
                   let html = String(data: data, encoding: .utf8) else { return nil }
 
@@ -4647,9 +4413,7 @@ actor VerifiedDubCatalogueService {
             let rating = rawRating.flatMap(Double.init).flatMap { value in
                 (0.0...10.0).contains(value) ? value : nil
             }
-            let ageCertification = source == .soloLatino
-                ? Self.parseSoloLatinoAgeCertification(html)
-                : nil
+            let ageCertification: String? = nil
             let runtimeSource = Self.firstCapture(
                 #"(?is)(?:itemprop=["']duration["'][^>]*content=["']|class=["'][^"']*(?:runtime|duration)[^"']*["'][^>]*>)([^<]{1,60})"#,
                 in: html
@@ -4667,9 +4431,7 @@ actor VerifiedDubCatalogueService {
                 in: html
             ) ?? ""
             let episodeCount = Self.firstCapture(#"(?i)(\d{1,4})\s*(?:episodes|episode|eps)\b"#, in: episodeSource).flatMap(Int.init)
-            let episodeMetadata = source == .soloLatino
-                ? Self.parseSoloLatinoEpisodeMetadata(html)
-                : []
+            let episodeMetadata: [VerifiedCatalogueEpisodeMetadata] = []
             let rawStatus = Self.firstCapture(
                 #"(?is)(?:itemprop=["']availability["'][^>]*content=["']|class=["'][^"']*status[^"']*["'][^>]*>)([^<]{1,80})"#,
                 in: html
@@ -4706,108 +4468,31 @@ actor VerifiedDubCatalogueService {
         }
     }
 
-    static func parseSoloLatinoAgeCertification(_ html: String) -> String? {
-        // SoloLatino exposes its board value as a visible "Clasificación"
-        // field (for example B-15, C, TV-MA or TV-14). Prefer explicit
-        // content-rating metadata, then read the value adjacent to that label.
-        let rawCandidates = [
-            firstCapture(#"(?is)<meta[^>]+(?:itemprop|property|name)=["'](?:contentRating|content-rating|certification)["'][^>]+content=["']([^"']{1,48})["']"#, in: html),
-            firstCapture(#"(?is)<meta[^>]+content=["']([^"']{1,48})["'][^>]+(?:itemprop|property|name)=["'](?:contentRating|content-rating|certification)["']"#, in: html),
-            firstCapture(#"(?is)(?:Clasificación|Clasificacion)\s*</(?:dt|span|div|strong|b|label)>\s*<(?:dd|span|div|strong|b)[^>]*>([\s\S]{1,80}?)</(?:dd|span|div|strong|b)>"#, in: html),
-            firstCapture(#"(?is)(?:Clasificación|Clasificacion)[\s\S]{0,180}?>([^<]{1,48})<"#, in: html),
-            firstCapture(#"(?is)<(?:span|div|li)[^>]*class=["'][^"']*(?:certification|clasificacion|content-rating)[^"']*["'][^>]*>([\s\S]{1,120}?)</(?:span|div|li)>"#, in: html)
-        ]
-        let accepted = #"(?:TV\s*-?\s*(?:MA|14|PG|Y7|Y)|NC\s*-?\s*17|PG\s*-?\s*13|B\s*-?\s*15|R\+?|RX|AA|A|B|C|D|G|PG|(?:6|7|8|9|10|11|12|13|14|15|16|17|18)\+?)"#
-        for raw in rawCandidates.compactMap({ $0 }) {
-            let value = cleanText(decodeHTML(stripTags(raw)))
-            guard !value.isEmpty,
-                  let match = value.range(of: accepted, options: [.regularExpression, .caseInsensitive]) else {
-                continue
-            }
-            return String(value[match]).uppercased().replacingOccurrences(of: " ", with: "")
-        }
-        return nil
-    }
-
-    private static func parseSoloLatinoEpisodeMetadata(_ html: String) -> [VerifiedCatalogueEpisodeMetadata] {
-        let patterns = [
-            #"(?is)<(?:li|article|div)[^>]*(?:class|id)=["'][^"']*(?:episode|episodio|ep-item|ep-link)[^"']*["'][^>]*>([\s\S]{0,8000}?)</(?:li|article|div)>"#,
-            #"(?is)<a\b[^>]*href=["'][^"']*(?:episode|episodio)[^"']*["'][^>]*>([\s\S]{0,5000}?)</a>"#
-        ]
-        let blocks = patterns.flatMap { captureGroups($0, in: html, group: 1) }
-        var seen = Set<String>()
-        let parsed = blocks.compactMap { block -> VerifiedCatalogueEpisodeMetadata? in
-            guard let rawNumber = firstCapture(#"(?i)\bE\s*(\d{1,3})\b"#, in: block)
-                ?? firstCapture(#"(?i)data-episode(?:-number)?=["'](\d{1,3})["']"#, in: block),
-                  let episodeNumber = Int(rawNumber),
-                  (1...2_000).contains(episodeNumber) else { return nil }
-
-            let rawTitle = firstCapture(
-                #"(?is)<(?:h[1-6]|span|a|div)[^>]*class=["'][^"']*(?:episode-title|episode-name|title|name|titulo)[^"']*["'][^>]*>([\s\S]{1,500}?)</(?:h[1-6]|span|a|div)>"#,
-                in: block
-            ) ?? firstCapture(#"(?is)title=["']([^"']{1,300})["']"#, in: block)
-            let title = rawTitle.map {
-                cleanText(decodeHTML(stripTags($0)))
-            }.flatMap { $0.isEmpty ? nil : String($0.prefix(180)) }
-
-            let rawSynopsis = firstCapture(
-                #"(?is)<(?:p|div|span)[^>]*class=["'][^"']*(?:description|overview|sinopsis|summary)[^"']*["'][^>]*>([\s\S]{1,2000}?)</(?:p|div|span)>"#,
-                in: block
-            )
-            let synopsis = rawSynopsis.map {
-                cleanText(decodeHTML(stripTags($0)))
-            }.flatMap { $0.isEmpty ? nil : String($0.prefix(2_000)) }
-
-            let rawDate = firstCapture(#"(?i)(\d{2}/\d{2}/\d{4}|\d{4}-\d{2}-\d{2})"#, in: block)
-            let airDate: String? = rawDate.flatMap { value in
-                if value.range(of: #"^\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) != nil {
-                    return value
-                }
-                let parts = value.split(separator: "/")
-                guard parts.count == 3 else { return nil }
-                return "\(parts[2])-\(parts[1])-\(parts[0])"
-            }
-            let seasonNumber = firstCapture(
-                #"(?i)(?:temporada|season)\s*(\d{1,2})"#,
-                in: block
-            ).flatMap(Int.init)
-            let identity = "\(seasonNumber ?? 1):\(episodeNumber)"
-            guard seen.insert(identity).inserted else { return nil }
-            return VerifiedCatalogueEpisodeMetadata(
-                episodeNumber: episodeNumber,
-                seasonNumber: seasonNumber,
-                title: title,
-                synopsis: synopsis,
-                airDate: airDate
-            )
-        }
-        return parsed.sorted {
-            if $0.seasonNumber != $1.seasonNumber {
-                return ($0.seasonNumber ?? 1) < ($1.seasonNumber ?? 1)
-            }
-            return $0.episodeNumber < $1.episodeNumber
-        }
-    }
-
     private static func isAllowedCatalogueDetailURL(_ url: URL, source: VerifiedCatalogSource) -> Bool {
-        guard url.scheme?.lowercased() == "https",
-              let host = url.host?.lowercased() else { return false }
-        let allowedHost = source == .soloLatino
-            ? (host == "sololatino.net" || host == "www.sololatino.net")
-            : (host == "anikoto.cz" || host == "www.anikoto.cz")
-        guard allowedHost else { return false }
-        if source == .aniKoto {
-            // Anikoto exposes title metadata on /watch/<title>/ep-<n> pages.
-            // Fetch only that exact page shape and parse descriptive text;
-            // never follow video, iframe, player, or stream links from it.
-            return url.path.range(
-                of: #"^/watch/[^/]+/ep-\d+$"#,
-                options: [.regularExpression, .caseInsensitive]
-            ) != nil
-        }
-        return !["watch", "episode", "player", "stream", "play"].contains {
-            url.path.localizedCaseInsensitiveContains($0)
-        }
+        guard source == .aniKoto,
+              url.scheme?.lowercased() == "https",
+              let host = url.host?.lowercased(),
+              host == "anikoto.cz" || host == "www.anikoto.cz" else { return false }
+        // Only descriptive title pages are allowed; never follow player or
+        // stream links from catalogue cards.
+        return url.path.range(
+            of: #"^/watch/[^/]+/ep-\d+$"#,
+            options: [.regularExpression, .caseInsensitive]
+        ) != nil
+    }
+
+    private func anikotoBackendURL(for catalogueURL: URL) -> URL? {
+        let rawBase = UserDefaults.standard.string(forKey: "eclipseShareAPIBaseURL")
+            ?? "https://eclipse-spanish-dub-research.vercel.app"
+        guard var components = URLComponents(string: rawBase.trimmingCharacters(in: .whitespacesAndNewlines)),
+              components.scheme?.lowercased() == "https",
+              components.host != nil,
+              components.user == nil,
+              components.password == nil else { return nil }
+        components.path = "/api/catalog/anikoto"
+        components.queryItems = [URLQueryItem(name: "url", value: catalogueURL.absoluteString)]
+        guard let url = components.url, url.absoluteString.utf8.count <= 8_000 else { return nil }
+        return url
     }
 
     private func fetchEntries(url: URL, source: VerifiedCatalogSource) async -> [Entry]? {
@@ -4816,24 +4501,51 @@ actor VerifiedDubCatalogueService {
             return cached.entries
         }
         do {
-            var request = URLRequest(url: url)
-            request.timeoutInterval = 14
+            let backendURL = source == .aniKoto ? anikotoBackendURL(for: url) : nil
+            let requestURL = backendURL ?? url
+            var request = URLRequest(url: requestURL)
+            request.timeoutInterval = 12
             request.setValue("text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", forHTTPHeaderField: "Accept")
-            request.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1", forHTTPHeaderField: "User-Agent")
-            request.setValue(source == .soloLatino ? "https://sololatino.net/" : "https://anikoto.cz/", forHTTPHeaderField: "Referer")
-            let requestSession = await session(for: source, referer: URL(string: source == .soloLatino ? "https://sololatino.net/" : "https://anikoto.cz/")!)
-            let (data, response) = try await requestSession.data(for: request)
+            if backendURL == nil {
+                request.setValue("EclipseCatalogue/1.0", forHTTPHeaderField: "User-Agent")
+                request.setValue("https://anikoto.cz/", forHTTPHeaderField: "Referer")
+            }
+
+            let requestSession = URLSession.shared
+            var data: Data
+            var response: URLResponse
+            do {
+                (data, response) = try await requestSession.data(for: request)
+            } catch {
+                guard backendURL != nil else { throw error }
+                var fallback = URLRequest(url: url)
+                fallback.timeoutInterval = 12
+                fallback.setValue("text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", forHTTPHeaderField: "Accept")
+                fallback.setValue("EclipseCatalogue/1.0", forHTTPHeaderField: "User-Agent")
+                (data, response) = try await requestSession.data(for: fallback)
+            }
+
+            if backendURL != nil,
+               let http = response as? HTTPURLResponse,
+               !(200..<300).contains(http.statusCode) {
+                var fallback = URLRequest(url: url)
+                fallback.timeoutInterval = 12
+                fallback.setValue("text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", forHTTPHeaderField: "Accept")
+                fallback.setValue("EclipseCatalogue/1.0", forHTTPHeaderField: "User-Agent")
+                (data, response) = try await requestSession.data(for: fallback)
+            }
+
             guard let response = response as? HTTPURLResponse,
                   (200..<300).contains(response.statusCode),
                   data.count <= 3_000_000,
                   let html = String(data: data, encoding: .utf8),
                   !html.localizedCaseInsensitiveContains("cf-chl-"),
-                  !html.localizedCaseInsensitiveContains("Just a moment...") else {
+                  !html.localizedCaseInsensitiveContains("Just a moment..."),
+                  !html.localizedCaseInsensitiveContains("anubis_challenge"),
+                  !html.localizedCaseInsensitiveContains("captcha") else {
                 return nil
             }
-            let entries = source == .soloLatino
-                ? Self.parseSoloLatino(html, baseURL: url)
-                : Self.parseAnikoto(html, baseURL: url)
+            let entries = Self.parseAnikoto(html, baseURL: url)
             guard !entries.isEmpty else { return nil }
             pageCache[key] = CachedPage(storedAt: Date(), entries: entries)
             if pageCache.count > 80 {
@@ -4852,7 +4564,7 @@ actor VerifiedDubCatalogueService {
         source: VerifiedCatalogSource,
         tmdbService: TMDBService
     ) async -> [TMDBSearchResult] {
-        let candidates = Array(entries.prefix(50))
+        let candidates = Array(entries.prefix(100))
         return await withTaskGroup(of: (Int, TMDBSearchResult?).self) { group in
             var iterator = candidates.enumerated().makeIterator()
             for _ in 0..<min(8, candidates.count) {
@@ -4933,11 +4645,8 @@ actor VerifiedDubCatalogueService {
         }
         var resolved = matchingResult(in: matches)
         if resolved == nil {
-            // Search only the relevant fallback locales for each source.
-            // SoloLatino cards are commonly Spanish-localized; Anikoto's
-            // English-dub catalogue generally exposes English titles. Fetch
-            // the small relevant locale set concurrently to avoid serial waits.
-            let fallbackLocales = source == .soloLatino ? ["es-MX", "es-ES"] : ["en-US"]
+            // Anikoto's English-dub catalogue generally exposes English titles.
+            let fallbackLocales = ["en-US"]
             let localizedResults = await withTaskGroup(of: [TMDBSearchResult].self) { group in
                 for locale in fallbackLocales {
                     group.addTask {
@@ -4958,13 +4667,11 @@ actor VerifiedDubCatalogueService {
             matches.append(contentsOf: localizedResults.flatMap { $0 })
             resolved = matchingResult(in: matches)
         }
-        return resolved?.withCatalogSource(source, releaseYear: entry.year)
+        let sourced = resolved?.withCatalogSource(source, releaseYear: entry.year)
+        return sourced?.withAnimeIdentitySeed(entry.animeIdentitySeed)
     }
 
-    /// Coalesces concurrent lookups for the same title/locale. SoloLatino's
-    /// anime catalogue is resolved against both TMDB media types, so without
-    /// this in-flight cache the same title could trigger duplicate network
-    /// searches for its TV and movie candidates.
+    /// Coalesces concurrent lookups for the same title and locale.
     private func fetchTMDBMatches(
         title: String,
         locale: String?,
@@ -5003,33 +4710,6 @@ actor VerifiedDubCatalogueService {
             }
         }
         return results
-    }
-
-    private static func parseSoloLatino(_ html: String, baseURL: URL) -> [Entry] {
-        let pattern = #"(?is)<a\b([^>]*href=["'][^"']+["'][^>]*)>([\s\S]{0,6000}?)</a>"#
-        let blocks = captureGroups(pattern, in: html, group: 0).filter {
-            $0.localizedCaseInsensitiveContains("<img")
-                || $0.localizedCaseInsensitiveContains("card__title")
-        }
-        var seen = Set<String>()
-        return blocks.compactMap { block in
-            let title = firstCapture(#"(?is)<span[^>]*class=["'][^"']*card__title[^"']*["'][^>]*>(.*?)</span>"#, in: block)
-                ?? firstCapture(#"(?is)<img[^>]*alt=["']([^"']+)["']"#, in: block)
-                ?? firstCapture(#"(?is)title=["']([^"']+)["']"#, in: block)
-            guard let title = title.map(decodeHTML).map(cleanText),
-                  !title.isEmpty, title.count < 180 else { return nil }
-            let key = normalizedTitle(title)
-            guard seen.insert(key).inserted else { return nil }
-            let yearText = firstCapture(#"(?is)(?:card__year|year)[^>]*>(.*?)</"#, in: block)
-                ?? firstCapture(#"(?is)((?:19|20)\d{2})"#, in: block)
-            let year = yearText.flatMap { value -> Int? in
-                let digits = firstCapture(#"((?:19|20)\d{2})"#, in: value) ?? value
-                return Int(cleanText(decodeHTML(digits)))
-            }
-            let href = firstCapture(#"(?is)href=["']([^"']+)["']"#, in: block)
-            let detailURL = href.flatMap { URL(string: $0, relativeTo: baseURL)?.absoluteURL }
-            return Entry(title: title, year: year, detailURL: detailURL)
-        }
     }
 
     private static func parseAnikoto(_ html: String, baseURL: URL) -> [Entry] {
@@ -5152,19 +4832,179 @@ actor VerifiedDubCatalogueService {
             .joined(separator: " ")
     }
 
-    private static func soloLatinoGenreSlug(for value: String?) -> String? {
-        guard let value else { return nil }
-        let key = normalizedTitle(value)
-        let map = [
-            "action": "accion", "animation": "animacion", "anime": "anime",
-            "adventure": "aventura", "war": "belica", "science fiction": "ciencia-ficcion",
-            "sci fi": "ciencia-ficcion", "comedy": "comedia", "crime": "crimen",
-            "documentary": "documental", "drama": "drama", "family": "familia",
-            "fantasy": "fantasia", "history": "historia", "mystery": "misterio",
-            "music": "musica", "romance": "romance", "suspense": "suspense",
-            "thriller": "suspense", "horror": "terror", "western": "western"
-        ]
-        return map[key]
+
+}
+
+/// Server-backed MDBList catalogue for English-original TV series. This is
+/// deliberately separate from dub verification: language=en means the title's
+/// original language is English, not that an English dub exists.
+actor MDBListCatalogService {
+    static let shared = MDBListCatalogService()
+
+    private struct IDs: Decodable, Sendable {
+        let tmdbid: Int?
+        let imdbid: String?
     }
 
+    private struct Record: Decodable, Sendable {
+        let title: String?
+        let year: Int?
+        let score: Double?
+        let ids: IDs?
+    }
+
+    private struct Pagination: Decodable, Sendable {
+        let has_more: Bool?
+        let next_cursor: String?
+    }
+
+    private struct Response: Decodable, Sendable {
+        let shows: [Record]
+        let pagination: Pagination
+    }
+
+    private struct CachedPage: Sendable {
+        let storedAt: Date
+        let results: [TMDBSearchResult]
+        let nextCursor: String?
+        let hasMore: Bool
+    }
+
+    private var pageCache: [String: [Int: CachedPage]] = [:]
+    private var pageTasks: [String: Task<CachedPage?, Never>] = [:]
+    private let cacheLifetime: TimeInterval = 60 * 60
+    private let allowedSorts: Set<String> = ["tmdbpopular", "score", "released", "imdbpopular", "title"]
+
+    func fetchEnglishOriginalTVResults(
+        upToPage requestedPage: Int,
+        sort: String,
+        tmdbService: TMDBService
+    ) async -> [TMDBSearchResult] {
+        let pageLimit = min(max(requestedPage, 1), 8)
+        let sortKey = allowedSorts.contains(sort) ? sort : "tmdbpopular"
+        var output: [TMDBSearchResult] = []
+        var seenIDs = Set<Int>()
+
+        for page in 1...pageLimit {
+            var cached = pageCache[sortKey]?[page]
+            if let value = cached, Date().timeIntervalSince(value.storedAt) >= cacheLifetime {
+                pageCache[sortKey]?[page] = nil
+                cached = nil
+            }
+
+            if cached == nil {
+                let taskKey = "\(sortKey)|\(page)"
+                if let existingTask = pageTasks[taskKey] {
+                    cached = await existingTask.value
+                } else {
+                    let cursor = page == 1 ? nil : pageCache[sortKey]?[page - 1]?.nextCursor
+                    if page > 1 && cursor == nil { break }
+                    let task = Task<CachedPage?, Never> {
+                        await self.requestPage(sort: sortKey, cursor: cursor, tmdbService: tmdbService)
+                    }
+                    pageTasks[taskKey] = task
+                    cached = await task.value
+                    pageTasks[taskKey] = nil
+                    if let cached {
+                        pageCache[sortKey, default: [:]][page] = cached
+                    }
+                }
+            }
+
+            guard let cached else { break }
+            for result in cached.results where seenIDs.insert(result.id).inserted {
+                output.append(result)
+            }
+            if !cached.hasMore { break }
+        }
+        return output
+    }
+
+    private func requestPage(
+        sort: String,
+        cursor: String?,
+        tmdbService: TMDBService
+    ) async -> CachedPage? {
+        let configuredBase = UserDefaults.standard.string(forKey: "eclipseShareAPIBaseURL")
+            ?? "https://eclipse-spanish-dub-research.vercel.app"
+        guard var components = URLComponents(string: configuredBase.trimmingCharacters(in: .whitespacesAndNewlines)),
+              components.scheme?.lowercased() == "https",
+              components.host != nil,
+              components.user == nil,
+              components.password == nil else { return nil }
+        components.path = "/api/catalog/mdblist"
+        var queryItems = [
+            URLQueryItem(name: "type", value: "show"),
+            URLQueryItem(name: "language", value: "en"),
+            URLQueryItem(name: "limit", value: "24"),
+            URLQueryItem(name: "sort", value: sort),
+            URLQueryItem(name: "sort_order", value: "desc")
+        ]
+        if let cursor, !cursor.isEmpty {
+            queryItems.append(URLQueryItem(name: "cursor", value: cursor))
+        }
+        components.queryItems = queryItems
+        guard let url = components.url else { return nil }
+
+        for attempt in 0..<2 {
+            do {
+                var request = URLRequest(url: url)
+                request.httpMethod = "GET"
+                request.timeoutInterval = 15
+                request.setValue("application/json", forHTTPHeaderField: "Accept")
+                let (data, response) = try await URLSession.shared.data(for: request)
+                guard data.count <= 4 * 1_024 * 1_024,
+                      let http = response as? HTTPURLResponse else { return nil }
+                if http.statusCode == 202, attempt == 0 {
+                    let retryAfter = max(1, min(5, Int(http.value(forHTTPHeaderField: "Retry-After") ?? "5") ?? 5))
+                    try? await Task.sleep(nanoseconds: UInt64(retryAfter) * 1_000_000_000)
+                    continue
+                }
+                guard http.statusCode == 200 else {
+                    Logger.shared.log("MDBList catalogue returned HTTP \(http.statusCode)", type: "Browse")
+                    return nil
+                }
+                let decoded = try JSONDecoder().decode(Response.self, from: data)
+                let mapped = await resolve(decoded.shows, tmdbService: tmdbService)
+                return CachedPage(
+                    storedAt: Date(),
+                    results: mapped,
+                    nextCursor: decoded.pagination.next_cursor,
+                    hasMore: decoded.pagination.has_more ?? false
+                )
+            } catch {
+                Logger.shared.log("MDBList English-original TV catalogue unavailable: \(error.localizedDescription)", type: "Browse")
+                return nil
+            }
+        }
+        return nil
+    }
+
+    private func resolve(_ records: [Record], tmdbService: TMDBService) async -> [TMDBSearchResult] {
+        let candidates = Array(records.prefix(24))
+        return await withTaskGroup(of: (Int, TMDBSearchResult?).self) { group in
+            var iterator = candidates.enumerated().makeIterator()
+            var output: [Int: TMDBSearchResult] = [:]
+
+            func addNext() {
+                guard let (index, record) = iterator.next(),
+                      let tmdbID = record.ids?.tmdbid,
+                      tmdbID > 0 else { return }
+                group.addTask {
+                    guard let detail = try? await tmdbService.getTVShowDetails(id: tmdbID),
+                          detail.originalLanguage?.lowercased() == "en" else {
+                        return (index, nil)
+                    }
+                    return (index, detail.asSearchResult)
+                }
+            }
+
+            for _ in 0..<min(6, candidates.count) { addNext() }
+            while let (index, result) = await group.next() {
+                if let result { output[index] = result }
+                addNext()
+            }
+            return output.keys.sorted().compactMap { output[$0] }
+        }
+    }
 }

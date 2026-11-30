@@ -807,7 +807,10 @@ struct EclipseAmbientMotionBackground: View {
     /// Alpha blending against each section's different backdrop changes the
     /// apparent hue, even when the source Color itself has not changed.
     private func animationLayerColor(_ color: Color, opacity: Double) -> Color {
-        usesExactCustomParticleColor ? customParticleColor : color.opacity(opacity)
+        // Preserve the original animation's translucent rings, glows, trails
+        // and particle gradients. The custom palette supplies one stable hue;
+        // the per-layer opacity is still essential to the original design.
+        color.opacity(opacity)
     }
 
     private func animatedCircleColor(_ color: Color, opacity: Double) -> Color {
@@ -857,14 +860,7 @@ struct EclipseAmbientMotionBackground: View {
                     ambientLayer(size: CGSize(width: size.width, height: availableHeight), motionEnabled: motionEnabled)
                         .frame(width: size.width, height: availableHeight)
                         .mask {
-                            if usesExactCustomParticleColor {
-                                // A fading mask introduces transparency and lets
-                                // each section's different backdrop tint the same
-                                // custom RGB value. Keep custom motion fully opaque.
-                                Color.white
-                            } else {
-                                topFadeMask(fadeHeight: min(max(availableHeight * 0.18, 72), 160))
-                            }
+                            topFadeMask(fadeHeight: min(max(availableHeight * 0.18, 72), 160))
                         }
                 }
                 .frame(width: size.width, height: size.height, alignment: .top)
@@ -925,7 +921,7 @@ struct EclipseAmbientMotionBackground: View {
                 .frame(width: canvasSize.width, height: canvasSize.height)
             }
         }
-        .opacity(usesExactCustomParticleColor ? 1 : quality.layerOpacity)
+        .opacity(quality.layerOpacity)
         .compositingGroup()
     }
 

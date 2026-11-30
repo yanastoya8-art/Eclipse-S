@@ -462,6 +462,9 @@ struct SoraApp: App {
     private func markStartupReady() {
         guard !startupReady else { return }
         startupReady = true
+        // Home is no longer a startup surface; treat the initial app surface
+        // as hydrated when it signals that the splash screen can be dismissed.
+        homeHydrationComplete = true
         Task(priority: .utility) {
             try? await Task.sleep(nanoseconds: 750_000_000)
             guard !Task.isCancelled else { return }

@@ -270,6 +270,27 @@ enum AnimeSpecialFormatPolicy {
 enum VerifiedCatalogSource: String, Codable, Sendable {
     case soloLatino
     case aniKoto
+    case aniDubEnglish
+    case aniDubSpanish
+    case aniDubBoth
+
+    var coversEnglishDub: Bool {
+        self == .aniKoto || self == .aniDubEnglish || self == .aniDubBoth
+    }
+
+    var coversSpanishDub: Bool {
+        self == .soloLatino || self == .aniDubSpanish || self == .aniDubBoth
+    }
+
+    func merged(with other: VerifiedCatalogSource) -> VerifiedCatalogSource {
+        if self == .aniDubBoth || other == .aniDubBoth { return .aniDubBoth }
+        if (coversEnglishDub && other.coversSpanishDub)
+            || (coversSpanishDub && other.coversEnglishDub) {
+            return .aniDubBoth
+        }
+        // Keep the first provider's source when both verify the same language.
+        return self
+    }
 }
 
 struct TMDBSearchResult: Codable, Identifiable, Sendable {
@@ -303,7 +324,10 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
     let catalogSource: VerifiedCatalogSource?
 
     var bypassesUnofficialProducerFilter: Bool {
-        catalogSource == .soloLatino || catalogSource == .aniKoto
+        catalogSource == .aniKoto
+            || catalogSource == .aniDubEnglish
+            || catalogSource == .aniDubSpanish
+            || catalogSource == .aniDubBoth
     }
 
     enum CodingKeys: String, CodingKey {
@@ -1246,6 +1270,28 @@ struct TMDBTVShowDetail: Codable, Identifiable {
     var episodeRuntimeFormatted: String {
         guard let runtime = episodeRunTime?.first, runtime > 0 else { return "Unknown" }
         return "\(runtime)m"
+    }
+
+    var asSearchResult: TMDBSearchResult {
+        TMDBSearchResult(
+            id: id,
+            mediaType: "tv",
+            title: nil,
+            name: name,
+            originalName: originalName,
+            overview: overview,
+            posterPath: posterPath,
+            backdropPath: backdropPath,
+            releaseDate: nil,
+            firstAirDate: firstAirDate,
+            voteAverage: voteAverage,
+            popularity: popularity,
+            adult: adult,
+            genreIds: genres.map(\.id),
+            originalLanguage: originalLanguage,
+            originCountry: originCountry,
+            voteCount: voteCount
+        )
     }
 }
 
