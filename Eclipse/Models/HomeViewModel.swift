@@ -544,7 +544,7 @@ final class HomeViewModel: ObservableObject {
             let enabledCatalogIds = Set(enabledCatalogSnapshot.map(\.id))
             // Start the server-side verified catalogue requests alongside TMDB.
             // If Railway is unavailable, the existing native catalogue loaders remain the fallback.
-            async let serverCatalogueResults = EclipseServerCatalogService.shared.discoverFirstPages()
+            let serverCatalogueTask = Task { await EclipseServerCatalogService.shared.discoverFirstPages() }
             let needsTopRatedTVShows = enabledCatalogIds.contains("topRatedTVShows") || enabledCatalogIds.contains("bestTVShows")
             let needsTopRatedMovies = enabledCatalogIds.contains("topRatedMovies") || enabledCatalogIds.contains("bestMovies")
             let needsTopRatedAnime = enabledCatalogIds.contains("topRatedAnime") || enabledCatalogIds.contains("bestAnime")
@@ -587,7 +587,6 @@ final class HomeViewModel: ObservableObject {
                 trending, popularM, nowPlayingM, upcomingM, popularTV, onTheAirTV,
                 airingTodayTV, topRatedTV, topRatedM, upcomingTV
             )
-            let serverCatalogue = await serverCatalogueResults
             guard !Task.isCancelled else { return }
 
             var rawTMDBLoadedCatalogs: [String: [TMDBSearchResult]] = [
@@ -602,14 +601,6 @@ final class HomeViewModel: ObservableObject {
                 "topRatedMovies": tmdbResults.8.map { self.movieSearchResult($0) },
                 "upcomingTV": tmdbResults.9.map { self.tvSearchResult($0) }
             ]
-            rawTMDBLoadedCatalogs["popularMovies"] = Self.mergingServerCatalogue(
-                rawTMDBLoadedCatalogs["popularMovies"] ?? [],
-                with: serverCatalogue.filter { $0.mediaType == "movie" }
-            )
-            rawTMDBLoadedCatalogs["popularTVShows"] = Self.mergingServerCatalogue(
-                rawTMDBLoadedCatalogs["popularTVShows"] ?? [],
-                with: serverCatalogue.filter { $0.mediaType == "tv" && $0.isAnimeHint != true }
-            )
 
             await MainActor.run {
                 guard self.loadGeneration == generation else { return }
@@ -685,16 +676,10 @@ final class HomeViewModel: ObservableObject {
                 enabledCatalogIds: enabledCatalogIds,
                 needsTopRatedAnime: needsTopRatedAnime
             )
-            var tmdbAnimeCatalogs = await self.loadFastAnimeCatalogs(
+            let tmdbAnimeCatalogs = await self.loadFastAnimeCatalogs(
                 tmdbService: tmdbService,
                 requiredKinds: requiredAnimeCatalogs
             )
-            let serverAnime = serverCatalogue.filter { $0.isAnimeHint == true }
-            if !serverAnime.isEmpty {
-                for kind in [AniListService.AniListCatalogKind.trending, .popular] where requiredAnimeCatalogs.contains(kind) {
-                    tmdbAnimeCatalogs[kind] = Self.mergingServerCatalogue(tmdbAnimeCatalogs[kind] ?? [], with: serverAnime)
-                }
-            }
             guard !Task.isCancelled else { return }
             // TMDB supplies the catalog rows, but selected dub-language and
             // anime age filters require stable AniList identity. Resolve only
@@ -753,6 +738,60 @@ final class HomeViewModel: ObservableObject {
                 self.errorMessage = nil
                 if loadedCatalogCount > 0 {
                     self.hasRenderableStartupContent = true
+                }
+            }
+
+            // Apply verified server results after the first Home render. This
+            // keeps slow upstream dub catalogues from delaying the native shelves.
+            Task { [weak self] in
+                guard let self else { return }
+                let serverItems = await serverCatalogueTask.value
+                guard !Task.isCancelled, self.loadGeneration == generation, !serverItems.isEmpty else { return }
+                let serverMovies = serverItems.filter { $0.mediaType == "movie" }
+                let serverSeries = serverItems.filter { $0.mediaType == "tv" && $0.isAnimeHint != true }
+                let serverAnime = serverItems.filter { $0.isAnimeHint == true }
+                let resolvedAnime: [TMDBSearchResult]
+                if serverAnime.isEmpty {
+                    resolvedAnime = []
+                } else if animeIdentityRequired {
+                    resolvedAnime = (await self.resolveAnimeCatalogIdentitySeeds([.popular: serverAnime]))[.popular] ?? serverAnime
+                } else {
+                    resolvedAnime = serverAnime.map { $0.withAnimeHint(true) }
+                }
+                await contentFilter.prepareMaturityRatings(for: serverMovies + serverSeries + resolvedAnime)
+                guard !Task.isCancelled, self.loadGeneration == generation else { return }
+                let filteredMovies = contentFilter.filterSearchResults(serverMovies)
+                let filteredSeries = contentFilter.filterSearchResults(serverSeries)
+                let filteredAnime = contentFilter.filterFastAnimeSearchResults(resolvedAnime)
+                await MainActor.run {
+                    guard self.loadGeneration == generation else { return }
+                    if !serverMovies.isEmpty {
+                        self.unfilteredCatalogResults["popularMovies"] = Self.mergingServerCatalogue(
+                            self.unfilteredCatalogResults["popularMovies"] ?? [], with: serverMovies
+                        )
+                        self.catalogResults["popularMovies"] = Self.mergingServerCatalogue(
+                            self.catalogResults["popularMovies"] ?? [], with: filteredMovies
+                        )
+                    }
+                    if !serverSeries.isEmpty {
+                        self.unfilteredCatalogResults["popularTVShows"] = Self.mergingServerCatalogue(
+                            self.unfilteredCatalogResults["popularTVShows"] ?? [], with: serverSeries
+                        )
+                        self.catalogResults["popularTVShows"] = Self.mergingServerCatalogue(
+                            self.catalogResults["popularTVShows"] ?? [], with: filteredSeries
+                        )
+                    }
+                    if !resolvedAnime.isEmpty {
+                        for key in ["trendingAnime", "popularAnime"] {
+                            self.unfilteredCatalogResults[key] = Self.mergingServerCatalogue(
+                                self.unfilteredCatalogResults[key] ?? [], with: resolvedAnime
+                            )
+                            self.catalogResults[key] = Self.mergingServerCatalogue(
+                                self.catalogResults[key] ?? [], with: filteredAnime
+                            )
+                        }
+                    }
+                    self.applyHeroBannerSelection()
                 }
             }
 
