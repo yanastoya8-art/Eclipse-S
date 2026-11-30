@@ -3531,6 +3531,7 @@ actor TitlelessHeroArtworkService {
     func firstTitlelessURL(
         cacheKey: String,
         tmdbID: Int,
+        backdropPath: String?,
         isMovie: Bool,
         isAnime: Bool,
         title: String,
@@ -3574,7 +3575,21 @@ actor TitlelessHeroArtworkService {
                         return ($0.voteCount ?? 0) > ($1.voteCount ?? 0)
                     }
                     .compactMap(\.fullURL)
-                return await self.firstValidated(candidates, allowedHost: "image.tmdb.org")
+                // Search results can already carry a TMDB backdrop even when
+                // the later images endpoint is rate-limited or temporarily empty.
+                // Reuse it only through the same landscape + OCR validation.
+                let suppliedBackdrop: String? = {
+                    guard let path = backdropPath?.trimmingCharacters(in: .whitespacesAndNewlines),
+                          !path.isEmpty else { return nil }
+                    if path.hasPrefix("/") {
+                        return "https://image.tmdb.org/t/p/original\(path)"
+                    }
+                    guard let url = URL(string: path),
+                          url.scheme?.lowercased() == "https",
+                          url.host?.lowercased() == "image.tmdb.org" else { return nil }
+                    return url.absoluteString
+                }()
+                return await self.firstValidated(candidates + [suppliedBackdrop].compactMap { $0 }, allowedHost: "image.tmdb.org")
             }
 
             group.addTask {
