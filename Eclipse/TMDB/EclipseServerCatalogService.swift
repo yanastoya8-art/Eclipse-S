@@ -120,6 +120,7 @@ actor EclipseServerCatalogService {
 
     func browse(mediaType: String, page: Int, filters: [String: Any]) async -> (results: [TMDBSearchResult], hasMore: Bool)? {
         await refreshManifestIfNeeded()
+        if page <= 1 { providerCursorsByMediaType[mediaType] = [:] }
         let preferences = await Self.currentPreferences()
         do {
             var request = URLRequest(url: baseURL.appendingPathComponent("/api/v1/catalog/discover"))
