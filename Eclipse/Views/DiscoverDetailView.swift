@@ -38,6 +38,7 @@ struct DiscoverDetailView: View {
     let initialItems: [TMDBSearchResult]
     var heroItem: TMDBSearchResult? = nil
     var loadMore: ((Int) async throws -> [TMDBSearchResult])? = nil
+    var loadInitial: (() async -> [TMDBSearchResult])? = nil
     var allowsUpcomingContent: Bool = false
 
     @State private var items: [TMDBSearchResult] = []
@@ -72,6 +73,22 @@ struct DiscoverDetailView: View {
         guard !filteredItems.isEmpty else { return nil }
         let triggerIndex = max(0, filteredItems.count - 6)
         return filteredItems[triggerIndex].stableIdentity
+    }
+
+    private func loadServerInitialItems() {
+        guard let loadInitial else { return }
+        let generation = loadGeneration
+        Task { @MainActor in
+            let serverItems = await loadInitial()
+            guard generation == loadGeneration, !serverItems.isEmpty else { return }
+            var known = Set(items.map(\\.stableIdentity))
+            let unique = serverItems.filter { known.insert($0.stableIdentity).inserted }
+            guard !unique.isEmpty else { return }
+            items.insert(contentsOf: unique, at: 0)
+            await contentFilter.resolveBrowseFilterMetadata(for: unique)
+            guard generation == loadGeneration else { return }
+            filterRefreshRevision &+= 1
+        }
     }
 
     private var columns: [GridItem] {
@@ -196,6 +213,7 @@ struct DiscoverDetailView: View {
                 )
                 filterRefreshRevision &+= 1
             }
+            loadServerInitialItems()
         }
         .onChangeComp(of: sectionIdentity) { _, _ in
             // The same navigation destination can be reused while switching
@@ -216,6 +234,7 @@ struct DiscoverDetailView: View {
                 )
                 filterRefreshRevision &+= 1
             }
+            loadServerInitialItems()
             if filteredItems.isEmpty {
                 loadNextPage()
             }
