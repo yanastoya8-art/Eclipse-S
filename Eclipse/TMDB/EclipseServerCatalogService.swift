@@ -7,6 +7,8 @@ actor EclipseServerCatalogService {
 
     private struct Manifest: Decodable {
         let catalogueVersion: String?
+        let serverOwnedCatalogues: Bool?
+        let clientCatalogueFallback: Bool?
         let refresh: Refresh?
         struct Refresh: Decodable { let intervalSeconds: Int? }
     }
@@ -19,6 +21,7 @@ actor EclipseServerCatalogService {
     private init() {}
 
     var lastRequestSucceeded: Bool { lastSearchSucceeded }
+    var serverOwnsCatalogues: Bool { manifest?.serverOwnedCatalogues == true && manifest?.clientCatalogueFallback == false }
 
     func search(query: String, mediaTypes: [String]) async -> [TMDBSearchResult] {
         lastSearchSucceeded = false
