@@ -472,7 +472,7 @@ final class HomeViewModel: ObservableObject {
         serverCatalogRefreshTask?.cancel()
         serverCatalogRefreshTask = Task { [weak self] in
             guard let self else { return }
-            let serverItems = await EclipseServerCatalogService.shared.discoverFirstPages()
+            let serverItems = await EclipseServerCatalogService.shared.discoverFirstPages(force: false)
             guard !Task.isCancelled, self.catalogFilterGeneration == filterGeneration,
                   self.loadGeneration == loadGenerationSnapshot, !serverItems.isEmpty else { return }
             let serverMovies = serverItems.filter { $0.mediaType == "movie" }
@@ -592,7 +592,7 @@ final class HomeViewModel: ObservableObject {
             let enabledCatalogIds = Set(enabledCatalogSnapshot.map(\.id))
             // Start the server-side verified catalogue requests alongside TMDB.
             // If Railway is unavailable, the existing native catalogue loaders remain the fallback.
-            let serverCatalogueTask = Task { await EclipseServerCatalogService.shared.discoverFirstPages() }
+            let serverCatalogueTask = Task { await EclipseServerCatalogService.shared.discoverFirstPages(force: true) }
             let needsTopRatedTVShows = enabledCatalogIds.contains("topRatedTVShows") || enabledCatalogIds.contains("bestTVShows")
             let needsTopRatedMovies = enabledCatalogIds.contains("topRatedMovies") || enabledCatalogIds.contains("bestMovies")
             let needsTopRatedAnime = enabledCatalogIds.contains("topRatedAnime") || enabledCatalogIds.contains("bestAnime")
@@ -1978,6 +1978,7 @@ private actor EclipseServerCatalogService {
     static let shared = EclipseServerCatalogService()
     private let baseURL = URL(string: "https://eclipse-catalogue-api-production.up.railway.app")!
     private let session: URLSession = .shared
+    private var lastPreferencesSnapshot: Data?
 
     private struct DiscoveryResponse: Decodable {
         let results: [Candidate]
@@ -2126,8 +2127,12 @@ private actor EclipseServerCatalogService {
         return preferences
     }
 
-    func discoverFirstPages() async -> [TMDBSearchResult] {
-        let preferencesData = try? JSONSerialization.data(withJSONObject: currentPreferences())
+    func discoverFirstPages(force: Bool) async -> [TMDBSearchResult] {
+        let preferencesData = try? JSONSerialization.data(withJSONObject: currentPreferences(), options: [.sortedKeys])
+        if !force, let preferencesData, preferencesData == lastPreferencesSnapshot {
+            return []
+        }
+        lastPreferencesSnapshot = preferencesData
         await withTaskGroup(of: [TMDBSearchResult].self) { group in
             for mediaType in ["anime", "movie", "series"] {
                 group.addTask { [baseURL, session] in
