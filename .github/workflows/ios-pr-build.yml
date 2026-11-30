@@ -409,7 +409,7 @@ jobs:
             local attempt
             for attempt in 1 2 3 4; do
               echo "Swift package resolution attempt $attempt/4"
-              if xcodebuild -resolvePackageDependencies "$@" -scmProvider system; then
+              if xcodebuild -resolvePackageDependencies "$@" -onlyUsePackageVersionsFromResolvedFile -scmProvider system -verbose; then
                 return 0
               fi
               if [ "$attempt" -lt 4 ]; then
