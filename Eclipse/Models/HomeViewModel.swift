@@ -2112,6 +2112,15 @@ private actor EclipseServerCatalogService {
         if defaults.bool(forKey: "catalogHideHentai") { excludedCategories.append("hentai") }
         if defaults.bool(forKey: "catalogHideYuri") { excludedCategories.append("yuri") }
         if defaults.bool(forKey: "catalogHideYaoi") { excludedCategories.append("yaoi") }
+        var minimumReleaseYears: [String: Int] = [:]
+        if defaults.bool(forKey: "catalogHidePre1994Anime") { minimumReleaseYears["anime"] = 1994 }
+        if defaults.bool(forKey: "catalogHidePre1994Movies") { minimumReleaseYears["movie"] = 1994 }
+        if defaults.bool(forKey: "catalogHidePre1994TVShows") { minimumReleaseYears["series"] = 1994 }
+        let upcomingByMediaType: [String: Bool] = [
+            "anime": !defaults.bool(forKey: "catalogHideUnreleasedAnime"),
+            "movie": !defaults.bool(forKey: "catalogHideUnreleasedMovies"),
+            "series": !defaults.bool(forKey: "catalogHideUnreleasedTVShows")
+        ]
         var preferences: [String: Any] = [
             "audioLanguages": ["en", "es"],
             "includeUpcoming": true,
@@ -2119,7 +2128,9 @@ private actor EclipseServerCatalogService {
             "includeOVAs": !defaults.bool(forKey: "catalogHideAnimeSpecialsAndOVAs"),
             "includeFanmade": !defaults.bool(forKey: "catalogHideUnofficialContent"),
             "excludedCategories": excludedCategories,
-            "minimumAgeRatingByMediaType": ageRatings
+            "minimumAgeRatingByMediaType": ageRatings,
+            "minimumReleaseYearByMediaType": minimumReleaseYears,
+            "includeUpcomingByMediaType": upcomingByMediaType
         ]
         if defaults.bool(forKey: "catalogHideUnder20MinuteContent") {
             preferences["minimumRuntimeMinutesByMediaType"] = ["anime": 20]
