@@ -3311,7 +3311,7 @@ struct MediaDetailContentView: View {
     }
 
     private var detailGenres: [TMDBGenre] {
-        if isAnimeShow || searchResult.isAnimeHint == true || searchResult.animeIdentitySeed != nil {
+        if isAnimeShow || animeMetadata != nil || searchResult.isAnimeHint == true || searchResult.animeIdentitySeed != nil {
             return Self.mergedAnimeDetailGenres(
                 animeGenres: animeAniListGenreLabels + animeMALGenreLabels
             )
