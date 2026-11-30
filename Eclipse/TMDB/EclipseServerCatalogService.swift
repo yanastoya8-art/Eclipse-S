@@ -22,7 +22,9 @@ actor EclipseServerCatalogService {
     private init() {}
 
     var lastRequestSucceeded: Bool { lastSearchSucceeded }
-    var serverOwnsCatalogues: Bool { manifest?.serverOwnedCatalogues != false && manifest?.clientCatalogueFallback != true }
+    // Built-in catalogue discovery is server-only. Never fall back to bundled iOS providers,
+    // even if an older or misconfigured manifest advertises client fallback.
+    var serverOwnsCatalogues: Bool { true }
 
     func search(query: String, mediaTypes: [String]) async -> [TMDBSearchResult] {
         lastSearchSucceeded = false
