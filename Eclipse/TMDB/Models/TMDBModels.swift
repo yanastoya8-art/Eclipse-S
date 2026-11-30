@@ -273,6 +273,24 @@ enum VerifiedCatalogSource: String, Codable, Sendable {
     case aniDubEnglish
     case aniDubSpanish
     case aniDubBoth
+
+    var coversEnglishDub: Bool {
+        self == .aniKoto || self == .aniDubEnglish || self == .aniDubBoth
+    }
+
+    var coversSpanishDub: Bool {
+        self == .soloLatino || self == .aniDubSpanish || self == .aniDubBoth
+    }
+
+    func merged(with other: VerifiedCatalogSource) -> VerifiedCatalogSource {
+        if self == .aniDubBoth || other == .aniDubBoth { return .aniDubBoth }
+        if (coversEnglishDub && other.coversSpanishDub)
+            || (coversSpanishDub && other.coversEnglishDub) {
+            return .aniDubBoth
+        }
+        // Keep the first provider's source when both verify the same language.
+        return self
+    }
 }
 
 struct TMDBSearchResult: Codable, Identifiable, Sendable {
