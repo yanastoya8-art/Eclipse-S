@@ -80,14 +80,20 @@ struct DiscoverDetailView: View {
         let generation = loadGeneration
         Task { @MainActor in
             let serverItems = await loadInitial()
-            guard generation == loadGeneration, !serverItems.isEmpty else { return }
-            var known = Set(items.map(\.stableIdentity))
-            let unique = serverItems.filter { known.insert($0.stableIdentity).inserted }
-            guard !unique.isEmpty else { return }
-            items.insert(contentsOf: unique, at: 0)
-            await contentFilter.resolveBrowseFilterMetadata(for: unique)
             guard generation == loadGeneration else { return }
-            filterRefreshRevision &+= 1
+            if !serverItems.isEmpty {
+                var known = Set(items.map(\.stableIdentity))
+                let unique = serverItems.filter { known.insert($0.stableIdentity).inserted }
+                if !unique.isEmpty {
+                    items.insert(contentsOf: unique, at: 0)
+                    await contentFilter.resolveBrowseFilterMetadata(for: unique)
+                    guard generation == loadGeneration else { return }
+                    filterRefreshRevision &+= 1
+                }
+            }
+            if filteredItems.isEmpty && paginationCursor.hasMorePages {
+                loadNextPage()
+            }
         }
     }
 
@@ -202,7 +208,7 @@ struct DiscoverDetailView: View {
             if items.isEmpty {
                 items = initialItems
                 initialPageItemCount = initialItems.count
-                if filteredItems.isEmpty {
+                if filteredItems.isEmpty && loadInitial == nil {
                     loadNextPage()
                 }
             }
