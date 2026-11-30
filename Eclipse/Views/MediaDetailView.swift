@@ -1440,6 +1440,8 @@ struct MediaDetailContentView: View {
             specialsLoadGeneration += 1
         }
         .onChangeComp(of: searchResult.stableIdentity) { _, _ in
+            // A reused detail view must not keep the previous title’s hero image.
+            resolvedHeroBackdropURL = nil
             cancelOptionalPresentation()
             detailLoadTask?.cancel()
             detailLoadTask = nil
@@ -3092,6 +3094,8 @@ struct MediaDetailContentView: View {
             movieDetail?.imdbId ?? "",
             tvShowDetail?.externalIds?.imdbId ?? "",
             tvShowDetail?.externalIds?.tvdbId.map { String($0) } ?? "",
+            searchResult.animeIdentitySeed?.anilistId.map { String($0) } ?? "",
+            searchResult.animeIdentitySeed?.malId.map { String($0) } ?? "",
             isAnimeShow ? "anime" : "regular"
         ].joined(separator: "|")
     }
@@ -3107,9 +3111,19 @@ struct MediaDetailContentView: View {
         let tvdbID = isMovie ? nil : tvShowDetail?.externalIds?.tvdbId
         guard !Task.isCancelled, searchResult.stableIdentity == identity else { return }
 
+        // The artwork service caches misses too. Include late-arriving external identifiers
+        // so metadata retries do not reuse the initial empty lookup result.
+        let artworkCacheKey = [
+            identity,
+            imdbID ?? "",
+            tvdbID.map { String($0) } ?? "",
+            searchResult.animeIdentitySeed?.anilistId.map { String($0) } ?? "",
+            searchResult.animeIdentitySeed?.malId.map { String($0) } ?? ""
+        ].joined(separator: "|")
         let candidate = await TitlelessHeroArtworkService.shared.firstTitlelessURL(
-            cacheKey: identity,
+            cacheKey: artworkCacheKey,
             tmdbID: id,
+            backdropPath: searchResult.backdropPath,
             isMovie: isMovie,
             isAnime: searchResult.isAnimeHint == true || searchResult.animeIdentitySeed != nil || isAnimeShow,
             title: searchResult.displayTitle,
