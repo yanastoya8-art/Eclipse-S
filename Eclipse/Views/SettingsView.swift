@@ -6,9 +6,6 @@
 //
 
 import SwiftUI
-#if os(iOS)
-import WebKit
-#endif
 #if DEBUG && os(iOS)
 import UIKit
 #endif
