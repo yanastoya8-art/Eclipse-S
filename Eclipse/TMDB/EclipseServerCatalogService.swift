@@ -75,7 +75,7 @@ actor EclipseServerCatalogService {
             return output
         }
 
-        lastSearchSucceeded = responses.count == uniqueTypes.count && responses.allSatisfy(\.0)
+        lastSearchSucceeded = responses.count == uniqueTypes.count && responses.allSatisfy { $0.0 }
         var merged: [String: TMDBSearchResult] = [:]
         for (_, rows) in responses {
             for row in rows {
@@ -139,13 +139,13 @@ actor EclipseServerCatalogService {
         await MainActor.run {
             let defaults = ProfileSettingsStore.active
             let selected = MyDubListDubFilter.shared.selectedLanguages
-            let audioLanguages = selected.compactMap { value -> String? in
+            let audioLanguages = defaults.bool(forKey: "catalogRequireEnglishSpanishAudio") ? selected.compactMap { value -> String? in
                 let normalized = value.lowercased()
                 if normalized == "en" || normalized.contains("english") { return "en" }
                 if normalized == "es" || normalized.contains("spanish") || normalized.contains("latino")
                     || normalized.contains("castellano") { return "es" }
                 return nil
-            }
+            } : []
 
             func minimumYear(_ key: String) -> Int? { defaults.bool(forKey: key) ? 1994 : nil }
             var ageRatings: [String: String] = [:]
@@ -183,6 +183,12 @@ actor EclipseServerCatalogService {
             if let year = minimumYear("catalogHidePre1994TVShows") { years["series"] = year }
             if let year = minimumYear("catalogHidePre1994Anime") { years["anime"] = year }
             if !years.isEmpty { preferences["minimumReleaseYearByMediaType"] = years }
+            var originalLanguages: [String: [String]] = [:]
+            for (mediaType, key) in [("movie", "catalogOriginalLanguagesMovies"), ("series", "catalogOriginalLanguagesTVShows"), ("anime", "catalogOriginalLanguagesAnime")] {
+                let values = (defaults.array(forKey: key) as? [String] ?? []).map { $0.lowercased() }.filter { $0.range(of: "^[a-z]{2,3}$", options: .regularExpression) != nil }
+                if !values.isEmpty { originalLanguages[mediaType] = values }
+            }
+            if !originalLanguages.isEmpty { preferences["originalLanguagesByMediaType"] = originalLanguages }
             if defaults.bool(forKey: "catalogHideUnder20MinuteContent") {
                 preferences["minimumRuntimeMinutesByMediaType"] = ["anime": 20]
             }
