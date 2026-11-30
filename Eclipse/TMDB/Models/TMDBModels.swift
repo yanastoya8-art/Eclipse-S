@@ -324,6 +324,9 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
     let fanartTVPosterURL: String?
     /// Set only when a result was actually supplied by a verified dub catalogue.
     let catalogSource: VerifiedCatalogSource?
+    let serverCatalogueVerified: Bool?
+
+    var isServerCatalogueVerified: Bool { serverCatalogueVerified == true }
 
     var bypassesUnofficialProducerFilter: Bool {
         catalogSource == .aniKoto
@@ -356,6 +359,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         case tvMazePosterURL = "tvmaze_poster_url"
         case fanartTVPosterURL = "fanart_tv_poster_url"
         case catalogSource = "catalog_source"
+        case serverCatalogueVerified = "server_catalogue_verified"
     }
 
     init(
@@ -383,7 +387,8 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         animeTags: [String]? = nil,
         tvMazePosterURL: String? = nil,
         fanartTVPosterURL: String? = nil,
-        catalogSource: VerifiedCatalogSource? = nil
+        catalogSource: VerifiedCatalogSource? = nil,
+        serverCatalogueVerified: Bool? = nil
     ) {
         self.id = id
         self.mediaType = mediaType
@@ -410,6 +415,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         self.tvMazePosterURL = Self.sanitizedTVMazePosterURL(tvMazePosterURL)
         self.fanartTVPosterURL = Self.sanitizedFanartTVPosterURL(fanartTVPosterURL)
         self.catalogSource = catalogSource
+        self.serverCatalogueVerified = serverCatalogueVerified
     }
 
     init(from decoder: Decoder) throws {
@@ -486,6 +492,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         tvMazePosterURL = Self.sanitizedTVMazePosterURL(try container.decodeIfPresent(String.self, forKey: .tvMazePosterURL))
         fanartTVPosterURL = Self.sanitizedFanartTVPosterURL(try container.decodeIfPresent(String.self, forKey: .fanartTVPosterURL))
         catalogSource = try container.decodeIfPresent(VerifiedCatalogSource.self, forKey: .catalogSource)
+        serverCatalogueVerified = try container.decodeIfPresent(Bool.self, forKey: .serverCatalogueVerified)
     }
 
     var displayTitle: String {
@@ -589,7 +596,8 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             animeTags: animeTags,
             tvMazePosterURL: tvMazePosterURL,
             fanartTVPosterURL: fanartTVPosterURL,
-            catalogSource: catalogSource
+            catalogSource: catalogSource,
+            serverCatalogueVerified: serverCatalogueVerified
         )
     }
 
@@ -670,7 +678,8 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             animeTags: animeTags,
             tvMazePosterURL: tvMazePosterURL,
             fanartTVPosterURL: fanartTVPosterURL,
-            catalogSource: source
+            catalogSource: source,
+            serverCatalogueVerified: serverCatalogueVerified
         )
     }
 
