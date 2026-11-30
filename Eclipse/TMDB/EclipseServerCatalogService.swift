@@ -164,6 +164,23 @@ actor EclipseServerCatalogService {
         }
     }
 
+    /// Loads a paginated browse page for one server-owned catalogue.
+    /// Returns nil only when the server request fails; an empty array is a valid empty page.
+    func discoverBrowsePage(
+        mediaType: String,
+        catalogID: String,
+        page: Int
+    ) async -> [TMDBSearchResult]? {
+        guard let response = await browse(
+            mediaType: mediaType,
+            page: page,
+            filters: ["catalogID": catalogID]
+        ) else {
+            return nil
+        }
+        return response.results
+    }
+
     func discoverHomeCatalogs(catalogIDs: Set<String>) async -> [String: [TMDBSearchResult]] {
         await refreshManifestIfNeeded()
         guard serverOwnsCatalogues else { return [:] }
