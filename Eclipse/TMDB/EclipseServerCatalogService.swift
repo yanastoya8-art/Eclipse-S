@@ -22,7 +22,7 @@ actor EclipseServerCatalogService {
     private init() {}
 
     var lastRequestSucceeded: Bool { lastSearchSucceeded }
-    var serverOwnsCatalogues: Bool { manifest?.serverOwnedCatalogues == true && manifest?.clientCatalogueFallback == false }
+    var serverOwnsCatalogues: Bool { manifest?.serverOwnedCatalogues != false && manifest?.clientCatalogueFallback != true }
 
     func search(query: String, mediaTypes: [String]) async -> [TMDBSearchResult] {
         lastSearchSucceeded = false
@@ -31,7 +31,6 @@ actor EclipseServerCatalogService {
             return []
         }
         await refreshManifestIfNeeded()
-        guard manifest != nil else { return [] }
 
         let preferences = await Self.currentPreferences()
         let uniqueTypes = Array(Set(mediaTypes)).filter { ["movie", "series", "anime"].contains($0) }
@@ -120,7 +119,6 @@ actor EclipseServerCatalogService {
 
     func browse(mediaType: String, page: Int, filters: [String: Any]) async -> (results: [TMDBSearchResult], hasMore: Bool)? {
         await refreshManifestIfNeeded()
-        guard manifest != nil else { return nil }
         let preferences = await Self.currentPreferences()
         do {
             var request = URLRequest(url: baseURL.appendingPathComponent("/api/v1/catalog/discover"))
