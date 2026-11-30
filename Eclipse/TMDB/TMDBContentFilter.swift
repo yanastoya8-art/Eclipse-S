@@ -436,6 +436,8 @@ final class MyDubListDubFilter: @unchecked Sendable {
     }
 
     func shouldInclude(_ result: TMDBSearchResult) -> Bool {
+        // Reject stale cached rows from the retired SoloLatino provider.
+        if result.catalogSource == .soloLatino { return false }
         let languages = selectedLanguagesIncludingCatalogAudioRequirement
 
         // Catalogue rows must remain tied to the currently selected language.
@@ -1647,6 +1649,7 @@ class TMDBContentFilter: ObservableObject {
         allowUpcomingContent: Bool = false,
         allowUnresolvedOptionalMetadata: Bool = false
     ) -> Bool {
+        guard result.catalogSource != .soloLatino else { return false }
         guard !shouldExcludeAnimeSpecialOrOVA(result) else { return false }
         // Anikoto is itself the verified English anime catalogue, so it
         // does not need a second language gate.
