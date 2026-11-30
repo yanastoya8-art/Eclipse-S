@@ -3216,7 +3216,6 @@ struct BrowseMediaView: View {
         let unofficialKeywordNames = ProfileSettingsStore.active.bool(forKey: "catalogHideUnofficialContent")
             ? ["fan film", "fan-made", "fan made", "fan fiction", "fanfiction", "unofficial"]
             : []
-        let allKeywordNames = Array(Set(selectedKeywordNames + excludedKeywordNames + unofficialKeywordNames)).sorted()
         // Keyword lookup is performed by the catalogue server with the rest of
         // TMDB discovery, so this client never makes a provider catalogue call.
         let selectedKeywordIDs: [Int] = []
