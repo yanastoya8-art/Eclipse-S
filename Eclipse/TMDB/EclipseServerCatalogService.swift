@@ -439,12 +439,31 @@ actor EclipseServerCatalogService {
                 return nil
             }
             let rawID = integer("tmdbId", "tmdb_id", "id")
-            guard let id = rawID, id > 0 else { return nil }
             let rawType = string("mediaType", "media_type") ?? requestedMediaType
             let identityRow = (row["animeIdentitySeed"] as? [String: Any]) ?? (row["anime_identity_seed"] as? [String: Any])
             let format = identityRow?["format"] as? String
             let metadataMediaType = string("metadataMediaType", "metadata_media_type")
             let isAnime = requestedMediaType == "anime" || rawType == "anime" || (row["isAnime"] as? Bool == true) || identityRow != nil
+            // Some verified anime catalogues (notably Anime DBS) use a provider
+            // URL as their record ID and have no TMDB mapping. Do not silently
+            // discard those server-verified records. Give them a deterministic
+            // positive local identity; the AniList/MAL seed remains authoritative
+            // for anime detail and metadata lookups.
+            func stableAnimeID(_ value: String) -> Int {
+                var hash: UInt64 = 14695981039346656037
+                for byte in value.utf8 {
+                    hash = (hash ^ UInt64(byte)) &* 1099511628211
+                }
+                let identifier = Int(hash & UInt64(Int.max))
+                return identifier > 0 ? identifier : 1
+            }
+            let providerIdentifier = string("providerURL", "provider_url", "flixLatamURL", "flixlatamURL")
+                ?? (row["id"] as? String)
+            let animeIdentity = identityRow?["anilistId"] as? Int
+                ?? identityRow?["malId"] as? Int
+            let id = rawID.flatMap { $0 > 0 ? $0 : nil }
+                ?? (isAnime ? stableAnimeID(animeIdentity.map { "anime-identity:\($0)" } ?? providerIdentifier.map { "anime-provider:\($0)" } ?? "anime-title:\(string("title", "name") ?? UUID().uuidString)".lowercased()) : nil)
+            guard let id, id > 0 else { return nil }
             let mediaType = rawType == "movie" || format?.uppercased() == "MOVIE" || metadataMediaType == "movie" ? "movie" : "tv"
             let sourceText = (string("catalogSource", "catalog_source") ?? "").lowercased()
             let source: VerifiedCatalogSource?
