@@ -1974,7 +1974,7 @@ final class HomeViewModel: ObservableObject {
 /// Client for the Railway-hosted verified catalogue API. Provider discovery and
 /// audio evidence are resolved on the server; native app catalogues remain a
 /// fallback when the service is unreachable.
-private actor EclipseServerCatalogService {
+actor EclipseServerCatalogService {
     static let shared = EclipseServerCatalogService()
     private let baseURL = URL(string: "https://eclipse-catalogue-api-production.up.railway.app")!
     private let session: URLSession = .shared
@@ -1982,7 +1982,19 @@ private actor EclipseServerCatalogService {
 
     private struct DiscoveryResponse: Decodable {
         let results: [Candidate]
+        let hasMore: Bool?
+        let nextOffset: Int?
+        let nextProviderCursors: [String: String]?
     }
+
+    private struct BrowseState {
+        var providerPage = 1
+        var offset = 0
+        var providerCursors: [String: String] = [:]
+        var hasMore = true
+    }
+
+    private var browseStates: [String: BrowseState] = [:]
 
     private struct Candidate: Decodable {
         let id: Int
@@ -2136,6 +2148,104 @@ private actor EclipseServerCatalogService {
             preferences["minimumRuntimeMinutesByMediaType"] = ["anime": 20]
         }
         return preferences
+    }
+
+    private func requestDiscovery(
+        mediaType: String,
+        page: Int,
+        pageSize: Int,
+        offset: Int,
+        query: String,
+        providerCursors: [String: String],
+        preferencesData: Data
+    ) async -> DiscoveryResponse? {
+        guard let url = URL(string: "/api/v1/catalog/discover", relativeTo: baseURL)?.absoluteURL,
+              let preferences = try? JSONSerialization.jsonObject(with: preferencesData) else { return nil }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 32
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        var payload: [String: Any] = [
+            "mediaType": mediaType,
+            "page": page,
+            "pageSize": pageSize,
+            "offset": offset,
+            "preferences": preferences,
+            "preferenceVersion": "eclipse-ios-browse-search-v1",
+            "providerCursors": providerCursors
+        ]
+        if !query.isEmpty { payload["query"] = query }
+        guard let body = try? JSONSerialization.data(withJSONObject: payload) else { return nil }
+        request.httpBody = body
+        do {
+            let (data, response) = try await session.data(for: request)
+            guard let http = response as? HTTPURLResponse,
+                  (200...299).contains(http.statusCode) else { return nil }
+            return try JSONDecoder().decode(DiscoveryResponse.self, from: data)
+        } catch {
+            Logger.shared.log(
+                "EclipseServerCatalogService: \\(mediaType) discovery unavailable; using native provider fallback: \\(error.localizedDescription)",
+                type: "TMDB"
+            )
+            return nil
+        }
+    }
+
+    func search(query: String, mediaTypes: [String]) async -> [TMDBSearchResult] {
+        let trimmedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedQuery.isEmpty, !mediaTypes.isEmpty,
+              let preferencesData = try? JSONSerialization.data(withJSONObject: currentPreferences(), options: [.sortedKeys]) else {
+            return []
+        }
+        return await withTaskGroup(of: [TMDBSearchResult].self) { group in
+            for mediaType in Set(mediaTypes).intersection(["anime", "movie", "series"]) {
+                group.addTask {
+                    guard let response = await self.requestDiscovery(
+                        mediaType: mediaType,
+                        page: 1,
+                        pageSize: 100,
+                        offset: 0,
+                        query: trimmedQuery,
+                        providerCursors: [:],
+                        preferencesData: preferencesData
+                    ) else { return [] }
+                    return response.results.compactMap(\\.asSearchResult)
+                }
+            }
+            var results: [TMDBSearchResult] = []
+            for await pageResults in group { results.append(contentsOf: pageResults) }
+            var seen = Set<String>()
+            return results.filter { seen.insert($0.stableIdentity).inserted }
+        }
+    }
+
+    func discoverBrowsePage(mediaType: String, catalogID: String, page: Int) async -> [TMDBSearchResult]? {
+        guard ["anime", "movie", "series"].contains(mediaType),
+              let preferencesData = try? JSONSerialization.data(withJSONObject: currentPreferences(), options: [.sortedKeys]) else {
+            return nil
+        }
+        let key = "\\(catalogID)|\\(mediaType)"
+        var state = browseStates[key] ?? BrowseState()
+        guard state.hasMore else { return [] }
+        let response = await requestDiscovery(
+            mediaType: mediaType,
+            page: state.providerPage,
+            pageSize: 40,
+            offset: state.offset,
+            query: "",
+            providerCursors: state.providerCursors,
+            preferencesData: preferencesData
+        )
+        guard let response else { return nil }
+        state.offset = response.nextOffset ?? 0
+        state.providerCursors = response.nextProviderCursors ?? state.providerCursors
+        if response.nextOffset == nil && response.hasMore == true {
+            state.providerPage += 1
+        }
+        state.hasMore = response.hasMore == true
+        browseStates[key] = state
+        return response.results.compactMap(\\.asSearchResult)
     }
 
     func discoverFirstPages(force: Bool) async -> [TMDBSearchResult] {
