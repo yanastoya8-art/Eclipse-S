@@ -709,7 +709,8 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             animeTags: animeTags,
             tvMazePosterURL: tvMazePosterURL,
             fanartTVPosterURL: url,
-            catalogSource: catalogSource
+            catalogSource: catalogSource,
+            serverCatalogueVerified: serverCatalogueVerified
         )
     }
 
@@ -739,7 +740,8 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             animeTags: animeTags,
             tvMazePosterURL: tvMazePosterURL,
             fanartTVPosterURL: fanartTVPosterURL,
-            catalogSource: catalogSource
+            catalogSource: catalogSource,
+            serverCatalogueVerified: serverCatalogueVerified
         )
     }
 
@@ -769,7 +771,8 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             animeTags: tags,
             tvMazePosterURL: tvMazePosterURL,
             fanartTVPosterURL: fanartTVPosterURL,
-            catalogSource: catalogSource
+            catalogSource: catalogSource,
+            serverCatalogueVerified: serverCatalogueVerified
         )
     }
 
@@ -799,7 +802,8 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             animeTags: animeTags ?? seed?.animeTags,
             tvMazePosterURL: tvMazePosterURL,
             fanartTVPosterURL: fanartTVPosterURL,
-            catalogSource: catalogSource
+            catalogSource: catalogSource,
+            serverCatalogueVerified: serverCatalogueVerified
         )
     }
 
@@ -829,7 +833,8 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             animeTags: animeTags,
             tvMazePosterURL: tvMazePosterURL,
             fanartTVPosterURL: fanartTVPosterURL,
-            catalogSource: catalogSource
+            catalogSource: catalogSource,
+            serverCatalogueVerified: serverCatalogueVerified
         )
     }
 
@@ -859,7 +864,8 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             animeTags: animeTags,
             tvMazePosterURL: url,
             fanartTVPosterURL: fanartTVPosterURL,
-            catalogSource: catalogSource
+            catalogSource: catalogSource,
+            serverCatalogueVerified: serverCatalogueVerified
         )
     }
 
@@ -889,7 +895,8 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             animeTags: animeTags,
             tvMazePosterURL: tvMazePosterURL,
             fanartTVPosterURL: fanartTVPosterURL,
-            catalogSource: catalogSource
+            catalogSource: catalogSource,
+            serverCatalogueVerified: serverCatalogueVerified
         )
     }
 }
