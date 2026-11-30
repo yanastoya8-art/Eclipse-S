@@ -107,7 +107,8 @@ actor EclipseServerCatalogService {
                         originCountry: existing.originCountry ?? row.originCountry,
                         voteCount: existing.voteCount ?? row.voteCount,
                         isAnimeHint: existing.isAnimeHint == true || row.isAnimeHint == true,
-                        catalogSource: combinedSource
+                        catalogSource: combinedSource,
+                        serverCatalogueVerified: existing.isServerCatalogueVerified || row.isServerCatalogueVerified
                     )
                 } else {
                     merged[key] = row
@@ -434,7 +435,8 @@ actor EclipseServerCatalogService {
                 animeTags: animeTags,
                 tvMazePosterURL: string("tvMazePosterURL", "tvmaze_poster_url"),
                 fanartTVPosterURL: string("fanartTVPosterURL", "fanart_tv_poster_url"),
-                catalogSource: source
+                catalogSource: source,
+                serverCatalogueVerified: true
             )
         }
     }
