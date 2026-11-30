@@ -1654,7 +1654,19 @@ class TMDBContentFilter: ObservableObject {
         allowUnresolvedOptionalMetadata: Bool = false
     ) -> Bool {
         guard result.catalogSource != .soloLatino else { return false }
-        if result.isServerCatalogueVerified { return true }
+        // Server verification confirms that the server processed the request,
+        // but keep a final local safety check for explicit fan-made markers in
+        // the title/overview. Older cached server responses may predate the
+        // enriched production-company/studio classifier.
+        if result.isServerCatalogueVerified {
+            if ProfileSettingsStore.active.bool(forKey: "catalogHideUnofficialContent") {
+                guard !Self.isUnofficialCreatorContent(
+                        title: result.displayTitle,
+                        overview: result.overview
+                      ) else { return false }
+            }
+            return true
+        }
         guard !shouldExcludeAnimeSpecialOrOVA(result) else { return false }
         // Anikoto is itself the verified English anime catalogue, so it
         // does not need a second language gate.
