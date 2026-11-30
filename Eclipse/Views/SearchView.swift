@@ -901,7 +901,8 @@ struct SearchView: View {
                         animeLogoURL: result.animeLogoURL,
                         tvMazePosterURL: result.tvMazePosterURL,
                         fanartTVPosterURL: result.fanartTVPosterURL,
-                        catalogSource: result.catalogSource
+                        catalogSource: result.catalogSource,
+                        serverCatalogueVerified: result.isServerCatalogueVerified
                     )
                     return (index, enriched)
                 }
@@ -1284,6 +1285,24 @@ private enum BrowseMediaType: String, CaseIterable, Identifiable {
     case tv = "TV Shows"
     case anime = "Anime"
 
+    // Stable persistence identifiers must not depend on user-facing labels.
+    var storageKey: String {
+        switch self {
+        case .movie: return "movie"
+        case .tv: return "tv"
+        case .anime: return "anime"
+        }
+    }
+
+    static func fromStorageKey(_ value: String) -> BrowseMediaType? {
+        switch value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "movie", "movies": return .movie
+        case "tv", "tv shows", "series": return .tv
+        case "anime", "animes": return .anime
+        default: return nil
+        }
+    }
+
     static func available(hideMovies: Bool) -> [BrowseMediaType] {
         allCases.filter { !hideMovies || $0 != .movie }
     }
@@ -1535,22 +1554,39 @@ struct BrowseFilterPreferences: Codable, Equatable {
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        mediaTypeRawValue = try container.decodeIfPresent(String.self, forKey: .mediaTypeRawValue)
-            ?? BrowseMediaType.movie.rawValue
+        let storedMediaType = try container.decodeIfPresent(String.self, forKey: .mediaTypeRawValue)
+            ?? BrowseMediaType.movie.storageKey
+        mediaTypeRawValue = BrowseMediaType.fromStorageKey(storedMediaType)?.storageKey
+            ?? storedMediaType.lowercased()
 
         if let configurations = try container.decodeIfPresent(
             [String: BrowseFilterConfiguration].self,
             forKey: .configurationsByMediaType
         ) {
-            configurationsByMediaType = configurations
+            // Migrate old display-label keys ("Movies", "TV Shows", "Anime")
+            // to stable lowercase keys without losing any saved category.
+            var normalized: [String: BrowseFilterConfiguration] = [:]
+            for key in configurations.keys.sorted() {
+                guard let configuration = configurations[key] else { continue }
+                if let mediaType = BrowseMediaType.fromStorageKey(key) {
+                    let canonical = mediaType.storageKey
+                    if normalized[canonical] == nil || key == canonical {
+                        normalized[canonical] = configuration
+                    }
+                } else {
+                    normalized[key] = configuration
+                }
+            }
+            configurationsByMediaType = normalized
             return
         }
 
         let legacyCountry = try container.decodeIfPresent(String.self, forKey: .selectedCountryCode) ?? ""
         let legacyAgeRating = try container.decodeIfPresent(String.self, forKey: .animeAgeRatingRawValue)
         let excludesAdultAnime = legacyAgeRating == "excludeAdults"
+        let legacyMediaTypeKey = BrowseMediaType.fromStorageKey(mediaTypeRawValue)?.storageKey ?? mediaTypeRawValue
         var migrated: [String: BrowseFilterConfiguration] = [
-            mediaTypeRawValue: BrowseFilterConfiguration(
+            legacyMediaTypeKey: BrowseFilterConfiguration(
                 selectedGenreKeys: try container.decodeIfPresent([String].self, forKey: .selectedGenreKeys) ?? [],
                 excludedGenreKeys: try container.decodeIfPresent([String].self, forKey: .excludedGenreKeys) ?? [],
                 selectedYears: try container.decodeIfPresent([Int].self, forKey: .selectedYears) ?? [],
@@ -1559,13 +1595,13 @@ struct BrowseFilterPreferences: Codable, Equatable {
                 sortRawValue: try container.decodeIfPresent(String.self, forKey: .sortRawValue)
                     ?? BrowseSort.popularity.rawValue,
                 minimumRating: try container.decodeIfPresent(Double.self, forKey: .minimumRating) ?? 0,
-                ageRatingRawValue: mediaTypeRawValue == BrowseMediaType.anime.rawValue && excludesAdultAnime
+                ageRatingRawValue: legacyMediaTypeKey == BrowseMediaType.anime.storageKey && excludesAdultAnime
                     ? BrowseAgeRating.mature.rawValue
                     : BrowseAgeRating.all.rawValue
             )
         ]
-        if excludesAdultAnime, mediaTypeRawValue != BrowseMediaType.anime.rawValue {
-            migrated[BrowseMediaType.anime.rawValue] = BrowseFilterConfiguration(
+        if excludesAdultAnime, legacyMediaTypeKey != BrowseMediaType.anime.storageKey {
+            migrated[BrowseMediaType.anime.storageKey] = BrowseFilterConfiguration(
                 selectedGenreKeys: [],
                 excludedGenreKeys: [],
                 selectedYears: [],
@@ -1957,12 +1993,13 @@ struct BrowseMediaView: View {
     private static func restoredFilters(for profile: UUID) -> RestoredBrowseFilters {
         let preferences = BrowseFilterPreferences.load(profile: profile)
         let restoredMediaType = preferences
-            .flatMap { BrowseMediaType(rawValue: $0.mediaTypeRawValue) }
+            .flatMap { BrowseMediaType.fromStorageKey($0.mediaTypeRawValue) }
             ?? .movie
 
         var configurations: [BrowseMediaType: BrowseFilterConfiguration] = [:]
         for mediaType in BrowseMediaType.allCases {
-            let stored = preferences?.configurationsByMediaType[mediaType.rawValue]
+            let stored = preferences?.configurationsByMediaType[mediaType.storageKey]
+                ?? preferences?.configurationsByMediaType[mediaType.rawValue]
                 ?? defaultConfiguration(for: mediaType)
             let migrated = migratingPreviousDefault(stored, for: mediaType)
             configurations[mediaType] = sanitizedConfiguration(migrated, for: mediaType)
@@ -1978,7 +2015,7 @@ struct BrowseMediaView: View {
         self.settingsOnly = settingsOnly
         let owner = ProfileManager.shared.activeProfileID
         let restored = Self.restoredFilters(for: owner)
-        let initialType = preloadMediaType.flatMap { BrowseMediaType(rawValue: $0) } ?? restored.mediaType
+        let initialType = preloadMediaType.flatMap { BrowseMediaType.fromStorageKey($0) } ?? restored.mediaType
 
         _filterOwner = State(initialValue: owner)
         _mediaType = State(initialValue: initialType)
@@ -2713,7 +2750,7 @@ struct BrowseMediaView: View {
         var nextConfigurations = filterConfigurations
         nextConfigurations[mediaType] = updated
         filterConfigurations = nextConfigurations
-        persistFilters(nextConfigurations)
+        persistFilters(nextConfigurations, saving: mediaType)
         if !settingsOnly { reloadResults() }
     }
 
@@ -2721,7 +2758,7 @@ struct BrowseMediaView: View {
         var nextConfigurations = filterConfigurations
         nextConfigurations[mediaType] = Self.defaultConfiguration(for: mediaType)
         filterConfigurations = nextConfigurations
-        persistFilters(nextConfigurations)
+        persistFilters(nextConfigurations, saving: mediaType)
         if !settingsOnly { reloadResults() }
     }
 
@@ -2741,21 +2778,31 @@ struct BrowseMediaView: View {
         if !settingsOnly { reloadResults() }
     }
 
-    private func persistFilters(_ configurations: [BrowseMediaType: BrowseFilterConfiguration]) {
-        let configurationsByMediaType = Dictionary(uniqueKeysWithValues: configurations.map {
-            ($0.key.rawValue, $0.value)
-        })
+    private func persistFilters(
+        _ configurations: [BrowseMediaType: BrowseFilterConfiguration],
+        saving changedCategory: BrowseMediaType? = nil
+    ) {
+        let owner = filterOwner
+        let store = ProfileSettingsStore.shared.store(for: owner)
+        // Merge with disk state rather than trusting a possibly stale SwiftUI
+        // snapshot. An edit writes only its own category; all other categories
+        // remain exactly as previously saved.
+        var configurationsByMediaType = BrowseFilterPreferences.load(profile: owner)?.configurationsByMediaType ?? [:]
+        for category in BrowseMediaType.allCases where configurationsByMediaType[category.storageKey] == nil {
+            configurationsByMediaType[category.storageKey] =
+                configurations[category] ?? Self.defaultConfiguration(for: category)
+        }
+        if let changedCategory, let changed = configurations[changedCategory] {
+            configurationsByMediaType[changedCategory.storageKey] = changed
+        }
         let preferences = BrowseFilterPreferences(
-            mediaTypeRawValue: mediaType.rawValue,
+            mediaTypeRawValue: mediaType.storageKey,
             configurationsByMediaType: configurationsByMediaType
         )
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         guard let data = try? encoder.encode(preferences) else { return }
-        let owner = filterOwner
-        ProfileSettingsStore.shared
-            .store(for: owner)
-            .set(data, forKey: BrowseFilterPreferences.storageKey)
+        store.set(data, forKey: BrowseFilterPreferences.storageKey)
     }
 
     private func reloadResults() {
@@ -3267,9 +3314,6 @@ struct BrowseMediaView: View {
         let requiredGenreIds = isAnime ? [16] : (requiresFantasyAndSciFi ? [14, 878] : [])
         let excludedGenreIds = Array(Set(excludedGenres.compactMap(\.tmdbGenreID))).sorted()
         let effectiveCountries = Array(Set(originCountries)).sorted()
-        // Country is an origin-country filter only. It must never be translated
-        // into an audio/original-language constraint; the independent
-        // English-or-Spanish audio gate is applied by the shared content filter.
         let requestedYears = years.filter { !excludedYears.contains($0) }
         let tmdbSortValue = sort.tmdbValue(for: mediaType == "tv" ? .tv : .movie)
         let aniListCatalogKind: AniListService.AniListCatalogKind =
@@ -3286,11 +3330,15 @@ struct BrowseMediaView: View {
             if !requestedYears.isEmpty {
                 guard let year = Int(result.displayDate.prefix(4)), requestedYears.contains(year) else { return false }
             }
-            if !selectedGenreIDs.isEmpty {
+            // Anime genres/tags come from AniList and are filtered by the
+            // server. Its result rows intentionally do not pretend those labels
+            // are TMDB numeric genre IDs; applying this TMDB-only guard here
+            // would reject every valid AniList anime when a genre is selected.
+            if !isAnime && !selectedGenreIDs.isEmpty {
                 guard let ids = result.genreIds,
                       ids.contains(where: selectedGenreIDs.contains) else { return false }
             }
-            if !excludedGenreIds.isEmpty, let ids = result.genreIds,
+            if !isAnime && !excludedGenreIds.isEmpty, let ids = result.genreIds,
                ids.contains(where: excludedGenreIds.contains) { return false }
             if !effectiveCountries.isEmpty {
                 guard let countries = result.originCountry,
@@ -3314,7 +3362,10 @@ struct BrowseMediaView: View {
             "minimumVoteCount": voteCountFloor
         ]
         if isAnime {
-            serverBrowseFilters["animeGenres"] = genres.map(\.name)
+            serverBrowseFilters["animeGenres"] = genres.filter { $0.keyword == nil }.map(\.name)
+            serverBrowseFilters["animeKeywords"] = genres.compactMap(\.keyword)
+            serverBrowseFilters["excludedAnimeGenres"] = excludedGenres.filter { $0.keyword == nil }.map(\.name)
+            serverBrowseFilters["excludedAnimeKeywords"] = excludedGenres.compactMap(\.keyword)
             serverBrowseFilters["animeSort"] = {
                 switch sort {
                 case .rank: return "SCORE_DESC"
@@ -3325,6 +3376,8 @@ struct BrowseMediaView: View {
                 }
             }()
         }
+        // Origin-country and audio-language preferences are independent. Never derive
+        // an anime language requirement from country of production.
         if upcomingOnly { serverBrowseFilters["dateGte"] = Self.todayDateString() }
         if let ratingFloor { serverBrowseFilters["voteAverageGte"] = ratingFloor }
         if requestedYears.count == 1 { serverBrowseFilters["year"] = requestedYears[0] }
@@ -3419,14 +3472,12 @@ struct BrowseMediaView: View {
                 // existing dub, age, runtime, and production filters still run.
                 if let aniListPage = await aniListCatalogTask.value {
                     let aniListResults = aniListPage.results
-                    let selectedGenreIDs = Set(effectiveGenreIds)
                     let selectedCountrySet = Set(effectiveCountries)
                     let aniListCandidates = aniListResults.compactMap { candidate -> TMDBSearchResult? in
                         let anime = candidate.withAnimeHint(true)
-                        if !selectedGenreIDs.isEmpty {
-                            guard let ids = anime.genreIds,
-                                  ids.contains(where: selectedGenreIDs.contains) else { return nil }
-                        }
+                        // AniList genre names are not TMDB numeric genre IDs.
+                        // Genre inclusion/exclusion is handled by the server
+                        // against AniList genres and tags.
                         if upcomingOnly && !Self.hasOfficialUpcomingDate(anime) { return nil }
                         if !requestedYears.isEmpty {
                             guard let year = Int(anime.displayDate.prefix(4)),
@@ -3496,14 +3547,12 @@ struct BrowseMediaView: View {
                 // and left Browse with only TMDB's incomplete animation index.
                 if let aniListPage = await aniListCatalogTask.value {
                     let aniListResults = aniListPage.results
-                    let selectedGenreIDs = Set(effectiveGenreIds)
                     let selectedCountrySet = Set(effectiveCountries)
                     let aniListCandidates = aniListResults.compactMap { candidate -> TMDBSearchResult? in
                         let anime = candidate.withAnimeHint(true)
-                        if !selectedGenreIDs.isEmpty {
-                            guard let ids = anime.genreIds,
-                                  ids.contains(where: selectedGenreIDs.contains) else { return nil }
-                        }
+                        // AniList genre names are not TMDB numeric genre IDs.
+                        // Genre inclusion/exclusion is handled by the server
+                        // against AniList genres and tags.
                         if upcomingOnly && !Self.hasOfficialUpcomingDate(anime) { return nil }
                         if !requestedYears.isEmpty {
                             guard let year = Int(anime.displayDate.prefix(4)),
@@ -3557,7 +3606,11 @@ struct BrowseMediaView: View {
                 return false
             }
 
-            if let genreIds = result.genreIds,
+            // Anime genres are AniList strings/tags and are already
+            // excluded by the server. TMDB numeric genre IDs on a mapped
+            // anime row must not override that authoritative decision.
+            if result.isAnimeHint != true, result.animeIdentitySeed == nil,
+               let genreIds = result.genreIds,
                genreIds.contains(where: excludedGenreIds.contains) {
                 return false
             }
@@ -3574,10 +3627,9 @@ struct BrowseMediaView: View {
         let selectedDubLanguageCodes = Set(MyDubListDubFilter.shared.selectedLanguages.compactMap {
             MyDubListLanguage(rawValue: $0)?.taizenLanguageCode
         })
-        let originalAudioFilterEnabled = ProfileSettingsStore.active.bool(forKey: "catalogRequireEnglishSpanishAudio")
+        // Global age filtering is already enforced by the server catalogue.
+        // Only Browse's explicit age menu needs a local AniList rating lookup.
         let globalAnimeAgeFilterEnabled = requiresAgeRating
-            || ProfileSettingsStore.active.bool(forKey: "catalogHideBelowPG13Anime")
-            || ProfileSettingsStore.active.bool(forKey: "catalogHideAllAgesAnime")
 
         let candidates = results.enumerated().compactMap { index, result -> (Int, TMDBSearchResult, Bool)? in
             let hasTaizenPoster = result.animeArtworkURL?.contains("taizen.moe") == true
@@ -3589,30 +3641,32 @@ struct BrowseMediaView: View {
             }
             let verifiedCatalogueAudio = result.catalogSource == .aniKoto
                 && selectedDubLanguageCodes.contains(MyDubListLanguage.english.taizenLanguageCode)
-            let needsDubIdentity = !selectedDubLanguageCodes.isEmpty
+            // The server has already applied the fixed English OR Spanish
+            // native/dub audio rule. Never re-run that check against the
+            // device's independent MyDubList cache.
+            let serverAudioVerified = result.isServerCatalogueVerified
+            let needsDubIdentity = !serverAudioVerified && !selectedDubLanguageCodes.isEmpty
                 && !nativeAudioMatchesDubFilter && !verifiedCatalogueAudio
-            let needsAudioIdentity = originalAudioFilterEnabled
-                && !["en", "es"].contains(baseLanguage) && !verifiedCatalogueAudio
             // Existing clean artwork must not short-circuit identity resolution
             // when a selected dub/audio filter still needs AniList metadata.
             // Otherwise an anime with a Taizen poster and logo is incorrectly
             // discarded before the strict language filter can inspect it.
             let needsAgeIdentity = globalAnimeAgeFilterEnabled
             if hasTaizenPoster, result.animeLogoURL != nil,
-               !needsDubIdentity, !needsAudioIdentity, !needsAgeIdentity {
+               !needsDubIdentity, !needsAgeIdentity {
                 return nil
             }
             let likelyAnime = result.isAnimeHint == true
                 || (result.genreIds?.contains(16) == true
                     && (["ja", "zh", "ko"].contains(baseLanguage)
                         || result.originCountry?.contains(where: { ["JP", "CN", "KR", "TW"].contains($0) }) == true))
-            let needsSpecialFormatIdentity = ProfileSettingsStore.active.bool(forKey: "catalogHideAnimeSpecialsAndOVAs")
+            let needsSpecialFormatIdentity = !serverAudioVerified && ProfileSettingsStore.active.bool(forKey: "catalogHideAnimeSpecialsAndOVAs")
             // Verified catalogue rows do not need a second per-title dub
             // lookup. Resolve identity only when another active filter needs
             // it (age/special format) or the result has no usable artwork.
-            let needsArtworkIdentity = !verifiedCatalogueAudio
+            let needsArtworkIdentity = !serverAudioVerified && !verifiedCatalogueAudio
                 && (likelyAnime || result.fullPosterURL == nil)
-            guard needsDubIdentity || needsAudioIdentity || needsAgeIdentity
+            guard needsDubIdentity || needsAgeIdentity
                 || needsSpecialFormatIdentity || needsArtworkIdentity else {
                 return nil
             }
@@ -3620,7 +3674,7 @@ struct BrowseMediaView: View {
         }
         guard !candidates.isEmpty else { return results }
 
-        if !selectedDubLanguageCodes.isEmpty || originalAudioFilterEnabled {
+        if !selectedDubLanguageCodes.isEmpty && candidates.contains(where: { !$0.1.isServerCatalogueVerified }) {
             // Load a previously persisted index before per-title lookups, but do
             // not block Browse on downloading the full global index on a cold
             // install. Keep the network refresh in the background.
@@ -3713,7 +3767,8 @@ struct BrowseMediaView: View {
                         animeLogoURL: result.animeLogoURL,
                         tvMazePosterURL: result.tvMazePosterURL,
                         fanartTVPosterURL: result.fanartTVPosterURL,
-                        catalogSource: result.catalogSource
+                        catalogSource: result.catalogSource,
+                        serverCatalogueVerified: result.isServerCatalogueVerified
                     )
                     return (index, enriched)
                 }
@@ -3789,7 +3844,8 @@ struct BrowseMediaView: View {
                             animeLogoURL: nextResult.animeLogoURL,
                             tvMazePosterURL: nextResult.tvMazePosterURL,
                             fanartTVPosterURL: nextResult.fanartTVPosterURL,
-                            catalogSource: nextResult.catalogSource
+                            catalogSource: nextResult.catalogSource,
+                            serverCatalogueVerified: nextResult.isServerCatalogueVerified
                         ))
                     }
                 }
@@ -3915,10 +3971,9 @@ struct BrowseMediaView: View {
         // languages. The global English/Spanish audio requirement implicitly
         // selects both languages and must warm the same dub index on cold Browse.
         let selectedDubLanguages = MyDubListDubFilter.shared.selectedLanguages
-        let requiresGlobalAnimeAgeRating = ProfileSettingsStore.active.bool(forKey: "catalogHideBelowPG13Anime")
-            || ProfileSettingsStore.active.bool(forKey: "catalogHideAllAgesAnime")
+        let hasClientSideAnimeResults = typeFiltered.contains { !$0.isServerCatalogueVerified }
         let requiresAnimeIdentity = mediaType.isAnime
-            && (!selectedDubLanguages.isEmpty || requiresGlobalAnimeAgeRating)
+            && ((hasClientSideAnimeResults && !selectedDubLanguages.isEmpty) || ageRating != .all)
 
         // A cold launch can reach Browse before the asynchronous MyDubList
         // refresh in TMDBContentFilter.init has finished. The dub predicate
@@ -3926,7 +3981,7 @@ struct BrowseMediaView: View {
         // previously made the entire Anime page look empty. Hydrate the
         // persisted snapshot synchronously first; only wait for the network
         // when no matching cached language snapshot exists.
-        if mediaType.isAnime, !selectedDubLanguages.isEmpty,
+        if mediaType.isAnime, hasClientSideAnimeResults, !selectedDubLanguages.isEmpty,
            !MyDubListDubFilter.shared.prepareCachedSnapshot() {
             // Keep the page in its loading state until the selected-language
             // identity snapshot is ready. Publishing an empty grid first and
@@ -3949,7 +4004,6 @@ struct BrowseMediaView: View {
             || defaults.bool(forKey: "catalogHideAllAgesMovies")
             || defaults.bool(forKey: "catalogHideAllAgesSeries")
             || defaults.bool(forKey: "catalogHideAllAgesAnime")
-            || defaults.bool(forKey: "catalogRequireEnglishSpanishAudio")
         guard ageRating != .all || requiresAnimeIdentity || requiresBrowseMetadata else {
             return typeFiltered
         }
