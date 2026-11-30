@@ -3217,17 +3217,10 @@ struct BrowseMediaView: View {
             ? ["fan film", "fan-made", "fan made", "fan fiction", "fanfiction", "unofficial"]
             : []
         let allKeywordNames = Array(Set(selectedKeywordNames + excludedKeywordNames + unofficialKeywordNames)).sorted()
-        let keywordIDsByName: [String: Int]
-        if isAnime {
-            // These catalogue-only paths do not call TMDB discover, so avoid
-            // an otherwise redundant keyword lookup before loading results.
-            keywordIDsByName = [:]
-        } else {
-            keywordIDsByName = await tmdbService.keywordIDs(for: allKeywordNames)
-        }
-        let selectedKeywordIDs = selectedKeywordNames.compactMap { keywordIDsByName[$0] }
-        let excludedKeywordIDs = Array(Set(excludedKeywordNames + unofficialKeywordNames))
-            .compactMap { keywordIDsByName[$0] }
+        // Keyword lookup is performed by the catalogue server with the rest of
+        // TMDB discovery, so this client never makes a provider catalogue call.
+        let selectedKeywordIDs: [Int] = []
+        let excludedKeywordIDs: [Int] = []
         let effectiveGenreIds = Array(Set(genres.compactMap(\.tmdbGenreID))).sorted()
         // Anime always requires Animation. TV's two default required genres
         // are ANDed only while both remain selected; removing either in the
@@ -3244,12 +3237,6 @@ struct BrowseMediaView: View {
         let tmdbSortValue = sort.tmdbValue(for: mediaType == "tv" ? .tv : .movie)
         let aniListCatalogKind: AniListService.AniListCatalogKind =
             sort == .rank ? .topRated : (sort == .newest ? .trending : .popular)
-        // Keep AniList/MAL available for anime regardless of dub selection.
-        let aniListCatalogTask = Task { () -> AniListCatalogPageResult? in
-            guard isAnime else { return nil }
-            return await fetchAnimeBrowseCatalog(kind: aniListCatalogKind, page: page)
-        }
-
         let ratingFloor: Double? = minimumRating > 0 ? minimumRating : nil
         let voteCountFloor = BrowseDiscoverRatingPolicy.minimumVoteCount(
             isRankSort: sort == .rank,
@@ -3283,6 +3270,8 @@ struct BrowseMediaView: View {
             "excludedGenreIds": excludedGenreIds,
             "keywordIds": selectedKeywordIDs,
             "excludedKeywordIds": excludedKeywordIDs,
+            "keywordNames": selectedKeywordNames,
+            "excludedKeywordNames": Array(Set(excludedKeywordNames + unofficialKeywordNames)).sorted(),
             "originCountries": effectiveCountries,
             "sortBy": tmdbSortValue,
             "minimumVoteCount": voteCountFloor
@@ -3311,7 +3300,6 @@ struct BrowseMediaView: View {
         )
         let serverOwnsCatalogues = await EclipseServerCatalogService.shared.serverOwnsCatalogues
         if serverOwnsCatalogues {
-            aniListCatalogTask.cancel()
             guard let serverPage else {
                 return BrowsePageResult(results: [], hasMore: false)
             }
@@ -3319,6 +3307,14 @@ struct BrowseMediaView: View {
                 results: serverPage.results.filter(passesExternalBrowseFilters),
                 hasMore: serverPage.hasMore
             )
+        }
+
+        // Local provider tasks are retained only for servers that explicitly
+        // advertise client-side fallback. The production catalogue manifest
+        // disables that fallback, so no catalogue provider is called by iOS.
+        let aniListCatalogTask = Task { () -> AniListCatalogPageResult? in
+            guard isAnime else { return nil }
+            return await fetchAnimeBrowseCatalog(kind: aniListCatalogKind, page: page)
         }
 
         // Start all selected catalogue providers together. In particular,
