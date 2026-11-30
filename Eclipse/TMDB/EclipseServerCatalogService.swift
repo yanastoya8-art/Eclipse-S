@@ -355,15 +355,11 @@ actor EclipseServerCatalogService {
     private static func currentPreferences() async -> [String: Any] {
         await MainActor.run {
             let defaults = ProfileSettingsStore.active
-            let selected = MyDubListDubFilter.shared.selectedLanguages
-            let selectedAudioLanguages = Array(Set(selected.compactMap { value -> String? in
-                let normalized = value.lowercased()
-                if normalized == "en" || normalized.contains("english") { return "en" }
-                if normalized == "es" || normalized.contains("spanish") || normalized.contains("latino")
-                    || normalized.contains("castellano") { return "es" }
-                return nil
-            })).sorted()
-            let audioLanguages = defaults.bool(forKey: "catalogRequireEnglishSpanishAudio") ? selectedAudioLanguages : []
+            // Catalogue eligibility always requires verified English OR Spanish
+            // audio. Country browsing selections are sent separately as originCountries
+            // and can never disable or replace this language gate.
+            let selectedAudioLanguages = ["en", "es"]
+            let audioLanguages = ["en", "es"]
 
             var ageRatings: [String: String] = [:]
             if defaults.bool(forKey: "catalogHideBelowPG13Movies") || defaults.bool(forKey: "catalogHideAllAgesMovies") {

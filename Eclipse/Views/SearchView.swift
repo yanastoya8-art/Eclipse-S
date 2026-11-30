@@ -3267,7 +3267,9 @@ struct BrowseMediaView: View {
         let requiredGenreIds = isAnime ? [16] : (requiresFantasyAndSciFi ? [14, 878] : [])
         let excludedGenreIds = Array(Set(excludedGenres.compactMap(\.tmdbGenreID))).sorted()
         let effectiveCountries = Array(Set(originCountries)).sorted()
-        let effectiveLanguage = isAnime ? animeLanguage(for: effectiveCountries) : nil
+        // Country is an origin-country filter only. It must never be translated
+        // into an audio/original-language constraint; the independent
+        // English-or-Spanish audio gate is applied by the shared content filter.
         let requestedYears = years.filter { !excludedYears.contains($0) }
         let tmdbSortValue = sort.tmdbValue(for: mediaType == "tv" ? .tv : .movie)
         let aniListCatalogKind: AniListService.AniListCatalogKind =
@@ -3323,7 +3325,6 @@ struct BrowseMediaView: View {
                 }
             }()
         }
-        if let effectiveLanguage { serverBrowseFilters["originalLanguage"] = effectiveLanguage }
         if upcomingOnly { serverBrowseFilters["dateGte"] = Self.todayDateString() }
         if let ratingFloor { serverBrowseFilters["voteAverageGte"] = ratingFloor }
         if requestedYears.count == 1 { serverBrowseFilters["year"] = requestedYears[0] }
@@ -3390,7 +3391,7 @@ struct BrowseMediaView: View {
                     excludedKeywordIds: excludedKeywordIDs,
                     dateGte: upcomingOnly ? Self.todayDateString() : nil,
                     originCountries: effectiveCountries,
-                    originalLanguage: effectiveLanguage,
+                    originalLanguage: nil,
                     sortBy: tmdbSortValue,
                     minimumVoteCount: voteCountFloor,
                     voteAverageGte: ratingFloor,
@@ -3435,10 +3436,6 @@ struct BrowseMediaView: View {
                             guard let countries = anime.originCountry,
                                   countries.contains(where: selectedCountrySet.contains) else { return nil }
                         }
-                        if let effectiveLanguage {
-                            guard let language = anime.originalLanguage?.lowercased(),
-                                  language == effectiveLanguage.lowercased() else { return nil }
-                        }
                         if let ratingFloor, (anime.voteAverage ?? 0) < ratingFloor { return nil }
                         return anime
                     }
@@ -3464,7 +3461,7 @@ struct BrowseMediaView: View {
                         year: year,
                         dateGte: upcomingOnly ? Self.todayDateString() : nil,
                         originCountries: effectiveCountries,
-                        originalLanguage: effectiveLanguage,
+                        originalLanguage: nil,
                         sortBy: tmdbSortValue,
                         minimumVoteCount: voteCountFloor,
                         voteAverageGte: ratingFloor,
@@ -3515,10 +3512,6 @@ struct BrowseMediaView: View {
                         if !selectedCountrySet.isEmpty {
                             guard let countries = anime.originCountry,
                                   countries.contains(where: selectedCountrySet.contains) else { return nil }
-                        }
-                        if let effectiveLanguage {
-                            guard let language = anime.originalLanguage?.lowercased(),
-                                  language == effectiveLanguage.lowercased() else { return nil }
                         }
                         if let ratingFloor, (anime.voteAverage ?? 0) < ratingFloor { return nil }
                         return anime
@@ -4059,51 +4052,13 @@ struct BrowseMediaView: View {
         return ratings
     }
 
-    private func animeLanguage(for countries: [String]) -> String? {
-        guard countries.count == 1 else { return nil }
-        switch countries[0] {
-        case "JP": return "ja"
-        case "CN", "TW": return "zh"
-        case "KR": return "ko"
-        default: return nil
-        }
-    }
-
-    private func expectedLanguages(for country: String) -> Set<String>? {
-        switch country {
-        case "US", "GB", "AU": return ["en"]
-        case "CA": return ["en", "fr"]
-        case "JP": return ["ja"]
-        case "KR": return ["ko"]
-        case "CN", "TW": return ["zh", "cn"]
-        case "FR": return ["fr"]
-        case "DE": return ["de"]
-        case "ES": return ["es", "ca"]
-        case "MX": return ["es"]
-        case "BR": return ["pt"]
-        case "TH": return ["th"]
-        case "IN": return nil
-        default: return nil
-        }
-    }
-
     private func regionGuardedResults(_ results: [TMDBSearchResult], countries: Set<String>) -> [TMDBSearchResult] {
         guard !countries.isEmpty else { return results }
-        let languageSets = countries.compactMap(expectedLanguages)
-        let acceptableLanguages = languageSets.reduce(into: Set<String>()) { result, languages in
-            result.formUnion(languages)
-        }
-        let hasCountryWithoutLanguageFallback = languageSets.count != countries.count
+        // Match only explicit origin-country metadata. Missing country metadata
+        // remains eligible rather than guessing country from spoken language.
         return results.filter { result in
-            if let origins = result.originCountry, !origins.isEmpty {
-                return !countries.isDisjoint(with: origins)
-            }
-            if !hasCountryWithoutLanguageFallback,
-               let language = result.originalLanguage,
-               !language.isEmpty {
-                return acceptableLanguages.contains(language.lowercased())
-            }
-            return true
+            guard let origins = result.originCountry, !origins.isEmpty else { return true }
+            return !countries.isDisjoint(with: origins)
         }
     }
 
