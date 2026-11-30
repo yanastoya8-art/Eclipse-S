@@ -3277,37 +3277,48 @@ struct BrowseMediaView: View {
             return true
         }
 
-        if !isAnime {
-            var serverBrowseFilters: [String: Any] = [
-                "genreIds": effectiveGenreIds,
-                "requiredGenreIds": requiredGenreIds,
-                "excludedGenreIds": excludedGenreIds,
-                "keywordIds": selectedKeywordIDs,
-                "excludedKeywordIds": excludedKeywordIDs,
-                "originCountries": effectiveCountries,
-                "sortBy": tmdbSortValue,
-                "minimumVoteCount": voteCountFloor
-            ]
-            if let effectiveLanguage { serverBrowseFilters["originalLanguage"] = effectiveLanguage }
-            if upcomingOnly { serverBrowseFilters["dateGte"] = Self.todayDateString() }
-            if let ratingFloor { serverBrowseFilters["voteAverageGte"] = ratingFloor }
-            if requestedYears.count == 1 { serverBrowseFilters["year"] = requestedYears[0] }
-
-            let serverPage = await EclipseServerCatalogService.shared.browse(
-                mediaType: mediaType == "movie" ? "movie" : "series",
-                page: page,
-                filters: serverBrowseFilters
-            )
-            let serverOwnsCatalogues = await EclipseServerCatalogService.shared.serverOwnsCatalogues
-            if serverOwnsCatalogues {
-                guard let serverPage else {
-                    return BrowsePageResult(results: [], hasMore: false)
+        var serverBrowseFilters: [String: Any] = [
+            "genreIds": effectiveGenreIds,
+            "requiredGenreIds": requiredGenreIds,
+            "excludedGenreIds": excludedGenreIds,
+            "keywordIds": selectedKeywordIDs,
+            "excludedKeywordIds": excludedKeywordIDs,
+            "originCountries": effectiveCountries,
+            "sortBy": tmdbSortValue,
+            "minimumVoteCount": voteCountFloor
+        ]
+        if isAnime {
+            serverBrowseFilters["animeGenres"] = genres.map(\.name)
+            serverBrowseFilters["animeSort"] = {
+                switch sort {
+                case .rank: return "SCORE_DESC"
+                case .newest: return "START_DATE_DESC"
+                case .oldest: return "START_DATE"
+                case .title: return "TITLE_ROMAJI"
+                default: return "POPULARITY_DESC"
                 }
-                return BrowsePageResult(
-                    results: serverPage.results.filter(passesExternalBrowseFilters),
-                    hasMore: serverPage.hasMore
-                )
+            }()
+        }
+        if let effectiveLanguage { serverBrowseFilters["originalLanguage"] = effectiveLanguage }
+        if upcomingOnly { serverBrowseFilters["dateGte"] = Self.todayDateString() }
+        if let ratingFloor { serverBrowseFilters["voteAverageGte"] = ratingFloor }
+        if requestedYears.count == 1 { serverBrowseFilters["year"] = requestedYears[0] }
+
+        let serverPage = await EclipseServerCatalogService.shared.browse(
+            mediaType: isAnime ? "anime" : (mediaType == "movie" ? "movie" : "series"),
+            page: page,
+            filters: serverBrowseFilters
+        )
+        let serverOwnsCatalogues = await EclipseServerCatalogService.shared.serverOwnsCatalogues
+        if serverOwnsCatalogues {
+            aniListCatalogTask.cancel()
+            guard let serverPage else {
+                return BrowsePageResult(results: [], hasMore: false)
             }
+            return BrowsePageResult(
+                results: serverPage.results.filter(passesExternalBrowseFilters),
+                hasMore: serverPage.hasMore
+            )
         }
 
         // Start all selected catalogue providers together. In particular,
