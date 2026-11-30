@@ -279,7 +279,7 @@ enum VerifiedCatalogSource: String, Codable, Sendable {
     }
 
     var coversSpanishDub: Bool {
-        self == .soloLatino || self == .aniDubSpanish || self == .aniDubBoth
+        self == .aniDubSpanish || self == .aniDubBoth
     }
 
     func merged(with other: VerifiedCatalogSource) -> VerifiedCatalogSource {
