@@ -1,0 +1,90 @@
+import XCTest
+@testable import Eclipse
+
+final class BrowseFilterPreferencesPersistenceTests: XCTestCase {
+    func testLegacyDisplayLabelKeysRestoreAnimeAlongsideMovieAndTV() throws {
+        let json = """
+        {
+          "mediaTypeRawValue": "Anime",
+          "configurationsByMediaType": {
+            "Movies": {
+              "selectedGenreKeys": ["tmdb-14"],
+              "excludedGenreKeys": [],
+              "selectedYears": [2024],
+              "excludedYears": [],
+              "selectedCountryCodes": ["US"],
+              "sortRawValue": "newest",
+              "minimumRating": 6,
+              "ageRatingRawValue": "all"
+            },
+            "TV Shows": {
+              "selectedGenreKeys": ["tmdb-18"],
+              "excludedGenreKeys": [],
+              "selectedYears": [2023],
+              "excludedYears": [],
+              "selectedCountryCodes": ["KR"],
+              "sortRawValue": "popularity.desc",
+              "minimumRating": 0,
+              "ageRatingRawValue": "all"
+            },
+            "Anime": {
+              "selectedGenreKeys": ["keyword-romance"],
+              "excludedGenreKeys": ["keyword-harem"],
+              "selectedYears": [2022],
+              "excludedYears": [2021],
+              "selectedCountryCodes": ["JP"],
+              "sortRawValue": "vote_average.desc",
+              "minimumRating": 7,
+              "ageRatingRawValue": "teen"
+            }
+          }
+        }
+        """.data(using: .utf8)!
+
+        let restored = try JSONDecoder().decode(BrowseFilterPreferences.self, from: json)
+
+        XCTAssertEqual(restored.mediaTypeRawValue, "anime")
+        XCTAssertEqual(Set(restored.configurationsByMediaType.keys), Set(["movie", "tv", "anime"]))
+        XCTAssertEqual(restored.configurationsByMediaType["movie"]?.selectedGenreKeys, ["tmdb-14"])
+        XCTAssertEqual(restored.configurationsByMediaType["tv"]?.selectedGenreKeys, ["tmdb-18"])
+        XCTAssertEqual(restored.configurationsByMediaType["anime"]?.selectedGenreKeys, ["keyword-romance"])
+        XCTAssertEqual(restored.configurationsByMediaType["anime"]?.excludedGenreKeys, ["keyword-harem"])
+        XCTAssertEqual(restored.configurationsByMediaType["anime"]?.selectedCountryCodes, ["JP"])
+        XCTAssertEqual(restored.configurationsByMediaType["anime"]?.minimumRating, 7)
+    }
+
+    func testCanonicalCategoryKeysSurviveEncodeAndDecode() throws {
+        let configuration = BrowseFilterConfiguration(
+            selectedGenreKeys: ["keyword-isekai"],
+            excludedGenreKeys: ["keyword-harem"],
+            selectedYears: [2025],
+            excludedYears: [2020],
+            selectedCountryCodes: ["JP"],
+            sortRawValue: "newest",
+            minimumRating: 7.5,
+            ageRatingRawValue: "teen"
+        )
+        let preferences = BrowseFilterPreferences(
+            mediaTypeRawValue: "anime",
+            configurationsByMediaType: [
+                "movie": BrowseFilterConfiguration(
+                    selectedGenreKeys: [], excludedGenreKeys: [], selectedYears: [],
+                    excludedYears: [], selectedCountryCodes: [], sortRawValue: "newest",
+                    minimumRating: 6, ageRatingRawValue: "all"
+                ),
+                "tv": BrowseFilterConfiguration(
+                    selectedGenreKeys: [], excludedGenreKeys: [], selectedYears: [],
+                    excludedYears: [], selectedCountryCodes: [], sortRawValue: "newest",
+                    minimumRating: 0, ageRatingRawValue: "all"
+                ),
+                "anime": configuration
+            ]
+        )
+
+        let encoded = try JSONEncoder().encode(preferences)
+        let restored = try JSONDecoder().decode(BrowseFilterPreferences.self, from: encoded)
+
+        XCTAssertEqual(restored.configurationsByMediaType["anime"], configuration)
+        XCTAssertEqual(Set(restored.configurationsByMediaType.keys), Set(["movie", "tv", "anime"]))
+    }
+}
