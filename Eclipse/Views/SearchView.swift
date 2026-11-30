@@ -2592,9 +2592,15 @@ struct BrowseMediaView: View {
                 .font(.title3.weight(.semibold))
                 .foregroundColor(.secondary)
 
-            if hasMorePages || isLoading {
+            if isLoading {
                 ProgressView("Searching for titles that match your filters…")
                     .font(.caption)
+            } else if hasMorePages {
+                Button("Search More Titles") {
+                    loadNextPage()
+                }
+                .buttonStyle(.bordered)
+                .padding(.top, 4)
             }
         }
         .frame(maxWidth: .infinity)
