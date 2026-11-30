@@ -2083,6 +2083,7 @@ struct HomeView: View {
         let candidate = await TitlelessHeroArtworkService.shared.firstTitlelessURL(
             cacheKey: identity,
             tmdbID: hero.id,
+            backdropPath: hero.backdropPath,
             isMovie: hero.isMovie,
             isAnime: hero.isAnimeHint == true || hero.animeIdentitySeed != nil,
             title: hero.displayTitle,
