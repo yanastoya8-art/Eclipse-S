@@ -2047,6 +2047,37 @@ private actor EclipseServerCatalogService {
         }
     }
 
+    private func currentPreferences() -> [String: Any] {
+        let defaults = ProfileSettingsStore.active
+        var ageRatings: [String: String] = [:]
+        if (defaults.object(forKey: "catalogHideBelowPG13Movies") as? Bool) ?? true {
+            ageRatings["movie"] = "PG-13"
+        }
+        if (defaults.object(forKey: "catalogHideBelowTV14Shows") as? Bool) ?? true {
+            ageRatings["series"] = "TV-14"
+        }
+        if defaults.bool(forKey: "catalogHideBelowPG13Anime") {
+            ageRatings["anime"] = "PG-13"
+        }
+        var excludedCategories: [String] = []
+        if defaults.bool(forKey: "catalogHideHentai") { excludedCategories.append("hentai") }
+        if defaults.bool(forKey: "catalogHideYuri") { excludedCategories.append("yuri") }
+        if defaults.bool(forKey: "catalogHideYaoi") { excludedCategories.append("yaoi") }
+        var preferences: [String: Any] = [
+            "audioLanguages": ["en", "es"],
+            "includeUpcoming": true,
+            "includeSpecials": !defaults.bool(forKey: "catalogHideAnimeSpecialsAndOVAs"),
+            "includeOVAs": !defaults.bool(forKey: "catalogHideAnimeSpecialsAndOVAs"),
+            "includeFanmade": !defaults.bool(forKey: "catalogHideUnofficialContent"),
+            "excludedCategories": excludedCategories,
+            "minimumAgeRatingByMediaType": ageRatings
+        ]
+        if defaults.bool(forKey: "catalogHideUnder20MinuteContent") {
+            preferences["minimumRuntimeMinutes"] = 20
+        }
+        return preferences
+    }
+
     func discoverFirstPages() async -> [TMDBSearchResult] {
         await withTaskGroup(of: [TMDBSearchResult].self) { group in
             for mediaType in ["anime", "movie", "series"] {
@@ -2062,13 +2093,7 @@ private actor EclipseServerCatalogService {
                         "page": 1,
                         "pageSize": 40,
                         "offset": 0,
-                        "preferences": [
-                            "audioLanguages": ["en", "es"],
-                            "includeUpcoming": true,
-                            "includeSpecials": true,
-                            "includeOVAs": true,
-                            "includeFanmade": true
-                        ],
+                        "preferences": currentPreferences(),
                         "preferenceVersion": "eclipse-ios-home-v1"
                     ]
                     guard let body = try? JSONSerialization.data(withJSONObject: payload) else { return [] }
