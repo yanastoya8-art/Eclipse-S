@@ -3073,16 +3073,22 @@ struct MediaDetailContentView: View {
     }
 
     private var detailHeroFallbackImageURLs: [String] {
-        // Titleless artwork providers are best-effort. Always retain TMDB's
-        // backdrop as a dependable image fallback while provider artwork loads
-        // or when every titleless provider is temporarily unavailable.
-        guard let path = searchResult.backdropPath?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !path.isEmpty else { return [] }
-        if path.lowercased().hasPrefix("https://") || path.lowercased().hasPrefix("http://") {
-            return [path]
+        // Titleless artwork providers are best-effort. Keep every available
+        // TMDB backdrop in the fallback chain: search results can omit it even
+        // when the detail endpoint supplies one after the first render.
+        var candidates: [String] = []
+        if let url = movieDetail?.fullBackdropURL { candidates.append(url) }
+        if let url = tvShowDetail?.fullBackdropURL { candidates.append(url) }
+        if let path = searchResult.backdropPath?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !path.isEmpty {
+            if path.lowercased().hasPrefix("https://") || path.lowercased().hasPrefix("http://") {
+                candidates.append(path)
+            } else {
+                let normalizedPath = path.hasPrefix("/") ? path : "/" + path
+                candidates.append("https://image.tmdb.org/t/p/w1280" + normalizedPath)
+            }
         }
-        let normalizedPath = path.hasPrefix("/") ? path : "/" + path
-        return ["https://image.tmdb.org/t/p/w1280" + normalizedPath]
+        return Array(NSOrderedSet(array: candidates).compactMap { $0 as? String })
     }
 
     private var detailHeroImageURL: String? {
