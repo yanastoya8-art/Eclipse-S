@@ -232,6 +232,7 @@ private final class MediaDetailCacheStore {
             alternatePosterWasResolved: existing.alternatePosterWasResolved,
             isAnimeShow: existing.isAnimeShow,
             animeRating: existing.animeRating,
+            animeGenres: existing.animeGenres,
             anilistEpisodes: existing.anilistEpisodes,
             animeSeasonTitles: existing.animeSeasonTitles,
             animeSeasonRomajiTitles: existing.animeSeasonRomajiTitles,
