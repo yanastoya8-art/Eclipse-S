@@ -1660,8 +1660,7 @@ class TMDBContentFilter: ObservableObject {
         // enriched production-company/studio classifier.
         if result.isServerCatalogueVerified {
             if ProfileSettingsStore.active.bool(forKey: "catalogHideUnofficialContent") {
-                guard !result.isFanmade,
-                      !Self.isUnofficialCreatorContent(
+                guard !Self.isUnofficialCreatorContent(
                         title: result.displayTitle,
                         overview: result.overview
                       ) else { return false }
