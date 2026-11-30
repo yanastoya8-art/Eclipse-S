@@ -115,6 +115,45 @@ actor EclipseServerCatalogService {
         return merged.values.sorted { $0.popularity > $1.popularity }
     }
 
+    func browse(mediaType: String, page: Int, filters: [String: Any]) async -> (results: [TMDBSearchResult], hasMore: Bool)? {
+        await refreshManifestIfNeeded()
+        guard manifest != nil else { return nil }
+        let preferences = await Self.currentPreferences()
+        do {
+            var request = URLRequest(url: baseURL.appendingPathComponent("/api/v1/catalog/discover"))
+            request.httpMethod = "POST"
+            request.timeoutInterval = 35
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.setValue("application/json", forHTTPHeaderField: "Accept")
+            let body: [String: Any] = [
+                "mediaType": mediaType,
+                "query": "",
+                "page": max(1, page),
+                "pageSize": 100,
+                "offset": 0,
+                "preferenceVersion": "ios-settings",
+                "preferences": preferences,
+                "browseFilters": filters
+            ]
+            request.httpBody = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+                  let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let rows = root["results"] as? [[String: Any]] else {
+                lastSearchSucceeded = false
+                return nil
+            }
+            lastSearchSucceeded = true
+            return (
+                Self.mapResults(rows, requestedMediaType: mediaType),
+                root["hasMore"] as? Bool ?? false
+            )
+        } catch {
+            lastSearchSucceeded = false
+            return nil
+        }
+    }
+
     private func refreshManifestIfNeeded() async {
         let interval = max(60, manifest?.refresh?.intervalSeconds ?? 300)
         if let manifestFetchedAt, Date().timeIntervalSince(manifestFetchedAt) < TimeInterval(interval), manifest != nil {
