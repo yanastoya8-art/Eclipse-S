@@ -273,13 +273,15 @@ enum VerifiedCatalogSource: String, Codable, Sendable {
     case aniDubEnglish
     case aniDubSpanish
     case aniDubBoth
+    case flixLatam
+    case latamStream
 
     var coversEnglishDub: Bool {
         self == .aniKoto || self == .aniDubEnglish || self == .aniDubBoth
     }
 
     var coversSpanishDub: Bool {
-        self == .aniDubSpanish || self == .aniDubBoth
+        self == .aniDubSpanish || self == .aniDubBoth || self == .flixLatam || self == .latamStream
     }
 
     func merged(with other: VerifiedCatalogSource) -> VerifiedCatalogSource {
@@ -328,6 +330,8 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             || catalogSource == .aniDubEnglish
             || catalogSource == .aniDubSpanish
             || catalogSource == .aniDubBoth
+            || catalogSource == .flixLatam
+            || catalogSource == .latamStream
     }
 
     enum CodingKeys: String, CodingKey {
