@@ -205,14 +205,17 @@ actor EclipseServerCatalogService {
                 if let minimumVotes { filters["minimumVoteCount"] = minimumVotes }
                 requests.append((id, type, filters))
             } else if let sort = animeSorts[id] {
-                requests.append((id, "anime", ["catalogID": id, "animeSort": sort]))
+                let serverID = id == "bestAnime" ? "topRatedAnime" : id
+                requests.append((id, "anime", ["catalogID": serverID, "animeSort": sort]))
             } else if id == "trending" || id == "featured" {
                 requests.append((id, "movie", ["catalogID": id]))
                 requests.append((id, "series", ["catalogID": id]))
             } else if movieIDs.contains(id) {
-                requests.append((id, "movie", ["catalogID": id]))
+                let serverID = id == "bestMovies" ? "topRatedMovies" : id
+                requests.append((id, "movie", ["catalogID": serverID]))
             } else if seriesIDs.contains(id) {
-                requests.append((id, "series", ["catalogID": id]))
+                let serverID = id == "bestTVShows" ? "topRatedTVShows" : id
+                requests.append((id, "series", ["catalogID": serverID]))
             }
         }
 
