@@ -2287,7 +2287,7 @@ struct HomeView: View {
         page: Int,
         sort: String,
         allowUpcomingContent: Bool = false,
-        fetch: @escaping () async throws -> [TMDBSearchResult]
+        fetch: @escaping @Sendable () async throws -> [TMDBSearchResult]
     ) async throws -> [TMDBSearchResult] {
         await withTaskGroup(of: [TMDBSearchResult].self) { group in
             group.addTask {
@@ -2298,12 +2298,15 @@ struct HomeView: View {
                 )
             }
             group.addTask {
-                (try? await loadFilteredSectionPage(
-                    catalogId: catalogId,
-                    page: page,
-                    allowUpcomingContent: allowUpcomingContent,
-                    fetch: fetch
-                )) ?? []
+                do {
+                    return try await fetch()
+                } catch {
+                    Logger.shared.log(
+                        "HomeView: TMDB page \(page) for \(catalogId) failed: \(error.localizedDescription)",
+                        type: "Browse"
+                    )
+                    return []
+                }
             }
 
             var output: [TMDBSearchResult] = []
