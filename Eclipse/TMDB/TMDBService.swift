@@ -3884,7 +3884,19 @@ actor VerifiedDubCatalogueService {
         let title: String
         let year: Int?
         let detailURL: URL?
-        let animeIdentitySeed: AnimeMediaIdentitySeed? = nil
+        let animeIdentitySeed: AnimeMediaIdentitySeed?
+
+        init(
+            title: String,
+            year: Int?,
+            detailURL: URL?,
+            animeIdentitySeed: AnimeMediaIdentitySeed? = nil
+        ) {
+            self.title = title
+            self.year = year
+            self.detailURL = detailURL
+            self.animeIdentitySeed = animeIdentitySeed
+        }
     }
 
     private struct AniDubCatalogueRecord: Decodable, Sendable {
