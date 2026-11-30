@@ -2214,8 +2214,7 @@ struct HomeView: View {
                 try await loadTVSectionPage(
                     catalogId: catalog.id,
                     page: page,
-                    sort: "released",
-                    allowUpcomingContent: true
+                    sort: "released"
                 ) {
                     try await tmdbService.getUpcomingTVShows(page: page).map(\.asSearchResult)
                 }
@@ -2286,7 +2285,6 @@ struct HomeView: View {
         catalogId: String,
         page: Int,
         sort: String,
-        allowUpcomingContent: Bool = false,
         fetch: @escaping @Sendable () async throws -> [TMDBSearchResult]
     ) async throws -> [TMDBSearchResult] {
         await withTaskGroup(of: [TMDBSearchResult].self) { group in
