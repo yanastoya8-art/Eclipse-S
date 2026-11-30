@@ -473,10 +473,20 @@ final class HomeViewModel: ObservableObject {
         serverCatalogRefreshTask = Task { [weak self] in
             guard let self else { return }
             let enabledIDs = await MainActor.run {
-                Set(CatalogManager.shared.getEnabledCatalogs()
+                var ids = Set(CatalogManager.shared.getEnabledCatalogs()
                     .filter { $0.source == .tmdb || $0.source == .anilist }
                     .map(\.id))
-                    .union(ProfileManager.shared.isKidsModeActive ? Set(KidsHomeCatalog.allCases.map(\.catalogID)) : [])
+                if ProfileManager.shared.isKidsModeActive {
+                    ids.formUnion(KidsHomeCatalog.allCases.map(\.catalogID))
+                }
+                if HomeCatalogLoadPolicy.requiresTrendingSeed(enabledCatalogIDs: ids)
+                    || ProfileSettingsStore.active.string(forKey: "heroBannerCatalogId") == "trending" {
+                    ids.insert("trending")
+                }
+                if ProfileSettingsStore.active.string(forKey: "heroBannerCatalogId") == "anime" {
+                    ids.formUnion(["trendingAnime", "popularAnime"])
+                }
+                return ids
             }
             let serverCatalogs = await EclipseServerCatalogService.shared.discoverHomeCatalogs(catalogIDs: enabledIDs)
             guard !Task.isCancelled, self.catalogFilterGeneration == filterGeneration,
@@ -606,7 +616,7 @@ final class HomeViewModel: ObservableObject {
                 loadedCatalogs = tmdbLoadedCatalogs.merging(animeLoadedCatalogs) { _, anime in anime }
                 let tmdbLoadedCatalogCount = HomeCatalogLoadPolicy.visibleCatalogCount(
                     tmdbLoadedCatalogs,
-                    enabledCatalogIDs: enabledCatalogIds.union(kidsCatalogIDs)
+                    enabledCatalogIDs: requestedCatalogIDs
                 )
                 let animeLoadedCatalogCount = HomeCatalogLoadPolicy.visibleCatalogCount(
                     animeLoadedCatalogs,
