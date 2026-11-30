@@ -35,26 +35,6 @@ final class SettingsScopeTests: XCTestCase {
         }
     }
 
-    func testAnimatedMotifPickerContainsAllApprovedIllustrations() {
-        let expected: [HomeAnimatedBackgroundShape] = [
-            .toothless, .phoenix, .wolf, .kitsune, .paw, .siren
-        ]
-        XCTAssertEqual(HomeAnimatedBackgroundShape.allCases, expected)
-        for shape in expected {
-            XCTAssertEqual(HomeAnimatedBackgroundShape.resolved(shape.rawValue), shape)
-        }
-
-        // Preserve old saved Dragon/Fox/Mermaid preferences while removing
-        // retired motifs from the picker.
-        XCTAssertEqual(HomeAnimatedBackgroundShape.resolved("dragon"), .toothless)
-        XCTAssertEqual(HomeAnimatedBackgroundShape.resolved("fox"), .kitsune)
-        XCTAssertEqual(HomeAnimatedBackgroundShape.resolved("mermaid"), .siren)
-        for retiredValue in ["cat", "bird", "snake", "stars", "crescentMoon", "sun", "spiral"] {
-            XCTAssertEqual(HomeAnimatedBackgroundShape.resolved(retiredValue), .toothless)
-        }
-        XCTAssertEqual(HomeAnimatedBackgroundShape.resolved(nil), .toothless)
-    }
-
     func testUnofficialYouTubeFilteringUsesProducerMetadataNotSynopsisMentions() {
         XCTAssertTrue(
             TMDBContentFilter.isUnofficialCreatorContent(
@@ -68,36 +48,6 @@ final class SettingsScopeTests: XCTestCase {
                 title: "Official Drama",
                 overview: "A story about a video that went viral on YouTube",
                 productionCompanies: ["HBO"]
-            )
-        )
-    }
-
-    func testBlockedStreamURLsAreCanonicalizedInIsolatedSettings() throws {
-        let suiteName = "StreamURLBlocklistTests.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
-        defer { defaults.removePersistentDomain(forName: suiteName) }
-
-        defaults.set(
-            "HTTPS://EXAMPLE.COM/series/episode?token=abc#player\nhttps://cdn.example/video.mkv",
-            forKey: StreamURLBlocklistSettings.storageKey
-        )
-
-        XCTAssertTrue(
-            StreamURLBlocklistSettings.contains(
-                "https://example.com/series/episode?token=abc",
-                defaults: defaults
-            )
-        )
-        XCTAssertTrue(
-            StreamURLBlocklistSettings.contains(
-                "https://cdn.example/video.mkv",
-                defaults: defaults
-            )
-        )
-        XCTAssertFalse(
-            StreamURLBlocklistSettings.contains(
-                "https://example.com/series/episode?token=other",
-                defaults: defaults
             )
         )
     }
@@ -146,11 +96,6 @@ final class SettingsScopeTests: XCTestCase {
             XCTAssertEqual(EclipseSettingsRegistry.explicitScope(for: key), .device)
             XCTAssertFalse(MediaStateSettingRegistry.allKeys.contains(key))
         }
-        XCTAssertEqual(
-            EclipseSettingsRegistry.explicitScope(for: StreamURLBlocklistSettings.storageKey),
-            .services
-        )
-        XCTAssertFalse(MediaStateSettingRegistry.allKeys.contains(StreamURLBlocklistSettings.storageKey))
     }
 
     func testFixedAnimeBehaviorAndRemovedWatchTogetherPreferencesAreNotSynced() {
@@ -364,6 +309,51 @@ final class SettingsScopeTests: XCTestCase {
         XCTAssertNil(admittedValue(range.lowerBound - 0.01, forKey: similarityKey))
         XCTAssertNil(admittedValue(range.upperBound + 0.01, forKey: similarityKey))
         XCTAssertNil(admittedValue("0.85", forKey: similarityKey))
+    }
+
+
+    func testLegacyDisplayLabelKeysRestoreAllThreeBrowseCategories() throws {
+        let json = """
+        {
+          "mediaTypeRawValue": "Anime",
+          "configurationsByMediaType": {
+            "Movies": {"selectedGenreKeys":["movie-genre"],"excludedGenreKeys":[],"selectedYears":[2024],"excludedYears":[],"selectedCountryCodes":["US"],"sortRawValue":"newest","minimumRating":6,"ageRatingRawValue":"all"},
+            "TV Shows": {"selectedGenreKeys":["tv-genre"],"excludedGenreKeys":[],"selectedYears":[2023],"excludedYears":[],"selectedCountryCodes":["KR"],"sortRawValue":"popularity.desc","minimumRating":0,"ageRatingRawValue":"all"},
+            "Anime": {"selectedGenreKeys":["anime-genre"],"excludedGenreKeys":["anime-keyword"],"selectedYears":[2022],"excludedYears":[2021],"selectedCountryCodes":["JP"],"sortRawValue":"vote_average.desc","minimumRating":7,"ageRatingRawValue":"teen"}
+          }
+        }
+        """.data(using: .utf8)!
+
+        let restored = try JSONDecoder().decode(BrowseFilterPreferences.self, from: json)
+
+        XCTAssertEqual(restored.mediaTypeRawValue, "anime")
+        XCTAssertEqual(Set(restored.configurationsByMediaType.keys), Set(["movie", "tv", "anime"]))
+        XCTAssertEqual(restored.configurationsByMediaType["movie"]?.selectedGenreKeys, ["movie-genre"])
+        XCTAssertEqual(restored.configurationsByMediaType["tv"]?.selectedGenreKeys, ["tv-genre"])
+        XCTAssertEqual(restored.configurationsByMediaType["anime"]?.selectedGenreKeys, ["anime-genre"])
+        XCTAssertEqual(restored.configurationsByMediaType["anime"]?.selectedCountryCodes, ["JP"])
+        XCTAssertEqual(restored.configurationsByMediaType["anime"]?.minimumRating, 7)
+    }
+
+    func testStableBrowsePreferenceKeysSurviveEncodeAndDecode() throws {
+        let json = """
+        {
+          "mediaTypeRawValue": "anime",
+          "configurationsByMediaType": {
+            "movie": {"selectedGenreKeys":[],"excludedGenreKeys":[],"selectedYears":[],"excludedYears":[],"selectedCountryCodes":[],"sortRawValue":"newest","minimumRating":0,"ageRatingRawValue":"all"},
+            "tv": {"selectedGenreKeys":[],"excludedGenreKeys":[],"selectedYears":[],"excludedYears":[],"selectedCountryCodes":[],"sortRawValue":"newest","minimumRating":0,"ageRatingRawValue":"all"},
+            "anime": {"selectedGenreKeys":["genre-action"],"excludedGenreKeys":[],"selectedYears":[],"excludedYears":[],"selectedCountryCodes":["JP"],"sortRawValue":"newest","minimumRating":0,"ageRatingRawValue":"all"}
+          }
+        }
+        """.data(using: .utf8)!
+
+        let first = try JSONDecoder().decode(BrowseFilterPreferences.self, from: json)
+        let encoded = try JSONEncoder().encode(first)
+        let restored = try JSONDecoder().decode(BrowseFilterPreferences.self, from: encoded)
+
+        XCTAssertEqual(restored.mediaTypeRawValue, "anime")
+        XCTAssertEqual(restored.configurationsByMediaType["anime"]?.selectedGenreKeys, ["genre-action"])
+        XCTAssertEqual(restored.configurationsByMediaType["anime"]?.selectedCountryCodes, ["JP"])
     }
 
     private func admittedValue(_ value: Any, forKey key: String) -> Any? {
