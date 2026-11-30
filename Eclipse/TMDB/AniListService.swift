@@ -6643,7 +6643,7 @@ final class AniListService {
             let enriched = primary.enrichingMissingMetadata(from: secondaryValue)
 
             self.cacheAnimeDetails(enriched, forKey: cacheKey)
-            if self.animeMetadataCacheReadsAllowed {
+            if animeMetadataCacheReadsAllowed {
                 if hydrationPolicy == .initiallyVisible {
                     await AnimeDetailPreviewCache.shared.store(
                         enriched,
