@@ -542,6 +542,9 @@ final class HomeViewModel: ObservableObject {
             }
 
             let enabledCatalogIds = Set(enabledCatalogSnapshot.map(\.id))
+            // Start the server-side verified catalogue requests alongside TMDB.
+            // If Railway is unavailable, the existing native catalogue loaders remain the fallback.
+            async let serverCatalogueResults = EclipseServerCatalogService.shared.discoverFirstPages()
             let needsTopRatedTVShows = enabledCatalogIds.contains("topRatedTVShows") || enabledCatalogIds.contains("bestTVShows")
             let needsTopRatedMovies = enabledCatalogIds.contains("topRatedMovies") || enabledCatalogIds.contains("bestMovies")
             let needsTopRatedAnime = enabledCatalogIds.contains("topRatedAnime") || enabledCatalogIds.contains("bestAnime")
@@ -584,9 +587,10 @@ final class HomeViewModel: ObservableObject {
                 trending, popularM, nowPlayingM, upcomingM, popularTV, onTheAirTV,
                 airingTodayTV, topRatedTV, topRatedM, upcomingTV
             )
+            let serverCatalogue = await serverCatalogueResults
             guard !Task.isCancelled else { return }
 
-            let rawTMDBLoadedCatalogs: [String: [TMDBSearchResult]] = [
+            var rawTMDBLoadedCatalogs: [String: [TMDBSearchResult]] = [
                 "trending": tmdbResults.0,
                 "popularMovies": tmdbResults.1.map { self.movieSearchResult($0) },
                 "nowPlayingMovies": tmdbResults.2.map { self.movieSearchResult($0) },
@@ -598,6 +602,14 @@ final class HomeViewModel: ObservableObject {
                 "topRatedMovies": tmdbResults.8.map { self.movieSearchResult($0) },
                 "upcomingTV": tmdbResults.9.map { self.tvSearchResult($0) }
             ]
+            rawTMDBLoadedCatalogs["popularMovies"] = Self.mergingServerCatalogue(
+                rawTMDBLoadedCatalogs["popularMovies"] ?? [],
+                with: serverCatalogue.filter { $0.mediaType == "movie" }
+            )
+            rawTMDBLoadedCatalogs["popularTVShows"] = Self.mergingServerCatalogue(
+                rawTMDBLoadedCatalogs["popularTVShows"] ?? [],
+                with: serverCatalogue.filter { $0.mediaType == "tv" && $0.isAnimeHint != true }
+            )
 
             await MainActor.run {
                 guard self.loadGeneration == generation else { return }
@@ -673,10 +685,16 @@ final class HomeViewModel: ObservableObject {
                 enabledCatalogIds: enabledCatalogIds,
                 needsTopRatedAnime: needsTopRatedAnime
             )
-            let tmdbAnimeCatalogs = await self.loadFastAnimeCatalogs(
+            var tmdbAnimeCatalogs = await self.loadFastAnimeCatalogs(
                 tmdbService: tmdbService,
                 requiredKinds: requiredAnimeCatalogs
             )
+            let serverAnime = serverCatalogue.filter { $0.isAnimeHint == true }
+            if !serverAnime.isEmpty {
+                for kind in [AniListService.AniListCatalogKind.trending, .popular] where requiredAnimeCatalogs.contains(kind) {
+                    tmdbAnimeCatalogs[kind] = Self.mergingServerCatalogue(tmdbAnimeCatalogs[kind] ?? [], with: serverAnime)
+                }
+            }
             guard !Task.isCancelled else { return }
             // TMDB supplies the catalog rows, but selected dub-language and
             // anime age filters require stable AniList identity. Resolve only
@@ -1191,6 +1209,14 @@ final class HomeViewModel: ObservableObject {
             Logger.shared.log("HomeViewModel: performance anime catalogs loaded \(loadedSummary.isEmpty ? "none" : loadedSummary)", type: "TMDB")
             return loaded
         }
+    }
+
+    private static func mergingServerCatalogue(
+        _ existing: [TMDBSearchResult],
+        with additions: [TMDBSearchResult]
+    ) -> [TMDBSearchResult] {
+        var seen = Set(existing.map(\.stableIdentity))
+        return existing + additions.filter { seen.insert($0.stableIdentity).inserted }
     }
 
     private func fastAnimeCatalogKind(for kind: AniListService.AniListCatalogKind) -> TMDBService.FastAnimeCatalogKind {
@@ -1853,6 +1879,175 @@ final class HomeViewModel: ObservableObject {
         hasCompletedInitialLoad = false
         if invalidateRecommendations {
             RecommendationEngine.shared.invalidateCache()
+        }
+    }
+}
+
+
+/// Client for the Railway-hosted verified catalogue API. Provider discovery and
+/// audio evidence are resolved on the server; native app catalogues remain a
+/// fallback when the service is unreachable.
+private actor EclipseServerCatalogService {
+    static let shared = EclipseServerCatalogService()
+    private let baseURL = URL(string: "https://eclipse-catalogue-api-production.up.railway.app")!
+    private let session: URLSession = .shared
+
+    private struct DiscoveryResponse: Decodable {
+        let results: [Candidate]
+    }
+
+    private struct Candidate: Decodable {
+        let id: Int
+        let mediaType: String?
+        let title: String?
+        let name: String?
+        let originalName: String?
+        let overview: String?
+        let posterPath: String?
+        let backdropPath: String?
+        let releaseDate: String?
+        let firstAirDate: String?
+        let voteAverage: Double?
+        let popularity: Double?
+        let adult: Bool?
+        let genreIds: [Int]?
+        let originalLanguage: String?
+        let originCountry: [String]?
+        let voteCount: Int?
+        let isAnime: Bool?
+        let isAnimeHint: Bool?
+        let releaseYear: Int?
+        let catalogSource: String?
+        let catalogSourceSnake: String?
+
+        enum CodingKeys: String, CodingKey {
+            case id, title, name, overview, adult, popularity
+            case mediaType, mediaTypeSnake = "media_type"
+            case originalName, originalNameSnake = "original_name"
+            case posterPath, posterPathSnake = "poster_path"
+            case backdropPath, backdropPathSnake = "backdrop_path"
+            case releaseDate, releaseDateSnake = "release_date"
+            case firstAirDate, firstAirDateSnake = "first_air_date"
+            case voteAverage, voteAverageSnake = "vote_average"
+            case genreIds, genreIdsSnake = "genre_ids"
+            case originalLanguage, originalLanguageSnake = "original_language"
+            case originCountry, originCountrySnake = "origin_country"
+            case voteCount, voteCountSnake = "vote_count"
+            case isAnime, isAnimeHint, releaseYear, catalogSource
+            case catalogSourceSnake = "catalog_source"
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            id = try c.decode(Int.self, forKey: .id)
+            mediaType = try c.decodeIfPresent(String.self, forKey: .mediaType)
+                ?? c.decodeIfPresent(String.self, forKey: .mediaTypeSnake)
+            title = try c.decodeIfPresent(String.self, forKey: .title)
+            name = try c.decodeIfPresent(String.self, forKey: .name)
+            originalName = try c.decodeIfPresent(String.self, forKey: .originalName)
+                ?? c.decodeIfPresent(String.self, forKey: .originalNameSnake)
+            overview = try c.decodeIfPresent(String.self, forKey: .overview)
+            posterPath = try c.decodeIfPresent(String.self, forKey: .posterPath)
+                ?? c.decodeIfPresent(String.self, forKey: .posterPathSnake)
+            backdropPath = try c.decodeIfPresent(String.self, forKey: .backdropPath)
+                ?? c.decodeIfPresent(String.self, forKey: .backdropPathSnake)
+            releaseDate = try c.decodeIfPresent(String.self, forKey: .releaseDate)
+                ?? c.decodeIfPresent(String.self, forKey: .releaseDateSnake)
+            firstAirDate = try c.decodeIfPresent(String.self, forKey: .firstAirDate)
+                ?? c.decodeIfPresent(String.self, forKey: .firstAirDateSnake)
+            voteAverage = try c.decodeIfPresent(Double.self, forKey: .voteAverage)
+                ?? c.decodeIfPresent(Double.self, forKey: .voteAverageSnake)
+            popularity = try c.decodeIfPresent(Double.self, forKey: .popularity)
+            adult = try c.decodeIfPresent(Bool.self, forKey: .adult)
+            genreIds = try c.decodeIfPresent([Int].self, forKey: .genreIds)
+                ?? c.decodeIfPresent([Int].self, forKey: .genreIdsSnake)
+            originalLanguage = try c.decodeIfPresent(String.self, forKey: .originalLanguage)
+                ?? c.decodeIfPresent(String.self, forKey: .originalLanguageSnake)
+            originCountry = try c.decodeIfPresent([String].self, forKey: .originCountry)
+                ?? c.decodeIfPresent([String].self, forKey: .originCountrySnake)
+            voteCount = try c.decodeIfPresent(Int.self, forKey: .voteCount)
+                ?? c.decodeIfPresent(Int.self, forKey: .voteCountSnake)
+            isAnime = try c.decodeIfPresent(Bool.self, forKey: .isAnime)
+            isAnimeHint = try c.decodeIfPresent(Bool.self, forKey: .isAnimeHint)
+            releaseYear = try c.decodeIfPresent(Int.self, forKey: .releaseYear)
+            catalogSource = try c.decodeIfPresent(String.self, forKey: .catalogSource)
+            catalogSourceSnake = try c.decodeIfPresent(String.self, forKey: .catalogSourceSnake)
+        }
+
+        var asSearchResult: TMDBSearchResult? {
+            guard id > 0 else { return nil }
+            let rawType = (mediaType ?? "").lowercased()
+            let anime = rawType == "anime" || isAnime == true || isAnimeHint == true
+            let normalizedType = rawType == "movie" ? "movie" : "tv"
+            let yearDate = releaseYear.map { String(format: "%04d-01-01", $0) }
+            let source = (catalogSourceSnake ?? catalogSource ?? "").lowercased()
+            let verifiedSource: VerifiedCatalogSource? = source.contains("anikoto") || source == "anikoto"
+                ? .aniKoto
+                : (source.contains("latam") || source.contains("sololatino") ? .soloLatino : nil)
+            return TMDBSearchResult(
+                id: id,
+                mediaType: normalizedType,
+                title: title,
+                name: name,
+                originalName: originalName,
+                overview: overview,
+                posterPath: posterPath,
+                backdropPath: backdropPath,
+                releaseDate: releaseDate ?? (normalizedType == "movie" ? yearDate : nil),
+                firstAirDate: firstAirDate ?? (normalizedType == "tv" ? yearDate : nil),
+                voteAverage: voteAverage,
+                popularity: max(0, popularity ?? 0),
+                adult: adult,
+                genreIds: genreIds,
+                originalLanguage: originalLanguage,
+                originCountry: originCountry,
+                voteCount: voteCount,
+                isAnimeHint: anime,
+                catalogSource: verifiedSource
+            )
+        }
+    }
+
+    func discoverFirstPages() async -> [TMDBSearchResult] {
+        await withTaskGroup(of: [TMDBSearchResult].self) { group in
+            for mediaType in ["anime", "movie", "series"] {
+                group.addTask { [baseURL, session] in
+                    guard let url = URL(string: "/api/v1/catalog/discover", relativeTo: baseURL)?.absoluteURL else { return [] }
+                    var request = URLRequest(url: url)
+                    request.httpMethod = "POST"
+                    request.timeoutInterval = 32
+                    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                    request.setValue("application/json", forHTTPHeaderField: "Accept")
+                    let payload: [String: Any] = [
+                        "mediaType": mediaType,
+                        "page": 1,
+                        "pageSize": 40,
+                        "offset": 0,
+                        "preferences": [
+                            "audioLanguages": ["en", "es"],
+                            "includeUpcoming": true,
+                            "includeSpecials": true,
+                            "includeOVAs": true,
+                            "includeFanmade": true
+                        ],
+                        "preferenceVersion": "eclipse-ios-home-v1"
+                    ]
+                    guard let body = try? JSONSerialization.data(withJSONObject: payload) else { return [] }
+                    request.httpBody = body
+                    do {
+                        let (data, response) = try await session.data(for: request)
+                        guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else { return [] }
+                        let decoded = try JSONDecoder().decode(DiscoveryResponse.self, from: data)
+                        return decoded.results.compactMap(\.asSearchResult)
+                    } catch {
+                        Logger.shared.log("EclipseServerCatalogService: \\(mediaType) discovery unavailable; using native provider fallback: \\(error.localizedDescription)", type: "TMDB")
+                        return []
+                    }
+                }
+            }
+            var output: [TMDBSearchResult] = []
+            for await items in group { output.append(contentsOf: items) }
+            return output
         }
     }
 }
