@@ -1608,18 +1608,9 @@ struct ModulesSearchResultsSheet: View {
 
             Spacer()
 
-                LazyHStack(spacing: 8) {
-                    EclipseLoadingIndicator()
-                        .scaleEffect(0.8)
-                    Text(searchStatusText)
-                        .font(.caption)
-                        .foregroundColor(searchStatusColor)
-                }
-            } else {
                 Text(searchStatusText)
                     .font(.caption)
                     .foregroundColor(searchStatusColor)
-            }
         }
     }
 
@@ -2209,7 +2200,6 @@ struct ModulesSearchResultsSheet: View {
         }
     }
 
-#endif
 
     @ViewBuilder
     private func stremioStyleResults(plans: [StremioStyleSourcePlan]) -> some View {
@@ -7257,7 +7247,6 @@ struct ModulesSearchResultsSheet: View {
         return "type=\(String(reflecting: type(of: error)))"
     }
 
-#endif
 
     @MainActor
     private func startStremioSearch() {
