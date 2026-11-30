@@ -1510,8 +1510,6 @@ class TMDBContentFilter: ObservableObject {
             }
             guard !Self.shouldHideForReleaseDate(
                 rawDate: movie.releaseDate,
-                isAnime: false,
-                isMovie: true,
                 defaults: ProfileSettingsStore.active
             ) else { return false }
             if DubLanguageSelectionPolicy.requiresEnglishSpanishAudio {
@@ -1571,8 +1569,6 @@ class TMDBContentFilter: ObservableObject {
             }
             guard !Self.shouldHideForReleaseDate(
                 rawDate: tvShow.firstAirDate,
-                isAnime: isAnime,
-                isMovie: false,
                 defaults: ProfileSettingsStore.active
             ) else { return false }
             if DubLanguageSelectionPolicy.requiresEnglishSpanishAudio {
@@ -2431,8 +2427,6 @@ class TMDBContentFilter: ObservableObject {
     ) -> Bool {
         shouldHideForReleaseDate(
             rawDate: result.isMovie ? result.releaseDate : (result.firstAirDate ?? result.releaseDate),
-            isAnime: isAnimeResult(result),
-            isMovie: result.isMovie,
             defaults: defaults,
             allowUpcomingContent: allowUpcomingContent
         )
@@ -2440,8 +2434,6 @@ class TMDBContentFilter: ObservableObject {
 
     private static func shouldHideForReleaseDate(
         rawDate: String?,
-        isAnime: Bool,
-        isMovie: Bool,
         defaults: UserDefaults,
         allowUpcomingContent: Bool = false
     ) -> Bool {
