@@ -472,43 +472,35 @@ final class HomeViewModel: ObservableObject {
         serverCatalogRefreshTask?.cancel()
         serverCatalogRefreshTask = Task { [weak self] in
             guard let self else { return }
-            let serverItems = await EclipseServerCatalogService.shared.discoverFirstPages(force: false)
-            guard !Task.isCancelled, self.catalogFilterGeneration == filterGeneration,
-                  self.loadGeneration == loadGenerationSnapshot, !serverItems.isEmpty else { return }
-            let serverMovies = serverItems.filter { $0.mediaType == "movie" }
-            let serverSeries = serverItems.filter { $0.mediaType == "tv" && $0.isAnimeHint != true }
-            let serverAnime = serverItems.filter { $0.isAnimeHint == true }
-            let resolvedAnime: [TMDBSearchResult]
-            if serverAnime.isEmpty {
-                resolvedAnime = []
-            } else {
-                resolvedAnime = (await self.resolveAnimeCatalogIdentitySeeds([.popular: serverAnime]))[.popular] ?? serverAnime
+            let enabledIDs = await MainActor.run {
+                let allEnabledIDs = Set(CatalogManager.shared.getEnabledCatalogs().map(\.id))
+                var ids = Set(CatalogManager.shared.getEnabledCatalogs()
+                    .filter { $0.source == .tmdb || $0.source == .anilist }
+                    .map(\.id))
+                if ProfileManager.shared.isKidsModeActive {
+                    ids.formUnion(KidsHomeCatalog.allCases.map(\.catalogID))
+                }
+                if HomeCatalogLoadPolicy.requiresTrendingSeed(enabledCatalogIDs: allEnabledIDs)
+                    || ProfileSettingsStore.active.string(forKey: "heroBannerCatalogId") == "trending" {
+                    ids.insert("trending")
+                }
+                if ProfileSettingsStore.active.string(forKey: "heroBannerCatalogId") == "anime" {
+                    ids.formUnion(["trendingAnime", "popularAnime"])
+                }
+                return ids
             }
-            await contentFilter.prepareMaturityRatings(for: serverMovies + serverSeries + resolvedAnime)
+            let serverCatalogs = await EclipseServerCatalogService.shared.discoverHomeCatalogs(catalogIDs: enabledIDs)
             guard !Task.isCancelled, self.catalogFilterGeneration == filterGeneration,
                   self.loadGeneration == loadGenerationSnapshot else { return }
-            let filteredMovies = contentFilter.filterSearchResults(serverMovies)
-            let filteredSeries = contentFilter.filterSearchResults(serverSeries)
-            let filteredAnime = contentFilter.filterFastAnimeSearchResults(resolvedAnime)
-            self.unfilteredCatalogResults["popularMovies"] = Self.mergingServerCatalogue(
-                self.unfilteredCatalogResults["popularMovies"] ?? [], with: serverMovies
-            )
-            self.unfilteredCatalogResults["popularTVShows"] = Self.mergingServerCatalogue(
-                self.unfilteredCatalogResults["popularTVShows"] ?? [], with: serverSeries
-            )
-            self.catalogResults["popularMovies"] = Self.mergingServerCatalogue(
-                self.catalogResults["popularMovies"] ?? [], with: filteredMovies
-            )
-            self.catalogResults["popularTVShows"] = Self.mergingServerCatalogue(
-                self.catalogResults["popularTVShows"] ?? [], with: filteredSeries
-            )
-            for key in ["trendingAnime", "popularAnime"] {
-                self.unfilteredCatalogResults[key] = Self.mergingServerCatalogue(
-                    self.unfilteredCatalogResults[key] ?? [], with: resolvedAnime
-                )
-                self.catalogResults[key] = Self.mergingServerCatalogue(
-                    self.catalogResults[key] ?? [], with: filteredAnime
-                )
+            await contentFilter.prepareMaturityRatings(for: Array(serverCatalogs.values.joined()))
+            guard !Task.isCancelled, self.catalogFilterGeneration == filterGeneration,
+                  self.loadGeneration == loadGenerationSnapshot else { return }
+            for catalogID in enabledIDs {
+                let raw = serverCatalogs[catalogID] ?? []
+                self.unfilteredCatalogResults[catalogID] = raw
+                self.catalogResults[catalogID] = HomeCatalogFilterPolicy.usesAnimeFiltering(catalogID: catalogID)
+                    ? contentFilter.filterFastAnimeSearchResults(raw)
+                    : contentFilter.filterSearchResults(raw, allowUpcomingContent: HomeCatalogFilterPolicy.allowsUpcomingContent(catalogID: catalogID))
             }
             self.applyHeroBannerSelection()
         }
@@ -590,6 +582,58 @@ final class HomeViewModel: ObservableObject {
             }
 
             let enabledCatalogIds = Set(enabledCatalogSnapshot.map(\.id))
+            var tmdbLoadedCatalogs: [String: [TMDBSearchResult]] = [:]
+            var animeLoadedCatalogs: [String: [TMDBSearchResult]] = [:]
+            var loadedCatalogs: [String: [TMDBSearchResult]] = [:]
+            var rawAnimeByCatalogID: [String: [TMDBSearchResult]] = [:]
+            let serverOwnsCatalogues = await EclipseServerCatalogService.shared.serverOwnsCatalogues
+            if serverOwnsCatalogues {
+                var requestedCatalogIDs = enabledCatalogIds
+                let kidsCatalogIDs = await MainActor.run {
+                    ProfileManager.shared.isKidsModeActive
+                        ? Set(KidsHomeCatalog.allCases.map(\.catalogID))
+                        : Set<String>()
+                }
+                requestedCatalogIDs.formUnion(kidsCatalogIDs)
+                if HomeCatalogLoadPolicy.requiresTrendingSeed(enabledCatalogIDs: enabledCatalogIds)
+                    || ProfileSettingsStore.active.string(forKey: "heroBannerCatalogId") == "trending" {
+                    requestedCatalogIDs.insert("trending")
+                }
+                let serverCatalogs = await EclipseServerCatalogService.shared.discoverHomeCatalogs(
+                    catalogIDs: requestedCatalogIDs
+                )
+                guard !Task.isCancelled else { return }
+                rawAnimeByCatalogID = serverCatalogs.filter { HomeCatalogFilterPolicy.usesAnimeFiltering(catalogID: $0.key) }
+                await contentFilter.prepareMaturityRatings(for: Array(serverCatalogs.values.joined()))
+                let filteredCatalogs = serverCatalogs.map { catalogID, results in
+                    let isUpcoming = HomeCatalogFilterPolicy.allowsUpcomingContent(catalogID: catalogID)
+                    let filtered = HomeCatalogFilterPolicy.usesAnimeFiltering(catalogID: catalogID)
+                        ? contentFilter.filterFastAnimeSearchResults(results)
+                        : contentFilter.filterSearchResults(results, allowUpcomingContent: isUpcoming)
+                    return (catalogID, filtered)
+                }.reduce(into: [String: [TMDBSearchResult]]()) { $0[$1.0] = $1.1 }
+                tmdbLoadedCatalogs = filteredCatalogs.filter { !HomeCatalogFilterPolicy.usesAnimeFiltering(catalogID: $0.key) }
+                animeLoadedCatalogs = filteredCatalogs.filter { HomeCatalogFilterPolicy.usesAnimeFiltering(catalogID: $0.key) }
+                loadedCatalogs = tmdbLoadedCatalogs.merging(animeLoadedCatalogs) { _, anime in anime }
+                let tmdbLoadedCatalogCount = HomeCatalogLoadPolicy.visibleCatalogCount(
+                    tmdbLoadedCatalogs,
+                    enabledCatalogIDs: requestedCatalogIDs
+                )
+                let animeLoadedCatalogCount = HomeCatalogLoadPolicy.visibleCatalogCount(
+                    animeLoadedCatalogs,
+                    enabledCatalogIDs: enabledCatalogIds.union(kidsCatalogIDs)
+                )
+                await MainActor.run {
+                    guard self.loadGeneration == generation else { return }
+                    self.unfilteredCatalogResults = serverCatalogs
+                    self.catalogResults = loadedCatalogs
+                    self.applyHeroBannerSelection()
+                    self.errorMessage = nil
+                    if tmdbLoadedCatalogCount + animeLoadedCatalogCount > 0 {
+                        self.hasRenderableStartupContent = true
+                    }
+                }
+            } else {
             // Start the server-side verified catalogue requests alongside TMDB.
             // If Railway is unavailable, the existing native catalogue loaders remain the fallback.
             let serverCatalogueTask = Task { await EclipseServerCatalogService.shared.discoverFirstPages(force: true) }
@@ -675,7 +719,7 @@ final class HomeViewModel: ObservableObject {
                 guard self.loadGeneration == generation else { return }
                 self.unfilteredCatalogResults.merge(rawKidsCatalogs) { _, kids in kids }
             }
-            var tmdbLoadedCatalogs = rawTMDBLoadedCatalogs
+            tmdbLoadedCatalogs = rawTMDBLoadedCatalogs
                 .map { catalogID, results in
                     let isExplicitUpcomingCatalog = catalogID == "upcomingMovies" || catalogID == "upcomingTV"
                     return (
@@ -746,7 +790,7 @@ final class HomeViewModel: ObservableObject {
             guard !Task.isCancelled else { return }
             await contentFilter.prepareMaturityRatings(for: Array(rawAnimeCatalogs.values.joined()))
             let animeCatalogs = rawAnimeCatalogs.mapValues { contentFilter.filterFastAnimeSearchResults($0) }
-            let rawAnimeByCatalogID: [String: [TMDBSearchResult]] = [
+            rawAnimeByCatalogID = [
                 "trendingAnime": rawAnimeCatalogs[.trending] ?? [],
                 "popularAnime": rawAnimeCatalogs[.popular] ?? [],
                 "topRatedAnime": rawAnimeCatalogs[.topRated] ?? [],
@@ -764,7 +808,7 @@ final class HomeViewModel: ObservableObject {
             let topRatedAnime = animeCatalogs[.topRated] ?? []
             let airingAnime = animeCatalogs[.airing] ?? []
 
-            var animeLoadedCatalogs: [String: [TMDBSearchResult]] = [
+            animeLoadedCatalogs = [
                 "trendingAnime": trendingAnime,
                 "popularAnime": popularAnime,
                 "topRatedAnime": topRatedAnime,
@@ -773,7 +817,7 @@ final class HomeViewModel: ObservableObject {
             if enabledCatalogIds.contains("bestAnime") {
                 animeLoadedCatalogs["bestAnime"] = topRatedAnime
             }
-            let loadedCatalogs = tmdbLoadedCatalogs.merging(animeLoadedCatalogs) { _, anime in anime }
+            loadedCatalogs = tmdbLoadedCatalogs.merging(animeLoadedCatalogs) { _, anime in anime }
             let loadedCatalogCount = HomeCatalogLoadPolicy.visibleCatalogCount(
                 loadedCatalogs,
                 enabledCatalogIDs: enabledCatalogIds
@@ -843,6 +887,7 @@ final class HomeViewModel: ObservableObject {
                 }
             }
 
+            }
             // Recommendation catalogs depend on the first provider snapshot.
             // Start them now, concurrently with widgets and remote catalogs,
             // so one slow recommendation request cannot hold up other shelves.

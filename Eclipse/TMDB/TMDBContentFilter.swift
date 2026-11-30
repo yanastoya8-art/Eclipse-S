@@ -436,16 +436,13 @@ final class MyDubListDubFilter: @unchecked Sendable {
     }
 
     func shouldInclude(_ result: TMDBSearchResult) -> Bool {
+        // Reject stale cached rows from the retired SoloLatino provider.
+        if result.catalogSource == .soloLatino { return false }
         let languages = selectedLanguagesIncludingCatalogAudioRequirement
 
         // Catalogue rows must remain tied to the currently selected language.
-        // This also prevents a cached SoloLatino row from surviving after the
-        // user switches to English-only, or vice versa.
         if result.catalogSource == .aniKoto {
             return languages.contains(MyDubListLanguage.english.rawValue)
-        }
-        if result.catalogSource == .soloLatino {
-            return languages.contains(MyDubListLanguage.spanish.rawValue)
         }
         if result.catalogSource == .aniDubEnglish {
             return languages.contains(MyDubListLanguage.english.rawValue)
@@ -802,9 +799,11 @@ class TMDBContentFilter: ObservableObject {
     private var kidsModeEnabled: Bool { ProfileManager.shared.isKidsModeActive }
 
     func prepareMaturityRatings(for results: [TMDBSearchResult]) async {
+        let clientResults = results.filter { !$0.isServerCatalogueVerified }
+        guard !clientResults.isEmpty else { return }
         let defaults = ProfileSettingsStore.active
         if defaults.bool(forKey: "catalogHideUnder20MinuteContent") {
-            Task(priority: .utility) { await self.resolveRuntimeMetadata(for: results) }
+            Task(priority: .utility) { await self.resolveRuntimeMetadata(for: clientResults) }
         }
         let needsTMDBRatings = kidsModeEnabled
             || Self.ageFilterEnabled("catalogHideBelowPG13Movies", defaults: defaults)
@@ -813,7 +812,7 @@ class TMDBContentFilter: ObservableObject {
             || defaults.bool(forKey: "catalogHideAllAgesSeries")
         if needsTMDBRatings {
             // Anime maturity is sourced from anime-specific providers only.
-            let ratingResults = results.filter { !Self.isAnimeResult($0) }
+            let ratingResults = clientResults.filter { !Self.isAnimeResult($0) }
             let ratingLookups = ratingResults.map { (isMovie: $0.isMovie, id: $0.id) }
             if kidsModeEnabled {
                 await TMDBMaturityRatingStore.shared.resolve(ratingLookups)
@@ -840,13 +839,13 @@ class TMDBContentFilter: ObservableObject {
         let hideAllAgesAnime = defaults.bool(forKey: "catalogHideAllAgesAnime")
         let requireVerifiedAudio = DubLanguageSelectionPolicy.requiresEnglishSpanishAudio
         if requireVerifiedAudio {
-            scheduleCatalogAudioAvailabilityResolutionIfNeeded(for: results)
+            scheduleCatalogAudioAvailabilityResolutionIfNeeded(for: clientResults)
         }
         let shouldResolveAnimeAgeRatings = kidsModeEnabled || hideBelowAnime || hideAllAgesAnime
         guard shouldResolveAnimeAgeRatings || requireVerifiedAudio else { return }
 
         var uniqueAnime: [Int: TMDBSearchResult] = [:]
-        for result in results where Self.isAnimeResult(result) {
+        for result in clientResults where Self.isAnimeResult(result) {
             guard let id = result.animeIdentitySeed?.anilistId, id > 0 else { continue }
             uniqueAnime[id] = result
         }
@@ -1102,8 +1101,6 @@ class TMDBContentFilter: ObservableObject {
         let animeResultsNeedingDubVerification = animeResults.filter { result in
             if result.catalogSource == .aniKoto,
                selectedLanguages.contains(MyDubListLanguage.english.rawValue) { return false }
-            if result.catalogSource == .soloLatino,
-               selectedLanguages.contains(MyDubListLanguage.spanish.rawValue) { return false }
             if result.catalogSource == .aniDubEnglish,
                selectedLanguages.contains(MyDubListLanguage.english.rawValue) { return false }
             if result.catalogSource == .aniDubSpanish,
@@ -1112,10 +1109,7 @@ class TMDBContentFilter: ObservableObject {
                !selectedLanguages.isEmpty { return false }
             return true
         }
-        let nonAnimeResultsNeedingAudioVerification = nonAnimeResults.filter {
-            $0.catalogSource != .soloLatino
-                || !selectedLanguages.contains(MyDubListLanguage.spanish.rawValue)
-        }
+        let nonAnimeResultsNeedingAudioVerification = nonAnimeResults
         let resultsNeedingProducerVerification = results.filter {
             !$0.bypassesUnofficialProducerFilter
         }
@@ -1425,20 +1419,21 @@ class TMDBContentFilter: ObservableObject {
         // its predicate. Scheduling the same runtime, production and audio
         // lookups again here created duplicate per-page work and amplified
         // latency while users paged or changed filters.
-        if resolveMetadataInBackground {
+        let clientResults = results.filter { !$0.isServerCatalogueVerified }
+        if resolveMetadataInBackground && !clientResults.isEmpty {
             if ProfileSettingsStore.active.bool(forKey: "catalogHideUnder20MinuteContent") {
-                Task(priority: .utility) { await self.resolveRuntimeMetadata(for: results) }
+                Task(priority: .utility) { await self.resolveRuntimeMetadata(for: clientResults) }
             }
             if ProfileSettingsStore.active.bool(forKey: "catalogHideUnofficialContent") {
-                Task(priority: .utility) { await self.resolveProductionMetadata(for: results) }
+                Task(priority: .utility) { await self.resolveProductionMetadata(for: clientResults) }
             }
-            scheduleAnimeAudioMetadataResolutionIfNeeded(for: results)
-            scheduleCatalogAudioAvailabilityResolutionIfNeeded(for: results)
-        } else if allowUnresolvedOptionalMetadata {
+            scheduleAnimeAudioMetadataResolutionIfNeeded(for: clientResults)
+            scheduleCatalogAudioAvailabilityResolutionIfNeeded(for: clientResults)
+        } else if allowUnresolvedOptionalMetadata && !clientResults.isEmpty {
             // Search keeps titles visible while canonical audio metadata is
             // resolved, then applies the strict language gate on refresh.
-            scheduleAnimeAudioMetadataResolutionIfNeeded(for: results)
-            scheduleCatalogAudioAvailabilityResolutionIfNeeded(for: results)
+            scheduleAnimeAudioMetadataResolutionIfNeeded(for: clientResults)
+            scheduleCatalogAudioAvailabilityResolutionIfNeeded(for: clientResults)
         }
         return results.filter { result in
             shouldIncludeCatalogResult(
@@ -1451,13 +1446,14 @@ class TMDBContentFilter: ObservableObject {
 
     func filterFastAnimeSearchResults(_ results: [TMDBSearchResult]) -> [TMDBSearchResult] {
         let animeResults = results.map { $0.withAnimeHint(true) }
-        if ProfileSettingsStore.active.bool(forKey: "catalogHideUnder20MinuteContent") {
-            Task(priority: .utility) { await self.resolveRuntimeMetadata(for: animeResults) }
+        let clientAnimeResults = animeResults.filter { !$0.isServerCatalogueVerified }
+        if ProfileSettingsStore.active.bool(forKey: "catalogHideUnder20MinuteContent"), !clientAnimeResults.isEmpty {
+            Task(priority: .utility) { await self.resolveRuntimeMetadata(for: clientAnimeResults) }
         }
-        if ProfileSettingsStore.active.bool(forKey: "catalogHideUnofficialContent") {
-            Task(priority: .utility) { await self.resolveProductionMetadata(for: animeResults) }
+        if ProfileSettingsStore.active.bool(forKey: "catalogHideUnofficialContent"), !clientAnimeResults.isEmpty {
+            Task(priority: .utility) { await self.resolveProductionMetadata(for: clientAnimeResults) }
         }
-        scheduleAnimeAudioMetadataResolutionIfNeeded(for: animeResults)
+        scheduleAnimeAudioMetadataResolutionIfNeeded(for: clientAnimeResults)
         return animeResults.filter { result in
             shouldIncludeCatalogResult(result) && shouldIncludeFastAnimeResult(result)
         }
@@ -1625,10 +1621,8 @@ class TMDBContentFilter: ObservableObject {
         // Dub-language requirements apply only to anime.
         guard Self.isAnimeResult(result) else { return true }
         let selectedLanguages = MyDubListDubFilter.shared.selectedLanguagesIncludingCatalogAudioRequirement
-        // The curated catalogue itself is the language verification: Anikoto
-        // "Dub" is English, while SoloLatino is Spanish Latino/Castellano.
-        if result.catalogSource == .soloLatino,
-           selectedLanguages.contains(MyDubListLanguage.spanish.rawValue) { return true }
+        // Anikoto "Dub" is the verified English anime catalogue.
+
         if result.catalogSource == .aniKoto,
            selectedLanguages.contains(MyDubListLanguage.english.rawValue) { return true }
         if result.catalogSource == .aniDubEnglish,
@@ -1659,19 +1653,19 @@ class TMDBContentFilter: ObservableObject {
         allowUpcomingContent: Bool = false,
         allowUnresolvedOptionalMetadata: Bool = false
     ) -> Bool {
+        guard result.catalogSource != .soloLatino else { return false }
+        if result.isServerCatalogueVerified { return true }
         guard !shouldExcludeAnimeSpecialOrOVA(result) else { return false }
-        // The combined English+Spanish catalogue mode is an explicit opt-in.
-        // SoloLatino and Anikoto are themselves the dub verification, so do
-        // not run another language gate against their results.
+        // Anikoto is itself the verified English anime catalogue, so it
+        // does not need a second language gate.
         if result.catalogSource == nil {
             if !shouldIncludeSelectedAnimeDub(
                 result,
                 allowUnresolvedOptionalMetadata: allowUnresolvedOptionalMetadata
             ) { return false }
         }
-        // SoloLatino and Anikoto are curated to official-producer titles.
-        // Exempt only rows explicitly tagged by those catalogue adapters;
-        // ordinary TMDB/AniList/MAL results retain the normal producer filter.
+        // Exempt only rows explicitly tagged by the remaining catalogue
+        // adapters; ordinary TMDB/AniList/MAL results retain this filter.
         if !result.bypassesUnofficialProducerFilter {
             guard shouldIncludeUnofficialProduction(
                 title: result.displayTitle,
@@ -2261,17 +2255,6 @@ class TMDBContentFilter: ObservableObject {
         for result: TMDBSearchResult,
         key: String
     ) async -> (String, Int?, Bool) {
-        // SoloLatino exposes runtime on its own title pages. Prefer that
-        // provider metadata for its curated catalogue entries; TMDB remains
-        // a fallback when the source page omits a usable runtime.
-        if result.catalogSource == .soloLatino,
-           let metadata = await VerifiedDubCatalogueService.shared.fetchFallbackMetadata(
-                title: result.displayTitle,
-                source: .soloLatino
-           ),
-           let runtime = metadata.runtimeMinutes, runtime > 0 {
-            return (key, runtime, true)
-        }
         if result.isMovie {
             do {
                 let detail = try await TMDBService.shared.getMovieDetails(id: result.id)
@@ -2324,7 +2307,7 @@ class TMDBContentFilter: ObservableObject {
             // ratings before results reach Eclipse. Do not run a second
             // AniList/TMDB age-rating gate on those same rows: missing
             // cross-provider rating metadata must not hide verified English
-            // dubs. SoloLatino and non-catalogue rows retain app-side checks.
+            // dubs and non-catalogue rows retain app-side checks.
             if result.catalogSource != .aniKoto {
                 guard shouldIncludeAnimeAgeRating(result, defaults: defaults) else { return false }
             }
@@ -2355,7 +2338,7 @@ class TMDBContentFilter: ObservableObject {
         let selectedLanguages = MyDubListDubFilter.shared.selectedLanguagesIncludingCatalogAudioRequirement
         // Curated catalogue membership already guarantees the requested dub.
         // Do not invoke MyDubList/Taizen audio verification a second time for
-        // SoloLatino or Anikoto; retain the app-side age/runtime checks above.
+        // Anikoto; retain the app-side age/runtime checks above.
         if result.catalogSource == nil, !selectedLanguages.isEmpty {
             let hasSelectedNativeAudio = result.originalLanguage.map {
                 ScheduleAudioLanguagePolicy.matches(
@@ -2364,10 +2347,8 @@ class TMDBContentFilter: ObservableObject {
                 )
             } ?? false
             let hasSelectedVerifiedCatalogueAudio =
-                (result.catalogSource == .soloLatino
-                    && selectedLanguages.contains(MyDubListLanguage.spanish.rawValue))
-                || (result.catalogSource == .aniKoto
-                    && selectedLanguages.contains(MyDubListLanguage.english.rawValue))
+                result.catalogSource == .aniKoto
+                    && selectedLanguages.contains(MyDubListLanguage.english.rawValue)
             if !hasSelectedNativeAudio && !hasSelectedVerifiedCatalogueAudio {
                 if isAnime {
                     guard let anilistID = result.animeIdentitySeed?.anilistId,
