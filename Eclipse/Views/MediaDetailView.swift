@@ -161,6 +161,7 @@ private final class MediaDetailCacheStore {
         var alternatePosterWasResolved = false
         let isAnimeShow: Bool
         let animeRating: AnimeMetadataRating?
+        let animeGenres: [String]
         let anilistEpisodes: [AniListEpisode]?
         let animeSeasonTitles: [Int: String]?
         let animeSeasonRomajiTitles: [Int: String]
@@ -587,6 +588,7 @@ struct MediaDetailContentView: View {
     @State private var isAnimeShow = false
     @State private var animeRating: AnimeMetadataRating?
     @State private var animeMetadata: AniListAnimeWithSeasons?
+    @State private var animeAniListGenreLabels: [String] = []
     @State private var animeMALGenreLabels: [String] = []
     @State private var animeGenreLoadTask: Task<Void, Never>?
     @State private var animeGenreLoadID: Int?
@@ -3311,7 +3313,7 @@ struct MediaDetailContentView: View {
     private var detailGenres: [TMDBGenre] {
         if isAnimeShow || searchResult.isAnimeHint == true || searchResult.animeIdentitySeed != nil {
             return Self.mergedAnimeDetailGenres(
-                animeGenres: (animeMetadata?.genres ?? []) + animeMALGenreLabels
+                animeGenres: animeAniListGenreLabels + animeMALGenreLabels
             )
         }
         return searchResult.isMovie ? (movieDetail?.genres ?? []) : (tvShowDetail?.genres ?? [])
@@ -7508,6 +7510,7 @@ struct MediaDetailContentView: View {
                 self.isAnimeShow = cached.isAnimeShow
                 self.animeRating = cached.animeRating
                 self.animeMetadata = nil
+                self.animeAniListGenreLabels = cached.animeGenres
                 self.animeMALGenreLabels = []
                 self.animeGenreLoadID = nil
                 self.startAnimeMALGenreLoad(malId: self.searchResult.animeIdentitySeed?.malId, routeIdentity: routeIdentity)
@@ -7586,6 +7589,7 @@ struct MediaDetailContentView: View {
         selectedEpisodeForSearch = nil
         animeRating = nil
         animeMetadata = nil
+        animeAniListGenreLabels = []
         animeMALGenreLabels = []
         animeGenreLoadID = nil
         animeGenreLoadTask?.cancel()
@@ -7658,6 +7662,7 @@ struct MediaDetailContentView: View {
                             alternatePosterWasResolved: self.alternatePosterWasResolved,
                             isAnimeShow: false,
                             animeRating: nil,
+                            animeGenres: [],
                             anilistEpisodes: nil,
                             animeSeasonTitles: nil,
                             animeSeasonRomajiTitles: [:],
@@ -7792,6 +7797,7 @@ struct MediaDetailContentView: View {
                     if detectedAsAnime, let malId = animeData?.malId {
                         await MainActor.run {
                             self.startAnimeMALGenreLoad(malId: malId, routeIdentity: routeIdentity)
+                            self.animeAniListGenreLabels = animeData?.genres ?? []
                         }
                     }
                     let resolvedAnimeRating = animeMetadata.rating
@@ -7937,6 +7943,7 @@ struct MediaDetailContentView: View {
 
                             self.tvShowDetail = detailWithAniSeasons
                             self.animeMetadata = animeData
+                            self.animeAniListGenreLabels = animeData.genres ?? []
 
                             var seasonTitles: [Int: String] = [:]
                             var seasonRomajiTitles: [Int: String] = [:]
@@ -8150,6 +8157,7 @@ struct MediaDetailContentView: View {
                                 alternatePosterWasResolved: self.alternatePosterWasResolved,
                                 isAnimeShow: self.isAnimeShow,
                                 animeRating: self.animeRating,
+                                animeGenres: self.animeAniListGenreLabels,
                                 anilistEpisodes: self.anilistEpisodes,
                                 animeSeasonTitles: self.animeSeasonTitles,
                                 animeSeasonRomajiTitles: self.animeSeasonRomajiTitles,
