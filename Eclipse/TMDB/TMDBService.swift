@@ -3638,10 +3638,10 @@ actor TitlelessHeroArtworkService {
         let endpoint: String
         if isMovie {
             guard let imdbID, imdbID.range(of: #"^tt[0-9]{7,12}$"#, options: .regularExpression) != nil else { return nil }
-            endpoint = "https://webservice.fanart.tv/v3/movies/\(imdbID)"
+            endpoint = "https://webservice.fanart.tv/v3.2/movies/\(imdbID)"
         } else {
             guard let tvdbID, tvdbID > 0 else { return nil }
-            endpoint = "https://webservice.fanart.tv/v3/tv/\(tvdbID)"
+            endpoint = "https://webservice.fanart.tv/v3.2/tv/\(tvdbID)"
         }
         guard var components = URLComponents(string: endpoint) else { return nil }
         components.queryItems = [URLQueryItem(name: "api_key", value: key)]
