@@ -260,10 +260,14 @@ actor EclipseServerCatalogService {
         if let values = normalized["topRatedMovies"], requested.contains("bestMovies") { normalized["bestMovies"] = values }
         if let values = normalized["topRatedTVShows"], requested.contains("bestTVShows") { normalized["bestTVShows"] = values }
         if let values = normalized["topRatedAnime"], requested.contains("bestAnime") { normalized["bestAnime"] = values }
-        return normalized.mapValues { rows in
+        normalized = normalized.mapValues { rows in
             var seen = Set<String>()
-            return rows.filter { seen.insert($0.stableIdentity).inserted }.sorted { $0.popularity > $1.popularity }
+            return rows.filter { seen.insert($0.stableIdentity).inserted }
         }
+        for catalogID in ["trending", "featured"] {
+            normalized[catalogID] = normalized[catalogID]?.sorted { $0.popularity > $1.popularity }
+        }
+        return normalized
     }
 
     func discoverFirstPages(force: Bool) async -> [TMDBSearchResult] {
