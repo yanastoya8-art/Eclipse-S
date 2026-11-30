@@ -473,13 +473,14 @@ final class HomeViewModel: ObservableObject {
         serverCatalogRefreshTask = Task { [weak self] in
             guard let self else { return }
             let enabledIDs = await MainActor.run {
+                let allEnabledIDs = Set(CatalogManager.shared.getEnabledCatalogs().map(\.id))
                 var ids = Set(CatalogManager.shared.getEnabledCatalogs()
                     .filter { $0.source == .tmdb || $0.source == .anilist }
                     .map(\.id))
                 if ProfileManager.shared.isKidsModeActive {
                     ids.formUnion(KidsHomeCatalog.allCases.map(\.catalogID))
                 }
-                if HomeCatalogLoadPolicy.requiresTrendingSeed(enabledCatalogIDs: ids)
+                if HomeCatalogLoadPolicy.requiresTrendingSeed(enabledCatalogIDs: allEnabledIDs)
                     || ProfileSettingsStore.active.string(forKey: "heroBannerCatalogId") == "trending" {
                     ids.insert("trending")
                 }
