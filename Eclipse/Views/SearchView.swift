@@ -3308,6 +3308,25 @@ struct BrowseMediaView: View {
 
         guard !requestedYears.isEmpty else {
             let fetched: (results: [TMDBSearchResult], hasMore: Bool)
+            if isAnime {
+                fetched = (results: [], hasMore: false)
+            } else {
+                fetched = try await tmdbService.discoverMedia(
+                    mediaType: mediaType,
+                    genreIds: effectiveGenreIds,
+                    requiredGenreIds: requiredGenreIds,
+                    excludedGenreIds: excludedGenreIds,
+                    keywordIds: selectedKeywordIDs,
+                    excludedKeywordIds: excludedKeywordIDs,
+                    dateGte: upcomingOnly ? Self.todayDateString() : nil,
+                    originCountries: effectiveCountries,
+                    originalLanguage: effectiveLanguage,
+                    sortBy: tmdbSortValue,
+                    minimumVoteCount: voteCountFloor,
+                    voteAverageGte: ratingFloor,
+                    page: page
+                )
+            }
             var results = upcomingOnly
                 ? fetched.results.filter { Self.hasOfficialUpcomingDate($0) }
                 : fetched.results
@@ -3362,7 +3381,6 @@ struct BrowseMediaView: View {
 
         return try await withThrowingTaskGroup(of: BrowsePageResult.self) { group in
             if !isAnime {
-                // Spanish-only movie/TV browsing must remain exclusively on
                 // TMDB remains the source when the user narrows the year range.
                 for year in requestedYears {
                     group.addTask {
