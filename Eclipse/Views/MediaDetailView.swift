@@ -7434,6 +7434,11 @@ struct MediaDetailContentView: View {
             self.animeStructureRevalidationTask = nil
         }
         specialsLoadGeneration += 1
+        animeGenreLoadTask?.cancel()
+        animeGenreLoadTask = nil
+        animeGenreLoadID = nil
+        animeAniListGenreLabels = []
+        animeMALGenreLabels = []
         let catalogSeedID = searchResult.animeIdentitySeed?.anilistId
         let catalogRouteProviderIDs = Set([
             catalogSeedID,
