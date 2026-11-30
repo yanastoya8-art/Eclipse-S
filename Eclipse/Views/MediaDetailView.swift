@@ -590,6 +590,7 @@ struct MediaDetailContentView: View {
     @State private var animeMetadata: AniListAnimeWithSeasons?
     @State private var animeAniListGenreLabels: [String] = []
     @State private var animeMALGenreLabels: [String] = []
+    @State private var animeGenreLabels: [String] = []
     @State private var animeGenreLoadTask: Task<Void, Never>?
     @State private var animeGenreLoadID: Int?
     @State private var anilistEpisodes: [AniListEpisode]? = nil
@@ -3313,7 +3314,7 @@ struct MediaDetailContentView: View {
     private var detailGenres: [TMDBGenre] {
         if isAnimeShow || animeMetadata != nil || searchResult.isAnimeHint == true || searchResult.animeIdentitySeed != nil {
             return Self.mergedAnimeDetailGenres(
-                animeGenres: animeAniListGenreLabels + animeMALGenreLabels
+                animeGenres: animeGenreLabels
             )
         }
         return searchResult.isMovie ? (movieDetail?.genres ?? []) : (tvShowDetail?.genres ?? [])
@@ -3348,6 +3349,9 @@ struct MediaDetailContentView: View {
             await MainActor.run {
                 guard self.searchResult.stableIdentity == routeIdentity else { return }
                 self.animeMALGenreLabels = labels
+                self.animeGenreLabels = Self.mergedAnimeDetailGenres(
+                    animeGenres: self.animeGenreLabels + labels
+                ).map(\.name)
                 Logger.shared.log("AnimeGenres: appended MAL genre labels malId=\(malId)", type: "AniList")
             }
         }
@@ -7439,6 +7443,7 @@ struct MediaDetailContentView: View {
         animeGenreLoadID = nil
         animeAniListGenreLabels = []
         animeMALGenreLabels = []
+        animeGenreLabels = []
         let catalogSeedID = searchResult.animeIdentitySeed?.anilistId
         let catalogRouteProviderIDs = Set([
             catalogSeedID,
@@ -7517,6 +7522,7 @@ struct MediaDetailContentView: View {
                 self.animeMetadata = nil
                 self.animeAniListGenreLabels = cached.animeGenres
                 self.animeMALGenreLabels = []
+                self.animeGenreLabels = cached.animeGenres
                 self.animeGenreLoadID = nil
                 self.startAnimeMALGenreLoad(malId: self.searchResult.animeIdentitySeed?.malId, routeIdentity: routeIdentity)
                 self.anilistEpisodes = cached.anilistEpisodes
@@ -7596,6 +7602,7 @@ struct MediaDetailContentView: View {
         animeMetadata = nil
         animeAniListGenreLabels = []
         animeMALGenreLabels = []
+        animeGenreLabels = []
         animeGenreLoadID = nil
         animeGenreLoadTask?.cancel()
         animeGenreLoadTask = nil
@@ -7803,6 +7810,9 @@ struct MediaDetailContentView: View {
                         await MainActor.run {
                             self.startAnimeMALGenreLoad(malId: malId, routeIdentity: routeIdentity)
                             self.animeAniListGenreLabels = animeData?.genres ?? []
+                            self.animeGenreLabels = Self.mergedAnimeDetailGenres(
+                                animeGenres: self.animeGenreLabels + (animeData?.genres ?? [])
+                            ).map(\.name)
                         }
                     }
                     let resolvedAnimeRating = animeMetadata.rating
@@ -7949,6 +7959,9 @@ struct MediaDetailContentView: View {
                             self.tvShowDetail = detailWithAniSeasons
                             self.animeMetadata = animeData
                             self.animeAniListGenreLabels = animeData.genres ?? []
+                            self.animeGenreLabels = Self.mergedAnimeDetailGenres(
+                                animeGenres: self.animeGenreLabels + (animeData.genres ?? [])
+                            ).map(\.name)
 
                             var seasonTitles: [Int: String] = [:]
                             var seasonRomajiTitles: [Int: String] = [:]
