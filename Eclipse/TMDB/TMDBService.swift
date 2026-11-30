@@ -3499,7 +3499,7 @@ enum RatingTitleLookupPolicy {
 actor TitlelessHeroArtworkService {
     static let shared = TitlelessHeroArtworkService()
     private var resolvedURLs: [String: String] = [:]
-    private let persistedCachePrefix = "Eclipse.TitlelessHeroBackdrop.v1."
+    private let persistedCachePrefix = "Eclipse.TitlelessHeroBackdrop.v2."
 
     private struct ExternalIdentity: Sendable {
         let imdbID: String?
@@ -3510,12 +3510,22 @@ actor TitlelessHeroArtworkService {
         let url: String
         let lang: String?
         let likes: String?
+        let width: String?
+        let height: String?
     }
     private struct FanartMovieResponse: Decodable {
         let moviebackground: [FanartImage]?
+        let movie4kbackground: [FanartImage]?
     }
     private struct FanartTVResponse: Decodable {
         let showbackground: [FanartImage]?
+        let show4kbackground: [FanartImage]?
+    }
+    private struct TVMazeShowIdentity: Decodable { let id: Int }
+    private struct TVMazeImage: Decodable {
+        struct Resolution: Decodable { let url: String }
+        let type: String?
+        let resolutions: [String: Resolution]?
     }
 
     func firstTitlelessURL(
@@ -3581,6 +3591,16 @@ actor TitlelessHeroArtworkService {
                 return await self.metaHubBackgroundURL(imdbID: identity.imdbID)
             }
 
+            // TVmaze offers original-resolution, explicitly classified
+            // backgrounds without requiring another API key. OCR validation
+            // rejects any image that still contains a title or logo.
+            if !isMovie {
+                group.addTask {
+                    let identity = await externalIdentityTask.value
+                    return await self.tvMazeBackgroundURL(imdbID: identity.imdbID, tvdbID: identity.tvdbID)
+                }
+            }
+
             if isAnime {
                 group.addTask {
                     guard let animeID = await aniListIdentityTask.value,
@@ -3618,10 +3638,10 @@ actor TitlelessHeroArtworkService {
         let endpoint: String
         if isMovie {
             guard let imdbID, imdbID.range(of: #"^tt[0-9]{7,12}$"#, options: .regularExpression) != nil else { return nil }
-            endpoint = "https://webservice.fanart.tv/v3/movies/\(imdbID)"
+            endpoint = "https://webservice.fanart.tv/v3.2/movies/\(imdbID)"
         } else {
             guard let tvdbID, tvdbID > 0 else { return nil }
-            endpoint = "https://webservice.fanart.tv/v3/tv/\(tvdbID)"
+            endpoint = "https://webservice.fanart.tv/v3.2/tv/\(tvdbID)"
         }
         guard var components = URLComponents(string: endpoint) else { return nil }
         components.queryItems = [URLQueryItem(name: "api_key", value: key)]
@@ -3637,18 +3657,61 @@ actor TitlelessHeroArtworkService {
                   http.url?.host?.lowercased() == "webservice.fanart.tv" else { return nil }
             let candidates: [FanartImage]
             if isMovie {
-                candidates = try JSONDecoder().decode(FanartMovieResponse.self, from: data).moviebackground ?? []
+                let payload = try JSONDecoder().decode(FanartMovieResponse.self, from: data)
+                candidates = (payload.movie4kbackground ?? []) + (payload.moviebackground ?? [])
             } else {
-                candidates = try JSONDecoder().decode(FanartTVResponse.self, from: data).showbackground ?? []
+                let payload = try JSONDecoder().decode(FanartTVResponse.self, from: data)
+                candidates = (payload.show4kbackground ?? []) + (payload.showbackground ?? [])
             }
             let urls = candidates
                 .filter { $0.lang == nil || $0.lang == "" || $0.lang == "00" }
-                .sorted { (Int($0.likes ?? "") ?? 0) > (Int($1.likes ?? "") ?? 0) }
+                .sorted {
+                    let lhsPixels = (Int($0.width ?? "") ?? 0) * (Int($0.height ?? "") ?? 0)
+                    let rhsPixels = (Int($1.width ?? "") ?? 0) * (Int($1.height ?? "") ?? 0)
+                    if lhsPixels != rhsPixels { return lhsPixels > rhsPixels }
+                    return (Int($0.likes ?? "") ?? 0) > (Int($1.likes ?? "") ?? 0)
+                }
                 .map(\.url)
             return await firstValidated(urls, allowedHost: "assets.fanart.tv")
         } catch {
             return nil
         }
+    }
+
+    private func tvMazeBackgroundURL(imdbID: String?, tvdbID: Int?) async -> String? {
+        guard let identityURL = {
+            var components = URLComponents(string: "https://api.tvmaze.com/lookup/shows")
+            if let imdbID, imdbID.range(of: #"^tt[0-9]{7,12}$"#, options: .regularExpression) != nil {
+                components?.queryItems = [URLQueryItem(name: "imdb", value: imdbID)]
+            } else if let tvdbID, tvdbID > 0 {
+                components?.queryItems = [URLQueryItem(name: "thetvdb", value: String(tvdbID))]
+            } else { return nil }
+            return components?.url
+        }() else { return nil }
+
+        do {
+            var lookupRequest = URLRequest(url: identityURL)
+            lookupRequest.timeoutInterval = 6
+            lookupRequest.setValue("application/json", forHTTPHeaderField: "Accept")
+            let (lookupData, lookupResponse) = try await URLSession.shared.boundedData(for: lookupRequest, maximumResponseBytes: 512 * 1_024)
+            guard let lookupHTTP = lookupResponse as? HTTPURLResponse,
+                  lookupHTTP.statusCode == 200,
+                  lookupHTTP.url?.host?.lowercased() == "api.tvmaze.com" else { return nil }
+            let show = try JSONDecoder().decode(TVMazeShowIdentity.self, from: lookupData)
+            guard show.id > 0, let imagesURL = URL(string: "https://api.tvmaze.com/shows/\(show.id)/images") else { return nil }
+
+            var imagesRequest = URLRequest(url: imagesURL)
+            imagesRequest.timeoutInterval = 7
+            imagesRequest.setValue("application/json", forHTTPHeaderField: "Accept")
+            let (imagesData, imagesResponse) = try await URLSession.shared.boundedData(for: imagesRequest, maximumResponseBytes: 2 * 1_024 * 1_024)
+            guard let imagesHTTP = imagesResponse as? HTTPURLResponse,
+                  imagesHTTP.statusCode == 200,
+                  imagesHTTP.url?.host?.lowercased() == "api.tvmaze.com" else { return nil }
+            let images = try JSONDecoder().decode([TVMazeImage].self, from: imagesData)
+            let backgrounds = images.filter { $0.type?.lowercased() == "background" }
+                .compactMap { $0.resolutions?["original"]?.url }
+            return await firstValidated(backgrounds, allowedHost: "static.tvmaze.com")
+        } catch { return nil }
     }
 
     private static func isLandscapeImage(_ data: Data) -> Bool {

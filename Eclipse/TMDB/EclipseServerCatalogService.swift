@@ -79,7 +79,10 @@ actor EclipseServerCatalogService {
             return output
         }
 
-        lastSearchSucceeded = responses.count == uniqueTypes.count && responses.allSatisfy { $0.0 }
+        // Search is multi-type: one provider family (for example Anime)
+        // may be temporarily unavailable while Movies/TV still return valid
+        // results. Treat any healthy type as a usable partial response.
+        lastSearchSucceeded = responses.contains { $0.0 }
         var merged: [String: TMDBSearchResult] = [:]
         for (_, rows) in responses {
             for row in rows {
@@ -161,6 +164,31 @@ actor EclipseServerCatalogService {
         } catch {
             lastSearchSucceeded = false
             return nil
+        }
+    }
+
+    /// Fetches the supplementary MyAnimeList genre labels for one anime.
+    /// AniList genres are already available from the initial anime metadata, so this
+    /// request is intentionally independent and can update the detail page later.
+    func fetchAnimeGenres(malId: Int) async -> [String] {
+        guard malId > 0 else { return [] }
+        do {
+            var request = URLRequest(url: baseURL.appendingPathComponent("/api/v1/catalog/anime-genres"))
+            request.httpMethod = "POST"
+            request.timeoutInterval = 12
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.setValue("application/json", forHTTPHeaderField: "Accept")
+            request.httpBody = try JSONSerialization.data(withJSONObject: ["malIds": [malId]])
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse,
+                  (200..<300).contains(http.statusCode),
+                  let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let genresByID = root["genresByMalId"] as? [String: [String]] else {
+                return []
+            }
+            return genresByID[String(malId)] ?? []
+        } catch {
+            return []
         }
     }
 
