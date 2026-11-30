@@ -3277,6 +3277,39 @@ struct BrowseMediaView: View {
             return true
         }
 
+        if !isAnime {
+            var serverBrowseFilters: [String: Any] = [
+                "genreIds": effectiveGenreIds,
+                "requiredGenreIds": requiredGenreIds,
+                "excludedGenreIds": excludedGenreIds,
+                "keywordIds": selectedKeywordIDs,
+                "excludedKeywordIds": excludedKeywordIDs,
+                "originCountries": effectiveCountries,
+                "sortBy": tmdbSortValue,
+                "minimumVoteCount": voteCountFloor
+            ]
+            if let effectiveLanguage { serverBrowseFilters["originalLanguage"] = effectiveLanguage }
+            if upcomingOnly { serverBrowseFilters["dateGte"] = Self.todayDateString() }
+            if let ratingFloor { serverBrowseFilters["voteAverageGte"] = ratingFloor }
+            if requestedYears.count == 1 { serverBrowseFilters["year"] = requestedYears[0] }
+
+            let serverPage = await EclipseServerCatalogService.shared.browse(
+                mediaType: mediaType == "movie" ? "movie" : "series",
+                page: page,
+                filters: serverBrowseFilters
+            )
+            let serverOwnsCatalogues = await EclipseServerCatalogService.shared.serverOwnsCatalogues
+            if serverOwnsCatalogues {
+                guard let serverPage else {
+                    return BrowsePageResult(results: [], hasMore: false)
+                }
+                return BrowsePageResult(
+                    results: serverPage.results.filter(passesExternalBrowseFilters),
+                    hasMore: serverPage.hasMore
+                )
+            }
+        }
+
         // Start all selected catalogue providers together. In particular,
         // Anikoto and AniList/MAL load independently.
         let anikotoCatalogueTask = Task { () -> VerifiedCataloguePageResult in
