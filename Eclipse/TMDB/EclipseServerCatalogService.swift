@@ -197,6 +197,7 @@ actor EclipseServerCatalogService {
                 var filters: [String: Any] = [
                     "catalogID": id,
                     "genreIds": genres,
+                    "excludedGenreIds": [27, 53, 80, 10752, 9648, 10768, 10749],
                     "genreMatch": match,
                     "sortBy": id == "kids.topRatedFamily" ? "vote_average.desc" : (id == "kids.newForKids" ? "primary_release_date.desc" : "popularity.desc")
                 ]
