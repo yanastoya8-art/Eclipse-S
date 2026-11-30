@@ -218,10 +218,10 @@ actor EclipseServerCatalogService {
                 requests.append((id, "series", ["catalogID": id, "excludedKeywordNames": unofficialKeywordNames]))
             } else if movieIDs.contains(id) {
                 let serverID = id == "bestMovies" ? "topRatedMovies" : id
-                requests.append((id, "movie", ["catalogID": serverID]))
+                requests.append((id, "movie", ["catalogID": serverID, "excludedKeywordNames": unofficialKeywordNames]))
             } else if seriesIDs.contains(id) {
                 let serverID = id == "bestTVShows" ? "topRatedTVShows" : id
-                requests.append((id, "series", ["catalogID": serverID]))
+                requests.append((id, "series", ["catalogID": serverID, "excludedKeywordNames": unofficialKeywordNames]))
             }
         }
 
