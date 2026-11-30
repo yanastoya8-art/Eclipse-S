@@ -359,9 +359,7 @@ actor EclipseServerCatalogService {
 
             var preferences: [String: Any] = [
                 "audioLanguages": audioLanguages,
-                // Respect the same explicit audio-filter toggle for anime as for movies and series.
-                // Previously selected dub languages were always mandatory, even when filtering was disabled.
-                "animeDubLanguages": audioLanguages,
+                "animeDubLanguages": selectedAudioLanguages,
                 "minimumAgeRatingByMediaType": ageRatings,
                 "includeSpecials": !defaults.bool(forKey: "catalogHideAnimeSpecialsAndOVAs"),
                 "includeOVAs": !defaults.bool(forKey: "catalogHideAnimeSpecialsAndOVAs"),
