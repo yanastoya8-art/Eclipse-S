@@ -2187,17 +2187,13 @@ struct HomeView: View {
         let loadMore: ((Int) async throws -> [TMDBSearchResult])? = {
             guard let serverMediaType else { return nativeLoadMore }
             return { page in
-                if let serverResults = await EclipseServerCatalogService.shared.discoverBrowsePage(
+                // These catalogues are server-owned. Never fall back to bundled
+                // client providers when the server returns an empty page or is unavailable.
+                return await EclipseServerCatalogService.shared.discoverBrowsePage(
                     mediaType: serverMediaType,
                     catalogID: catalog.id,
                     page: page
-                ), !serverResults.isEmpty {
-                    return serverResults
-                }
-                if let nativeLoadMore {
-                    return try await nativeLoadMore(page)
-                }
-                return []
+                ) ?? []
             }
         }()
         let loadInitial: (() async -> [TMDBSearchResult])? = serverMediaType.map { mediaType in
