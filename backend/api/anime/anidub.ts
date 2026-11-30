@@ -118,11 +118,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return fail(res, 502, "anidub_invalid_catalogue_shape");
     }
 
-    res.setHeader("Cache-Control", "public, s-maxage=900, stale-while-revalidate=3600");
-    res.setHeader("Vercel-CDN-Cache-Control", "public, max-age=900, stale-while-revalidate=3600");
+    res.setHeader("Cache-Control", "public, s-maxage=3600, stale-while-revalidate=21600");
+    res.setHeader("Vercel-CDN-Cache-Control", "public, max-age=3600, stale-while-revalidate=21600");
     res.setHeader("Vercel-Cache-Tag", `eclipse-anidub-${language}`);
     res.setHeader("Content-Type", "application/json; charset=utf-8");
-    res.setHeader("X-Eclipse-Catalog-Cache", "cdn-15m");
+    res.setHeader("X-Eclipse-Catalog-Cache", "cdn-1h");
     return res.status(200).send(JSON.stringify({
       ...(payload as Record<string, unknown>),
       source: "AniDub",
