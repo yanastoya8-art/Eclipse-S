@@ -2079,6 +2079,7 @@ private actor EclipseServerCatalogService {
     }
 
     func discoverFirstPages() async -> [TMDBSearchResult] {
+        let preferencesData = try? JSONSerialization.data(withJSONObject: currentPreferences())
         await withTaskGroup(of: [TMDBSearchResult].self) { group in
             for mediaType in ["anime", "movie", "series"] {
                 group.addTask { [baseURL, session] in
@@ -2088,12 +2089,14 @@ private actor EclipseServerCatalogService {
                     request.timeoutInterval = 32
                     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
                     request.setValue("application/json", forHTTPHeaderField: "Accept")
+                    guard let preferencesData,
+                          let preferences = try? JSONSerialization.jsonObject(with: preferencesData) else { return [] }
                     let payload: [String: Any] = [
                         "mediaType": mediaType,
                         "page": 1,
                         "pageSize": 40,
                         "offset": 0,
-                        "preferences": currentPreferences(),
+                        "preferences": preferences,
                         "preferenceVersion": "eclipse-ios-home-v1"
                     ]
                     guard let body = try? JSONSerialization.data(withJSONObject: payload) else { return [] }
