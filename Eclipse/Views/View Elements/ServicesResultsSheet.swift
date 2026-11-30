@@ -4050,8 +4050,6 @@ struct ModulesSearchResultsSheet: View {
         if !autoModeOnly || showManualPicker {
             startSkyStreamSearch()
             startNuvioSearch()
-#if os(iOS)
-#endif
         }
 #endif
     }
@@ -4163,8 +4161,6 @@ struct ModulesSearchResultsSheet: View {
 #if (os(iOS) && !targetEnvironment(macCatalyst)) || os(tvOS) || os(macOS)
             startSkyStreamSearch(preservingCompletedResults: !restartCompletedSearches)
             startNuvioSearch(preservingCompletedResults: !restartCompletedSearches)
-#endif
-#if (os(iOS) && !targetEnvironment(macCatalyst))
 #endif
 
             scheduleStremioStyleServiceResolution()
@@ -6066,8 +6062,6 @@ struct ModulesSearchResultsSheet: View {
         startSkyStreamSearch()
         startNuvioSearch()
 #endif
-#if (os(iOS) && !targetEnvironment(macCatalyst))
-#endif
     }
 
     private var showsResultsFilterMenu: Bool {
@@ -6461,8 +6455,6 @@ struct ModulesSearchResultsSheet: View {
                 startSkyStreamSearch()
                 startNuvioSearch()
 #endif
-#if (os(iOS) && !targetEnvironment(macCatalyst))
-#endif
             }
         }
         .onChangeComp(of: stremioStyleSheetEnabled) { _, enabled in
@@ -6538,8 +6530,6 @@ struct ModulesSearchResultsSheet: View {
                 startStremioSearch()
                 startSkyStreamSearch()
                 startNuvioSearch()
-#if (os(iOS) && !targetEnvironment(macCatalyst))
-#endif
             }
         }
 #endif
