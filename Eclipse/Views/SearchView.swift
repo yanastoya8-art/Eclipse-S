@@ -2153,9 +2153,10 @@ struct BrowseMediaView: View {
         .onDisappear {
             // Keep every category's complete loaded session in the shared
             // cache when leaving Browse for Details, Downloads, Settings or
-            // another root section. There is no page-count/100-item threshold.
+            // another root section. Let the bounded in-flight server request
+            // finish so navigation does not cancel it (HTTP 499) and discard
+            // a page the user was already waiting for.
             saveBrowseSession(for: mediaType)
-            cancelBrowseLoad()
         }
         .onChangeComp(of: mediaType) { oldMediaType, newMediaType in
             if settingsOnly {
@@ -3300,7 +3301,9 @@ struct BrowseMediaView: View {
         let serverOwnsCatalogues = await EclipseServerCatalogService.shared.serverOwnsCatalogues
         if serverOwnsCatalogues {
             guard let serverPage else {
-                return BrowsePageResult(results: [], hasMore: false)
+                // A failed request is not an empty catalogue. Surface it to
+                // loadPage so the retry affordance remains available.
+                throw URLError(.badServerResponse)
             }
             return BrowsePageResult(
                 results: serverPage.results.filter(passesExternalBrowseFilters),
