@@ -799,9 +799,11 @@ class TMDBContentFilter: ObservableObject {
     private var kidsModeEnabled: Bool { ProfileManager.shared.isKidsModeActive }
 
     func prepareMaturityRatings(for results: [TMDBSearchResult]) async {
+        let clientResults = results.filter { !$0.isServerCatalogueVerified }
+        guard !clientResults.isEmpty else { return }
         let defaults = ProfileSettingsStore.active
         if defaults.bool(forKey: "catalogHideUnder20MinuteContent") {
-            Task(priority: .utility) { await self.resolveRuntimeMetadata(for: results) }
+            Task(priority: .utility) { await self.resolveRuntimeMetadata(for: clientResults) }
         }
         let needsTMDBRatings = kidsModeEnabled
             || Self.ageFilterEnabled("catalogHideBelowPG13Movies", defaults: defaults)
@@ -810,7 +812,7 @@ class TMDBContentFilter: ObservableObject {
             || defaults.bool(forKey: "catalogHideAllAgesSeries")
         if needsTMDBRatings {
             // Anime maturity is sourced from anime-specific providers only.
-            let ratingResults = results.filter { !Self.isAnimeResult($0) }
+            let ratingResults = clientResults.filter { !Self.isAnimeResult($0) }
             let ratingLookups = ratingResults.map { (isMovie: $0.isMovie, id: $0.id) }
             if kidsModeEnabled {
                 await TMDBMaturityRatingStore.shared.resolve(ratingLookups)
@@ -837,13 +839,13 @@ class TMDBContentFilter: ObservableObject {
         let hideAllAgesAnime = defaults.bool(forKey: "catalogHideAllAgesAnime")
         let requireVerifiedAudio = DubLanguageSelectionPolicy.requiresEnglishSpanishAudio
         if requireVerifiedAudio {
-            scheduleCatalogAudioAvailabilityResolutionIfNeeded(for: results)
+            scheduleCatalogAudioAvailabilityResolutionIfNeeded(for: clientResults)
         }
         let shouldResolveAnimeAgeRatings = kidsModeEnabled || hideBelowAnime || hideAllAgesAnime
         guard shouldResolveAnimeAgeRatings || requireVerifiedAudio else { return }
 
         var uniqueAnime: [Int: TMDBSearchResult] = [:]
-        for result in results where Self.isAnimeResult(result) {
+        for result in clientResults where Self.isAnimeResult(result) {
             guard let id = result.animeIdentitySeed?.anilistId, id > 0 else { continue }
             uniqueAnime[id] = result
         }
@@ -1417,20 +1419,21 @@ class TMDBContentFilter: ObservableObject {
         // its predicate. Scheduling the same runtime, production and audio
         // lookups again here created duplicate per-page work and amplified
         // latency while users paged or changed filters.
-        if resolveMetadataInBackground {
+        let clientResults = results.filter { !$0.isServerCatalogueVerified }
+        if resolveMetadataInBackground && !clientResults.isEmpty {
             if ProfileSettingsStore.active.bool(forKey: "catalogHideUnder20MinuteContent") {
-                Task(priority: .utility) { await self.resolveRuntimeMetadata(for: results) }
+                Task(priority: .utility) { await self.resolveRuntimeMetadata(for: clientResults) }
             }
             if ProfileSettingsStore.active.bool(forKey: "catalogHideUnofficialContent") {
-                Task(priority: .utility) { await self.resolveProductionMetadata(for: results) }
+                Task(priority: .utility) { await self.resolveProductionMetadata(for: clientResults) }
             }
-            scheduleAnimeAudioMetadataResolutionIfNeeded(for: results)
-            scheduleCatalogAudioAvailabilityResolutionIfNeeded(for: results)
-        } else if allowUnresolvedOptionalMetadata {
+            scheduleAnimeAudioMetadataResolutionIfNeeded(for: clientResults)
+            scheduleCatalogAudioAvailabilityResolutionIfNeeded(for: clientResults)
+        } else if allowUnresolvedOptionalMetadata && !clientResults.isEmpty {
             // Search keeps titles visible while canonical audio metadata is
             // resolved, then applies the strict language gate on refresh.
-            scheduleAnimeAudioMetadataResolutionIfNeeded(for: results)
-            scheduleCatalogAudioAvailabilityResolutionIfNeeded(for: results)
+            scheduleAnimeAudioMetadataResolutionIfNeeded(for: clientResults)
+            scheduleCatalogAudioAvailabilityResolutionIfNeeded(for: clientResults)
         }
         return results.filter { result in
             shouldIncludeCatalogResult(
@@ -1443,13 +1446,14 @@ class TMDBContentFilter: ObservableObject {
 
     func filterFastAnimeSearchResults(_ results: [TMDBSearchResult]) -> [TMDBSearchResult] {
         let animeResults = results.map { $0.withAnimeHint(true) }
-        if ProfileSettingsStore.active.bool(forKey: "catalogHideUnder20MinuteContent") {
-            Task(priority: .utility) { await self.resolveRuntimeMetadata(for: animeResults) }
+        let clientAnimeResults = animeResults.filter { !$0.isServerCatalogueVerified }
+        if ProfileSettingsStore.active.bool(forKey: "catalogHideUnder20MinuteContent"), !clientAnimeResults.isEmpty {
+            Task(priority: .utility) { await self.resolveRuntimeMetadata(for: clientAnimeResults) }
         }
-        if ProfileSettingsStore.active.bool(forKey: "catalogHideUnofficialContent") {
-            Task(priority: .utility) { await self.resolveProductionMetadata(for: animeResults) }
+        if ProfileSettingsStore.active.bool(forKey: "catalogHideUnofficialContent"), !clientAnimeResults.isEmpty {
+            Task(priority: .utility) { await self.resolveProductionMetadata(for: clientAnimeResults) }
         }
-        scheduleAnimeAudioMetadataResolutionIfNeeded(for: animeResults)
+        scheduleAnimeAudioMetadataResolutionIfNeeded(for: clientAnimeResults)
         return animeResults.filter { result in
             shouldIncludeCatalogResult(result) && shouldIncludeFastAnimeResult(result)
         }
@@ -1650,6 +1654,7 @@ class TMDBContentFilter: ObservableObject {
         allowUnresolvedOptionalMetadata: Bool = false
     ) -> Bool {
         guard result.catalogSource != .soloLatino else { return false }
+        if result.isServerCatalogueVerified { return true }
         guard !shouldExcludeAnimeSpecialOrOVA(result) else { return false }
         // Anikoto is itself the verified English anime catalogue, so it
         // does not need a second language gate.
