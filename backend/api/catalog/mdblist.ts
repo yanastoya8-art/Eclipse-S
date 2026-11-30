@@ -130,11 +130,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return fail(res, 502, "mdblist_invalid_catalogue_shape");
     }
 
-    res.setHeader("Cache-Control", "public, s-maxage=3600, stale-while-revalidate=21600");
-    res.setHeader("Vercel-CDN-Cache-Control", "public, max-age=3600, stale-while-revalidate=21600");
+    res.setHeader("Cache-Control", "public, s-maxage=21600, stale-while-revalidate=86400");
+    res.setHeader("Vercel-CDN-Cache-Control", "public, max-age=21600, stale-while-revalidate=86400");
     res.setHeader("Vercel-Cache-Tag", `eclipse-mdblist-${type}-${language.replaceAll(",", "-")}`);
     res.setHeader("Content-Type", "application/json; charset=utf-8");
-    res.setHeader("X-Eclipse-Catalog-Cache", "cdn-1h");
+    res.setHeader("X-Eclipse-Catalog-Cache", "cdn-6h");
     return res.status(200).send(body);
   } catch (error) {
     const timedOut = error instanceof Error && error.name === "TimeoutError";
