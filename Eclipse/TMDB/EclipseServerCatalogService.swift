@@ -79,7 +79,10 @@ actor EclipseServerCatalogService {
             return output
         }
 
-        lastSearchSucceeded = responses.count == uniqueTypes.count && responses.allSatisfy { $0.0 }
+        // Search is multi-type: one provider family (for example Anime)
+        // may be temporarily unavailable while Movies/TV still return valid
+        // results. Treat any healthy type as a usable partial response.
+        lastSearchSucceeded = responses.contains { $0.0 }
         var merged: [String: TMDBSearchResult] = [:]
         for (_, rows) in responses {
             for row in rows {
