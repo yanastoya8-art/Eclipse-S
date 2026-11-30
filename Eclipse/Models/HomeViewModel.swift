@@ -2073,7 +2073,7 @@ private actor EclipseServerCatalogService {
             "minimumAgeRatingByMediaType": ageRatings
         ]
         if defaults.bool(forKey: "catalogHideUnder20MinuteContent") {
-            preferences["minimumRuntimeMinutes"] = 20
+            preferences["minimumRuntimeMinutesByMediaType"] = ["anime": 20]
         }
         return preferences
     }
