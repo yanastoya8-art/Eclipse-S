@@ -17,6 +17,7 @@ actor EclipseServerCatalogService {
     private var manifest: Manifest?
     private var manifestFetchedAt: Date?
     private var lastSearchSucceeded = false
+    private var providerCursorsByMediaType: [String: [String: String]] = [:]
 
     private init() {}
 
@@ -133,6 +134,7 @@ actor EclipseServerCatalogService {
                 "offset": 0,
                 "preferenceVersion": "ios-settings",
                 "preferences": preferences,
+                "providerCursors": providerCursorsByMediaType[mediaType] ?? [:],
                 "browseFilters": filters
             ]
             request.httpBody = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
@@ -144,6 +146,9 @@ actor EclipseServerCatalogService {
                 return nil
             }
             lastSearchSucceeded = true
+            if let cursors = root["nextProviderCursors"] as? [String: String] {
+                providerCursorsByMediaType[mediaType] = cursors
+            }
             return (
                 Self.mapResults(rows, requestedMediaType: mediaType),
                 root["hasMore"] as? Bool ?? false
