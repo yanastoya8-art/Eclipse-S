@@ -11,12 +11,29 @@
       }
     },
     {
+      "identity": "gtm-session-fetcher",
+      "kind": "remoteSourceControl",
+      "location": "https://github.com/google/gtm-session-fetcher.git",
+      "state": {
+        "revision": "efda500b6d9858d38a76dbfbfa396bd644692e4a",
+        "version": "3.0.0"
+      }
+    },
+    {
       "identity": "kingfisher",
       "kind": "remoteSourceControl",
       "location": "https://github.com/onevcat/Kingfisher",
       "state": {
         "revision": "ac632bd26a1c00f139ff62fd01806f21cf67325e",
         "version": "8.10.0"
+      }
+    },
+    {
+      "identity": "mpvkit-s",
+      "kind": "remoteSourceControl",
+      "location": "https://github.com/yanastoya8-art/MPVKit-S.git",
+      "state": {
+        "revision": "b951a22fc5ddbf708057ace059e3742dae685e4d"
       }
     },
     {
@@ -62,14 +79,6 @@
       "state": {
         "revision": "22787ffb59de99e5dc1fbfe80b19c97a904ad48d",
         "version": "0.9.20"
-      }
-    },
-    {
-      "identity": "mpvkit-s",
-      "kind": "remoteSourceControl",
-      "location": "https://github.com/yanastoya8-art/MPVKit-S.git",
-      "state": {
-        "revision": "b951a22fc5ddbf708057ace059e3742dae685e4d"
       }
     }
   ],
