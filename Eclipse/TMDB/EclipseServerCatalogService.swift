@@ -263,11 +263,13 @@ actor EclipseServerCatalogService {
             let rawID = integer("tmdbId", "tmdb_id", "id")
             guard let id = rawID, id > 0 else { return nil }
             let rawType = string("mediaType", "media_type") ?? requestedMediaType
-            let isAnime = requestedMediaType == "anime" || rawType == "anime" || (row["isAnime"] as? Bool == true)
-            let mediaType = rawType == "movie" ? "movie" : "tv"
+            let identityRow = (row["animeIdentitySeed"] as? [String: Any]) ?? (row["anime_identity_seed"] as? [String: Any])
+            let format = identityRow?["format"] as? String
+            let isAnime = requestedMediaType == "anime" || rawType == "anime" || (row["isAnime"] as? Bool == true) || identityRow != nil
+            let mediaType = rawType == "movie" || format?.uppercased() == "MOVIE" ? "movie" : "tv"
             let sourceText = (string("catalogSource", "catalog_source") ?? "").lowercased()
             let source: VerifiedCatalogSource?
-            if sourceText.contains("anikoto") || sourceText.contains("anikoto") {
+            if sourceText.contains("anikoto") {
                 source = .aniKoto
             } else if sourceText.contains("flixlatam") {
                 source = .flixLatam
@@ -281,6 +283,18 @@ actor EclipseServerCatalogService {
                 source = nil
             }
             let genres = (row["genreIds"] as? [Int]) ?? (row["genre_ids"] as? [Int])
+            let animeSeed = identityRow.flatMap { identity -> AnimeMediaIdentitySeed? in
+                guard let anilistId = identity["anilistId"] as? Int else { return nil }
+                return AnimeMediaIdentitySeed(
+                    anilistId: anilistId,
+                    malId: identity["malId"] as? Int,
+                    kitsuId: identity["kitsuId"] as? Int,
+                    format: format,
+                    animeTags: (identity["animeTags"] as? [String]) ?? (row["animeTags"] as? [String])
+                )
+            }
+            let animeTags = (row["animeTags"] as? [String]) ?? (identityRow?["animeTags"] as? [String])
+            let releaseYear = integer("releaseYear", "release_year")
             let countries = (row["originCountry"] as? [String]) ?? (row["origin_country"] as? [String])
             return TMDBSearchResult(
                 id: id,
@@ -291,8 +305,8 @@ actor EclipseServerCatalogService {
                 overview: string("overview"),
                 posterPath: string("posterPath", "poster_path"),
                 backdropPath: string("backdropPath", "backdrop_path"),
-                releaseDate: string("releaseDate", "release_date"),
-                firstAirDate: string("firstAirDate", "first_air_date"),
+                releaseDate: string("releaseDate", "release_date") ?? (mediaType == "movie" ? releaseYear.map { String(format: "%04d-01-01", $0) } : nil),
+                firstAirDate: string("firstAirDate", "first_air_date") ?? (mediaType == "tv" ? releaseYear.map { String(format: "%04d-01-01", $0) } : nil),
                 voteAverage: double("voteAverage", "vote_average"),
                 popularity: double("popularity") ?? 0,
                 adult: row["adult"] as? Bool,
@@ -301,6 +315,12 @@ actor EclipseServerCatalogService {
                 originCountry: countries,
                 voteCount: integer("voteCount", "vote_count"),
                 isAnimeHint: isAnime ? true : nil,
+                animeIdentitySeed: animeSeed,
+                animeArtworkURL: string("animeArtworkURL", "anime_artwork_url"),
+                animeLogoURL: string("animeLogoURL", "anime_logo_url"),
+                animeTags: animeTags,
+                tvMazePosterURL: string("tvMazePosterURL", "tvmaze_poster_url"),
+                fanartTVPosterURL: string("fanartTVPosterURL", "fanart_tv_poster_url"),
                 catalogSource: source
             )
         }
