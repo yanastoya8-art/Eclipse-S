@@ -1308,7 +1308,7 @@ struct MediaDetailContentView: View {
                 (isMovie: searchResult.isMovie, id: searchResult.id)
             ])
         }
-        .task(id: searchResult.stableIdentity) {
+        .task(id: titlelessHeroLookupKey) {
             await loadTitlelessHeroBackdrop()
         }
         .onChangeComp(of: isAnimeShow) { _, isAnime in
@@ -3081,6 +3081,19 @@ struct MediaDetailContentView: View {
 
     private var detailHeroImageURL: String? {
         resolvedHeroBackdropURL
+    }
+
+    // Re-run the titleless-artwork lookup when detail metadata supplies IMDb or
+    // TVDB identifiers. The initial search result often has neither, so tying
+    // the task only to stableIdentity permanently cached a failed first attempt.
+    private var titlelessHeroLookupKey: String {
+        [
+            searchResult.stableIdentity,
+            movieDetail?.imdbId ?? "",
+            tvShowDetail?.externalIds?.imdbId ?? "",
+            tvShowDetail?.externalIds?.tvdbId.map { String($0) } ?? "",
+            isAnimeShow ? "anime" : "regular"
+        ].joined(separator: "|")
     }
 
     @MainActor
