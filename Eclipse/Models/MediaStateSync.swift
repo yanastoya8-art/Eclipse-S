@@ -6107,7 +6107,6 @@ final class MediaStateSyncManager: NSObject, ObservableObject {
                 return ProfileSettingsStore.device
             }
         }
-        HomeCatalogLayoutStore.shared.reloadFromStorage()
         EclipseTheme.shared.reloadForActiveProfile()
         AlgorithmManager.shared.reloadForActiveProfile()
         AccentColorManager.shared.reloadForActiveProfile()
