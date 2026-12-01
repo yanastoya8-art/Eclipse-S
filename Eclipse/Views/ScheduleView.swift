@@ -99,38 +99,10 @@ struct ScheduleView: View {
     }
 
     private func visibleToProfile(_ entries: [ScheduleEntry]) -> [ScheduleEntry] {
-        let ageFilteredEntries = entries.filter { !ageBlockedScheduleEntryIDs.contains($0.id) }
-        let profileEntries = UserDefaults.standard.bool(forKey: "catalogHideAnime")
-            ? ageFilteredEntries.filter { $0.source != .anime }
-            : ageFilteredEntries
-        let unofficialFilteredEntries: [ScheduleEntry]
-        if UserDefaults.standard.bool(forKey: "catalogHideUnofficialContent") {
-            unofficialFilteredEntries = profileEntries.filter { entry in
-                let searchableTitle = [
-                    entry.title,
-                    entry.englishTitle,
-                    entry.romajiTitle,
-                    entry.nativeTitle,
-                    entry.format,
-                    entry.metadataTags.joined(separator: " ")
-                ]
-                .compactMap { $0 }
-                .joined(separator: " ")
-                return !TMDBContentFilter.isUnofficialCreatorContent(
-                    title: searchableTitle,
-                    overview: entry.overview
-                )
-            }
-        } else {
-            unofficialFilteredEntries = profileEntries
-        }
-        guard ProfileManager.shared.isKidsModeActive else { return unofficialFilteredEntries }
-        return unofficialFilteredEntries.filter { entry in
-            guard let tmdbId = entry.tmdbId else { return false }
-            let key = KidsScheduleKey(entry: entry, tmdbId: tmdbId)
-            guard resolvedKidsScheduleIds.contains(key) else { return false }
-            return !kidsBlockedScheduleIds.contains(key)
-        }
+        // Schedule eligibility is decided by the server catalogue. The view
+        // must not apply a second age, unofficial-content, anime, or Kids-mode
+        // filter that can silently discard valid server-returned entries.
+        entries
     }
 
     private func refreshKidsScheduleFilter(_ entries: [ScheduleEntry]) {
