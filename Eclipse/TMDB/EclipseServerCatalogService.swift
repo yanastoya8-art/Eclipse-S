@@ -291,6 +291,7 @@ actor EclipseServerCatalogService {
     private static func currentPreferences() async -> [String: Any] {
         await MainActor.run {
             let defaults = ProfileSettingsStore.active
+            let kidsMode = ProfileManager.shared.isKidsModeActive
             // Catalogue eligibility always requires verified English OR Spanish
             // audio. Country browsing selections are sent separately as originCountries
             // and can never disable or replace this language gate.
@@ -307,13 +308,23 @@ actor EclipseServerCatalogService {
             if defaults.bool(forKey: "catalogHideBelowPG13Anime") || defaults.bool(forKey: "catalogHideAllAgesAnime") {
                 ageRatings["anime"] = "PG-13"
             }
+            if kidsMode {
+                ageRatings["movie"] = "PG-13"
+                ageRatings["series"] = "PG-13"
+                ageRatings["anime"] = "PG-13"
+            }
 
             var excluded: [String] = []
             if defaults.bool(forKey: "catalogHideHentai") { excluded.append("hentai") }
             if defaults.bool(forKey: "catalogHideYuri") { excluded.append("yuri") }
             if defaults.bool(forKey: "catalogHideYaoi") { excluded.append("yaoi") }
+            if TMDBContentFilter.shared.filterHorror { excluded.append("horror") }
+            if kidsMode {
+                excluded.append(contentsOf: ["horror", "thriller", "crime", "war", "mystery", "war politics"])
+            }
 
             var preferences: [String: Any] = [
+                "kidsMode": kidsMode,
                 "audioLanguages": audioLanguages,
                 "animeDubLanguages": selectedAudioLanguages,
                 "minimumAgeRatingByMediaType": ageRatings,
