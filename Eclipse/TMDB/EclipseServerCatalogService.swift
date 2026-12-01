@@ -37,13 +37,13 @@ actor EclipseServerCatalogService {
     private var manifest: Manifest?
     private var manifestFetchedAt: Date?
     private var lastSearchSucceeded = false
-    private var providerCursorsByMediaType: [String: [String: String]] = [:]
+    private var providerCursorsByRequest: [String: [String: String]] = [:]
     // A discover response can have more than 100 already-filtered rows from
     // the current provider batch as well as a continuation cursor for the next
     // provider batch. Drain the current response by offset before advancing
     // provider page/cursors.
-    private var providerPageByMediaType: [String: Int] = [:]
-    private var providerOffsetByMediaType: [String: Int] = [:]
+    private var providerPageByRequest: [String: Int] = [:]
+    private var providerOffsetByRequest: [String: Int] = [:]
 
     private init() {}
 
@@ -172,14 +172,28 @@ actor EclipseServerCatalogService {
 
     func browse(mediaType: String, page: Int, filters: [String: Any]) async -> EclipseServerBrowseResponse? {
         await refreshManifestIfNeeded()
-        if page <= 1 {
-            providerCursorsByMediaType[mediaType] = [:]
-            providerPageByMediaType[mediaType] = 1
-            providerOffsetByMediaType[mediaType] = 0
-        }
-        let serverPage = providerPageByMediaType[mediaType] ?? max(1, page)
-        let serverOffset = providerOffsetByMediaType[mediaType] ?? 0
         let preferences = await Self.currentPreferences()
+        let profileScope = await MainActor.run {
+            ProfileManager.shared.activeProfileID.uuidString.lowercased()
+        }
+        // Cursor state is isolated by profile and full request policy. A
+        // profile/filter change cannot continue another request's cursor.
+        let requestSignature: String = {
+            let payload: [String: Any] = ["preferences": preferences, "filters": filters]
+            guard JSONSerialization.isValidJSONObject(payload),
+                  let data = try? JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys]) else {
+                return profileScope + "|" + mediaType
+            }
+            return profileScope + "|" + mediaType + "|" + data.base64EncodedString()
+        }()
+        let cursorKey = requestSignature
+        if page <= 1 {
+            providerCursorsByRequest[cursorKey] = [:]
+            providerPageByRequest[cursorKey] = 1
+            providerOffsetByRequest[cursorKey] = 0
+        }
+        let serverPage = providerPageByRequest[cursorKey] ?? max(1, page)
+        let serverOffset = providerOffsetByRequest[cursorKey] ?? 0
         do {
             var request = URLRequest(url: baseURL.appendingPathComponent("/api/v1/catalog/discover"))
             request.httpMethod = "POST"
@@ -194,7 +208,7 @@ actor EclipseServerCatalogService {
                 "offset": serverOffset,
                 "preferenceVersion": "ios-settings",
                 "preferences": preferences,
-                "providerCursors": providerCursorsByMediaType[mediaType] ?? [:],
+                "providerCursors": providerCursorsByRequest[cursorKey] ?? [:],
                 "browseFilters": filters
             ]
             request.httpBody = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
@@ -226,16 +240,16 @@ actor EclipseServerCatalogService {
             if let nextOffset {
                 // More results remain in the current provider batch. Continue
                 // with the same provider page/cursors and advance only offset.
-                providerOffsetByMediaType[mediaType] = nextOffset
+                providerOffsetByRequest[cursorKey] = nextOffset
             } else if let nextPage, nextPage > serverPage {
                 // The current filtered batch is drained; now advance the
                 // provider cursors/page and restart the local offset at zero.
-                providerPageByMediaType[mediaType] = nextPage
-                providerOffsetByMediaType[mediaType] = 0
-                providerCursorsByMediaType[mediaType] = nextCursors
+                providerPageByRequest[cursorKey] = nextPage
+                providerOffsetByRequest[cursorKey] = 0
+                providerCursorsByRequest[cursorKey] = nextCursors
             } else {
-                providerOffsetByMediaType[mediaType] = 0
-                providerCursorsByMediaType[mediaType] = [:]
+                providerOffsetByRequest[cursorKey] = 0
+                providerCursorsByRequest[cursorKey] = [:]
                 if hasMore {
                     lastSearchSucceeded = false
                     return nil
