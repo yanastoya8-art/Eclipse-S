@@ -566,6 +566,8 @@
 
 		ECA1B2C3D4E5F60718293003 /* MangaHomeViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = ECA1B2C3D4E5F60718293103 /* MangaHomeViewModel.swift */; };
 
+		A11F00000000000000000001 /* AppPerformanceOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11F00000000000000000002 /* AppPerformanceOverlay.swift */; };
+		B5A0C0DE0000000000000001 /* CatalogPipelinePolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5A0C0DE0000000000000002 /* CatalogPipelinePolicyTests.swift */; };
 /* Begin PBXCopyFilesBuildPhase section */
 		12F745372EB539F000889684 /* Embed Frameworks */ = {
 			isa = PBXCopyFilesBuildPhase;
@@ -918,7 +920,7 @@
 		XCTESTFR0000000000000001 /* XCTest.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = XCTest.framework; path = System/Library/Frameworks/XCTest.framework; sourceTree = SDKROOT; };
 		13E1EDC32ED9E65F00087629 /* MainMenu.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = MainMenu.swift; sourceTree = "<group>"; };
 		A11F00000000000000000002 /* AppPerformanceOverlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppPerformanceOverlay.swift; sourceTree = "<group>"; };
-		ECA1B2C3D4E5F60718293103 /* MangaHomeViewModel.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = MangaHomeViewModel.swift; sourceTree = "<group>"; };
+		ECA1B2C3D4E5F60718293103 /* MangaHomeViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MangaHomeViewModel.swift; sourceTree = "<group>"; };
 		B5A0C0DE0000000000000002 /* CatalogPipelinePolicyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CatalogPipelinePolicyTests.swift; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
