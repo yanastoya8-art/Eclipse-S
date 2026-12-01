@@ -3092,9 +3092,9 @@ struct MediaDetailContentView: View {
         let identity = searchResult.stableIdentity
         let movieIMDbID = movieDetail?.imdbId ?? ""
         let showIMDbID = tvShowDetail?.externalIds?.imdbId ?? ""
-        let tvdbID = tvShowDetail?.externalIds?.tvdbId.map { String($0) } ?? ""
-        let anilistID = searchResult.animeIdentitySeed?.anilistId.map { String($0) } ?? ""
-        let malID = searchResult.animeIdentitySeed?.malId.map { String($0) } ?? ""
+        let tvdbID = tvShowDetail?.externalIds.map { String($0.tvdbId) } ?? ""
+        let anilistID = searchResult.animeIdentitySeed.map { String($0.anilistId) } ?? ""
+        let malID = searchResult.animeIdentitySeed.map { String($0.malId) } ?? ""
         let mediaKind = isAnimeShow ? "anime" : "regular"
 
         var components: [String] = []
@@ -3122,10 +3122,10 @@ struct MediaDetailContentView: View {
         // The artwork service caches misses too. Include late-arriving external identifiers
         // so metadata retries do not reuse the initial empty lookup result.
         let animeIdentity = searchResult.animeIdentitySeed
-        let anilistID = animeIdentity?.anilistId.map { String($0) } ?? ""
-        let malID = animeIdentity?.malId.map { String($0) } ?? ""
+        let anilistID = animeIdentity.map { String($0.anilistId) } ?? ""
+        let malID = animeIdentity.map { String($0.malId) } ?? ""
         let resolvedIMDbID = imdbID ?? ""
-        let resolvedTVDBID = tvdbID.map { String($0) } ?? ""
+        let resolvedTVDBID = isMovie ? "" : (tvShowDetail?.externalIds.map { String($0.tvdbId) } ?? "")
 
         var artworkCacheComponents: [String] = []
         artworkCacheComponents.append(identity)
