@@ -834,70 +834,24 @@ final class ScheduleViewModel: ObservableObject {
         forceRefreshSources: Set<ScheduleSource> = [],
         requireAuthoritativeSources: Set<ScheduleSource> = []
     ) async -> NotificationScheduleSnapshot {
-
-        let requestedDayCount = ScheduleWindow.sanitizedDays(dayCount)
-        let needsAuthoritativeAnime = requireAuthoritativeSources.contains(.anime)
-            && animeScheduleResult?.isAuthoritativeForNotifications != true
-        let now = Date()
-        let authoritativeRetryIsDue: Bool
-        if animeScheduleResult == nil {
-            authoritativeRetryIsDue = animeScheduleLastFailureAt.map {
-                let elapsed = now.timeIntervalSince($0)
-                return elapsed < 0 || elapsed >= failedSourceRetryInterval
-            } ?? true
-        } else {
-            authoritativeRetryIsDue = animeScheduleLastAttemptAt.map {
-                let elapsed = now.timeIntervalSince($0)
-                return elapsed < 0 || elapsed >= animeAuthoritativeRetryInterval
-            } ?? true
+        do {
+            let result = try await entries(for: .combined, dayCount: dayCount, forceRefresh: !forceRefreshSources.isEmpty)
+            let available = result.successfulSources.intersection(requiredSources)
+            return NotificationScheduleSnapshot(
+                entries: result.entries.filter { requiredSources.contains($0.source) },
+                dayCount: dayCount,
+                successfulSources: available,
+                authoritativeSources: result.authoritativeSources.intersection(requiredSources)
+            )
+        } catch {
+            Logger.shared.log("Server schedule unavailable for notifications: \(error.localizedDescription)", type: "Anime")
+            return NotificationScheduleSnapshot(
+                entries: [],
+                dayCount: dayCount,
+                successfulSources: [],
+                authoritativeSources: []
+            )
         }
-        let forceAnime = forceRefreshSources.contains(.anime)
-            || (needsAuthoritativeAnime && authoritativeRetryIsDue)
-
-        async let animeLoad: Void = loadAnimeSnapshotSource(
-            required: requiredSources.contains(.anime),
-            dayCount: requestedDayCount,
-            forceRefresh: forceAnime
-        )
-        async let westernLoad: Void = loadWesternSnapshotSource(
-            required: requiredSources.contains(.western),
-            dayCount: requestedDayCount,
-            forceRefresh: forceRefreshSources.contains(.western)
-        )
-        _ = await (animeLoad, westernLoad)
-
-        var entries: [ScheduleEntry] = []
-        var successfulSources = Set<ScheduleSource>()
-        var authoritativeSources = Set<ScheduleSource>()
-
-        if scheduleCacheIsFresh(
-            animeScheduleFetchedAt,
-            cachedDayCount: animeScheduleDayCount,
-            requiredDayCount: requestedDayCount
-        ), let animeResult = cachedAnimeResult(for: requestedDayCount) {
-            let filteredAnimeResult = filteredAnimeScheduleResult(animeResult)
-            entries.append(contentsOf: filteredAnimeResult.entries)
-            successfulSources.insert(.anime)
-            if filteredAnimeResult.isAuthoritativeForNotifications {
-                authoritativeSources.insert(.anime)
-            }
-        }
-        if scheduleCacheIsFresh(
-            westernScheduleFetchedAt,
-            cachedDayCount: westernScheduleDayCount,
-            requiredDayCount: requestedDayCount
-        ), let westernEntries = cachedWesternEntries(for: requestedDayCount) {
-            entries.append(contentsOf: westernEntries)
-            successfulSources.insert(.western)
-            authoritativeSources.insert(.western)
-        }
-
-        return NotificationScheduleSnapshot(
-            entries: entries.sorted { $0.airingAt < $1.airingAt },
-            dayCount: requestedDayCount,
-            successfulSources: successfulSources,
-            authoritativeSources: authoritativeSources
-        )
     }
 
     @MainActor
