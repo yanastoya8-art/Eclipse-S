@@ -11241,17 +11241,22 @@ final class AniListService {
 
         // Public AniList reads go through Eclipse's server-side CDN cache.
         // Authenticated or unusually large operations remain direct requests.
-        var request = directRequest
-        var isUsingBackendProxy = false
-        if token == nil,
-           AniListGraphQLDocumentPolicy.isReadOnly(query),
-           let cachedRequest = makeCachedBackendGraphQLRequest(
+        let request: URLRequest
+        if token == nil && AniListGraphQLDocumentPolicy.isReadOnly(query) {
+            guard let serverRequest = makeCachedBackendGraphQLRequest(
                 query: query,
                 variables: variables,
                 timeout: isDetailReadyPath ? 8 : 30
-           ) {
-            request = cachedRequest
-            isUsingBackendProxy = true
+            ) else {
+                throw NSError(domain: "AniList", code: -1,
+                              userInfo: [NSLocalizedDescriptionKey: "AniList metadata is available only through the Eclipse server."])
+            }
+            request = serverRequest
+        } else if token != nil {
+            request = directRequest
+        } else {
+            throw NSError(domain: "AniList", code: -1,
+                          userInfo: [NSLocalizedDescriptionKey: "Only read-only AniList metadata requests are supported."])
         }
 #if DEBUG
         if AnimeMetadataLoadingValidation.session != nil {
@@ -11296,36 +11301,10 @@ final class AniListService {
                 session = AnimeMetadataLoadingValidation.session ?? session
                 await AnimeMetadataLoadingValidation.requestLedger?.record(provider: "AniList")
 #endif
-                var responsePair: (Data, URLResponse)?
-                do {
-                    responsePair = try await session.boundedData(
-                        for: request,
-                        maximumResponseBytes: RemoteMediaNumericBoundary.maximumMetadataResponseBytes
-                    )
-                } catch {
-                    guard isUsingBackendProxy else { throw error }
-                    // Keep the feature resilient if the optional backend is
-                    // unavailable: fall back to AniList's public GraphQL API.
-                    isUsingBackendProxy = false
-                    request = directRequest
-                    responsePair = try await session.boundedData(
-                        for: request,
-                        maximumResponseBytes: RemoteMediaNumericBoundary.maximumMetadataResponseBytes
-                    )
-                }
-                if isUsingBackendProxy,
-                   (responsePair?.1 as? HTTPURLResponse)?.statusCode != 200 {
-                    isUsingBackendProxy = false
-                    request = directRequest
-                    responsePair = try await session.boundedData(
-                        for: request,
-                        maximumResponseBytes: RemoteMediaNumericBoundary.maximumMetadataResponseBytes
-                    )
-                }
-                guard let responsePair else {
-                    throw NSError(domain: "AniList", code: -1,
-                                  userInfo: [NSLocalizedDescriptionKey: "Missing AniList response"])
-                }
+                let responsePair = try await session.boundedData(
+                    for: request,
+                    maximumResponseBytes: RemoteMediaNumericBoundary.maximumMetadataResponseBytes
+                )
                 data = responsePair.0
                 response = responsePair.1
 #if DEBUG
@@ -11443,27 +11422,21 @@ final class AniListService {
         variables: [String: String]?,
         timeout: TimeInterval
     ) -> URLRequest? {
-        guard query.utf8.count <= 7_000 else { return nil }
-        let configuredBase = UserDefaults.standard.string(forKey: "eclipseShareAPIBaseURL")
-            ?? "https://eclipse-spanish-dub-research.vercel.app"
-        guard var components = URLComponents(string: configuredBase.trimmingCharacters(in: .whitespacesAndNewlines)),
-              components.scheme?.lowercased() == "https",
-              let host = components.host?.lowercased(),
-              !host.isEmpty,
-              components.user == nil,
-              components.password == nil else { return nil }
-        components.path = "/api/anime/anilist"
-        components.queryItems = [URLQueryItem(name: "query", value: query)]
-        if let variables,
-           let data = try? JSONSerialization.data(withJSONObject: variables, options: [.sortedKeys]),
-           let value = String(data: data, encoding: .utf8) {
-            components.queryItems?.append(URLQueryItem(name: "variables", value: value))
+        guard query.utf8.count <= 20_000,
+              let url = URL(string: "/api/v1/provider/anilist", relativeTo: EclipseServerCatalogService.providerBaseURL)?.absoluteURL else {
+            return nil
         }
-        guard let url = components.url, url.absoluteString.utf8.count <= 12_000 else { return nil }
+        var body: [String: Any] = ["query": query]
+        if let variables { body["variables"] = variables }
+        guard let data = try? JSONSerialization.data(withJSONObject: body, options: [.sortedKeys]) else {
+            return nil
+        }
         var request = URLRequest(url: url)
-        request.httpMethod = "GET"
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.timeoutInterval = timeout
+        request.httpBody = data
         return request
     }
 
