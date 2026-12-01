@@ -11166,10 +11166,13 @@ final class AniListService {
         if let variables { body["variables"] = variables }
         directRequest.httpBody = try JSONSerialization.data(withJSONObject: body)
 
-        // Public AniList reads go through Eclipse's server-side CDN cache.
-        // Authenticated or unusually large operations remain direct requests.
+        // Public AniList metadata reads are server-owned. Only queries that
+        // explicitly require the signed-in user's private account context remain direct.
         var request = directRequest
-        if AniListGraphQLDocumentPolicy.isReadOnly(query) && (token == nil || isDetailReadyPath) {
+        let requiresAuthenticatedContext = [
+            "Viewer", "MediaList", "MediaListCollection", "Favourites", "User("
+        ].contains { query.localizedCaseInsensitiveContains($0) }
+        if AniListGraphQLDocumentPolicy.isReadOnly(query) && !requiresAuthenticatedContext {
             guard let cachedRequest = makeCachedBackendGraphQLRequest(
                 query: query,
                 variables: variables,
