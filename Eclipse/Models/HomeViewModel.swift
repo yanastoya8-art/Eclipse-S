@@ -603,11 +603,11 @@ final class HomeViewModel: ObservableObject {
                 let serverDiscovery = await EclipseServerCatalogService.shared.discoverHomeCatalogsWithDiagnostics(
                     catalogIDs: requestedCatalogIDs
                 )
+                guard !Task.isCancelled else { return }
                 let serverCatalogs = serverDiscovery.catalogs
                 for (catalogID, message) in serverDiscovery.failures {
                     await catalogFailureRecorder.record(catalogID: catalogID, message: message)
                 }
-                guard !Task.isCancelled else { return }
                 rawAnimeByCatalogID = serverCatalogs.filter { HomeCatalogFilterPolicy.usesAnimeFiltering(catalogID: $0.key) }
                 await contentFilter.prepareMaturityRatings(for: Array(serverCatalogs.values.joined()))
                 let filteredCatalogs = serverCatalogs.map { catalogID, results in
