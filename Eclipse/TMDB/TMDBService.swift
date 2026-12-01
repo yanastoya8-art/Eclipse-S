@@ -3589,7 +3589,7 @@ actor TitlelessHeroArtworkService {
                           url.host?.lowercased() == "image.tmdb.org" else { return nil }
                     return url.absoluteString
                 }()
-                return await self.firstValidated(candidates + [suppliedBackdrop].compactMap { $0 }, allowedHost: "image.tmdb.org")
+                return await self.firstValidated(candidates + [suppliedBackdrop].compactMap { $0 })
             }
 
             group.addTask {
@@ -3622,7 +3622,7 @@ actor TitlelessHeroArtworkService {
                           let bannerURL = await AniListService.shared.fetchAnimeBannerImage(anilistID: animeID) else {
                         return nil
                     }
-                    return await self.firstValidated([bannerURL], allowedHost: "s4.anilist.co")
+                    return await self.firstValidated([bannerURL])
                 }
             }
 
@@ -3643,7 +3643,7 @@ actor TitlelessHeroArtworkService {
         guard let imdbID,
               imdbID.range(of: #"^tt[0-9]{7,12}$"#, options: .regularExpression) != nil else { return nil }
         let url = "https://images.metahub.space/background/original/\(imdbID)/img"
-        return await firstValidated([url], allowedHost: "images.metahub.space")
+        return await firstValidated([url])
     }
 
     private func fanartBackgroundURL(isMovie: Bool, imdbID: String?, tvdbID: Int?) async -> String? {
@@ -3687,7 +3687,7 @@ actor TitlelessHeroArtworkService {
                     return (Int($0.likes ?? "") ?? 0) > (Int($1.likes ?? "") ?? 0)
                 }
                 .map(\.url)
-            return await firstValidated(urls, allowedHost: "assets.fanart.tv")
+            return await firstValidated(urls)
         } catch {
             return nil
         }
@@ -3725,7 +3725,7 @@ actor TitlelessHeroArtworkService {
             let images = try JSONDecoder().decode([TVMazeImage].self, from: imagesData)
             let backgrounds = images.filter { $0.type?.lowercased() == "background" }
                 .compactMap { $0.resolutions?["original"]?.url }
-            return await firstValidated(backgrounds, allowedHost: "static.tvmaze.com")
+            return await firstValidated(backgrounds)
         } catch { return nil }
     }
 
@@ -3738,7 +3738,7 @@ actor TitlelessHeroArtworkService {
         return width > height
     }
 
-    private func firstValidated(_ urls: [String], allowedHost: String) async -> String? {
+    private func firstValidated(_ urls: [String]) async -> String? {
         for raw in urls {
             guard !Task.isCancelled,
                   let url = URL(string: raw),
