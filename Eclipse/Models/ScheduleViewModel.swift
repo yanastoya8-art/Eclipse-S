@@ -198,6 +198,16 @@ enum ScheduleProvider: String, Codable, Sendable {
     }
 }
 
+/// Exact per-episode dub visibility policy reserved for the detail page.
+/// Schedule lists themselves are filtered by the server before pagination.
+enum ScheduleEpisodeDubVerificationPolicy {
+    static func shouldInclude(episode: Int, verifiedEpisodes: Set<Int>?) -> Bool {
+        guard episode > 0 else { return false }
+        guard let verifiedEpisodes else { return true }
+        return verifiedEpisodes.contains(episode)
+    }
+}
+
 enum ScheduleSource: Hashable, Sendable {
     case anime
     case western
