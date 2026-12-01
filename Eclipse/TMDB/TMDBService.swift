@@ -415,54 +415,25 @@ class TMDBService: ObservableObject {
 
     private func cachedBackendRequest(for tmdbURL: URL, timeout: TimeInterval) -> URLRequest? {
         guard tmdbURL.host?.lowercased() == "api.themoviedb.org",
-              tmdbURL.path.hasPrefix("/3/"),
-              var tmdbComponents = URLComponents(url: tmdbURL, resolvingAgainstBaseURL: false) else {
-            return nil
-        }
-        let queryItems = (tmdbComponents.queryItems ?? []).filter { $0.name != "api_key" }
-        var groupedParameters: [String: [String]] = [:]
-        for item in queryItems {
-            groupedParameters[item.name, default: []].append(item.value ?? "")
-        }
-        guard let parametersData = try? JSONSerialization.data(
-            withJSONObject: groupedParameters,
-            options: [.sortedKeys]
-        ), let parameters = String(data: parametersData, encoding: .utf8) else {
-            return nil
-        }
-
-        let rawBase = UserDefaults.standard.string(forKey: "eclipseShareAPIBaseURL")
-            ?? "https://eclipse-spanish-dub-research.vercel.app"
-        guard var backendComponents = URLComponents(string: rawBase.trimmingCharacters(in: .whitespacesAndNewlines)),
-              backendComponents.scheme?.lowercased() == "https",
-              backendComponents.host != nil,
-              backendComponents.user == nil,
-              backendComponents.password == nil else { return nil }
-        backendComponents.path = "/api/catalog/tmdb"
-        backendComponents.queryItems = [
-            URLQueryItem(name: "path", value: tmdbComponents.path),
-            URLQueryItem(name: "params", value: parameters)
-        ]
-        guard let backendURL = backendComponents.url,
-              backendURL.absoluteString.utf8.count <= 12_000 else { return nil }
-        var request = URLRequest(url: backendURL)
-        request.httpMethod = "GET"
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
-        request.setValue(apiKey, forHTTPHeaderField: "x-tmdb-api-key")
+              tmdbURL.path.hasPrefix("/3/") else { return nil }
+        let parameters = Dictionary(grouping: (URLComponents(url: tmdbURL, resolvingAgainstBaseURL: false)?.queryItems ?? [])
+            .filter { $0.name != "api_key" }, by: \.name)
+            .mapValues { $0.compactMap(\.value) }
+        let serverURL = URL(string: "https://eclipse-catalogue-api-production.up.railway.app/api/v1/provider/tmdb")!
+        var request = URLRequest(url: serverURL)
+        request.httpMethod = "POST"
         request.timeoutInterval = timeout
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.httpBody = try? JSONSerialization.data(withJSONObject: [
+            "path": tmdbURL.path,
+            "parameters": parameters
+        ], options: [.sortedKeys])
         return request
     }
 
     private func throttledData(from url: URL) async throws -> (Data, URLResponse) {
-        guard !apiKey.isEmpty else {
-            throw TMDBError.missingAPIKey
-        }
-
         var configuredRequest = URLRequest(url: url)
-        // URLSession's default request timeout is long enough to leave Browse
-        // showing its loading state for close to a minute on a stalled TMDB
-        // connection. Fail discover/keyword requests promptly so the UI can
-        // show its retry state instead of appearing permanently stuck.
         configuredRequest.timeoutInterval = 15
         configuredRequest.setValue("application/json", forHTTPHeaderField: "Accept")
         configuredRequest.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
@@ -471,10 +442,9 @@ class TMDBService: ObservableObject {
             configuredRequest.cachePolicy = .reloadIgnoringLocalCacheData
         }
 #endif
-        let directRequest = configuredRequest
-        let backendRequest = cachedBackendRequest(for: url, timeout: configuredRequest.timeoutInterval)
-        let request = backendRequest ?? directRequest
-        let isUsingBackendProxy = backendRequest != nil
+        guard let request = cachedBackendRequest(for: url, timeout: configuredRequest.timeoutInterval) else {
+            throw TMDBError.decodingError
+        }
         var session = URLSession.shared
 #if DEBUG
         session = AnimeMetadataLoadingValidation.session ?? session
@@ -483,7 +453,6 @@ class TMDBService: ObservableObject {
 #if DEBUG
         let diagnosticRequestID = UUID().uuidString
 #endif
-
         var received: (Data, URLResponse)?
         for attempt in 0..<2 {
 #if DEBUG
@@ -499,87 +468,40 @@ class TMDBService: ObservableObject {
                 )
                 await AnimeMetadataLoadingValidation.requestLedger?.record(provider: "TMDB")
 #endif
-                var result: (Data, URLResponse)
-                do {
-                    do {
-                        result = try await metadataSession.boundedData(
-                            for: request,
-                            maximumResponseBytes: Self.maximumJSONResponseBytes
-                        )
-                    } catch {
-                        guard isUsingBackendProxy else { throw error }
-                        result = try await metadataSession.boundedData(
-                            for: directRequest,
-                            maximumResponseBytes: Self.maximumJSONResponseBytes
-                        )
-                    }
-                    if isUsingBackendProxy,
-                       (result.1 as? HTTPURLResponse)?.statusCode != 200 {
-                        result = try await metadataSession.boundedData(
-                            for: directRequest,
-                            maximumResponseBytes: Self.maximumJSONResponseBytes
-                        )
-                    }
+                let result = try await metadataSession.boundedData(
+                    for: request,
+                    maximumResponseBytes: Self.maximumJSONResponseBytes
+                )
 #if DEBUG
-                    let requestElapsed = ProcessInfo.processInfo.systemUptime - requestStart
-                    await AnimeMetadataLoadingValidation.requestLedger?.recordDuration(provider: "TMDB", seconds: requestElapsed)
-                    await AnimeMetadataLoadingValidation.requestLedger?.recordEvent(
-                        provider: "TMDB", stage: "response", operation: url.path,
-                        requestID: diagnosticRequestID, startedAtUptime: requestStart,
-                        durationSeconds: requestElapsed, attempt: attempt + 1,
-                        statusCode: (result.1 as? HTTPURLResponse)?.statusCode
-                    )
+                let requestElapsed = ProcessInfo.processInfo.systemUptime - requestStart
+                await AnimeMetadataLoadingValidation.requestLedger?.recordDuration(provider: "TMDB", seconds: requestElapsed)
+                await AnimeMetadataLoadingValidation.requestLedger?.recordEvent(
+                    provider: "TMDB", stage: "response", operation: url.path,
+                    requestID: diagnosticRequestID, startedAtUptime: requestStart,
+                    durationSeconds: requestElapsed, attempt: attempt + 1,
+                    statusCode: (result.1 as? HTTPURLResponse)?.statusCode
+                )
 #endif
-                } catch {
-#if DEBUG
-                    let requestElapsed = ProcessInfo.processInfo.systemUptime - requestStart
-                    let failure = error as NSError
-                    await AnimeMetadataLoadingValidation.requestLedger?.recordDuration(provider: "TMDB", seconds: requestElapsed)
-                    await AnimeMetadataLoadingValidation.requestLedger?.recordEvent(
-                        provider: "TMDB", stage: "transport-error", operation: url.path,
-                        requestID: diagnosticRequestID, startedAtUptime: requestStart,
-                        durationSeconds: requestElapsed, attempt: attempt + 1,
-                        errorDomain: failure.domain, errorCode: failure.code
-                    )
-#endif
-                    throw error
-                }
                 if let response = result.1 as? HTTPURLResponse {
                     await self.rateLimiter.recordResponse(response)
-#if DEBUG
-                    if response.statusCode == 429 {
-                        await AnimeMetadataLoadingValidation.requestLedger?.recordEvent(
-                            provider: "TMDB", stage: "server-pause", operation: url.path,
-                            requestID: diagnosticRequestID, startedAtUptime: ProcessInfo.processInfo.systemUptime,
-                            durationSeconds: 0, attempt: attempt + 1, statusCode: response.statusCode,
-                            retryDelaySeconds: AniListRateLimiter.boundedRetryAfter(response.value(forHTTPHeaderField: "Retry-After"))
-                        )
-                    }
-#endif
                 }
                 return result
             }
-            if (result.1 as? HTTPURLResponse)?.statusCode == 429, attempt == 0 {
-                continue
-            }
+            if (result.1 as? HTTPURLResponse)?.statusCode == 429, attempt == 0 { continue }
             received = result
             break
         }
         guard let result = received else { throw TMDBError.decodingError }
         let responseData = Self.normalizedResponseData(result.0, endpoint: url.path)
         guard responseData.count <= Self.maximumJSONResponseBytes else {
-            throw BoundedURLSessionError.responseTooLarge(
-                maximumBytes: Self.maximumJSONResponseBytes
-            )
+            throw BoundedURLSessionError.responseTooLarge(maximumBytes: Self.maximumJSONResponseBytes)
         }
-
         if let httpResponse = result.1 as? HTTPURLResponse,
            !(200..<300).contains(httpResponse.statusCode) {
             let message = Self.errorMessage(from: responseData)
-            Logger.shared.log("TMDBService: HTTP \(httpResponse.statusCode) path=\(url.path) message=\(message ?? "nil") bytes=\(responseData.count)", type: "Error")
+            Logger.shared.log("TMDB server proxy: HTTP \\(httpResponse.statusCode) path=\\(url.path) message=\\(message ?? "nil")", type: "Error")
             throw TMDBError.httpError(statusCode: httpResponse.statusCode, path: url.path, message: message)
         }
-
         return (responseData, result.1)
     }
 
