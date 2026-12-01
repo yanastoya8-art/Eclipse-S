@@ -682,23 +682,18 @@ struct SearchView: View {
         randomErrorMessage = nil
 
         Task {
-            do {
-                let trendingResults = try await tmdbService.getTrending(mediaType: "all", timeWindow: "week")
-                let eligibleResults = await contentFilter.filterSearchResultsResolvingRatings(trendingResults)
-
-                await MainActor.run {
-                    if let randomResult = eligibleResults.randomElement() {
-                        self.randomResult = randomResult
-                    } else {
-                        self.randomErrorMessage = "No eligible movies or TV shows were available."
-                    }
-                    self.isLoadingRandom = false
+            let catalogueResults = await EclipseServerCatalogService.shared.search(
+                query: "",
+                mediaTypes: ["movie", "series"]
+            )
+            let succeeded = await EclipseServerCatalogService.shared.lastRequestSucceeded
+            await MainActor.run {
+                if succeeded, let randomResult = catalogueResults.randomElement() {
+                    self.randomResult = randomResult
+                } else {
+                    self.randomErrorMessage = "The server catalogue could not provide a random title right now."
                 }
-            } catch {
-                await MainActor.run {
-                    self.randomErrorMessage = error.localizedDescription
-                    self.isLoadingRandom = false
-                }
+                self.isLoadingRandom = false
             }
         }
     }
