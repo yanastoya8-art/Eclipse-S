@@ -515,12 +515,17 @@ struct ScheduleEntry: Identifiable, Sendable {
         dubLanguage = audioLanguage
         dubReleaseStatus = selectedAudio?["releaseDateKnown"] as? Bool == true ? "confirmed" : nil
         dubbedEpisodes = selectedAudio?["dubbedEpisodes"] as? Int
-        let verifiedEpisodeNumbers = audio
-            .filter { ($0["kind"] as? String) == "dub"
-                && (audioLanguage == nil || ($0["language"] as? String) == audioLanguage) }
+        let verifiedEpisodeRows = audio.filter {
+            ($0["kind"] as? String) == "dub"
+                && (audioLanguage == nil || ($0["language"] as? String) == audioLanguage)
+                && $0["verifiedEpisodes"] is [Int]
+        }
+        let verifiedEpisodeNumbers = verifiedEpisodeRows
             .flatMap { $0["verifiedEpisodes"] as? [Int] ?? [] }
             .filter { $0 > 0 }
-        verifiedDubbedEpisodes = verifiedEpisodeNumbers.isEmpty ? nil : Set(verifiedEpisodeNumbers)
+        // An explicit empty list means no episode is verified; nil means the
+        // server/provider did not supply episode-level evidence.
+        verifiedDubbedEpisodes = verifiedEpisodeRows.isEmpty ? nil : Set(verifiedEpisodeNumbers)
         overview = nil
         metadataTags = (row["genres"] as? [String] ?? []) + (row["tvMazeGenres"] as? [String] ?? [])
         hasKnownAiringTime = parsedInstant != nil
