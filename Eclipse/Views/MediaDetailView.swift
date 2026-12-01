@@ -3493,27 +3493,20 @@ struct MediaDetailContentView: View {
             anilistID = resolvedID
         }
 
-        do {
-            var rating = try? await TaizenAnimeAgeRatingService.shared.rating(anilistID: anilistID)
-            // Taizen coverage is incomplete. Use the linked MAL entry as a
-            // second authoritative classification source when configured.
-            if rating == nil || rating == .unknown,
-               MALMetadataService.shared.isConfigured,
-               let malID = resolvedMALID, malID > 0 {
-                rating = await MALMetadataService.shared.fetchMaturityRating(malID: malID)
-            }
-            guard !Task.isCancelled,
-                  animeAgeRatingRequestID == requestID,
-                  searchResult.stableIdentity == requestIdentity,
-                  selectedLanguage == requestLanguage else { return }
-            animeAgeCertification = rating
-        } catch {
-            guard !Task.isCancelled,
-                  animeAgeRatingRequestID == requestID,
-                  searchResult.stableIdentity == requestIdentity,
-                  selectedLanguage == requestLanguage else { return }
+        let serverRating = await EclipseServerCatalogService.shared.fetchAnimeAgeRating(
+            anilistID: anilistID,
+            malID: resolvedMALID
+        )
+        guard !Task.isCancelled,
+              animeAgeRatingRequestID == requestID,
+              searchResult.stableIdentity == requestIdentity,
+              selectedLanguage == requestLanguage else { return }
+        if let serverRating, !serverRating.isEmpty {
+            animeAgeCertification = MaturityRating.ratingForFiltering(certification: serverRating)
+        } else {
+            animeAgeCertification = nil
             Logger.shared.log(
-                "Anime age-rating metadata unavailable for AniList \(anilistID): \(error.localizedDescription)",
+                "Server anime age-rating metadata unavailable for AniList \(anilistID)",
                 type: "Anime"
             )
         }
