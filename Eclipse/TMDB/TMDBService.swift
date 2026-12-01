@@ -2078,49 +2078,6 @@ class TMDBService: ObservableObject {
         }
     }
 
-    func discoverForKids(query: KidsDiscoverQuery, page: Int = 1) async throws -> [TMDBSearchResult] {
-        guard var components = URLComponents(string: "\(baseURL)/discover/\(query.mediaType)") else {
-            throw TMDBError.invalidURL
-        }
-        var items = [
-            URLQueryItem(name: "api_key", value: apiKey),
-            URLQueryItem(name: "language", value: currentLanguage),
-            URLQueryItem(name: "page", value: String(page)),
-            URLQueryItem(name: "sort_by", value: query.sort.rawValue),
-            URLQueryItem(name: "include_adult", value: "false"),
-            URLQueryItem(name: "without_genres", value: KidsDiscoverQuery.excludedGenreIDs
-                .map(String.init)
-                .joined(separator: ","))
-        ]
-        if !query.genreIDs.isEmpty {
-            items.append(URLQueryItem(
-                name: "with_genres",
-                value: query.genreIDs.map(String.init).joined(separator: query.genreMatch.rawValue)
-            ))
-        }
-        if let ceiling = query.certificationCeiling, query.mediaType == "movie" {
-            items.append(URLQueryItem(name: "certification_country", value: "US"))
-            items.append(URLQueryItem(name: "certification.lte", value: ceiling))
-        }
-        if let minimumVoteCount = query.minimumVoteCount {
-            items.append(URLQueryItem(name: "vote_count.gte", value: String(minimumVoteCount)))
-        }
-        components.queryItems = items
-
-        guard let url = components.url else { throw TMDBError.invalidURL }
-        let (data, _) = try await throttledData(from: url)
-        if query.mediaType == "movie" {
-            let response = try decodeTMDBListResponse(TMDBMovieSearchResponse.self, from: data, endpoint: url.path)
-            return response.results.map {
-                TMDBSearchResult(id: $0.id, mediaType: "movie", title: $0.title, name: nil, overview: $0.overview, posterPath: $0.posterPath, backdropPath: $0.backdropPath, releaseDate: $0.releaseDate, firstAirDate: nil, voteAverage: $0.voteAverage, popularity: $0.popularity, adult: $0.adult, genreIds: $0.genreIds, originalLanguage: $0.originalLanguage, originCountry: $0.originCountry)
-            }
-        }
-        let response = try decodeTMDBListResponse(TMDBTVSearchResponse.self, from: data, endpoint: url.path)
-        return response.results.map {
-            TMDBSearchResult(id: $0.id, mediaType: "tv", title: nil, name: $0.name, overview: $0.overview, posterPath: $0.posterPath, backdropPath: $0.backdropPath, releaseDate: nil, firstAirDate: $0.firstAirDate, voteAverage: $0.voteAverage, popularity: $0.popularity, adult: $0.adult, genreIds: $0.genreIds)
-        }
-    }
-
     func discoverByNetwork(networkId: Int, page: Int = 1) async throws -> [TMDBSearchResult] {
         let urlString = "\(baseURL)/discover/tv?api_key=\(apiKey)&language=\(currentLanguage)&page=\(page)&with_networks=\(networkId)&sort_by=popularity.desc&include_adult=false"
         guard let url = URL(string: urlString) else { throw TMDBError.invalidURL }
