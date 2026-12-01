@@ -930,105 +930,49 @@ final class AnimeScheduleFallbackTests: XCTestCase {
 
 
 final class AnimeDubEpisodeVisibilityTests: XCTestCase {
-    func testSelectedLanguagesUseORLogicAndExposeOnlyReportedEpisodePrefix() {
+    func testSelectedLanguagesUseORLogicWithExactServerVerifiedEpisodeNumbers() {
         let selected: Set<String> = [
             MyDubListLanguage.english.rawValue,
             MyDubListLanguage.spanish.rawValue
         ]
-        let counts = ["en": 3, "es": 7]
+        let verified = ["en": Set([1, 2, 3]), "es": Set([1, 4, 7])]
 
-        XCTAssertEqual(
-            AnimeDubEpisodeVisibilityPolicy.availableEpisodeLimit(
-                selectedLanguages: selected,
-                dubCountsByLanguage: counts
-            ),
-            7
-        )
         XCTAssertTrue(AnimeDubEpisodeVisibilityPolicy.includes(
             episodeNumber: 7,
             selectedLanguages: selected,
-            dubCountsByLanguage: counts
+            verifiedEpisodesByLanguage: verified
         ))
         XCTAssertFalse(AnimeDubEpisodeVisibilityPolicy.includes(
             episodeNumber: 8,
             selectedLanguages: selected,
-            dubCountsByLanguage: counts
+            verifiedEpisodesByLanguage: verified
         ))
     }
 
-    func testMissingDubMetadataFailsClosedWhenFilterIsEnabled() {
+    func testMissingEpisodeEvidenceDoesNotTreatProviderCountsAsProof() {
         let selected: Set<String> = [MyDubListLanguage.english.rawValue]
-
-        XCTAssertEqual(
-            AnimeDubEpisodeVisibilityPolicy.availableEpisodeLimit(
-                selectedLanguages: selected,
-                dubCountsByLanguage: [:]
-            ),
-            0
-        )
         XCTAssertFalse(AnimeDubEpisodeVisibilityPolicy.includes(
             episodeNumber: 1,
             selectedLanguages: selected,
-            dubCountsByLanguage: [:]
+            verifiedEpisodesByLanguage: [:]
         ))
     }
 
     func testNoSelectedLanguagesLeavesEpisodeVisibilityUnfiltered() {
-        XCTAssertNil(AnimeDubEpisodeVisibilityPolicy.availableEpisodeLimit(
-            selectedLanguages: [],
-            dubCountsByLanguage: [:]
-        ))
         XCTAssertTrue(AnimeDubEpisodeVisibilityPolicy.includes(
             episodeNumber: 1,
             selectedLanguages: [],
-            dubCountsByLanguage: [:]
+            verifiedEpisodesByLanguage: [:]
         ))
     }
 
-    func testSpanishOptionUsesRegionalAndGenericSpanishMetadataTags() {
-        XCTAssertEqual(MyDubListLanguage.spanish.taizenLanguageCode, "es")
-        XCTAssertEqual(
-            MyDubListLanguage.spanish.episodeMetadataLanguageCodes,
-            ["es-419", "es-es", "es"]
-        )
-        XCTAssertEqual(MyDubListLanguage.english.episodeMetadataLanguageCodes, ["en"])
-    }
-
-    func testAnidubParserKeepsRegionalCountsAndIgnoresStaleOrUnreleasedRows() throws {
-        let payload: [String: Any] = [
-            "anilistId": 101,
-            "dubs": [
-                ["language": "es-419", "status": "dubbed", "dubbedEpisodes": 8, "stale": false],
-                ["language": "es-ES", "status": "dubbed", "dubbedEpisodes": 5, "stale": false],
-                ["language": "en", "status": "in_production", "dubbedEpisodes": 2, "stale": false],
-                ["language": "es", "status": "dubbed", "dubbedEpisodes": 12, "stale": true],
-                ["language": "es-419", "status": "dubbed", "dubbedEpisodes": NSNull(), "stale": false]
-            ]
-        ]
-        let data = try JSONSerialization.data(withJSONObject: payload)
-        let counts = try AnidubAnimeDubMetadataService.parseEpisodeDubCounts(
-            from: data,
-            anilistID: 101
-        )
-
-        XCTAssertEqual(counts["es-419"], 8)
-        XCTAssertEqual(counts["es-es"], 5)
-        XCTAssertNil(counts["en"])
-        XCTAssertNil(counts["es"])
-    }
-
-    func testAnidubParserRejectsMismatchedAnimeIdentity() throws {
-        let payload: [String: Any] = [
-            "anilistId": 202,
-            "dubs": [
-                ["language": "es-419", "status": "dubbed", "dubbedEpisodes": 8, "stale": false]
-            ]
-        ]
-        let data = try JSONSerialization.data(withJSONObject: payload)
-
-        XCTAssertThrowsError(
-            try AnidubAnimeDubMetadataService.parseEpisodeDubCounts(from: data, anilistID: 101)
-        )
+    func testSpanishUsesServerNormalizedLanguageCode() {
+        XCTAssertEqual(MyDubListLanguage.spanish.episodeMetadataLanguageCodes, ["es"])
+        XCTAssertTrue(AnimeDubEpisodeVisibilityPolicy.includes(
+            episodeNumber: 5,
+            selectedLanguages: [MyDubListLanguage.spanish.rawValue],
+            verifiedEpisodesByLanguage: ["es": [5]]
+        ))
     }
 }
 
