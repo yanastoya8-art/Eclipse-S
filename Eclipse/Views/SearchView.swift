@@ -3156,6 +3156,7 @@ struct BrowseMediaView: View {
         let unofficialKeywordNames = ProfileSettingsStore.active.bool(forKey: "catalogHideUnofficialContent")
             ? ["fan film", "fan-made", "fan made", "fan fiction", "fanfiction", "unofficial"]
             : []
+        let usesTVMazeGenreSplit = mediaType == "tv" && genres.contains { ["Fantasy", "Sci-Fi"].contains($0.name) }
         let effectiveGenreIDs = Array(Set(genres.compactMap(\.tmdbGenreID))).sorted()
         let requiredGenreIDs = isAnime ? [16] : []
         let excludedGenreIDs = Array(Set(excludedGenres.compactMap(\.tmdbGenreID))).sorted()
@@ -3169,8 +3170,13 @@ struct BrowseMediaView: View {
         )
 
         var serverBrowseFilters: [String: Any] = [
-            "genreIds": effectiveGenreIDs,
+            // TVmaze distinguishes Fantasy from Science-Fiction. When either
+            // is included, let the server evaluate all selected genres together
+            // against TMDB + TVmaze metadata so OR semantics remain correct.
+            "genreIds": usesTVMazeGenreSplit ? [Int]() : effectiveGenreIDs,
             "genreMatch": "any",
+            "includedGenreNames": mediaType == "tv" ? genres.map(\.name) : [String](),
+            "excludedGenreNames": mediaType == "tv" ? excludedGenres.map(\.name) : [String](),
             "requiredGenreIds": requiredGenreIDs,
             "excludedGenreIds": excludedGenreIDs,
             "keywordIds": [Int](),
