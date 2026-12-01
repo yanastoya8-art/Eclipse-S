@@ -1035,6 +1035,7 @@ actor SpanishDubAIResearchService {
                           result.region.lowercased().contains("spanish"),
                           let date = Self.parseDate(result.date),
                           date >= Calendar.current.startOfDay(for: now),
+                          date >= Calendar.current.startOfDay(for: entry.airingAt),
                           date <= now.addingTimeInterval(180 * 86400),
                           let source = result.sources.first(where: { Self.isUsableSource($0) }) else {
                         continue
