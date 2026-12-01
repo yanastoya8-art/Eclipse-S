@@ -1976,8 +1976,6 @@ enum MediaStateSettingValueValidator {
     private static let dataKeys: Set<String> = [
         MediaStateServiceSourcesPayload.settingKey,
         "subtitles_foregroundColor", "subtitles_strokeColor",
-        "homeCatalogLayoutOverrides",
-        "performanceModeFastAnimeCatalogOverrides",
         "browseFilterPreferences"
     ]
 
