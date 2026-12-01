@@ -436,7 +436,7 @@ actor EclipseServerCatalogService {
             request.timeoutInterval = 10
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.setValue("application/json", forHTTPHeaderField: "Accept")
-            request.httpBody = try JSONSerialization.data(withJSONObject: ["mediaType": mediaType, "id": id])
+            request.httpBody = try JSONSerialization.data(withJSONObject: ["type": mediaType, "id": id])
             let (data, response) = try await URLSession.shared.data(for: request)
             guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return nil }
             return data
