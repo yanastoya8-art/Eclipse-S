@@ -153,7 +153,6 @@ struct SoraApp: App {
     @State private var startupFallbackScheduled = false
     @State private var schedulePrefetchScheduled = false
     @State private var scheduleWarmupComplete = false
-    @State private var homeHydrationComplete = false
     @State private var showSplash = true
     @State private var showProfilePicker: Bool
     @State private var didEvaluateLaunchPicker = false
@@ -327,7 +326,6 @@ struct SoraApp: App {
             }
             .modifier(AppPerformanceOverlayPresentation(
                 startupReady: startupReady,
-                homeHydrationComplete: homeHydrationComplete,
                 splashVisible: showSplash && !hideSplashScreen,
                 appMode: performanceAppMode,
                 modeSwitchActive: performanceModeSwitchActive
@@ -368,10 +366,6 @@ struct SoraApp: App {
             }
             .onAppear {
                 trackerManager.checkForExpiredTrackerSessions()
-            }
-            .onReceive(NotificationCenter.default.publisher(for: .homeInitialHydrationDidComplete)) { _ in
-                homeHydrationComplete = true
-                warmSchedulesAfterStartup()
             }
 #if DEBUG
             .onOpenURL { url in
@@ -462,9 +456,6 @@ struct SoraApp: App {
     private func markStartupReady() {
         guard !startupReady else { return }
         startupReady = true
-        // Home is no longer a startup surface; treat the initial app surface
-        // as hydrated when it signals that the splash screen can be dismissed.
-        homeHydrationComplete = true
         Task(priority: .utility) {
             try? await Task.sleep(nanoseconds: 750_000_000)
             guard !Task.isCancelled else { return }
