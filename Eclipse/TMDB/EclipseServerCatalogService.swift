@@ -64,7 +64,7 @@ actor EclipseServerCatalogService {
             return EclipseServerSearchResponse(results: [], succeeded: true, isPartial: false, warnings: [], failedMediaTypes: [])
         }
 
-        let responses = await withTaskGroup(of: (Bool, [TMDBSearchResult], Bool, [String]).self) { group in
+        let responses = await withTaskGroup(of: (String, Bool, [TMDBSearchResult], Bool, [String]).self) { group in
             for mediaType in uniqueTypes {
                 group.addTask { [baseURL] in
                     do {
@@ -86,22 +86,29 @@ actor EclipseServerCatalogService {
                         let (data, response) = try await URLSession.shared.data(for: request)
                         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
                               let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                              root["mediaType"] as? String == mediaType,
                               let rows = root["results"] as? [[String: Any]] else {
-                            return (false, [])
+                            return (mediaType, false, [], true, ["invalid_response"])
                         }
                         let statuses = root["providerStatus"] as? [String: [String: Any]] ?? [:]
                         let hasHealthyProvider = statuses.values.contains { $0["ok"] as? Bool == true }
-                        if root["partial"] as? Bool == true {
-                            let warnings = (root["warnings"] as? [String] ?? []).joined(separator: ", ")
-                            Logger.shared.log("Server search returned partial catalogue data for \(mediaType): \(warnings)", type: "Catalog")
-                        }
-                        return (hasHealthyProvider || !rows.isEmpty, Self.mapResults(rows, requestedMediaType: mediaType))
+                        let failedProviders = statuses.filter { $0.value["ok"] as? Bool != true }.map(\.key).sorted()
+                        let warnings = (root["warnings"] as? [String] ?? [])
+                            + failedProviders.map { "provider_failed:\($0)" }
+                        let partial = root["partial"] as? Bool == true || !failedProviders.isEmpty
+                        return (
+                            mediaType,
+                            hasHealthyProvider || !rows.isEmpty || statuses.isEmpty,
+                            Self.mapResults(rows, requestedMediaType: mediaType),
+                            partial,
+                            warnings
+                        )
                     } catch {
-                        return (false, [], true, ["request_failed"])
+                        return (mediaType, false, [], true, ["request_failed"])
                     }
                 }
             }
-            var output: [(Bool, [TMDBSearchResult], Bool, [String])] = []
+            var output: [(String, Bool, [TMDBSearchResult], Bool, [String])] = []
             for await result in group { output.append(result) }
             return output
         }
@@ -109,12 +116,13 @@ actor EclipseServerCatalogService {
         // Search is multi-type: one provider family (for example Anime)
         // may be temporarily unavailable while Movies/TV still return valid
         // results. Preserve partial/error diagnostics with the merged results.
-        let succeeded = responses.contains { $0.0 }
-        let failedMediaTypes = zip(uniqueTypes, responses).compactMap { $0.1.0 ? nil : $0.0 }.sorted()
-        let warnings = Array(Set(responses.flatMap { $0.3 })).sorted()
-        let isPartial = responses.contains { $0.2 } || !failedMediaTypes.isEmpty
+        let succeeded = responses.contains { $0.1 }
+        let failedMediaTypes = responses.filter { !$0.1 }.map { $0.0 }.sorted()
+        let warnings = Array(Set(responses.flatMap { $0.4 })).sorted()
+        let isPartial = responses.contains { $0.3 } || !failedMediaTypes.isEmpty
+        lastSearchSucceeded = succeeded
         var merged: [String: TMDBSearchResult] = [:]
-        for (_, rows, _, _) in responses {
+        for (_, _, rows, _, _) in responses {
             for row in rows {
                 let key = row.stableIdentity
                 if let existing = merged[key] {
@@ -190,12 +198,14 @@ actor EclipseServerCatalogService {
             let (data, response) = try await URLSession.shared.data(for: request)
             guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
                   let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  root["mediaType"] as? String == mediaType,
+                  (root["page"] as? Int ?? serverPage) == serverPage,
                   let rows = root["results"] as? [[String: Any]] else {
                 lastSearchSucceeded = false
                 return nil
             }
             let statuses = root["providerStatus"] as? [String: [String: Any]] ?? [:]
-            lastSearchSucceeded = statuses.values.contains { $0["ok"] as? Bool == true } || !rows.isEmpty
+            lastSearchSucceeded = statuses.values.contains { $0["ok"] as? Bool == true } || !rows.isEmpty || statuses.isEmpty
             if root["partial"] as? Bool == true {
                 let warnings = (root["warnings"] as? [String] ?? []).joined(separator: ", ")
                 Logger.shared.log("Server browse returned partial catalogue data: \(warnings)", type: "Catalog")
