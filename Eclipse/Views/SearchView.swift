@@ -729,26 +729,11 @@ struct SearchView: View {
     }
 
     private func refreshSearchResultsForFilterChange() {
-        guard !searchResults.isEmpty else { return }
-        // First apply the current cache-backed policy synchronously, then
-        // resolve required metadata and apply it again. This avoids leaving
-        // stale, unfiltered cards visible while a settings-triggered lookup runs.
-        cachedCatalogResults = contentFilter.filterSearchResults(
-            searchResults,
-            resolveMetadataInBackground: false
-        )
-        filterRefreshRevision &+= 1
-        let snapshot = searchResults
-        let requestSerial = searchRequestSerial
-        Task { @MainActor in
-            await contentFilter.resolveBrowseFilterMetadata(for: snapshot)
-            guard requestSerial == searchRequestSerial else { return }
-            filterRefreshRevision &+= 1
-            cachedCatalogResults = contentFilter.filterSearchResults(
-                searchResults,
-                resolveMetadataInBackground: false
-            )
-        }
+        guard !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        // The catalogue server owns search eligibility. A settings change must
+        // issue a fresh request with the updated preferences; never post-filter
+        // server results with the app's cached metadata or legacy policies.
+        performSearch(force: true)
     }
 
     private func reloadSearchResultsForProfileChange() {
@@ -965,11 +950,6 @@ struct SearchView: View {
                 let serverRequestSucceeded = await EclipseServerCatalogService.shared.lastRequestSucceeded
                 let serverOwnsCatalogues = await EclipseServerCatalogService.shared.serverOwnsCatalogues
                 if serverRequestSucceeded || serverOwnsCatalogues {
-                    await contentFilter.resolveBrowseFilterMetadata(
-                        for: serverResults,
-                        requiresAnimeAgeRating: ProfileSettingsStore.active.bool(forKey: "catalogHideBelowPG13Anime")
-                            || ProfileSettingsStore.active.bool(forKey: "catalogHideAllAgesAnime")
-                    )
                     try Task.checkCancellation()
                     await MainActor.run {
                         guard serial == searchRequestSerial else { return }
@@ -977,13 +957,13 @@ struct SearchView: View {
                         self.errorMessage = serverResults.isEmpty && !serverRequestSucceeded
                             ? "The catalogue server is temporarily unavailable. Try again shortly."
                             : nil
-                        self.cachedCatalogResults = contentFilter.filterSearchResults(
-                            serverResults,
-                            resolveMetadataInBackground: false
-                        )
+                        // Treat the server response as authoritative. Preserve
+                        // every returned catalogue row; only the UI's media-type
+                        // tabs may group the already-returned results.
+                        self.cachedCatalogResults = serverResults
                         self.isLoading = false
                         self.activeSearchTask = nil
-                        if !self.cachedCatalogResults.isEmpty {
+                        if !serverResults.isEmpty {
                             self.addToSearchHistory(query)
                         }
                     }
