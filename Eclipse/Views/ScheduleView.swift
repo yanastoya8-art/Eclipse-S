@@ -829,7 +829,7 @@ struct ScheduleView: View {
     }
 
     private func tvScheduleArtwork(item: ScheduleEntry) -> some View {
-        let timeIcon = item.hasKnownAiringTime ? "clock.fill" : "calendar"
+        let timeIcon = (item.hasKnownAiringTime || item.source == .western) ? "clock.fill" : "calendar"
         let timeLabel = formattedTime(for: item)
 
         return ZStack(alignment: .bottomLeading) {
@@ -1178,7 +1178,7 @@ struct ScheduleView: View {
 
             VStack(alignment: .trailing, spacing: 4) {
                 HStack(spacing: 4) {
-                    Image(systemName: item.hasKnownAiringTime ? "clock" : "calendar")
+                    Image(systemName: (item.hasKnownAiringTime || item.source == .western) ? "clock" : "calendar")
                         .font(.system(size: 11, weight: .semibold))
                     Text(formattedTime(for: item))
                         .font(.caption.weight(.semibold))
@@ -1430,11 +1430,14 @@ struct ScheduleView: View {
     }
 
     private func formattedTime(for item: ScheduleEntry) -> String {
-        // Streaming providers frequently supply a date without an exact time.
-        // Keep that estimated release/air date visible instead of replacing it
-        // with the generic "Streaming" label.
+        // Western movie/TV cards are grouped under their calendar date, so the
+        // card label is reserved for the actual airing/release hour. Never turn
+        // a date-only estimate into a fabricated clock time.
         if item.hasKnownAiringTime {
             return formattedTime(item.airingAt)
+        }
+        if item.source == .western {
+            return "Time TBA"
         }
 
         let formatter = AppCalendar.dateFormatter()
