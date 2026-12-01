@@ -12110,19 +12110,6 @@ actor AnimeFillerService {
         let storedAt: TimeInterval
     }
 
-    private enum MetadataSource: String {
-        case jikan
-        case tenrai
-
-        var baseURL: String {
-            switch self {
-            case .jikan:
-                return "https://api.jikan.moe/v4"
-            case .tenrai:
-                return "https://api.tenrai.org/v1"
-            }
-        }
-    }
 
     private enum ServiceError: LocalizedError {
         case invalidURL
@@ -12289,53 +12276,12 @@ actor AnimeFillerService {
         malId: Int,
         session: URLSession
     ) async throws -> AnimeEpisodeClassifications {
-        do {
-            return try await fetchEpisodeClassifications(
-                malId: malId,
-                source: .jikan,
-                session: session
-            )
-        } catch is CancellationError {
-            throw CancellationError()
-        } catch {
-            let primaryDescription = error.localizedDescription
-            Logger.shared.log(
-                "AnimeFiller: Jikan failed malId=\(malId) error=\(primaryDescription); trying Tenrai",
-                type: "AniList"
-            )
-            do {
-                return try await fetchEpisodeClassifications(
-                    malId: malId,
-                    source: .tenrai,
-                    session: session
-                )
-            } catch is CancellationError {
-                throw CancellationError()
-            } catch {
-                throw ServiceError.allSourcesFailed(
-                    primaryDescription,
-                    error.localizedDescription
-                )
-            }
-        }
-    }
-
-    private static func fetchEpisodeClassifications(
-        malId: Int,
-        source: MetadataSource,
-        session: URLSession
-    ) async throws -> AnimeEpisodeClassifications {
         var page = 1
         var processedRowCount = 0
         var classifications: [Int: AnimeEpisodeClassification] = [:]
 
         while true {
-            let decoded = try await fetchPage(
-                malId: malId,
-                page: page,
-                source: source,
-                session: session
-            )
+            let decoded = try await fetchPage(malId: malId, page: page, session: session)
             guard decoded.data.count <= AnimeFillerRequestPolicy.maximumRowsPerPage,
                   processedRowCount <= RemoteMediaNumericBoundary.maximumTotalEpisodeCount - decoded.data.count else {
                 throw ServiceError.invalidResponse
@@ -12343,44 +12289,33 @@ actor AnimeFillerService {
             processedRowCount += decoded.data.count
 
             for episode in decoded.data where episode.filler {
-                guard let episodeNumber = RemoteMediaNumericBoundary.episodeNumber(episode.number) else {
-                    continue
-                }
+                guard let episodeNumber = RemoteMediaNumericBoundary.episodeNumber(episode.number) else { continue }
                 classifications[episodeNumber] = .filler
             }
-
             guard decoded.pagination.hasNextPage else { break }
-            guard page < AnimeFillerRequestPolicy.maximumPageCount else {
-                throw ServiceError.invalidResponse
-            }
+            guard page < AnimeFillerRequestPolicy.maximumPageCount else { throw ServiceError.invalidResponse }
             page += 1
             try await Task.sleep(
-                nanoseconds: AnimeFillerRequestPolicy.nanoseconds(
-                    for: AnimeFillerRequestPolicy.interPageDelay
-                )
+                nanoseconds: AnimeFillerRequestPolicy.nanoseconds(for: AnimeFillerRequestPolicy.interPageDelay)
             )
         }
-
         return AnimeEpisodeClassifications(classifications)
     }
 
     private static func fetchPage(
         malId: Int,
         page: Int,
-        source: MetadataSource,
         session: URLSession
     ) async throws -> EpisodesResponse {
-        guard var components = URLComponents(
-            string: "\(source.baseURL)/anime/\(malId)/episodes"
-        ) else {
+        guard let url = URL(string: "https://eclipse-catalogue-api-production.up.railway.app/api/v1/provider/anime-filler") else {
             throw ServiceError.invalidURL
         }
-        components.queryItems = [URLQueryItem(name: "page", value: String(page))]
-        guard let url = components.url else { throw ServiceError.invalidURL }
-
         var request = URLRequest(url: url)
+        request.httpMethod = "POST"
         request.timeoutInterval = AnimeFillerRequestPolicy.requestTimeout
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.httpBody = try JSONSerialization.data(withJSONObject: ["malID": malId, "page": page])
         var lastError: Error?
 
         for attempt in 0..<AnimeFillerRequestPolicy.maximumAttempts {
@@ -12394,43 +12329,30 @@ actor AnimeFillerService {
             } catch {
                 lastError = error
                 guard attempt + 1 < AnimeFillerRequestPolicy.maximumAttempts,
-                      AnimeFillerRequestPolicy.shouldRetry(error: error) else {
-                    throw error
-                }
-                let delay = AnimeFillerRequestPolicy.retryDelay(
-                    retryAfterValue: nil,
-                    attempt: attempt
-                )
-                try await Task.sleep(
-                    nanoseconds: AnimeFillerRequestPolicy.nanoseconds(for: delay)
-                )
+                      AnimeFillerRequestPolicy.shouldRetry(error: error) else { throw error }
+                try await Task.sleep(nanoseconds: AnimeFillerRequestPolicy.nanoseconds(
+                    for: AnimeFillerRequestPolicy.retryDelay(retryAfterValue: nil, attempt: attempt)
+                ))
                 continue
             }
-
-            guard let httpResponse = response as? HTTPURLResponse else {
-                throw ServiceError.invalidResponse
-            }
+            guard let httpResponse = response as? HTTPURLResponse else { throw ServiceError.invalidResponse }
             if (200..<300).contains(httpResponse.statusCode) {
                 return try JSONDecoder().decode(EpisodesResponse.self, from: data)
             }
-
             let error = ServiceError.httpStatus(httpResponse.statusCode)
             lastError = error
             guard attempt + 1 < AnimeFillerRequestPolicy.maximumAttempts,
-                  AnimeFillerRequestPolicy.shouldRetry(statusCode: httpResponse.statusCode) else {
-                throw error
-            }
-            let delay = AnimeFillerRequestPolicy.retryDelay(
-                retryAfterValue: httpResponse.value(forHTTPHeaderField: "Retry-After"),
-                attempt: attempt
-            )
-            try await Task.sleep(
-                nanoseconds: AnimeFillerRequestPolicy.nanoseconds(for: delay)
-            )
+                  AnimeFillerRequestPolicy.shouldRetry(statusCode: httpResponse.statusCode) else { throw error }
+            try await Task.sleep(nanoseconds: AnimeFillerRequestPolicy.nanoseconds(
+                for: AnimeFillerRequestPolicy.retryDelay(
+                    retryAfterValue: httpResponse.value(forHTTPHeaderField: "Retry-After"),
+                    attempt: attempt
+                )
+            ))
         }
-
         throw lastError ?? ServiceError.invalidResponse
     }
+
 }
 
 struct AnimeCanonicalEpisodeRange: Codable, Equatable, Sendable {
