@@ -10,9 +10,9 @@ struct AppPerformanceOverlayPresentation: ViewModifier {
     let appMode: String
     let modeSwitchActive: Bool
 
-    @Environment(\\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\\.scenePhase) private var scenePhase
-    @Environment(\\.eclipseWindowSceneSessionIdentifier) private var windowSceneSessionIdentifier
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.eclipseWindowSceneSessionIdentifier) private var windowSceneSessionIdentifier
     @AppStorage(AppPerformanceOverlaySettings.enabledKey) private var overlayEnabled = AppPerformanceOverlaySettings.defaultEnabled
     @StateObject private var monitor = AppPerformanceMonitor()
     @State private var playerInterfaceCoverage = PlayerInterfaceCoverageState()
@@ -112,7 +112,7 @@ struct AppPerformanceLogContext: Equatable {
     let modeSwitchActive: Bool
 
     var fields: String {
-        "surface=\\(surface) mode=\\(appMode) startup=\\(startupPhase) splash=\\(splashVisible ? 1 : 0) reduceMotion=\\(reduceMotion ? 1 : 0) modeSwitch=\\(modeSwitchActive ? 1 : 0)"
+        "surface=\(surface) mode=\(appMode) startup=\(startupPhase) splash=\(splashVisible ? 1 : 0) reduceMotion=\(reduceMotion ? 1 : 0) modeSwitch=\(modeSwitchActive ? 1 : 0)"
     }
 }
 
