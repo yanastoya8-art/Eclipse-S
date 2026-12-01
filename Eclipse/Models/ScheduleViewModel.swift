@@ -532,6 +532,15 @@ struct ScheduleEntry: Identifiable, Sendable {
     }
 }
 
+enum ScheduleEpisodeDubVerificationPolicy {
+    /// A count is never proof for a particular episode. Only an explicit
+    /// verified episode-number set can exclude an episode.
+    static func shouldInclude(episode: Int, verifiedEpisodes: Set<Int>?) -> Bool {
+        guard let verifiedEpisodes else { return true }
+        return episode > 0 && verifiedEpisodes.contains(episode)
+    }
+}
+
 enum ScheduleEntryMergePolicy {
     static func earliestByEpisode(_ entries: [ScheduleEntry]) -> [ScheduleEntry] {
         var merged: [ScheduleEntry] = []
@@ -961,8 +970,11 @@ final class ScheduleViewModel: ObservableObject {
         let seaDubEntries = seaDub?.entries.map(ScheduleEntry.init(animeEntry:)) ?? []
         return entries.filter { entry in
             guard entry.source == .anime, entry.isDubbedRelease else { return true }
-            if let verifiedEpisodes = entry.verifiedDubbedEpisodes, entry.episode > 0 {
-                return verifiedEpisodes.contains(entry.episode)
+            if let verifiedEpisodes = entry.verifiedDubbedEpisodes {
+                return ScheduleEpisodeDubVerificationPolicy.shouldInclude(
+                    episode: entry.episode,
+                    verifiedEpisodes: verifiedEpisodes
+                )
             }
             switch entry.provider {
             case .tsuzuki:
