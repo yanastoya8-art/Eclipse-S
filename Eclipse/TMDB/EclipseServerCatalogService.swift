@@ -314,12 +314,10 @@ actor EclipseServerCatalogService {
             let format = identityRow?["format"] as? String
             let metadataMediaType = string("metadataMediaType", "metadata_media_type")
             let isAnime = requestedMediaType == "anime" || rawType == "anime" || (row["isAnime"] as? Bool == true) || identityRow != nil
-            // Some verified anime catalogues (notably Anime DBS) use a provider
-            // URL as their record ID and have no TMDB mapping. Do not silently
-            // discard those server-verified records. Give them a deterministic
-            // positive local identity; the AniList/MAL seed remains authoritative
-            // for anime detail and metadata lookups.
-            func stableAnimeID(_ value: String) -> Int {
+            // Server catalogue records can legitimately lack a TMDB numeric ID.
+            // Never drop a server-returned card for that reason: retain a stable
+            // positive local identity based on its provider URL or title/type.
+            func stableServerID(_ value: String) -> Int {
                 var hash: UInt64 = 14695981039346656037
                 for byte in value.utf8 {
                     hash = (hash ^ UInt64(byte)) &* 1099511628211
@@ -331,9 +329,15 @@ actor EclipseServerCatalogService {
                 ?? (row["id"] as? String)
             let animeIdentity = identityRow?["anilistId"] as? Int
                 ?? identityRow?["malId"] as? Int
+            let fallbackIdentity = isAnime
+                ? (animeIdentity.map { "anime-identity:\($0)" }
+                    ?? providerIdentifier.map { "anime-provider:\($0)" }
+                    ?? "anime-title:\((string("title", "name") ?? "unknown").lowercased())")
+                : (providerIdentifier
+                    ?? "\(requestedMediaType):\((string("title", "name") ?? "unknown").lowercased()):\(integer("releaseYear", "release_year") ?? 0)")
             let id = rawID.flatMap { $0 > 0 ? $0 : nil }
-                ?? (isAnime ? stableAnimeID(animeIdentity.map { "anime-identity:\($0)" } ?? providerIdentifier.map { "anime-provider:\($0)" } ?? "anime-title:\((string("title", "name") ?? "unknown").lowercased())") : nil)
-            guard let id, id > 0 else { return nil }
+                ?? stableServerID("\(requestedMediaType):\(fallbackIdentity)")
+            guard id > 0 else { return nil }
             let mediaType = rawType == "movie" || format?.uppercased() == "MOVIE" || metadataMediaType == "movie" ? "movie" : "tv"
             let sourceText = (string("catalogSource", "catalog_source") ?? "").lowercased()
             let source: VerifiedCatalogSource?
