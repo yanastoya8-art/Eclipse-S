@@ -2,6 +2,13 @@ import Foundation
 
 /// The app talks to one stable catalogue API. Provider discovery, filtering and
 /// provider selection live on the server so catalogue edits do not require an IPA.
+struct EclipseServerScheduleResponse {
+    let rows: [[String: Any]]
+    let isPartial: Bool
+    let warnings: [String]
+    let pagesFetched: Int
+}
+
 actor EclipseServerCatalogService {
     static let shared = EclipseServerCatalogService()
 
@@ -169,9 +176,11 @@ actor EclipseServerCatalogService {
         dayCount: Int,
         timezone: String,
         dateKind: String
-    ) async -> [[String: Any]]? {
+    ) async -> EclipseServerScheduleResponse? {
         await refreshManifestIfNeeded()
-        guard !mediaTypes.isEmpty else { return [] }
+        guard !mediaTypes.isEmpty else {
+            return EclipseServerScheduleResponse(rows: [], isPartial: false, warnings: [], pagesFetched: 0)
+        }
         let preferences = await Self.currentPreferences()
         let preferencesData = try? JSONSerialization.data(withJSONObject: preferences, options: [.sortedKeys])
         let preferencesJSON = preferencesData.flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
@@ -188,6 +197,9 @@ actor EclipseServerCatalogService {
         let to = formatter.string(from: end)
         var page = 1
         var output: [[String: Any]] = []
+        var isPartial = false
+        var warnings = Set<String>()
+        var pagesFetched = 0
         repeat {
             var components = URLComponents(url: baseURL.appendingPathComponent("/api/v1/catalog/schedule"), resolvingAgainstBaseURL: false)
             components?.queryItems = [
@@ -204,6 +216,8 @@ actor EclipseServerCatalogService {
             ]
             guard let url = components?.url else {
                 if page == 1 { return nil }
+                isPartial = true
+                warnings.insert("pagination_incomplete")
                 break
             }
             do {
@@ -215,20 +229,45 @@ actor EclipseServerCatalogService {
                 guard let http = response as? HTTPURLResponse,
                       (200..<300).contains(http.statusCode),
                       let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                      let rows = root["results"] as? [[String: Any]] else {
+                      let rows = root["results"] as? [[String: Any]],
+                      let pagination = root["pagination"] as? [String: Any],
+                      (pagination["page"] as? Int) == page,
+                      (pagination["pageSize"] as? Int) == 100 else {
                     if page == 1 { return nil }
+                    isPartial = true
+                    warnings.insert("pagination_incomplete")
                     break
                 }
+                pagesFetched += 1
                 output.append(contentsOf: rows)
-                let pagination = root["pagination"] as? [String: Any]
-                guard pagination?["hasMore"] as? Bool == true, page < 100 else { break }
-                page += 1
+                if root["partial"] as? Bool == true { isPartial = true }
+                for warning in (root["warnings"] as? [String] ?? []) { warnings.insert(warning) }
+                guard pagination["hasMore"] as? Bool == true else { break }
+                guard page < 100, !rows.isEmpty else {
+                    isPartial = true
+                    warnings.insert("pagination_incomplete")
+                    break
+                }
+                let nextPage = pagination["nextPage"] as? Int ?? (page + 1)
+                guard nextPage > page, nextPage <= 100 else {
+                    isPartial = true
+                    warnings.insert("pagination_incomplete")
+                    break
+                }
+                page = nextPage
             } catch {
                 if page == 1 { return nil }
+                isPartial = true
+                warnings.insert("pagination_incomplete")
                 break
             }
         } while true
-        return output
+        return EclipseServerScheduleResponse(
+            rows: output,
+            isPartial: isPartial,
+            warnings: warnings.sorted(),
+            pagesFetched: pagesFetched
+        )
     }
 
     /// Fetches the supplementary MyAnimeList genre labels for one anime.
