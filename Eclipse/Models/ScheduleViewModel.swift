@@ -260,11 +260,12 @@ struct ScheduleEntry: Identifiable, Sendable {
     let nativeTitle: String?
     let format: String?
     let overview: String?
-    let metadataTags: [String]
+    var metadataTags: [String]
     var hasKnownAiringTime: Bool
     var isStreamingRelease: Bool
-    let tmdbId: Int?
+    var tmdbId: Int?
     var originalLanguage: String?
+    var originCountryCodes: [String] = []
     var scheduleSourceURL: String? = nil
     let releaseYear: Int?
     var runtimeMinutes: Int?
@@ -2474,6 +2475,7 @@ private actor TVMazeService {
                     path: "schedule",
                     requiresEnglishLanguage: false,
                     isOptional: false,
+                    isCanadianFeed: false,
                     queryItems: [
                         URLQueryItem(name: "country", value: regionCode),
                         URLQueryItem(name: "date", value: dateString)
@@ -2483,8 +2485,23 @@ private actor TVMazeService {
                     path: "schedule/web",
                     requiresEnglishLanguage: true,
                     isOptional: true,
+                    isCanadianFeed: false,
                     queryItems: [
                         URLQueryItem(name: "country", value: ""),
+                        URLQueryItem(name: "date", value: dateString)
+                    ]
+                ),
+                // The selected-region schedule does not include Canadian
+                // premieres for users elsewhere. Add a Canada feed, but only
+                // accept English-language shows on Canadian networks; final
+                // production-country confirmation is performed with TMDB.
+                (
+                    path: "schedule",
+                    requiresEnglishLanguage: true,
+                    isOptional: true,
+                    isCanadianFeed: true,
+                    queryItems: [
+                        URLQueryItem(name: "country", value: "CA"),
                         URLQueryItem(name: "date", value: dateString)
                     ]
                 )
@@ -2504,14 +2521,87 @@ private actor TVMazeService {
                     )
                     continue
                 }
-                for episode in episodes where episode.show.isWesternScheduleCandidate
-                    {
+                for episode in episodes where episode.show.isWesternScheduleCandidate {
+                    if feed.isCanadianFeed {
+                        guard episode.show.isEnglishLanguage,
+                              episode.show.isCanadianNetwork else { continue }
+                    }
                     episodesById[episode.id] = episode
                 }
             }
         }
 
-        return scheduleEntries(from: episodesById)
+        let entries = scheduleEntries(from: episodesById)
+        return await enrichCanadianNativeEnglishMetadata(entries, episodesByID: episodesById)
+    }
+
+    private func enrichCanadianNativeEnglishMetadata(
+        _ entries: [ScheduleEntry],
+        episodesByID: [Int: TVMazeScheduleEpisode]
+    ) async -> [ScheduleEntry] {
+        let canadianShowIDs = Set(episodesByID.values.compactMap { episode -> Int? in
+            guard episode.show.isCanadianNetwork, episode.show.isEnglishLanguage else { return nil }
+            return episode.show.id
+        })
+        guard !canadianShowIDs.isEmpty else { return entries }
+
+        let candidates = entries.filter {
+            canadianShowIDs.contains($0.sourceMediaId) && $0.originalLanguage == "en"
+        }
+        guard !candidates.isEmpty else { return entries }
+
+        var resolved: [Int: TMDBTVShow] = [:]
+        var cursor = 0
+        await withTaskGroup(of: (Int, TMDBTVShow?).self) { group in
+            for _ in 0..<min(4, candidates.count) {
+                group.addTask {
+                    while true {
+                        let index = cursor
+                        // The cursor is protected by the actor-isolated parent
+                        // task below; each worker claims its slot before await.
+                        guard index < candidates.count else { return (index, nil) }
+                        cursor += 1
+                        let entry = candidates[index]
+                        guard let rows = try? await TMDBService.shared.searchTVShows(
+                            query: entry.title,
+                            languageOverride: "en-US",
+                            maxPages: 1
+                        ) else { continue }
+                        let normalizedTitle = entry.title.lowercased().filter { $0.isLetter || $0.isNumber }
+                        let match = rows.first { row in
+                            let names = [row.name, row.originalName ?? ""]
+                            let exact = names.contains { $0.lowercased().filter { $0.isLetter || $0.isNumber } == normalizedTitle }
+                            let countryVerified = row.originCountry?.contains("CA") == true
+                            let englishVerified = row.originalLanguage?.lowercased() == "en"
+                            let yearCompatible: Bool = {
+                                guard let year = entry.releaseYear,
+                                      let date = row.firstAirDate,
+                                      let foundYear = Int(date.prefix(4)) else { return true }
+                                return abs(year - foundYear) <= 2
+                            }()
+                            return exact && countryVerified && englishVerified && yearCompatible
+                        }
+                        return (index, match)
+                    }
+                }
+            }
+            for await (index, match) in group {
+                if let match { resolved[index] = match }
+            }
+        }
+
+        return entries.map { entry in
+            guard canadianShowIDs.contains(entry.sourceMediaId),
+                  let match = resolved.first(where: { candidates[$0.key].sourceMediaId == entry.sourceMediaId })?.value,
+                  match.originCountry?.contains("CA") == true,
+                  match.originalLanguage?.lowercased() == "en" else { return entry }
+            var updated = entry
+            updated.tmdbId = match.id
+            updated.originalLanguage = "en"
+            updated.originCountryCodes = ["CA"]
+            updated.metadataTags = Array(Set(updated.metadataTags + ["Canada", "Native English"]))
+            return updated
+        }
     }
 
     private func fetchExtendedSchedule(dayCount: Int) async throws -> [ScheduleEntry] {
@@ -2746,6 +2836,11 @@ fileprivate struct TVMazeShow: Decodable {
 
     var isEnglishLanguage: Bool {
         language?.lowercased() == "english"
+    }
+
+    var isCanadianNetwork: Bool {
+        network?.country?.code?.uppercased() == "CA"
+            || webChannel?.country?.code?.uppercased() == "CA"
     }
 
     func isIncludedInFullSchedule(regionCode: String) -> Bool {
