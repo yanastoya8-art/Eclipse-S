@@ -261,6 +261,7 @@ struct ScheduleEntry: Identifiable, Sendable {
     let format: String?
     var isDubbedRelease = false
     var dubLanguage: String? = nil
+    var dubReleaseStatus: String? = nil
     let overview: String?
     var metadataTags: [String]
     var hasKnownAiringTime: Bool
