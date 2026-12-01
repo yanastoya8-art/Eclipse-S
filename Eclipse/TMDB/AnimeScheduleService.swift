@@ -1158,13 +1158,15 @@ actor SpanishDubAIResearchService {
             }
         }
 
-        for entry in candidates {
-            for language in languagesForEntry(entry) {
-                let key = Self.westernCacheKey(for: entry, language: language)
-                if resolved[key] == nil { negativeChecks[key] = now }
+        if didAttemptProvider {
+            for entry in candidates {
+                for language in languagesForEntry(entry) {
+                    let key = Self.westernCacheKey(for: entry, language: language)
+                    if resolved[key] == nil { negativeChecks[key] = now }
+                }
             }
+            persistCache()
         }
-        persistCache()
 
         var additions: [ScheduleEntry] = []
         for entry in candidates {
