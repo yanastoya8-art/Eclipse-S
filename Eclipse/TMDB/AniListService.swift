@@ -11242,7 +11242,6 @@ final class AniListService {
         // Public AniList reads go through Eclipse's server-side CDN cache.
         // Authenticated or unusually large operations remain direct requests.
         var request = directRequest
-        var isUsingBackendProxy = false
         if AniListGraphQLDocumentPolicy.isReadOnly(query) && (token == nil || isDetailReadyPath) {
             guard let cachedRequest = makeCachedBackendGraphQLRequest(
                 query: query,
@@ -11253,7 +11252,6 @@ final class AniListService {
                               userInfo: [NSLocalizedDescriptionKey: "Eclipse server metadata proxy is unavailable"])
             }
             request = cachedRequest
-            isUsingBackendProxy = true
         }
 #if DEBUG
         if AnimeMetadataLoadingValidation.session != nil {
