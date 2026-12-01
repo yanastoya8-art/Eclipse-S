@@ -178,12 +178,13 @@ actor EclipseServerCatalogService {
         let formatter = DateFormatter()
         formatter.calendar = Calendar(identifier: .gregorian)
         formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        let scheduleTimeZone = TimeZone(identifier: timezone) ?? .current
+        formatter.timeZone = scheduleTimeZone
         formatter.dateFormat = "yyyy-MM-dd"
         let today = formatter.string(from: Date())
-        var utcCalendar = Calendar(identifier: .gregorian)
-        utcCalendar.timeZone = TimeZone(secondsFromGMT: 0) ?? .gmt
-        let end = utcCalendar.date(byAdding: .day, value: max(1, min(dayCount, 62)) - 1, to: formatter.date(from: today) ?? Date()) ?? Date()
+        var scheduleCalendar = Calendar(identifier: .gregorian)
+        scheduleCalendar.timeZone = scheduleTimeZone
+        let end = scheduleCalendar.date(byAdding: .day, value: max(1, min(dayCount, 62)) - 1, to: formatter.date(from: today) ?? Date()) ?? Date()
         let to = formatter.string(from: end)
         var page = 1
         var output: [[String: Any]] = []
