@@ -1793,6 +1793,7 @@ struct BrowseMediaView: View {
     @State private var failedBrowseLoad: (page: Int, replacing: Bool)?
     @State private var browseQueryGeneration = UUID()
     @State private var lastBrowseCatalogSettingsSignature = ""
+    @State private var serverOwnsBrowseResults = false
 
     @State private var filterOwner: UUID
 
@@ -1894,7 +1895,7 @@ struct BrowseMediaView: View {
         }
         let signature = browseCatalogSettingsSignature
         guard signature != lastBrowseCatalogSettingsSignature else {
-            reapplyCurrentFiltersToRetainedResults()
+            if !serverOwnsBrowseResults { reapplyCurrentFiltersToRetainedResults() }
             return
         }
         lastBrowseCatalogSettingsSignature = signature
@@ -2851,6 +2852,8 @@ struct BrowseMediaView: View {
     }
 
     private func reapplyCurrentFiltersToRetainedResults() {
+        // Server-owned Browse results are never re-filtered on the device.
+        guard !serverOwnsBrowseResults else { return }
         guard !unfilteredResults.isEmpty else { return }
         guard !isLoading else {
             filterRefreshPending = true
@@ -2964,6 +2967,7 @@ struct BrowseMediaView: View {
                 var failedPage: Int?
                 var filterDataUnavailable = false
                 var batchNewVisibleCount = 0
+                var serverOwnsCatalogueResponse = false
                 let previouslyVisibleIDs = existingVisibleIDs
 
                 // One scroll/pagination trigger should be enough to fill the
@@ -2988,7 +2992,8 @@ struct BrowseMediaView: View {
                             originCountries: countries,
                             sort: sort,
                             minimumRating: minimumRating,
-                            page: nextPage
+                            page: nextPage,
+                            ageRating: ageRating
                         )
                     } catch is CancellationError {
                         throw CancellationError()
@@ -2998,6 +3003,7 @@ struct BrowseMediaView: View {
                         break
                     }
 
+                    serverOwnsCatalogueResponse = await EclipseServerCatalogService.shared.serverOwnsCatalogues
                     pagesScanned += 1
                     lastSuccessfulPage = nextPage
                     accumulatedPageResults.append(contentsOf: pageResult.results)
@@ -3019,23 +3025,28 @@ struct BrowseMediaView: View {
                         existingRawResults + accumulatedBrowseTypeResults,
                         by: sort
                     )
-                    let candidateContentResults = contentFilter.filterSearchResults(
-                        filterExcludedResults(
-                            candidateRawResults,
-                            excludedGenreIds: excludedGenres.compactMap(\.tmdbGenreID),
-                            excludedYears: excludedYears
-                        ),
-                        allowUpcomingContent: upcomingOnly,
-                        resolveMetadataInBackground: false
-                    )
-                    let candidateVisibleResults = regionGuardedResults(
-                        candidateContentResults,
-                        countries: Set(countries)
-                    )
+                    let candidateVisibleResults: [TMDBSearchResult]
+                    if serverOwnsCatalogueResponse {
+                        candidateVisibleResults = candidateRawResults
+                    } else {
+                        let candidateContentResults = contentFilter.filterSearchResults(
+                            filterExcludedResults(
+                                candidateRawResults,
+                                excludedGenreIds: excludedGenres.compactMap(\.tmdbGenreID),
+                                excludedYears: excludedYears
+                            ),
+                            allowUpcomingContent: upcomingOnly,
+                            resolveMetadataInBackground: false
+                        )
+                        candidateVisibleResults = regionGuardedResults(
+                            candidateContentResults,
+                            countries: Set(countries)
+                        )
+                    }
                     batchNewVisibleCount = candidateVisibleResults.reduce(into: 0) { count, result in
                         if !previouslyVisibleIDs.contains(result.stableIdentity) { count += 1 }
                     }
-                    filterDataUnavailable = await MainActor.run { errorMessage != nil }
+                    filterDataUnavailable = serverOwnsCatalogueResponse ? false : await MainActor.run { errorMessage != nil }
 
                     if filterDataUnavailable
                         || batchNewVisibleCount >= targetNewVisibleItems
@@ -3050,25 +3061,31 @@ struct BrowseMediaView: View {
                     existingRawResults + accumulatedBrowseTypeResults,
                     by: sort
                 )
-                let contentFiltered = contentFilter.filterSearchResults(
-                    filterExcludedResults(
-                        browseTypeFiltered,
-                        excludedGenreIds: excludedGenres.compactMap(\.tmdbGenreID),
-                        excludedYears: excludedYears
-                    ),
-                    allowUpcomingContent: upcomingOnly,
-                    resolveMetadataInBackground: false
-                )
-                let filtered = regionGuardedResults(
-                    contentFiltered,
-                    countries: Set(countries)
-                )
+                let filtered: [TMDBSearchResult]
+                if serverOwnsCatalogueResponse {
+                    filtered = browseTypeFiltered
+                } else {
+                    let contentFiltered = contentFilter.filterSearchResults(
+                        filterExcludedResults(
+                            browseTypeFiltered,
+                            excludedGenreIds: excludedGenres.compactMap(\.tmdbGenreID),
+                            excludedYears: excludedYears
+                        ),
+                        allowUpcomingContent: upcomingOnly,
+                        resolveMetadataInBackground: false
+                    )
+                    filtered = regionGuardedResults(
+                        contentFiltered,
+                        countries: Set(countries)
+                    )
+                }
 
                 await MainActor.run {
                     guard serial == requestSerial else { return }
                     loadTask = nil
                     activeBrowseLoadPage = nil
 
+                    serverOwnsBrowseResults = serverOwnsCatalogueResponse
                     unfilteredResults = sortedDeduplicatedResults(browseTypeFiltered, by: sort)
                     results = sortedDeduplicatedResults(filtered, by: sort)
 
@@ -3094,7 +3111,9 @@ struct BrowseMediaView: View {
 
                     if filterRefreshPending && !filterDataUnavailable {
                         filterRefreshPending = false
-                        reapplyCurrentFiltersToRetainedResults()
+                        if !serverOwnsCatalogueResponse {
+                            reapplyCurrentFiltersToRetainedResults()
+                        }
                     }
 
                     if failedPage == nil,
@@ -3279,7 +3298,8 @@ struct BrowseMediaView: View {
         originCountries: [String],
         sort: BrowseSort,
         minimumRating: Double,
-        page: Int
+        page: Int,
+        ageRating: BrowseAgeRating
     ) async throws -> BrowsePageResult {
         let selectedKeywordNames = genres.compactMap(\.keyword)
         let excludedKeywordNames = excludedGenres.compactMap(\.keyword)
@@ -3359,7 +3379,11 @@ struct BrowseMediaView: View {
             "excludedKeywordNames": Array(Set(excludedKeywordNames + unofficialKeywordNames)).sorted(),
             "originCountries": effectiveCountries,
             "sortBy": tmdbSortValue,
-            "minimumVoteCount": voteCountFloor
+            "minimumVoteCount": voteCountFloor,
+            "selectedYears": requestedYears,
+            "excludedYears": Array(excludedYears).sorted(),
+            "upcomingOnly": upcomingOnly,
+            "browseAgeRating": ageRating.rawValue
         ]
         if isAnime {
             serverBrowseFilters["animeGenres"] = genres.filter { $0.keyword == nil }.map(\.name)
@@ -3395,7 +3419,7 @@ struct BrowseMediaView: View {
                 throw URLError(.badServerResponse)
             }
             return BrowsePageResult(
-                results: serverPage.results.filter(passesExternalBrowseFilters),
+                results: serverPage.results,
                 hasMore: serverPage.hasMore
             )
         }
@@ -3938,6 +3962,10 @@ struct BrowseMediaView: View {
         mediaType: BrowseMediaType,
         ageRating: BrowseAgeRating
     ) async -> [TMDBSearchResult] {
+        // Server-owned Browse responses are already typed and filtered upstream.
+        if await EclipseServerCatalogService.shared.serverOwnsCatalogues {
+            return fetched
+        }
         let typeFiltered = fetched.compactMap { result -> TMDBSearchResult? in
             switch mediaType {
             case .movie:
