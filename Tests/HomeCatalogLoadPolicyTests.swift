@@ -835,3 +835,37 @@ final class ServerCatalogFailurePresentationTests: XCTestCase {
         XCTAssertTrue(summary?.hasPrefix("popularTVShows/series:") == true)
     }
 }
+
+
+final class HomeCatalogRefreshMergePolicyTests: XCTestCase {
+    func testFailedCatalogKeepsLastGoodResultsWhileSuccessfulEmptyCatalogClears() {
+        let existing = [
+            "popularMovies": ["movie-a", "movie-b"],
+            "popularTVShows": ["series-a"]
+        ]
+        let refreshed = [
+            "popularMovies": [String]()
+        ]
+
+        let merged = HomeCatalogRefreshMergePolicy.merge(
+            existing: existing,
+            refreshed: refreshed
+        )
+
+        XCTAssertEqual(merged["popularMovies"], [])
+        XCTAssertEqual(merged["popularTVShows"], ["series-a"])
+    }
+
+    func testSuccessfulPartialRefreshAddsNewCatalogWithoutDroppingOthers() {
+        let existing = ["popularMovies": ["movie-a"]]
+        let refreshed = ["trendingAnime": ["anime-a", "anime-b"]]
+
+        let merged = HomeCatalogRefreshMergePolicy.merge(
+            existing: existing,
+            refreshed: refreshed
+        )
+
+        XCTAssertEqual(merged["popularMovies"], ["movie-a"])
+        XCTAssertEqual(merged["trendingAnime"], ["anime-a", "anime-b"])
+    }
+}
