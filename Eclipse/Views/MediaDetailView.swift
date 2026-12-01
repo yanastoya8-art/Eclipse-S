@@ -3092,7 +3092,12 @@ struct MediaDetailContentView: View {
         let identity = searchResult.stableIdentity
         let movieIMDbID = movieDetail?.imdbId ?? ""
         let showIMDbID = tvShowDetail?.externalIds?.imdbId ?? ""
-        let tvdbID = tvShowDetail?.externalIds?.tvdbId.map { String($0) } ?? ""
+        let tvdbID: String
+        if let value = tvShowDetail?.externalIds?.tvdbId {
+            tvdbID = String(value)
+        } else {
+            tvdbID = ""
+        }
         let anilistID = searchResult.animeIdentitySeed?.anilistId.map { String($0) } ?? ""
         let malID = searchResult.animeIdentitySeed?.malId.map { String($0) } ?? ""
         let mediaKind = isAnimeShow ? "anime" : "regular"
@@ -3125,7 +3130,12 @@ struct MediaDetailContentView: View {
         let anilistID = animeIdentity?.anilistId.map { String($0) } ?? ""
         let malID = animeIdentity?.malId.map { String($0) } ?? ""
         let resolvedIMDbID = imdbID ?? ""
-        let resolvedTVDBID = tvdbID.map { String($0) } ?? ""
+        let resolvedTVDBID: String
+        if let value = tvdbID {
+            resolvedTVDBID = String(value)
+        } else {
+            resolvedTVDBID = ""
+        }
 
         var artworkCacheComponents: [String] = []
         artworkCacheComponents.append(identity)
