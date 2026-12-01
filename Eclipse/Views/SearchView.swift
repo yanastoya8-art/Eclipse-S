@@ -59,31 +59,11 @@ struct SearchView: View {
     }
 
     var filteredResults: [TMDBSearchResult] {
-        // Keep the unfiltered search snapshot stable while catalog metadata
-        // resolves. Replacing the backing array during scrolling resets the
-        // LazyVGrid's layout and causes visible flashing/jumps to the top.
+        // SearchFilter is translated into mediaTypes before the server request.
+        // The server owns media classification and eligibility; never post-filter
+        // its returned rows by local TMDB genre/language heuristics.
         _ = filterRefreshRevision
-        let catalogResults = cachedCatalogResults
-        switch searchFilter {
-        case .all:
-            return catalogResults
-        case .movies:
-            return catalogResults.filter { $0.isMovie }
-        case .tvShows:
-            return catalogResults.filter { $0.isTVShow && !isAnimeResult($0) }
-        case .anime:
-            return catalogResults.filter { isAnimeResult($0) }
-        }
-    }
-
-    private func isAnimeResult(_ result: TMDBSearchResult) -> Bool {
-        if result.animeIdentitySeed != nil || result.isAnimeHint == true {
-            return true
-        }
-        guard result.genreIds?.contains(16) == true else { return false }
-        let language = result.originalLanguage?.lowercased() ?? ""
-        return ["ja", "zh", "ko"].contains(where: language.hasPrefix)
-            || result.originCountry?.contains(where: { ["JP", "CN", "KR", "TW"].contains($0) }) == true
+        return cachedCatalogResults
     }
 
     private var columnsCount: Int {
