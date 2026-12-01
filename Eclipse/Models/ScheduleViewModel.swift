@@ -457,7 +457,10 @@ struct ScheduleEntry: Identifiable, Sendable {
         let audio = row["audio"] as? [[String: Any]] ?? []
         let sourceRows = row["sources"] as? [[String: Any]] ?? []
         let source = sourceRows.first ?? [:]
-        let sourceID = (source["id"] as? String ?? "").lowercased()
+        let sourceID = [
+            source["id"] as? String ?? "",
+            selectedAudio?["source"] as? String ?? ""
+        ].joined(separator: " ").lowercased()
         let mediaType = (row["mediaType"] as? String ?? "series").lowercased()
         let dateText = display["date"] as? String ?? release["date"] as? String ?? ""
         let iso = ISO8601DateFormatter()
@@ -466,7 +469,12 @@ struct ScheduleEntry: Identifiable, Sendable {
         dayFormatter.locale = Locale(identifier: "en_US_POSIX")
         dayFormatter.timeZone = TimeZone(secondsFromGMT: 0)
         dayFormatter.dateFormat = "yyyy-MM-dd"
-        airingAt = iso.date(from: dateText) ?? dayFormatter.date(from: dateText) ?? Date()
+        let originalInstant = release["instant"] as? String
+        if dateKind == "original", let originalInstant, let instantDate = iso.date(from: originalInstant) {
+            airingAt = instantDate
+        } else {
+            airingAt = dayFormatter.date(from: dateText) ?? Date()
+        }
         let selectedAudio = audio.first { option in
             (option["kind"] as? String) == (dateKind == "dub" ? "dub" : "native")
                 && ((option["releaseDate"] as? String) == (display["date"] as? String)
@@ -503,7 +511,7 @@ struct ScheduleEntry: Identifiable, Sendable {
         dubbedEpisodes = selectedAudio?["dubbedEpisodes"] as? Int
         overview = nil
         metadataTags = (row["genres"] as? [String] ?? []) + (row["tvMazeGenres"] as? [String] ?? [])
-        hasKnownAiringTime = release["instant"] is String
+        hasKnownAiringTime = dateKind == "original" && originalInstant != nil
         isStreamingRelease = false
         tmdbId = ids["tmdb"] as? Int
         originalLanguage = row["originalLanguage"] as? String
