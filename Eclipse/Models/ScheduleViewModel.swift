@@ -1621,7 +1621,7 @@ final class ScheduleViewModel: ObservableObject {
             firstPage, secondPage, thirdPage, fourthPage, fifthPage, australianPageOne, australianPageTwo
         )
         let australianMovies = (australianOne ?? []) + (australianTwo ?? [])
-        let australianNativeMovieIDs = Set(australianMovies.map(\\.id))
+        let australianNativeMovieIDs = Set(australianMovies.map { $0.id })
         var seenMovieIDs = Set<Int>()
         let movies = (pageOne + pageTwo + pageThree + pageFour + pageFive + australianMovies)
             .filter { seenMovieIDs.insert($0.id).inserted }
@@ -2704,7 +2704,15 @@ private actor TVMazeService {
         // original-language/country metadata and perform cited dub-date research.
         let uniqueCandidates = Array(Dictionary(grouping: entries.filter {
             $0.tmdbId == nil && $0.sourceMediaId > 0
-        }, by: \.sourceMediaId).compactMap { $0.value.first }.prefix(40))
+        }, by: \.sourceMediaId).compactMap { $0.value.first }
+            .sorted {
+                let leftPriority = australianShowIDs.contains($0.sourceMediaId) ? 0
+                    : (canadianShowIDs.contains($0.sourceMediaId) ? 1 : 2)
+                let rightPriority = australianShowIDs.contains($1.sourceMediaId) ? 0
+                    : (canadianShowIDs.contains($1.sourceMediaId) ? 1 : 2)
+                return leftPriority < rightPriority
+            }
+            .prefix(60))
         guard !uniqueCandidates.isEmpty else { return entries }
 
         var resolved: [Int: MatchedTMDBShow] = [:]
