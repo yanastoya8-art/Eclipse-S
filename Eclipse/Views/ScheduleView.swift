@@ -1341,7 +1341,7 @@ struct ScheduleView: View {
 #if !os(tvOS)
     @ViewBuilder
     private func scheduleNotificationButton(for item: ScheduleEntry) -> some View {
-        if !item.isMovie {
+        if !item.isMovie && !item.isDubbedRelease {
             let state = notificationManager.episodeState(for: item)
             if state != .unavailable {
                 Button {
@@ -1459,7 +1459,14 @@ struct ScheduleView: View {
 
     @ViewBuilder
     private func formatTypeBadge(for item: ScheduleEntry) -> some View {
-        if item.isMovie {
+        if item.isDubbedRelease {
+            EclipseStatusBadge(
+                text: item.dubLanguage == "es" ? "Spanish dub" : "English dub",
+                tint: item.dubLanguage == "es"
+                    ? Color(red: 0.72, green: 0.42, blue: 0.82)
+                    : Color(red: 0.25, green: 0.62, blue: 0.82)
+            )
+        } else if item.isMovie {
             EclipseStatusBadge(text: "Movie", tint: formatTint("MOVIE"))
         } else if item.source == .anime,
            let raw = item.format?.uppercased(),
