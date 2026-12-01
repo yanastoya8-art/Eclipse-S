@@ -14147,7 +14147,7 @@ final class MALMetadataService {
         return trimmed.contains("$(") ? "" : trimmed
     }
 
-    var isConfigured: Bool { !clientID.isEmpty }
+    var isConfigured: Bool { true }
 
     static func parseMaturityRating(_ rawRating: String) -> MaturityRating? {
         // MAL sends labels such as "PG-13 - Teens 13 or older". Keep the
@@ -15946,84 +15946,46 @@ final class MALMetadataService {
     }
 
     private func fetch<T: Decodable>(_ url: URL) async throws -> T {
-        guard !clientID.isEmpty else {
-            throw NSError(domain: "MALMetadata", code: -2, userInfo: [NSLocalizedDescriptionKey: "MAL_CLIENT_ID is not configured."])
+        guard url.host?.lowercased() == "api.myanimelist.net",
+              url.path.hasPrefix("/v2/anime") else {
+            throw NSError(domain: "MALMetadata", code: -3,
+                          userInfo: [NSLocalizedDescriptionKey: "Rejected an unsupported MAL metadata URL."])
         }
-        let wallClockTimeout: TimeInterval = AniListRequestContext.isDetailReadyPath ? 8 : 20
-        var request = URLRequest(url: url)
+        let parameters = Dictionary(
+            grouping: (URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []),
+            by: \.name
+        ).mapValues { $0.compactMap(\.value) }
+        guard let proxyURL = URL(string: "https://eclipse-catalogue-api-production.up.railway.app/api/v1/provider/mal") else {
+            throw NSError(domain: "MALMetadata", code: -3,
+                          userInfo: [NSLocalizedDescriptionKey: "Eclipse server MAL proxy URL is invalid."])
+        }
+        var request = URLRequest(url: proxyURL)
+        request.httpMethod = "POST"
+        request.timeoutInterval = AniListRequestContext.isDetailReadyPath ? 8 : 20
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.httpBody = try JSONSerialization.data(withJSONObject: [
+            "path": url.path,
+            "parameters": parameters
+        ], options: [.sortedKeys])
 #if DEBUG
         if Self.isLiveRegressionValidation {
             request.cachePolicy = .reloadIgnoringLocalCacheData
         }
 #endif
-        request.setValue(clientID, forHTTPHeaderField: "X-MAL-CLIENT-ID")
-        request.timeoutInterval = wallClockTimeout
-        let timeoutNanoseconds = UInt64(wallClockTimeout * 1_000_000_000)
+        var session = URLSession.shared
 #if DEBUG
-        let diagnosticRequestID = UUID().uuidString
-        let diagnosticWallClockStart = ProcessInfo.processInfo.systemUptime
+        session = AnimeMetadataLoadingValidation.session ?? session
+        await AnimeMetadataLoadingValidation.requestLedger?.record(provider: "MAL")
 #endif
-        let payload = try await withThrowingTaskGroup(of: MALHTTPPayload.self) { group in
-            group.addTask {
-                var session = URLSession.shared
-#if DEBUG
-                session = AnimeMetadataLoadingValidation.session ?? session
-                await AnimeMetadataLoadingValidation.requestLedger?.record(provider: "MAL")
-                let requestStart = ProcessInfo.processInfo.systemUptime
-#endif
-                do {
-                    let (data, response) = try await session.boundedData(
-                        for: request,
-                        maximumResponseBytes: RemoteMediaNumericBoundary.maximumMetadataResponseBytes
-                    )
-#if DEBUG
-                    let requestElapsed = ProcessInfo.processInfo.systemUptime - requestStart
-                    await AnimeMetadataLoadingValidation.requestLedger?.recordDuration(provider: "MAL", seconds: requestElapsed)
-                    await AnimeMetadataLoadingValidation.requestLedger?.recordEvent(
-                        provider: "MAL", stage: "response", operation: url.path,
-                        requestID: diagnosticRequestID, startedAtUptime: requestStart,
-                        durationSeconds: requestElapsed, statusCode: (response as? HTTPURLResponse)?.statusCode
-                    )
-#endif
-                    return MALHTTPPayload(data: data, response: response)
-                } catch {
-#if DEBUG
-                    let requestElapsed = ProcessInfo.processInfo.systemUptime - requestStart
-                    let failure = error as NSError
-                    await AnimeMetadataLoadingValidation.requestLedger?.recordDuration(provider: "MAL", seconds: requestElapsed)
-                    await AnimeMetadataLoadingValidation.requestLedger?.recordEvent(
-                        provider: "MAL", stage: "transport-error", operation: url.path,
-                        requestID: diagnosticRequestID, startedAtUptime: requestStart,
-                        durationSeconds: requestElapsed, errorDomain: failure.domain, errorCode: failure.code
-                    )
-#endif
-                    throw error
-                }
-            }
-            group.addTask {
-                try await Task.sleep(nanoseconds: timeoutNanoseconds)
-#if DEBUG
-                await AnimeMetadataLoadingValidation.requestLedger?.recordEvent(
-                    provider: "MAL", stage: "wall-timeout", operation: url.path,
-                    requestID: diagnosticRequestID, startedAtUptime: diagnosticWallClockStart,
-                    durationSeconds: ProcessInfo.processInfo.systemUptime - diagnosticWallClockStart,
-                    errorDomain: NSURLErrorDomain, errorCode: URLError.timedOut.rawValue
-                )
-#endif
-                throw URLError(.timedOut)
-            }
-
-            defer { group.cancelAll() }
-            guard let first = try await group.next() else {
-                throw URLError(.unknown)
-            }
-            return first
-        }
-        let data = payload.data
-        let response = payload.response
+        let (data, response) = try await session.boundedData(
+            for: request,
+            maximumResponseBytes: RemoteMediaNumericBoundary.maximumMetadataResponseBytes
+        )
         let status = (response as? HTTPURLResponse)?.statusCode ?? -1
         guard status == 200 else {
-            throw NSError(domain: "MALMetadata", code: status, userInfo: [NSLocalizedDescriptionKey: "MAL request failed (\(status))"])
+            throw NSError(domain: "MALMetadata", code: status,
+                          userInfo: [NSLocalizedDescriptionKey: "MAL server metadata request failed (HTTP \\(status))."])
         }
         return try JSONDecoder().decode(T.self, from: data)
     }
