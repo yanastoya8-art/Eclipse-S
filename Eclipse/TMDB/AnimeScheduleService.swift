@@ -1132,8 +1132,10 @@ actor SpanishDubAIResearchService {
             guard !unresolved.isEmpty else { break }
             do {
                 let results = try await requestWestern(provider: provider, entries: unresolved)
-                for (entry, result) in zip(unresolved, results) {
-                    guard let result,
+                for result in results {
+                    guard let entry = unresolved.first(where: {
+                              Self.westernIdentity(for: $0) == result.id
+                          }),
                           ["en", "es"].contains(result.language),
                           languagesForEntry(entry).contains(result.language),
                           ["confirmed", "estimated"].contains(result.status.lowercased()),
@@ -1197,7 +1199,7 @@ actor SpanishDubAIResearchService {
     private func requestWestern(
         provider: SpanishDubAIProvider,
         entries: [ScheduleEntry]
-    ) async throws -> [WesternResearchCandidate?] {
+    ) async throws -> [WesternResearchCandidate] {
         let rows = entries.compactMap { entry -> String? in
             guard let tmdbId = entry.tmdbId else { return nil }
             let id = Self.westernIdentity(for: entry)
@@ -1273,16 +1275,10 @@ actor SpanishDubAIResearchService {
             throw AnimeScheduleError.invalidResponse
         }
         let allowedIDs = Set(entries.map(Self.westernIdentity(for:)))
-        let byID = Dictionary(grouping: decoded.results, by: \.id)
-        return entries.map { entry in
-            let id = Self.westernIdentity(for: entry)
-            guard allowedIDs.contains(id),
-                  let result = byID[id]?.first(where: {
-                      ["en", "es"].contains($0.language) && citations.contains(where: { $0 == $0 })
-                  }) else { return nil }
-            let grounded = result.sources.filter { citations.contains($0) && Self.isUsableSource($0) }
-            guard !grounded.isEmpty else { return nil }
-            return result
+        return decoded.results.filter { result in
+            guard allowedIDs.contains(result.id),
+                  ["en", "es"].contains(result.language) else { return false }
+            return result.sources.contains { citations.contains($0) && Self.isUsableSource($0) }
         }
     }
 
