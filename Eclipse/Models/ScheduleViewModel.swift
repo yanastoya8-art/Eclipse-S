@@ -940,74 +940,20 @@ final class ScheduleViewModel: ObservableObject {
     private func preparedFilteredAnimeScheduleResult(
         _ result: AnimeScheduleLoadResult
     ) async -> AnimeScheduleLoadResult {
-        // Resolve age metadata before the configured minimum-age gate runs.
-        // Without this step, every dubbed-provider entry with an unknown age
-        // rating was removed from Schedule even though its dub date was valid.
-        await TMDBContentFilter.shared.prepareScheduleAgeRatings(for: result.entries)
-        return filteredAnimeScheduleResult(result)
+        filteredAnimeScheduleResult(result)
     }
 
     private func filteredAnimeScheduleResult(_ result: AnimeScheduleLoadResult) -> AnimeScheduleLoadResult {
-        let selectedLanguages = MyDubListDubFilter.shared.selectedLanguagesIncludingCatalogAudioRequirement
-        let hideAnimeSpecials = UserDefaults.standard.bool(forKey: "catalogHideAnimeSpecialsAndOVAs")
-
-        let entries = result.entries.filter { entry in
-            guard entry.source == .anime else { return true }
-            guard !AnimeSpecialFormatPolicy.shouldExclude(format: entry.format, enabled: hideAnimeSpecials) else {
-                return false
-            }
-
-            let searchableTitle = [
-                entry.title, entry.englishTitle, entry.romajiTitle, entry.nativeTitle
-            ].compactMap { $0 }.joined(separator: " ")
-            // Apply the same anime category/runtime/era exclusions used by
-            // Browse before publishing the calendar. Previously the schedule
-            // only applied dub availability and special-format filters, so
-            // enabling these catalog filters left incompatible anime visible.
-            guard !TMDBContentFilter.shouldExcludeAnimeCategory(
-                title: searchableTitle,
-                overview: entry.overview,
-                tags: entry.metadataTags
-            ) else { return false }
-            if UserDefaults.standard.bool(forKey: "catalogHidePre1994Anime"),
-               let year = entry.releaseYear, year < 1994 {
-                return false
-            }
-            if !AnimeScheduleRuntimeFilterPolicy.shouldInclude(
-                runtimeMinutes: entry.runtimeMinutes,
-                enabled: UserDefaults.standard.bool(forKey: "catalogHideUnder20MinuteContent")
-            ) {
-                return false
-            }
-
-            // With no dub-language filter selected, preserve the existing
-            // schedule behavior while still applying the independent
-            // specials/OVAs preference above.
-            guard !selectedLanguages.isEmpty else { return true }
-            // Provider-specific timetable rows must match the selected
-            // language themselves. In particular, a Spanish AI/native row
-            // must never leak into an English-only calendar (or vice versa).
-            if let providerMatch = AnimeScheduleProviderLanguagePolicy.includes(
-                provider: entry.provider,
-                originalLanguage: entry.originalLanguage,
-                selectedLanguages: selectedLanguages
-            ) {
-                return providerMatch
-            }
-            let anilistID = entry.sourceMediaId > 0 ? entry.sourceMediaId : nil
-            let malID = entry.animeMALID ?? (entry.sourceMediaId < 0 ? -entry.sourceMediaId : nil)
-            return MyDubListDubFilter.shared.shouldInclude(
-                anilistID: anilistID,
-                malID: malID
-            )
+        // Catalogue-level language, age, category, year and runtime filters
+        // are server-owned. The only retained client-side schedule check is
+        // episode-level verification when a provider reports a dubbed count.
+        let verifiedEpisodes = result.entries.filter { entry in
+            guard entry.source == .anime, entry.isDubbedRelease,
+                  let count = entry.dubbedEpisodes, entry.episode > 0 else { return true }
+            return entry.episode <= count
         }
-        // Apply selected-language eligibility before collapsing duplicate
-        // episodes. Otherwise an earlier non-selected-language date (for
-        // example, Japanese broadcast when only English/Spanish is selected)
-        // can win the merge and then be filtered out, hiding the valid dub row.
-        let eligibleEntries = ScheduleEntryMergePolicy.earliestByEpisode(entries)
         return AnimeScheduleLoadResult(
-            entries: eligibleEntries,
+            entries: ScheduleEntryMergePolicy.earliestByEpisode(verifiedEpisodes),
             isAuthoritativeForNotifications: result.isAuthoritativeForNotifications,
             notice: result.notice
         )
@@ -1015,28 +961,8 @@ final class ScheduleViewModel: ObservableObject {
 
     @MainActor
     private func scheduleEntryPassesConfiguredFilters(_ entry: ScheduleEntry) -> Bool {
-        guard !TMDBContentFilter.shared.scheduleEntryIsBlockedByConfiguredAgeFilter(entry) else {
-            return false
-        }
-        guard UserDefaults.standard.bool(forKey: "catalogHideUnofficialContent") else {
-            return true
-        }
-        if entry.tmdbId != nil && !entry.productionMetadataChecked { return false }
-        let searchableMetadata = [
-            entry.title,
-            entry.englishTitle,
-            entry.romajiTitle,
-            entry.nativeTitle,
-            entry.format
-        ]
-        .compactMap { $0 }
-        .joined(separator: " ")
-            + " " + entry.metadataTags.joined(separator: " ")
-        return !TMDBContentFilter.isUnofficialCreatorContent(
-            title: searchableMetadata,
-            overview: entry.overview,
-            productionCompanies: entry.productionCompanyNames
-        )
+        // No catalogue eligibility rules are evaluated in the iOS app.
+        true
     }
 
     @MainActor
