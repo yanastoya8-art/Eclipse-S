@@ -3546,29 +3546,17 @@ actor TitlelessHeroArtworkService {
     }
 
     private func fanartBackgroundURL(isMovie: Bool, imdbID: String?, tvdbID: Int?) async -> String? {
-        guard let key = Bundle.main.object(forInfoDictionaryKey: "FanartTVAPIKey") as? String,
-              !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
-
-        let endpoint: String
+        let mediaType = isMovie ? "movie" : "tv"
+        let identifier: String
         if isMovie {
             guard let imdbID, imdbID.range(of: #"^tt[0-9]{7,12}$"#, options: .regularExpression) != nil else { return nil }
-            endpoint = "https://webservice.fanart.tv/v3.2/movies/\(imdbID)"
+            identifier = imdbID
         } else {
             guard let tvdbID, tvdbID > 0 else { return nil }
-            endpoint = "https://webservice.fanart.tv/v3.2/tv/\(tvdbID)"
+            identifier = String(tvdbID)
         }
-        guard var components = URLComponents(string: endpoint) else { return nil }
-        components.queryItems = [URLQueryItem(name: "api_key", value: key)]
-        guard let url = components.url else { return nil }
-
-        var request = URLRequest(url: url)
-        request.timeoutInterval = 8
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        guard let data = await EclipseServerCatalogService.shared.fetchFanartProvider(mediaType: mediaType, id: identifier) else { return nil }
         do {
-            let (data, response) = try await URLSession.shared.boundedData(for: request, maximumResponseBytes: 2 * 1_024 * 1_024)
-            guard let http = response as? HTTPURLResponse,
-                  http.statusCode == 200,
-                  http.url?.host?.lowercased() == "webservice.fanart.tv" else { return nil }
             let candidates: [FanartImage]
             if isMovie {
                 let payload = try JSONDecoder().decode(FanartMovieResponse.self, from: data)
@@ -3577,50 +3565,24 @@ actor TitlelessHeroArtworkService {
                 let payload = try JSONDecoder().decode(FanartTVResponse.self, from: data)
                 candidates = (payload.show4kbackground ?? []) + (payload.showbackground ?? [])
             }
-            let urls = candidates
-                .filter { $0.lang == nil || $0.lang == "" || $0.lang == "00" }
+            let urls = candidates.filter { $0.lang == nil || $0.lang == "" || $0.lang == "00" }
                 .sorted {
                     let lhsPixels = (Int($0.width ?? "") ?? 0) * (Int($0.height ?? "") ?? 0)
                     let rhsPixels = (Int($1.width ?? "") ?? 0) * (Int($1.height ?? "") ?? 0)
                     if lhsPixels != rhsPixels { return lhsPixels > rhsPixels }
                     return (Int($0.likes ?? "") ?? 0) > (Int($1.likes ?? "") ?? 0)
                 }
-                .map(\.url)
+                .map { $0.url }
             return await firstValidated(urls)
-        } catch {
-            return nil
-        }
+        } catch { return nil }
     }
 
     private func tvMazeBackgroundURL(imdbID: String?, tvdbID: Int?) async -> String? {
-        guard let identityURL = { () -> URL? in
-            var components = URLComponents(string: "https://api.tvmaze.com/lookup/shows")
-            if let imdbID, imdbID.range(of: #"^tt[0-9]{7,12}$"#, options: .regularExpression) != nil {
-                components?.queryItems = [URLQueryItem(name: "imdb", value: imdbID)]
-            } else if let tvdbID, tvdbID > 0 {
-                components?.queryItems = [URLQueryItem(name: "thetvdb", value: String(tvdbID))]
-            } else { return nil }
-            return components?.url
-        }() else { return nil }
-
+        guard let data = await EclipseServerCatalogService.shared.fetchTVMazeProvider(imdbID: imdbID, tvdbID: tvdbID) else { return nil }
         do {
-            var lookupRequest = URLRequest(url: identityURL)
-            lookupRequest.timeoutInterval = 6
-            lookupRequest.setValue("application/json", forHTTPHeaderField: "Accept")
-            let (lookupData, lookupResponse) = try await URLSession.shared.boundedData(for: lookupRequest, maximumResponseBytes: 512 * 1_024)
-            guard let lookupHTTP = lookupResponse as? HTTPURLResponse,
-                  lookupHTTP.statusCode == 200,
-                  lookupHTTP.url?.host?.lowercased() == "api.tvmaze.com" else { return nil }
-            let show = try JSONDecoder().decode(TVMazeShowIdentity.self, from: lookupData)
-            guard show.id > 0, let imagesURL = URL(string: "https://api.tvmaze.com/shows/\(show.id)/images") else { return nil }
-
-            var imagesRequest = URLRequest(url: imagesURL)
-            imagesRequest.timeoutInterval = 7
-            imagesRequest.setValue("application/json", forHTTPHeaderField: "Accept")
-            let (imagesData, imagesResponse) = try await URLSession.shared.boundedData(for: imagesRequest, maximumResponseBytes: 2 * 1_024 * 1_024)
-            guard let imagesHTTP = imagesResponse as? HTTPURLResponse,
-                  imagesHTTP.statusCode == 200,
-                  imagesHTTP.url?.host?.lowercased() == "api.tvmaze.com" else { return nil }
+            guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let rawImages = root["images"] else { return nil }
+            let imagesData = try JSONSerialization.data(withJSONObject: rawImages)
             let images = try JSONDecoder().decode([TVMazeImage].self, from: imagesData)
             let backgrounds = images.filter { $0.type?.lowercased() == "background" }
                 .compactMap { $0.resolutions?["original"]?.url }
@@ -3756,108 +3718,45 @@ actor FanartTVLogoService {
         guard let tvdbID, tvdbID > 0 else { return nil }
         let cacheKey = "tvdb:\(tvdbID)"
         if attempted.contains(cacheKey) { return cache[cacheKey] }
-        guard let key = Bundle.main.object(forInfoDictionaryKey: "FanartTVAPIKey") as? String,
-              !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              let url = URL(string: "https://webservice.fanart.tv/v3/tv/\(tvdbID)") else { return nil }
-        var request = URLRequest(url: url)
-        request.timeoutInterval = 12
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
-        var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
-        components?.queryItems = [URLQueryItem(name: "api_key", value: key)]
-        guard let requestURL = components?.url else { return nil }
-        request.url = requestURL
-        do {
-            let (data, response) = try await URLSession.shared.data(for: request)
-            guard let http = response as? HTTPURLResponse,
-                  http.url?.host?.lowercased() == "webservice.fanart.tv" else { return nil }
-            if http.statusCode == 404 {
-                attempted.insert(cacheKey)
-                return nil
-            }
-            guard http.statusCode == 200,
-                  data.count <= 2 * 1_024 * 1_024 else { return nil }
-            let payload = try JSONDecoder().decode(TVResponse.self, from: data)
-            let logos = (payload.hdtvlogo ?? []) + (payload.clearlogo ?? [])
-            let eligibleLogos = logos.filter { logo in
-                guard let language = logo.lang?.lowercased(), !language.isEmpty, language != "00" else {
-                    return true
-                }
-                return language == "en" || language == "es"
-            }
-            let best = eligibleLogos.sorted { lhs, rhs in
-                func rank(_ language: String?) -> Int {
-                    switch language?.lowercased() {
-                    case "en": return 0
-                    case "es": return 1
-                    default: return 2
-                    }
-                }
-                if rank(lhs.lang) != rank(rhs.lang) { return rank(lhs.lang) < rank(rhs.lang) }
-                return (Int(lhs.likes ?? "") ?? 0) > (Int(rhs.likes ?? "") ?? 0)
-            }.first?.url
-            if let best, let imageURL = URL(string: best),
-               imageURL.scheme?.lowercased() == "https",
-               imageURL.host?.lowercased() == "assets.fanart.tv" {
-                cache[cacheKey] = best
-            }
-            attempted.insert(cacheKey)
-            return cache[cacheKey]
-        } catch {
-            return nil
-        }
+        guard let data = await EclipseServerCatalogService.shared.fetchFanartProvider(mediaType: "tv", id: String(tvdbID)),
+              let payload = try? JSONDecoder().decode(TVResponse.self, from: data) else { return nil }
+        let best = Self.bestLogoURL((payload.hdtvlogo ?? []) + (payload.clearlogo ?? []))
+        if let best { cache[cacheKey] = best }
+        attempted.insert(cacheKey)
+        return cache[cacheKey]
     }
 
     func logoURL(imdbID: String?) async -> String? {
-        guard let imdbID, imdbID.range(of: #"^tt[0-9]{7,12}$"#, options: .regularExpression) != nil,
-              let key = Bundle.main.object(forInfoDictionaryKey: "FanartTVAPIKey") as? String,
-              !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        guard let imdbID, imdbID.range(of: #"^tt[0-9]{7,12}$"#, options: .regularExpression) != nil else { return nil }
         if attempted.contains(imdbID) { return cache[imdbID] }
-        guard var components = URLComponents(string: "https://webservice.fanart.tv/v3/movies/\(imdbID)") else { return nil }
-        components.queryItems = [URLQueryItem(name: "api_key", value: key)]
-        guard let url = components.url else { return nil }
-        var request = URLRequest(url: url)
-        request.timeoutInterval = 12
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
-        do {
-            let (data, response) = try await URLSession.shared.data(for: request)
-            guard let http = response as? HTTPURLResponse,
-                  let host = http.url?.host?.lowercased(),
-                  host == "webservice.fanart.tv" else { return nil }
-            if http.statusCode == 404 {
-                attempted.insert(imdbID)
-                return nil
-            }
-            guard http.statusCode == 200,
-                  data.count <= 2 * 1_024 * 1_024 else { return nil }
-            let payload = try JSONDecoder().decode(MovieResponse.self, from: data)
-            let logos = (payload.hdmovielogo ?? []) + (payload.movielogo ?? [])
-            let eligibleLogos = logos.filter { logo in
-                guard let language = logo.lang?.lowercased(), !language.isEmpty, language != "00" else {
-                    return true
-                }
-                return language == "en" || language == "es"
-            }
-            let best = eligibleLogos.sorted { lhs, rhs in
-                func rank(_ language: String?) -> Int {
-                    switch language?.lowercased() {
-                    case "en": return 0
-                    case "es": return 1
-                    default: return 2
-                    }
-                }
-                if rank(lhs.lang) != rank(rhs.lang) { return rank(lhs.lang) < rank(rhs.lang) }
-                return (Int(lhs.likes ?? "") ?? 0) > (Int(rhs.likes ?? "") ?? 0)
-            }.first?.url
-            if let best, let imageURL = URL(string: best),
-               imageURL.scheme?.lowercased() == "https",
-               imageURL.host?.lowercased() == "assets.fanart.tv" {
-                cache[imdbID] = best
-            }
-            attempted.insert(imdbID)
-            return cache[imdbID]
-        } catch {
-            return nil
+        guard let data = await EclipseServerCatalogService.shared.fetchFanartProvider(mediaType: "movie", id: imdbID),
+              let payload = try? JSONDecoder().decode(MovieResponse.self, from: data) else { return nil }
+        let best = Self.bestLogoURL((payload.hdmovielogo ?? []) + (payload.movielogo ?? []))
+        if let best { cache[imdbID] = best }
+        attempted.insert(imdbID)
+        return cache[imdbID]
+    }
+
+    private static func bestLogoURL(_ logos: [Logo]) -> String? {
+        let eligible = logos.filter { logo in
+            guard let language = logo.lang?.lowercased(), !language.isEmpty, language != "00" else { return true }
+            return language == "en" || language == "es"
         }
+        let best = eligible.sorted { lhs, rhs in
+            func rank(_ language: String?) -> Int {
+                switch language?.lowercased() {
+                case "en": return 0
+                case "es": return 1
+                default: return 2
+                }
+            }
+            if rank(lhs.lang) != rank(rhs.lang) { return rank(lhs.lang) < rank(rhs.lang) }
+            return (Int(lhs.likes ?? "") ?? 0) > (Int(rhs.likes ?? "") ?? 0)
+        }.first?.url
+        guard let best, let imageURL = URL(string: best),
+              imageURL.scheme?.lowercased() == "https",
+              imageURL.host?.lowercased() == "assets.fanart.tv" else { return nil }
+        return best
     }
 }
 
