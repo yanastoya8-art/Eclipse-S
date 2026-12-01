@@ -202,7 +202,10 @@ actor EclipseServerCatalogService {
                 URLQueryItem(name: "page", value: String(page)),
                 URLQueryItem(name: "pageSize", value: "100")
             ]
-            guard let url = components?.url else { return nil }
+            guard let url = components?.url else {
+                if page == 1 { return nil }
+                break
+            }
             do {
                 var request = URLRequest(url: url)
                 request.httpMethod = "GET"
@@ -213,14 +216,16 @@ actor EclipseServerCatalogService {
                       (200..<300).contains(http.statusCode),
                       let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                       let rows = root["results"] as? [[String: Any]] else {
-                    return nil
+                    if page == 1 { return nil }
+                    break
                 }
                 output.append(contentsOf: rows)
                 let pagination = root["pagination"] as? [String: Any]
                 guard pagination?["hasMore"] as? Bool == true, page < 100 else { break }
                 page += 1
             } catch {
-                return nil
+                if page == 1 { return nil }
+                break
             }
         } while true
         return output
