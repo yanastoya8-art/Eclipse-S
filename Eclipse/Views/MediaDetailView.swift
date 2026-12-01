@@ -336,13 +336,6 @@ struct MediaDetailView: View {
     private let initialNotificationSelection: MediaDetailInitialNotificationSelection?
     private let trackerPlaybackIntent: TrackerLibraryPlaybackIntent?
 
-    @ObservedObject private var contentFilter = TMDBContentFilter.shared
-    @Environment(\.presentationMode) private var presentationMode
-    @State private var access: TMDBContentFilter.KidsAccessDecision
-    @State private var resolveTask: Task<Void, Never>?
-
-    @State private var detailsResolvedAllowedIdentity: String?
-
     init(
         searchResult: TMDBSearchResult,
         preloadedArtworkURL: String? = nil,
@@ -353,130 +346,15 @@ struct MediaDetailView: View {
         self.preloadedArtworkURL = preloadedArtworkURL
         self.initialNotificationSelection = initialNotificationSelection
         self.trackerPlaybackIntent = trackerPlaybackIntent
-
-        _access = State(initialValue: Self.gatedAccessDecision(for: searchResult))
-    }
-
-    private static func gatedAccessDecision(for searchResult: TMDBSearchResult) -> TMDBContentFilter.KidsAccessDecision {
-        let decision = TMDBContentFilter.shared.kidsAccessDecision(for: searchResult)
-        guard decision == .allowed,
-              TMDBContentFilter.shared.isKidsProfileActive,
-              !TMDBContentFilter.carriesFullKidsPolicySignals(searchResult) else {
-            return decision
-        }
-        switch TMDBMaturityRatingStore.shared.kidsDetailPolicyAllows(
-            isMovie: searchResult.isMovie,
-            id: searchResult.id
-        ) {
-        case .some(true): return .allowed
-        case .some(false): return .denied
-        case .none: return .unresolved
-        }
     }
 
     var body: some View {
-        Group {
-            switch access {
-            case .allowed:
-                MediaDetailContentView(
-                    searchResult: searchResult,
-                    preloadedArtworkURL: preloadedArtworkURL,
-                    initialNotificationSelection: initialNotificationSelection,
-                    trackerPlaybackIntent: trackerPlaybackIntent
-                )
-            case .unresolved:
-                gateStatus(isResolving: true)
-            case .denied:
-                gateStatus(isResolving: false)
-            }
-        }
-        .onAppear { startResolutionIfNeeded() }
-        .onDisappear {
-            resolveTask?.cancel()
-            resolveTask = nil
-        }
-        .onChangeComp(of: contentFilter.isKidsProfileActive) { _, _ in
-            detailsResolvedAllowedIdentity = nil
-            reevaluate()
-        }
-        .onChangeComp(of: contentFilter.maturityRatingRevision) { _, _ in reevaluate() }
-    }
-
-    @ViewBuilder
-    private func gateStatus(isResolving: Bool) -> some View {
-        ZStack {
-            EclipseTheme.shared.backgroundBase
-                .ignoresSafeArea(.all)
-
-            VStack(spacing: 16) {
-                if isResolving {
-                    VStack(spacing: 16) {
-                        EclipseLoadingIndicator()
-                            .scaleEffect(1.5)
-                        Text("Checking this title...")
-                            .font(.callout)
-                            .foregroundColor(.secondary)
-                    }
-#if os(tvOS)
-                    .focusable()
-#endif
-                } else {
-                    Image(systemName: "lock.fill")
-                        .font(.system(size: isTvOS ? 72 : 48))
-                        .foregroundColor(.secondary)
-                    Text("Not available on this profile")
-                        .font(.title3.weight(.semibold))
-                        .multilineTextAlignment(.center)
-                    Button("Go Back") {
-                        presentationMode.wrappedValue.dismiss()
-                    }
-                    .padding(.top, 4)
-                }
-            }
-            .padding(.horizontal, 32)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-#if os(tvOS)
-        .eclipseHideTabBar()
-        .onExitCommand { presentationMode.wrappedValue.dismiss() }
-#endif
-    }
-
-    private func startResolutionIfNeeded() {
-        guard access == .unresolved, resolveTask == nil else { return }
-        resolveTask = Task { @MainActor in
-            var decision = await contentFilter.resolveKidsAccess(for: searchResult)
-
-            if decision == .allowed,
-               contentFilter.isKidsProfileActive,
-               !TMDBContentFilter.carriesFullKidsPolicySignals(searchResult),
-               await !contentFilter.kidsPolicyAllowsPlayback(
-                   isMovie: searchResult.isMovie,
-                   id: searchResult.id,
-                   title: searchResult.displayTitle
-               ) {
-                decision = .denied
-            }
-            guard !Task.isCancelled else { return }
-            access = decision
-            detailsResolvedAllowedIdentity = decision == .allowed
-                ? searchResult.stableIdentity
-                : nil
-            resolveTask = nil
-        }
-    }
-
-    private func reevaluate() {
-        let decision = Self.gatedAccessDecision(for: searchResult)
-
-        if decision == .unresolved,
-           access == .allowed,
-           detailsResolvedAllowedIdentity == searchResult.stableIdentity {
-            return
-        }
-        guard decision != access else { return }
-        access = decision
-        startResolutionIfNeeded()
+        MediaDetailContentView(
+            searchResult: searchResult,
+            preloadedArtworkURL: preloadedArtworkURL,
+            initialNotificationSelection: initialNotificationSelection,
+            trackerPlaybackIntent: trackerPlaybackIntent
+        )
     }
 }
 
