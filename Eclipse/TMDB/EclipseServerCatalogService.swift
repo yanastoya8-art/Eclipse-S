@@ -401,6 +401,32 @@ actor EclipseServerCatalogService {
         }
     }
 
+    /// Resolves anime age certification through the server-owned provider chain.
+    func fetchAnimeAgeRating(anilistID: Int?, malID: Int?) async -> MaturityRating? {
+        guard (anilistID ?? 0) > 0 || (malID ?? 0) > 0 else { return nil }
+        do {
+            var request = URLRequest(url: baseURL.appendingPathComponent("/api/v1/provider/anime-age"))
+            request.httpMethod = "POST"
+            request.timeoutInterval = 12
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.setValue("application/json", forHTTPHeaderField: "Accept")
+            var body: [String: Any] = [:]
+            if let anilistID, anilistID > 0 { body["anilistID"] = anilistID }
+            if let malID, malID > 0 { body["malID"] = malID }
+            request.httpBody = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse,
+                  (200..<300).contains(http.statusCode),
+                  let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let certification = root["ageRating"] as? String,
+                  !certification.isEmpty else { return nil }
+            return MaturityRating.ratingForFiltering(certification: certification)
+        } catch {
+            Logger.shared.log("Server anime age metadata unavailable: \\(error.localizedDescription)", type: "Anime")
+            return nil
+        }
+    }
+
     /// Loads a paginated browse page for one server-owned catalogue.
     /// Returns nil only when the server request fails; an empty array is a valid empty page.
     func discoverBrowsePage(
