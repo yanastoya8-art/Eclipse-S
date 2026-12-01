@@ -110,7 +110,6 @@
 		A1B2C3052FA0000100A1B2C5 /* GlassCardGroup.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3042FA0000100A1B2C4 /* GlassCardGroup.swift */; };
 		A1B2C3072FA0000100A1B2C7 /* GradientBackground.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3062FA0000100A1B2C6 /* GradientBackground.swift */; };
 		CC1111102FC0000000CC1110 /* WidgetMetadata.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC1111002FC0000000CC1100 /* WidgetMetadata.swift */; };
-		CC2222202FC0000000CC2220 /* HomeWidgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC2222002FC0000000CC2200 /* HomeWidgets.swift */; };
 		CC3333302FC0000000CC3330 /* DiscoverDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC3333002FC0000000CC3300 /* DiscoverDetailView.swift */; };
 		CC4444402FC0000000CC4440 /* SplashScreenView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC4444002FC0000000CC4400 /* SplashScreenView.swift */; };
 		ONBD0000000000000000A001 /* OnboardingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = ONBD0000000000000000F001 /* OnboardingView.swift */; };
@@ -175,7 +174,6 @@
 		13830AEC2E55BD9200B3CDE4 /* AlgorithmManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 13830AEB2E55BD9200B3CDE4 /* AlgorithmManager.swift */; };
 		13830AEE2E55BEDD00B3CDE4 /* JaroWinklerSimilarity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 13830AED2E55BEDD00B3CDE4 /* JaroWinklerSimilarity.swift */; };
 		13830AF22E55F51300B3CDE4 /* AlternativeUIView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 13830AF12E55F51300B3CDE4 /* AlternativeUIView.swift */; };
-		14CC00020000000000CC0002 /* HomeCatalogLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14CC00010000000000CC0001 /* HomeCatalogLayout.swift */; };
 		UPNX00020000000000000002 /* UpNextResolutionCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = UPNX00010000000000000001 /* UpNextResolutionCache.swift */; };
 		UPNX00030000000000000003 /* UpNextResolutionCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = UPNX00010000000000000001 /* UpNextResolutionCache.swift */; };
 		13830AF42E55F5FF00B3CDE4 /* AccentColorManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 13830AF32E55F5FF00B3CDE4 /* AccentColorManager.swift */; };
@@ -246,7 +244,6 @@
 		13F072A22E4B2D9200EF90EB /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 13F072772E4B2D9000EF90EB /* SettingsView.swift */; };
 		13F072A32E4B2D9200EF90EB /* SearchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 13F072782E4B2D9000EF90EB /* SearchView.swift */; };
 		13F072A42E4B2D9200EF90EB /* ServicesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 13F072792E4B2D9000EF90EB /* ServicesView.swift */; };
-		13F072A52E4B2D9200EF90EB /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 13F0727A2E4B2D9000EF90EB /* HomeView.swift */; };
 		13F072A62E4B2D9200EF90EB /* LibraryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 13F0727B2E4B2D9000EF90EB /* LibraryView.swift */; };
 		13F072A72E4B2D9200EF90EB /* MediaDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 13F0727C2E4B2D9000EF90EB /* MediaDetailView.swift */; };
 		13F072A82E4B2D9200EF90EB /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 13F0727D2E4B2D9000EF90EB /* ContentView.swift */; };
@@ -304,8 +301,6 @@
 		PSABF0100000000000000001 /* ProfileScopedAppStorage.swift in Sources */ = {isa = PBXBuildFile; fileRef = PSAFR0100000000000000001 /* ProfileScopedAppStorage.swift */; };
 		PSRBF0100000000000000001 /* ProfileScopedStoreRegistry.swift in Sources */ = {isa = PBXBuildFile; fileRef = PSRFR0100000000000000001 /* ProfileScopedStoreRegistry.swift */; };
 		MATBF0100000000000000001 /* MaturityRating.swift in Sources */ = {isa = PBXBuildFile; fileRef = MATFR0100000000000000001 /* MaturityRating.swift */; };
-		KIDBF0100000000000000001 /* KidsHomeCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = KIDFR0100000000000000001 /* KidsHomeCatalog.swift */; };
-		KIDBF0200000000000000002 /* KidsHomeCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = KIDFR0100000000000000001 /* KidsHomeCatalog.swift */; };
 		MATBF0200000000000000002 /* MaturityRating.swift in Sources */ = {isa = PBXBuildFile; fileRef = MATFR0100000000000000001 /* MaturityRating.swift */; };
 		MATBF0300000000000000003 /* TMDBMaturityRatingStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = MATFR0300000000000000003 /* TMDBMaturityRatingStore.swift */; };
 		MATBF0400000000000000004 /* TMDBMaturityRatingStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = MATFR0300000000000000003 /* TMDBMaturityRatingStore.swift */; };
@@ -322,7 +317,6 @@
 		PROBF0600000000000000006 /* MediaStateSyncTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = PROFR0300000000000000003 /* MediaStateSyncTransport.swift */; };
 		PROBF0300000000000000003 /* ProfilesSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = PROFR0200000000000000002 /* ProfilesSettingsView.swift */; };
 		PROBF0400000000000000004 /* ProfilesSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = PROFR0200000000000000002 /* ProfilesSettingsView.swift */; };
-		AA7777712F10000000AA7771 /* HomeViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA7777702F10000000AA7770 /* HomeViewModel.swift */; };
 		BB9999912F50000000BB9991 /* RecommendationEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB9999902F50000000BB9990 /* RecommendationEngine.swift */; };
 		DD2222012FD0000000DD2201 /* UserRatingManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD2222002FD0000000DD2200 /* UserRatingManager.swift */; };
 		DD2222032FD0000000DD2203 /* StarRatingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD2222022FD0000000DD2202 /* StarRatingView.swift */; };
@@ -566,10 +560,8 @@
 		891822EA561A4CFA9037B72C /* SimklAPITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C457B1373844E498074EA0E /* SimklAPITests.swift */; };
 		8BFBAD99F2CE4A8E9922DC33 /* SimklAPITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C457B1373844E498074EA0E /* SimklAPITests.swift */; };
 		70F4C4CB054F4F97A6B29132 /* SimklAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5BE4A6651E3841FE821D23A0 /* SimklAPI.swift */; };
-		B5A0C0DE0000000000000001 /* HomeCatalogLoadPolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5A0C0DE0000000000000002 /* HomeCatalogLoadPolicyTests.swift */; };
 		ECA1B2C3D4E5F60718293001 /* TrackerLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = ECA1B2C3D4E5F60718293101 /* TrackerLibrary.swift */; };
 		ECA1B2C3D4E5F60718293002 /* MangaCatalogManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = ECA1B2C3D4E5F60718293102 /* MangaCatalogManager.swift */; };
-		ECA1B2C3D4E5F60718293003 /* MangaHomeViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = ECA1B2C3D4E5F60718293103 /* MangaHomeViewModel.swift */; };
 
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -670,7 +662,6 @@
 		A1B2C3042FA0000100A1B2C4 /* GlassCardGroup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlassCardGroup.swift; sourceTree = "<group>"; };
 		A1B2C3062FA0000100A1B2C6 /* GradientBackground.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GradientBackground.swift; sourceTree = "<group>"; };
 		CC1111002FC0000000CC1100 /* WidgetMetadata.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetMetadata.swift; sourceTree = "<group>"; };
-		CC2222002FC0000000CC2200 /* HomeWidgets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeWidgets.swift; sourceTree = "<group>"; };
 		CC3333002FC0000000CC3300 /* DiscoverDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiscoverDetailView.swift; sourceTree = "<group>"; };
 		CC4444002FC0000000CC4400 /* SplashScreenView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SplashScreenView.swift; sourceTree = "<group>"; };
 		ONBD0000000000000000F001 /* OnboardingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingView.swift; sourceTree = "<group>"; };
@@ -739,7 +730,6 @@
 		13E1EDA02ED9E65F00087629 /* mangaModel.xcdatamodel */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcdatamodel; path = mangaModel.xcdatamodel; sourceTree = "<group>"; };
 		13E1EDA22ED9E65F00087629 /* mangaData.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = mangaData.swift; sourceTree = "<group>"; };
 		ECA1B2C3D4E5F60718293102 /* MangaCatalogManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MangaCatalogManager.swift; sourceTree = "<group>"; };
-		ECA1B2C3D4E5F60718293103 /* MangaHomeViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MangaHomeViewModel.swift; sourceTree = "<group>"; };
 		13E1EDA32ED9E65F00087629 /* readingMode.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = readingMode.swift; sourceTree = "<group>"; };
 		13E1EDA42ED9E65F00087629 /* readerManager.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = readerManager.swift; sourceTree = "<group>"; };
 		13E1EDA52ED9E65F00087629 /* favouriteManager.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = favouriteManager.swift; sourceTree = "<group>"; };
@@ -771,7 +761,6 @@
 		13F072772E4B2D9000EF90EB /* SettingsView.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		13F072782E4B2D9000EF90EB /* SearchView.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = SearchView.swift; sourceTree = "<group>"; };
 		13F072792E4B2D9000EF90EB /* ServicesView.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = ServicesView.swift; sourceTree = "<group>"; };
-		13F0727A2E4B2D9000EF90EB /* HomeView.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = HomeView.swift; sourceTree = "<group>"; };
 		13F0727B2E4B2D9000EF90EB /* LibraryView.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = LibraryView.swift; sourceTree = "<group>"; };
 		13F0727C2E4B2D9000EF90EB /* MediaDetailView.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = MediaDetailView.swift; sourceTree = "<group>"; };
 		13F0727D2E4B2D9000EF90EB /* ContentView.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
@@ -809,7 +798,6 @@
 		13F5B5942E730CB200565E75 /* TMDBContentFilter.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = TMDBContentFilter.swift; sourceTree = "<group>"; };
 		14BBB0043FFF111100AAAAAA /* BackupManagementView.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = BackupManagementView.swift; sourceTree = "<group>"; };
 		14BBB0063FFF111100AAAAAA /* BackupManager.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = BackupManager.swift; sourceTree = "<group>"; };
-		14CC00010000000000CC0001 /* HomeCatalogLayout.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = HomeCatalogLayout.swift; sourceTree = "<group>"; };
 		UPNX00010000000000000001 /* UpNextResolutionCache.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = UpNextResolutionCache.swift; sourceTree = "<group>"; };
 		AA1111102F10000000AA1110 /* TrackerManager.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = TrackerManager.swift; sourceTree = "<group>"; };
 		AA2222202F10000000AA2220 /* TrackerModels.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = TrackerModels.swift; sourceTree = "<group>"; };
@@ -823,13 +811,11 @@
 		PSAFR0100000000000000001 /* ProfileScopedAppStorage.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = ProfileScopedAppStorage.swift; sourceTree = "<group>"; };
 		PSRFR0100000000000000001 /* ProfileScopedStoreRegistry.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = ProfileScopedStoreRegistry.swift; sourceTree = "<group>"; };
 		MATFR0100000000000000001 /* MaturityRating.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = MaturityRating.swift; sourceTree = "<group>"; };
-		KIDFR0100000000000000001 /* KidsHomeCatalog.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = KidsHomeCatalog.swift; sourceTree = "<group>"; };
 		MATFR0300000000000000003 /* TMDBMaturityRatingStore.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = TMDBMaturityRatingStore.swift; sourceTree = "<group>"; };
 		RCFFR0100000000000000001 /* ReaderContentFilter.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = ReaderContentFilter.swift; sourceTree = "<group>"; };
 		SHMFR0100000000000000001 /* SharedMediaModels.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = SharedMediaModels.swift; sourceTree = "<group>"; };
 		PROFR0300000000000000003 /* MediaStateSyncTransport.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = MediaStateSyncTransport.swift; sourceTree = "<group>"; };
 		PROFR0200000000000000002 /* ProfilesSettingsView.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = ProfilesSettingsView.swift; sourceTree = "<group>"; };
-		AA7777702F10000000AA7770 /* HomeViewModel.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = HomeViewModel.swift; sourceTree = "<group>"; };
 		AA8888802F10000000AA8880 /* ScheduleViewModel.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = ScheduleViewModel.swift; sourceTree = "<group>"; };
 		A9F100002FF1000000A9F100 /* LocalNotificationManager.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = LocalNotificationManager.swift; sourceTree = "<group>"; };
 		BB9999902F50000000BB9990 /* RecommendationEngine.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = RecommendationEngine.swift; sourceTree = "<group>"; };
@@ -928,8 +914,8 @@
 		38BB8D8DF2714C61B5C6BF00 /* SimklTrackerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Tests/SimklTrackerTests.swift"; sourceTree = SOURCE_ROOT; };
 		48DBDCF68C044118955BA1F5 /* MediaLanguageCatalog.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = MediaLanguageCatalog.swift; sourceTree = "<group>"; };
 		XCTESTFR0000000000000001 /* XCTest.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = XCTest.framework; path = System/Library/Frameworks/XCTest.framework; sourceTree = SDKROOT; };
-		B5A0C0DE0000000000000002 /* HomeCatalogLoadPolicyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeCatalogLoadPolicyTests.swift; sourceTree = "<group>"; };
 		13E1EDC32ED9E65F00087629 /* MainMenu.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = MainMenu.swift; sourceTree = "<group>"; };
+		A11F00000000000000000002 /* AppPerformanceOverlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppPerformanceOverlay.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -1000,7 +986,6 @@
 				ALTPOSTFR000000000000001 /* TMDBAlternatePosterTests.swift */,
 				RXCTSTFR0000000000000001 /* ReaderExtensionCoreTests.swift */,
 				RXCMPTSTFR00000000000001 /* ReaderExtensionCompatibilityTests.swift */,
-				B5A0C0DE0000000000000002 /* HomeCatalogLoadPolicyTests.swift */,
 				12F7451A2EB52DFC00889684 /* Fixtures */,
 			);
 			path = Tests;
@@ -1164,7 +1149,6 @@
 				AE5DD9065EB258BF39197DA7 /* ReaderNovelNavigation.swift */,
 						13E1EDA22ED9E65F00087629 /* mangaData.swift */,
 				ECA1B2C3D4E5F60718293102 /* MangaCatalogManager.swift */,
-				ECA1B2C3D4E5F60718293103 /* MangaHomeViewModel.swift */,
 				RXAPPFR0000000000000001 /* ReaderExtensionAppBridge.swift */,
 				13E1EDA32ED9E65F00087629 /* readingMode.swift */,
 				13E1EDA42ED9E65F00087629 /* readerManager.swift */,
@@ -1326,13 +1310,6 @@
 			path = Browse;
 			sourceTree = "<group>";
 		};
-		FF9999902F30000000FF9990 /* Home */ = {
-			isa = PBXGroup;
-			children = (
-			);
-			path = Home;
-			sourceTree = "<group>";
-		};
 		13F072522E4B2D3300EF90EB = {
 			isa = PBXGroup;
 			children = (
@@ -1459,8 +1436,8 @@
 			isa = PBXGroup;
 			children = (
 				13F072772E4B2D9000EF90EB /* SettingsView.swift */,
+				A11F00000000000000000002 /* AppPerformanceOverlay.swift */,
 				13F072782E4B2D9000EF90EB /* SearchView.swift */,
-				13F0727A2E4B2D9000EF90EB /* HomeView.swift */,
 				13F0727B2E4B2D9000EF90EB /* LibraryView.swift */,
 				13F0727C2E4B2D9000EF90EB /* MediaDetailView.swift */,
 				AA4444402F10000000AA4440 /* ScheduleView.swift */,
@@ -1490,7 +1467,6 @@
 				DD3333302FB0000000DD3330 /* FloatingSearchButton.swift */,
 				A1B2C3042FA0000100A1B2C4 /* GlassCardGroup.swift */,
 				A1B2C3062FA0000100A1B2C6 /* GradientBackground.swift */,
-				CC2222002FC0000000CC2200 /* HomeWidgets.swift */,
 			);
 			path = "View Elements";
 			sourceTree = "<group>";
@@ -1669,7 +1645,6 @@
 				13E1EDA62ED9E65F00087629 /* Settings.swift */,
 				13F5B5932E730B0200565E75 /* Library */,
 				14BBB0063FFF111100AAAAAA /* BackupManager.swift */,
-				14CC00010000000000CC0001 /* HomeCatalogLayout.swift */,
 				UPNX00010000000000000001 /* UpNextResolutionCache.swift */,
 				13C6F3452EA4C6BC00DECD2B /* CacheManager.swift */,
 				DD1111102FB0000000DD1110 /* DownloadManager.swift */,
@@ -1683,10 +1658,8 @@
 				PSAFR0100000000000000001 /* ProfileScopedAppStorage.swift */,
 				PSRFR0100000000000000001 /* ProfileScopedStoreRegistry.swift */,
 				MATFR0100000000000000001 /* MaturityRating.swift */,
-				KIDFR0100000000000000001 /* KidsHomeCatalog.swift */,
 				SHMFR0100000000000000001 /* SharedMediaModels.swift */,
 				PROFR0300000000000000003 /* MediaStateSyncTransport.swift */,
-				AA7777702F10000000AA7770 /* HomeViewModel.swift */,
 				AA8888802F10000000AA8880 /* ScheduleViewModel.swift */,
 				A9F100002FF1000000A9F100 /* LocalNotificationManager.swift */,
 				BB9999902F50000000BB9990 /* RecommendationEngine.swift */,
@@ -1929,7 +1902,6 @@
 				A11E57602F00000000000001 /* MediaStateMergeTests.swift in Sources */,
 				9C50A0010000000000000003,
 				ALTPOSTBF000000000000001 /* TMDBAlternatePosterTests.swift in Sources */,
-				B5A0C0DE0000000000000001 /* HomeCatalogLoadPolicyTests.swift in Sources */,
 				509D75504728493EADA9A47E /* MangayomiMediaRuntimeTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -2035,7 +2007,6 @@
 				13E1EDD82ED9E65F00087629 /* Settings.swift in Sources */,
 				F1E000000000000000000001 /* mangaData.swift in Sources */,
 				ECA1B2C3D4E5F60718293002 /* MangaCatalogManager.swift in Sources */,
-				ECA1B2C3D4E5F60718293003 /* MangaHomeViewModel.swift in Sources */,
 				F1E000000000000000000004 /* KanzenCustomCatalog.swift in Sources */,
 				F1E000000000000000000005 /* KanzenAidokuMigration.swift in Sources */,
 				F1E000000000000000000006 /* KanzenCatalogPresets.swift in Sources */,
@@ -2094,25 +2065,22 @@
 				PSRBF0100000000000000001 /* ProfileScopedStoreRegistry.swift in Sources */,
 				SSCBF0100000000000000001 /* ServiceStoreScope.swift in Sources */,
 				MATBF0100000000000000001 /* MaturityRating.swift in Sources */,
-				KIDBF0100000000000000001 /* KidsHomeCatalog.swift in Sources */,
 				MATBF0300000000000000003 /* TMDBMaturityRatingStore.swift in Sources */,
 				SHMBF0100000000000000001 /* SharedMediaModels.swift in Sources */,
 				PROBF0500000000000000005 /* MediaStateSyncTransport.swift in Sources */,
 				PROBF0300000000000000003 /* ProfilesSettingsView.swift in Sources */,
-				AA7777712F10000000AA7771 /* HomeViewModel.swift in Sources */,
 				AA8888812F10000000AA8881 /* ScheduleViewModel.swift in Sources */,
 				A9F100022FF1000000A9F102 /* LocalNotificationManager.swift in Sources */,
 				BB9999912F50000000BB9991 /* RecommendationEngine.swift in Sources */,
 				DD2222012FD0000000DD2201 /* UserRatingManager.swift in Sources */,
 				DD2222032FD0000000DD2203 /* StarRatingView.swift in Sources */,
 				CC1111102FC0000000CC1110 /* WidgetMetadata.swift in Sources */,
-				CC2222202FC0000000CC2220 /* HomeWidgets.swift in Sources */,
 				CC3333302FC0000000CC3330 /* DiscoverDetailView.swift in Sources */,
 				CC4444402FC0000000CC4440 /* SplashScreenView.swift in Sources */,
 				ONBD0000000000000000A001 /* OnboardingView.swift in Sources */,
 				SPMA0000000000000000A001 /* SplashMotionAtoms.swift in Sources */,
 				13F072B32E4B2D9200EF90EB /* ServicesResultsSheet.swift in Sources */,
-				13F072A52E4B2D9200EF90EB /* HomeView.swift in Sources */,
+				A11F00000000000000000001 /* AppPerformanceOverlay.swift in Sources */,
 				13F187B12E6F38CE00747F7E /* CollectionDetailView.swift in Sources */,
 				13830AF42E55F5FF00B3CDE4 /* AccentColorManager.swift in Sources */,
 				13F072A12E4B2D9200EF90EB /* JSController.swift in Sources */,
@@ -2127,7 +2095,6 @@
 				13F187AC2E6F38CE00747F7E /* LibraryManager.swift in Sources */,
 				14BBB0033FFF111100AAAAAA /* BackupManagementView.swift in Sources */,
 				14BBB0053FFF111100AAAAAA /* BackupManager.swift in Sources */,
-				14CC00020000000000CC0002 /* HomeCatalogLayout.swift in Sources */,
 				UPNX00030000000000000003 /* UpNextResolutionCache.swift in Sources */,
 				A1B2C3012FA0000100A1B2C1 /* EclipseTheme.swift in Sources */,
 				A1B2C3032FA0000100A1B2C3 /* HeroTransition.swift in Sources */,
