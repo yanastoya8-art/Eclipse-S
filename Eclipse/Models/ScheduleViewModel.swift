@@ -447,6 +447,69 @@ struct ScheduleEntry: Identifiable, Sendable {
         copy.provider = .nativeLanguage
         return copy
     }
+
+    init(serverRow row: [String: Any], dateKind: String) {
+        let ids = row["ids"] as? [String: Any] ?? [:]
+        let release = row["originalRelease"] as? [String: Any] ?? [:]
+        let display = row["displayDate"] as? [String: Any] ?? [:]
+        let audio = row["audio"] as? [[String: Any]] ?? []
+        let sourceRows = row["sources"] as? [[String: Any]] ?? []
+        let source = sourceRows.first ?? [:]
+        let sourceID = (source["id"] as? String ?? "").lowercased()
+        let mediaType = (row["mediaType"] as? String ?? "series").lowercased()
+        let dateText = display["date"] as? String ?? release["date"] as? String ?? ""
+        let iso = ISO8601DateFormatter()
+        let dayFormatter = DateFormatter()
+        dayFormatter.calendar = Calendar(identifier: .gregorian)
+        dayFormatter.locale = Locale(identifier: "en_US_POSIX")
+        dayFormatter.timeZone = TimeZone(secondsFromGMT: 0)
+        dayFormatter.dateFormat = "yyyy-MM-dd"
+        airingAt = iso.date(from: dateText) ?? dayFormatter.date(from: dateText) ?? Date()
+        let selectedAudio = audio.first { option in
+            (option["kind"] as? String) == (dateKind == "dub" ? "dub" : "native")
+        }
+        let audioLanguage = selectedAudio?["language"] as? String
+        let anilist = ids["anilist"] as? Int
+        let mal = ids["mal"] as? Int
+        id = "server-\(row["key"] as? String ?? UUID().uuidString)-\(dateKind)"
+        self.source = mediaType == "anime" ? .anime : .western
+        switch sourceID {
+        case "anikoto", "anidub", "mydublist": provider = .dubOnly
+        case "tsuzuki": provider = .tsuzuki
+        case "seadub", "sea-dub": provider = .seaDub
+        case "tvmaze": provider = .tvMaze
+        case "trakt": provider = .trakt
+        case "netflix-kdrama-spanish", "mydublist-spanish": provider = .aiSpanishDub
+        default: provider = dateKind == "dub" ? .dubOnly : .aniList
+        }
+        sourceMediaId = mediaType == "anime" ? (anilist ?? (mal.map { -$0 } ?? 0)) : (ids["tmdb"] as? Int ?? 0)
+        title = row["title"] as? String ?? "Unknown"
+        episode = row["episode"] as? Int ?? 0
+        season = nil
+        coverImage = (row["artwork"] as? [String: Any])?["url"] as? String
+        englishTitle = row["originalTitle"] as? String
+        romajiTitle = nil
+        nativeTitle = nil
+        format = mediaType == "movie" ? "MOVIE" : nil
+        isDubbedRelease = dateKind == "dub"
+        dubLanguage = audioLanguage
+        dubReleaseStatus = selectedAudio?["releaseDateKnown"] as? Bool == true ? "confirmed" : nil
+        overview = nil
+        metadataTags = (row["genres"] as? [String] ?? []) + (row["tvMazeGenres"] as? [String] ?? [])
+        hasKnownAiringTime = release["instant"] is String
+        isStreamingRelease = false
+        tmdbId = ids["tmdb"] as? Int
+        originalLanguage = row["originalLanguage"] as? String
+        originCountryCodes = row["originCountries"] as? [String] ?? []
+        scheduleSourceURL = source["url"] as? String
+        releaseYear = row["releaseYear"] as? Int
+        runtimeMinutes = nil
+        productionCompanyNames = []
+        productionMetadataChecked = true
+        animeMALID = mal
+        airingTimeWithdrawn = false
+        isMovie = mediaType == "movie"
+    }
 }
 
 enum ScheduleEntryMergePolicy {
