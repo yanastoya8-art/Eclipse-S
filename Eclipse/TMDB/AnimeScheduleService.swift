@@ -1189,6 +1189,7 @@ actor SpanishDubAIResearchService {
                 dubbed.isStreamingRelease = true
                 dubbed.isDubbedRelease = true
                 dubbed.dubLanguage = language
+                dubbed.dubReleaseStatus = record.status
                 dubbed.scheduleSourceURL = record.sourceURL
                 additions.append(dubbed)
             }
