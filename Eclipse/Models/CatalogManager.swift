@@ -34,7 +34,6 @@ class CatalogManager: ObservableObject {
         mutationRevision &+= 1
         mediaStateRevisionLock.unlock()
     }
-    let performanceModeEnabled = true
 
     private let userDefaults = UserDefaults.standard
     private static let legacyCatalogsKey = "enabledCatalogs"
@@ -52,8 +51,21 @@ class CatalogManager: ObservableObject {
         loadCatalogs()
     }
 
+    private static let retiredHomeCatalogIDs: Set<String> = [
+        "forYou", "becauseYouWatched", "trending", "popularMovies", "networks",
+        "nowPlayingMovies", "upcomingMovies", "upcomingTV", "popularTVShows",
+        "genres", "onTheAirTV", "airingTodayTV", "topRatedTVShows", "topRatedMovies",
+        "companies", "trendingAnime", "popularAnime", "featured", "topRatedAnime",
+        "airingAnime", "bestTVShows", "bestMovies", "bestAnime", "upNext",
+        "traktContinueWatching"
+    ]
+
     static func removingRetiredCatalogs(from catalogs: [Catalog]) -> [Catalog] {
-        let supportedCatalogs = catalogs.filter { $0.id != "upcomingAnime" }
+        let supportedCatalogs = catalogs.filter { catalog in
+            catalog.id != "upcomingAnime"
+                && !retiredHomeCatalogIDs.contains(catalog.id)
+                && !catalog.id.hasPrefix("kids.")
+        }
         guard supportedCatalogs.count != catalogs.count else { return catalogs }
         return supportedCatalogs.sorted { $0.order < $1.order }.enumerated().map { index, catalog in
             var updated = catalog
@@ -164,71 +176,8 @@ class CatalogManager: ObservableObject {
         userDefaults.removeObject(forKey: Self.catalogsKey(for: profileID))
     }
 
-    private static func makeKidsCatalogs() -> [Catalog] {
-        var catalogs: [Catalog] = [
-            Catalog(id: "forYou", name: "Just For You", source: .local, isEnabled: true, order: 0),
-            Catalog(
-                id: Catalog.upNextCatalogId,
-                name: "Up Next",
-                source: .local,
-                isEnabled: true,
-                order: 1,
-                displayStyle: .continueWatching
-            )
-        ]
-        for (offset, kind) in KidsHomeCatalog.allCases.enumerated() {
-            catalogs.append(KidsHomeCatalog.catalog(for: kind, order: catalogs.count + offset))
-        }
-        catalogs.append(contentsOf: [
-            Catalog(id: "networks", name: "Channels", source: .tmdb, isEnabled: true, order: catalogs.count, displayStyle: .network),
-            Catalog(id: "genres", name: "Category", source: .tmdb, isEnabled: true, order: catalogs.count + 1, displayStyle: .genre),
-            Catalog(id: "companies", name: "Studio", source: .tmdb, isEnabled: true, order: catalogs.count + 2, displayStyle: .company)
-        ])
-        return catalogs.enumerated().map { index, catalog in
-            var updated = catalog
-            updated.order = index
-            return updated
-        }
-    }
-
     static func makeBaselineCatalogs(forProfile profileID: UUID) -> [Catalog] {
-        ProfileManager.shared.profile(with: profileID)?.isKidsProfile == true
-            ? makeKidsCatalogs()
-            : makeDefaultCatalogs()
-    }
-
-    private static var baselineCatalogIDs: Set<String> {
-        Set(makeDefaultCatalogs().map(\.id)).union(makeKidsCatalogs().map(\.id))
-    }
-
-    private static func makeDefaultCatalogs() -> [Catalog] {
-        [
-            Catalog(id: "forYou", name: "Just For You", source: .local, isEnabled: true, order: 0),
-            Catalog(id: "becauseYouWatched", name: "Because You Watched", source: .local, isEnabled: true, order: 1),
-            Catalog(id: "trending", name: "Trending This Week", source: .tmdb, isEnabled: true, order: 2),
-            Catalog(id: "popularMovies", name: "Popular Movies", source: .tmdb, isEnabled: true, order: 3),
-            Catalog(id: "networks", name: "Network", source: .tmdb, isEnabled: true, order: 4, displayStyle: .network),
-            Catalog(id: "nowPlayingMovies", name: "Now Playing Movies", source: .tmdb, isEnabled: false, order: 5),
-            Catalog(id: "upcomingMovies", name: "Upcoming Movies", source: .tmdb, isEnabled: false, order: 6),
-            Catalog(id: "upcomingTV", name: "Upcoming TV Shows", source: .tmdb, isEnabled: false, order: 7),
-            Catalog(id: "popularTVShows", name: "Popular TV Shows", source: .tmdb, isEnabled: true, order: 8),
-            Catalog(id: "genres", name: "Category", source: .tmdb, isEnabled: true, order: 9, displayStyle: .genre),
-            Catalog(id: "onTheAirTV", name: "On The Air TV Shows", source: .tmdb, isEnabled: false, order: 10),
-            Catalog(id: "airingTodayTV", name: "Airing Today TV Shows", source: .tmdb, isEnabled: false, order: 11),
-            Catalog(id: "topRatedTVShows", name: "Top Rated TV Shows", source: .tmdb, isEnabled: true, order: 12),
-            Catalog(id: "topRatedMovies", name: "Top Rated Movies", source: .tmdb, isEnabled: true, order: 13),
-            Catalog(id: "companies", name: "Company", source: .tmdb, isEnabled: true, order: 14, displayStyle: .company),
-            Catalog(id: "trendingAnime", name: "Trending Anime", source: .anilist, isEnabled: true, order: 15),
-            Catalog(id: "popularAnime", name: "Popular Anime", source: .anilist, isEnabled: true, order: 16),
-            Catalog(id: "featured", name: "Featured", source: .tmdb, isEnabled: true, order: 17, displayStyle: .featured),
-            Catalog(id: "topRatedAnime", name: "Top Rated Anime", source: .anilist, isEnabled: true, order: 18),
-            Catalog(id: "airingAnime", name: "Currently Airing Anime", source: .anilist, isEnabled: false, order: 19),
-            Catalog(id: "bestTVShows", name: "Best TV Shows", source: .tmdb, isEnabled: false, order: 20, displayStyle: .ranked),
-            Catalog(id: "bestMovies", name: "Best Movies", source: .tmdb, isEnabled: false, order: 21, displayStyle: .ranked),
-            Catalog(id: "bestAnime", name: "Best Anime", source: .anilist, isEnabled: false, order: 22, displayStyle: .ranked),
-            Catalog(id: Catalog.upNextCatalogId, name: "Up Next", source: .local, isEnabled: false, order: 23, displayStyle: .continueWatching),
-            Catalog(id: Catalog.traktContinueWatchingCatalogId, name: "Trakt Continue Watching", source: .trakt, isEnabled: false, order: 24, displayStyle: .continueWatching)
-        ]
+        []
     }
 
     var hasMeaningfulLocalCustomization: Bool {
@@ -265,24 +214,6 @@ class CatalogManager: ObservableObject {
             }
             activeCatalogStoreIsReadable = true
             let savedCatalogs = Self.removingRetiredCatalogs(from: decodedCatalogs)
-
-            let isKidsProfile = ProfileManager.shared
-                .profile(with: activeProfileID)?.isKidsProfile == true
-            let savedHasKidsRows = savedCatalogs.contains { KidsHomeCatalog.from(catalogID: $0.id) != nil }
-            let baselineIDs = Self.baselineCatalogIDs
-            if isKidsProfile != savedHasKidsRows {
-
-                let userAddedRows = savedCatalogs.filter { !baselineIDs.contains($0.id) }
-                self.catalogs = (defaultCatalogs + userAddedRows)
-                    .enumerated()
-                    .map { index, catalog in
-                        var updated = catalog
-                        updated.order = index
-                        return updated
-                    }
-                saveCatalogs()
-                return
-            }
 
             var merged = savedCatalogs.sorted { $0.order < $1.order }
             let existingIds = Set(savedCatalogs.map { $0.id })
@@ -333,48 +264,22 @@ class CatalogManager: ObservableObject {
         saveCatalogs()
     }
 
-    func reloadCatalogsForKidsModeChange() {
-        loadCatalogs()
-    }
-
     func resetCatalogsForMediaStateAccountChange() {
         userDefaults.removeObject(forKey: catalogsKey)
         loadCatalogs()
     }
 
     func toggleCatalog(id: String) {
-        guard let catalog = catalogs.first(where: { $0.id == id }),
-              isCatalogVisible(catalog) else {
+        guard let index = catalogs.firstIndex(where: { $0.id == id }),
+              isCatalogVisible(catalogs[index]) else {
             return
         }
-
-        if performanceModeEnabled,
-           PerformanceModeSettings.isAnimeCatalog(catalog) {
-            let current = isCatalogEffectivelyEnabled(catalog)
-            setFastAnimeCatalogEnabled(id: id, isEnabled: !current)
-            return
-        }
-
-        if let index = catalogs.firstIndex(where: { $0.id == id }) {
-            catalogs[index].isEnabled.toggle()
-            saveCatalogs()
-        }
+        catalogs[index].isEnabled.toggle()
+        saveCatalogs()
     }
 
     func isCatalogEffectivelyEnabled(_ catalog: Catalog) -> Bool {
-        guard performanceModeEnabled, PerformanceModeSettings.isAnimeCatalog(catalog) else {
-            return catalog.isEnabled
-        }
-        return PerformanceModeSettings.fastAnimeCatalogEnabled(id: catalog.id, fallback: catalog.isEnabled)
-    }
-
-    func setFastAnimeCatalogEnabled(id: String, isEnabled: Bool) {
-        guard let catalog = catalogs.first(where: { $0.id == id }),
-              PerformanceModeSettings.isAnimeCatalog(catalog) else {
-            return
-        }
-        PerformanceModeSettings.setFastAnimeCatalogEnabled(id: id, isEnabled: isEnabled)
-        catalogs = catalogs
+        catalog.isEnabled
     }
 
     var traktPublicListCatalogs: [Catalog] {
@@ -580,58 +485,6 @@ class CatalogManager: ObservableObject {
     private static func stremioCatalogDisplayName(stremioCatalog: StremioCatalog) -> String {
         let rawName = stremioCatalog.name?.trimmingCharacters(in: .whitespacesAndNewlines)
         return rawName?.isEmpty == false ? rawName! : stremioCatalog.type.capitalized
-    }
-}
-
-enum PerformanceModeSettings {
-    static let fastAnimeCatalogOverridesKey = "performanceModeFastAnimeCatalogOverrides"
-    static let defaultEnabled = true
-
-    static let animeCatalogIds: Set<String> = [
-        "trendingAnime",
-        "popularAnime",
-        "topRatedAnime",
-        "airingAnime",
-        "bestAnime"
-    ]
-
-    private static var defaults: UserDefaults { ProfileSettingsStore.active }
-
-    static let isEnabled = true
-    static let skipsAniListTraversalForAnimeDetails = false
-
-    static var fastAnimeCatalogOverrides: [String: Bool] {
-        get {
-            guard let data = defaults.data(forKey: fastAnimeCatalogOverridesKey),
-                  let decoded = try? JSONDecoder().decode([String: Bool].self, from: data) else {
-                return [:]
-            }
-            return decoded.filter { animeCatalogIds.contains($0.key) }
-        }
-        set {
-            let sanitized = newValue.filter { animeCatalogIds.contains($0.key) }
-            guard let data = try? JSONEncoder().encode(sanitized) else { return }
-            defaults.set(data, forKey: fastAnimeCatalogOverridesKey)
-        }
-    }
-
-    static func isAnimeCatalog(_ catalog: Catalog) -> Bool {
-        catalog.source == .anilist && animeCatalogIds.contains(catalog.id)
-    }
-
-    static func fastAnimeCatalogEnabled(id: String, fallback: Bool) -> Bool {
-        fastAnimeCatalogOverrides[id] ?? fallback
-    }
-
-    static func setFastAnimeCatalogEnabled(id: String, isEnabled: Bool) {
-        guard animeCatalogIds.contains(id) else { return }
-        var overrides = fastAnimeCatalogOverrides
-        overrides[id] = isEnabled
-        fastAnimeCatalogOverrides = overrides
-    }
-
-    static func detailCacheKey(for stableIdentity: String) -> String {
-        "\(stableIdentity):performanceMode"
     }
 }
 
