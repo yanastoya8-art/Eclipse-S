@@ -682,7 +682,6 @@ final class ScheduleViewModel: ObservableObject {
         let revisionBeforeRefresh = scheduleEntriesRevision
         let mode = loadedScheduleMode ?? .anime
         let requiredSources: Set<ScheduleSource> = [.anime, .western]
-        await MyDubListDubFilter.shared.refresh()
         let refreshedSnapshot = await notificationScheduleSnapshot(
             dayCount: ScheduleWindow.current.rawValue,
             requiredSources: requiredSources,
