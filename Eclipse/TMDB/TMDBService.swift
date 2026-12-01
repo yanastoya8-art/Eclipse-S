@@ -360,11 +360,9 @@ class TMDBService: ObservableObject {
     static let tmdbBaseURL = "https://api.themoviedb.org/3"
     static let tmdbImageBaseURL = "https://image.tmdb.org/t/p/original"
 
-    private var apiKey: String {
-        let raw = Bundle.main.object(forInfoDictionaryKey: "TMDBAPIKey") as? String ?? ""
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.contains("$(") ? "" : trimmed
-    }
+    // TMDB credentials are server-only. This compatibility value is used
+    // only while constructing legacy URLs; the request proxy strips it.
+    private var apiKey: String { "" }
     private let baseURL = tmdbBaseURL
 
     private let rateLimiter = TMDBRateLimiter(maxConcurrent: 4, minInterval: 0.05)
