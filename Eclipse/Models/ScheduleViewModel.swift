@@ -2584,6 +2584,7 @@ private actor TVMazeService {
                     requiresEnglishLanguage: true,
                     isOptional: true,
                     isCanadianFeed: false,
+                    isKoreanFeed: false,
                     queryItems: [
                         URLQueryItem(name: "country", value: ""),
                         URLQueryItem(name: "date", value: dateString)
