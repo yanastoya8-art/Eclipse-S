@@ -63,7 +63,7 @@ actor EclipseServerCatalogService {
                         }
                         let statuses = root["providerStatus"] as? [String: [String: Any]] ?? [:]
                         let hasHealthyProvider = statuses.values.contains { $0["ok"] as? Bool == true }
-                        return (hasHealthyProvider, Self.mapResults(rows, requestedMediaType: mediaType))
+                        return (hasHealthyProvider || !rows.isEmpty, Self.mapResults(rows, requestedMediaType: mediaType))
                     } catch {
                         return (false, [])
                     }
@@ -148,7 +148,7 @@ actor EclipseServerCatalogService {
                 return nil
             }
             let statuses = root["providerStatus"] as? [String: [String: Any]] ?? [:]
-            lastSearchSucceeded = statuses.values.contains { $0["ok"] as? Bool == true }
+            lastSearchSucceeded = statuses.values.contains { $0["ok"] as? Bool == true } || !rows.isEmpty
             if let cursors = root["nextProviderCursors"] as? [String: String] {
                 providerCursorsByMediaType[mediaType] = cursors
             }
