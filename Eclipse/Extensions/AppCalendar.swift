@@ -21,7 +21,7 @@ enum AppCalendar {
     }
 
     static func mediaYearRange(now: Date = Date(), calendar: Calendar = current) -> ClosedRange<Int> {
-        1950...max(1950, gregorian(matching: calendar).component(.year, from: now))
+        1994...max(1994, gregorian(matching: calendar).component(.year, from: now))
     }
 
     /// Returns the next local 03:00 boundary for a daily background refresh.

@@ -986,6 +986,7 @@ actor SpanishDubAIResearchService {
         let date: Date
         let sourceURL: String
         let provider: SpanishDubAIProvider
+        var status: String? = nil
     }
 
     private var cache: [String: CachedDate] = [:]
@@ -1035,6 +1036,7 @@ actor SpanishDubAIResearchService {
                           result.region.lowercased().contains("spanish"),
                           let date = Self.parseDate(result.date),
                           date >= Calendar.current.startOfDay(for: now),
+                          date >= Calendar.current.startOfDay(for: entry.airingAt),
                           date <= now.addingTimeInterval(180 * 86400),
                           let source = result.sources.first(where: { Self.isUsableSource($0) }) else {
                         continue
@@ -1084,6 +1086,230 @@ actor SpanishDubAIResearchService {
                 sourceURL: record.sourceURL
             )
         }.sorted { $0.airingAt < $1.airingAt }
+    }
+
+    /// Research English and Spanish dub dates for upcoming TV episodes and
+    /// movies. This shares the server-proxied, citation-checked AI providers and
+    /// persistent cache used by the anime schedule, without shipping API keys.
+    func researchWestern(entries: [ScheduleEntry]) async -> [ScheduleEntry] {
+        loadCache()
+        let now = Date()
+        let candidates = Array(entries.filter { entry in
+            guard entry.source != .anime, let tmdbId = entry.tmdbId, tmdbId > 0 else { return false }
+            return entry.isMovie || entry.episode > 0
+        }.sorted { $0.airingAt < $1.airingAt }.prefix(maximumCandidatesPerRefresh))
+        guard !candidates.isEmpty else { return [] }
+
+        let languagesForEntry: (ScheduleEntry) -> [String] = { entry in
+            switch entry.originalLanguage?.lowercased() {
+            case "en": return ["es"]
+            case "es": return ["en"]
+            default: return ["en", "es"]
+            }
+        }
+        var resolved: [String: CachedDate] = [:]
+        for entry in candidates {
+            for language in languagesForEntry(entry) {
+                let key = Self.westernCacheKey(for: entry, language: language)
+                if let cached = cache[key],
+                   now.timeIntervalSince(cached.fetchedAt) >= 0,
+                   now.timeIntervalSince(cached.fetchedAt) < cacheLifetime {
+                    resolved[key] = cached
+                }
+            }
+        }
+
+        var didAttemptProvider = false
+        for provider in SpanishDubAIProvider.allCases {
+            guard Self.apiKey(for: provider) != nil else { continue }
+            didAttemptProvider = true
+            let unresolved = candidates.filter { entry in
+                languagesForEntry(entry).contains { language in
+                    let key = Self.westernCacheKey(for: entry, language: language)
+                    if resolved[key] != nil { return false }
+                    if let checkedAt = negativeChecks[key],
+                       now.timeIntervalSince(checkedAt) >= 0,
+                       now.timeIntervalSince(checkedAt) < 21_600 { return false }
+                    return true
+                }
+            }
+            guard !unresolved.isEmpty else { break }
+            do {
+                let results = try await requestWestern(provider: provider, entries: unresolved)
+                for result in results {
+                    guard let entry = unresolved.first(where: {
+                              Self.westernIdentity(for: $0) == result.id
+                          }),
+                          ["en", "es"].contains(result.language),
+                          languagesForEntry(entry).contains(result.language),
+                          ["confirmed", "estimated"].contains(result.status.lowercased()),
+                          let date = Self.parseDate(result.date),
+                          date >= Calendar.current.startOfDay(for: now),
+                          date <= now.addingTimeInterval(180 * 86400),
+                          let source = result.sources.first(where: { Self.isUsableSource($0) }) else {
+                        continue
+                    }
+                    let key = Self.westernCacheKey(for: entry, language: result.language)
+                    let record = CachedDate(
+                        fetchedAt: now,
+                        date: date,
+                        sourceURL: source,
+                        provider: provider,
+                        status: result.status.lowercased()
+                    )
+                    cache[key] = record
+                    resolved[key] = record
+                }
+                persistCache()
+            } catch {
+                continue
+            }
+        }
+
+        if didAttemptProvider {
+            for entry in candidates {
+                for language in languagesForEntry(entry) {
+                    let key = Self.westernCacheKey(for: entry, language: language)
+                    if resolved[key] == nil { negativeChecks[key] = now }
+                }
+            }
+            persistCache()
+        }
+
+        var additions: [ScheduleEntry] = []
+        for entry in candidates {
+            for language in languagesForEntry(entry) {
+                let key = Self.westernCacheKey(for: entry, language: language)
+                guard let record = resolved[key] else { continue }
+                var dubbed = entry
+                dubbed.id = entry.id + "-dub-" + language
+                dubbed.airingAt = record.date
+                dubbed.originalLanguage = language
+                dubbed.hasKnownAiringTime = false
+                dubbed.isStreamingRelease = true
+                dubbed.isDubbedRelease = true
+                dubbed.dubLanguage = language
+                dubbed.dubReleaseStatus = record.status
+                dubbed.scheduleSourceURL = record.sourceURL
+                additions.append(dubbed)
+            }
+        }
+        return additions.sorted { $0.airingAt < $1.airingAt }
+    }
+
+    private struct WesternResearchCandidate: Decodable {
+        let id: String
+        let language: String
+        let date: String
+        let status: String
+        let sources: [String]
+    }
+
+    private struct WesternResearchEnvelope: Decodable {
+        let results: [WesternResearchCandidate]
+    }
+
+    private func requestWestern(
+        provider: SpanishDubAIProvider,
+        entries: [ScheduleEntry]
+    ) async throws -> [WesternResearchCandidate] {
+        let rows = entries.compactMap { entry -> String? in
+            guard let tmdbId = entry.tmdbId else { return nil }
+            let id = Self.westernIdentity(for: entry)
+            let year = entry.releaseYear.map(String.init) ?? "unknown"
+            let seasonEpisode = entry.isMovie ? "feature film" : "season \(entry.season ?? 0), episode \(entry.episode)"
+            return "ID \(id): \(entry.title) (\(entry.isMovie ? "movie" : "TV series"), year \(year), original language \(entry.originalLanguage ?? "unknown"), \(seasonEpisode), original schedule date \(Self.isoDate(entry.airingAt))) [TMDB \(tmdbId)]"
+        }.joined(separator: "\n")
+        let prompt = """
+        Research upcoming English or Spanish dub release dates for these exact movies and TV episodes using live web search.
+        Return only dates supported by an official distributor/platform announcement or a reputable entertainment publication.
+        Do not use the original-language premiere date as a dub date. Do not infer a date from a general platform catalogue.
+        English native-language titles do not need an English dub date; Spanish native-language titles do not need a Spanish dub date.
+        English means English audio; Spanish includes both Latin American and Castilian Spanish.
+        For every listed item, return an English or Spanish dub date only when the exact title and episode are verifiably supported.
+        An announced future date or a clearly announced release window may be returned as "estimated"; an explicitly scheduled date is "confirmed".
+        Omit uncertain dates. Only include dates within the next 180 days.
+        Items:
+        \(rows)
+
+        Return ONLY valid JSON:
+        {"results":[{"id":"exact ID from list","language":"en or es","date":"YYYY-MM-DD","status":"confirmed or estimated","sources":["https://..."]}]}
+        Each result must include a source URL that directly supports the dub language and date.
+        """
+        let (_, payloadBody, _, _) = try Self.requestParts(provider: provider, apiKey: "", prompt: prompt)
+        guard let proxyURL = Self.proxyURL(for: provider) else { throw AnimeScheduleError.unavailable }
+        var request = URLRequest(url: proxyURL)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 30
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.httpBody = try JSONSerialization.data(withJSONObject: ["payload": payloadBody])
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse else { throw AnimeScheduleError.invalidResponse }
+        guard (200..<300).contains(http.statusCode), data.count <= 2 * 1024 * 1024,
+              let payload = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw AnimeScheduleError.http(http.statusCode)
+        }
+
+        let responseText: String
+        var citations = Set<String>()
+        switch provider {
+        case .gemini:
+            guard let candidates = payload["candidates"] as? [[String: Any]],
+                  let content = candidates.first?["content"] as? [String: Any],
+                  let parts = content["parts"] as? [[String: Any]] else { throw AnimeScheduleError.invalidResponse }
+            responseText = parts.compactMap { $0["text"] as? String }.joined(separator: "\n")
+            if let metadata = candidates.first?["groundingMetadata"] as? [String: Any],
+               let chunks = metadata["groundingChunks"] as? [[String: Any]] {
+                for chunk in chunks {
+                    if let web = chunk["web"] as? [String: Any], let uri = web["uri"] as? String {
+                        citations.insert(uri)
+                    }
+                }
+            }
+        case .openAI:
+            guard let output = payload["output"] as? [[String: Any]] else { throw AnimeScheduleError.invalidResponse }
+            var chunks: [String] = []
+            for item in output where item["type"] as? String == "message" {
+                for content in item["content"] as? [[String: Any]] ?? [] {
+                    if let value = content["text"] as? String { chunks.append(value) }
+                    for annotation in content["annotations"] as? [[String: Any]] ?? [] {
+                        if let url = annotation["url"] as? String { citations.insert(url) }
+                    }
+                }
+            }
+            responseText = chunks.joined(separator: "\n")
+        }
+        guard let start = responseText.firstIndex(of: "{"),
+              let end = responseText.lastIndex(of: "}"),
+              start <= end,
+              let data = String(responseText[start...end]).data(using: .utf8),
+              let decoded = try? JSONDecoder().decode(WesternResearchEnvelope.self, from: data) else {
+            throw AnimeScheduleError.invalidResponse
+        }
+        let allowedIDs = Set(entries.map(Self.westernIdentity(for:)))
+        return decoded.results.filter { result in
+            guard allowedIDs.contains(result.id),
+                  ["en", "es"].contains(result.language) else { return false }
+            return result.sources.contains { citations.contains($0) && Self.isUsableSource($0) }
+        }
+    }
+
+    private static func westernIdentity(for entry: ScheduleEntry) -> String {
+        let tmdb = entry.tmdbId ?? entry.sourceMediaId
+        return entry.isMovie ? "\(tmdb):movie" : "\(tmdb):s\(entry.season ?? 0):e\(entry.episode)"
+    }
+
+    private static func westernCacheKey(for entry: ScheduleEntry, language: String) -> String {
+        "western:\(westernIdentity(for: entry)):\(language)"
+    }
+
+    private static func isoDate(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter.string(from: date)
     }
 
     func clearNegativeCache() {
@@ -1273,7 +1499,7 @@ actor SpanishDubAIResearchService {
               url.scheme?.lowercased() == "https",
               let host = url.host?.lowercased(), !host.isEmpty,
               url.user == nil, url.password == nil else { return false }
-        let trusted = ["crunchyroll.com", "netflix.com", "hidive.com", "hulu.com", "disneyplus.com", "primevideo.com", "amazon.com", "aniplexusa.com", "aniplex.co.jp", "toei-animation.com", "viz.com", "selecta-vision.com", "animebox.net", "atresplayer.com", "pluto.tv", "movistarplus.es", "max.com", "animenewsnetwork.com", "animecorner.me", "comicbook.com", "ign.com", "variety.com", "deadline.com", "guianime.com", "doblaje.fandom.com", "doblaje-espana.fandom.com"]
+        let trusted = ["crunchyroll.com", "netflix.com", "hidive.com", "hulu.com", "disneyplus.com", "primevideo.com", "amazon.com", "aniplexusa.com", "aniplex.co.jp", "toei-animation.com", "viz.com", "selecta-vision.com", "animebox.net", "atresplayer.com", "pluto.tv", "movistarplus.es", "max.com", "animenewsnetwork.com", "animecorner.me", "comicbook.com", "ign.com", "variety.com", "deadline.com", "guianime.com", "doblaje.fandom.com", "doblaje-espana.fandom.com", "flixlatam.com", "latam-stream.onrender.com"]
         return trusted.contains(where: { host == $0 || host.hasSuffix("." + $0) })
     }
 

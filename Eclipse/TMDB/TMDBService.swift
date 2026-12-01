@@ -1313,6 +1313,28 @@ class TMDBService: ObservableObject {
         }
     }
 
+    /// Upcoming theatrical releases in Australia that are Australian-produced
+    /// and natively English. Region controls the Australian release date; origin
+    /// country and original language keep dubbed/imported titles out.
+    func getUpcomingAustralianNativeMovies(page: Int = 1) async throws -> [TMDBMovie] {
+        let today = fastAnimeDateString(Date())
+        let url = try tmdbURL(path: "/discover/movie", queryItems: [
+            URLQueryItem(name: "page", value: "\(page)"),
+            URLQueryItem(name: "sort_by", value: "release_date.asc"),
+            URLQueryItem(name: "release_date.gte", value: today),
+            URLQueryItem(name: "region", value: "AU"),
+            URLQueryItem(name: "with_origin_country", value: "AU"),
+            URLQueryItem(name: "with_original_language", value: "en"),
+            URLQueryItem(name: "include_adult", value: "false")
+        ])
+        do {
+            let (data, _) = try await throttledData(from: url)
+            return try decodeTMDBListResponse(TMDBMovieSearchResponse.self, from: data, endpoint: url.path).results
+        } catch {
+            throw TMDBError.wrapping(error)
+        }
+    }
+
     func getUpcomingMovies(page: Int = 1) async throws -> [TMDBMovie] {
         let urlString = "\(baseURL)/movie/upcoming?api_key=\(apiKey)&language=\(currentLanguage)&page=\(page)&include_adult=false"
 
@@ -3696,24 +3718,32 @@ actor TitlelessHeroArtworkService {
     }
 
     private func firstValidated(_ urls: [String]) async -> String? {
-        // Do not let one slow or broken image block every later artwork from
-        // the same provider. Probe all candidates concurrently, just like the
-        // provider-level race in firstTitlelessURL, and accept the first
-        // decoded landscape image that is not positively identified as text.
-        await withTaskGroup(of: String?.self, returning: String?.self) { group in
-            for raw in urls {
-                guard let url = URL(string: raw),
-                      url.scheme?.lowercased() == "https",
-                      url.user == nil, url.password == nil else { continue }
+        // Bound both the candidate pool and active downloads. The previous
+        // implementation launched every backdrop at once (often dozens of
+        // full-resolution downloads and OCR passes), delaying first paint and
+        // competing with other providers for bandwidth and CPU.
+        let candidates = Array(urls.prefix(12)).compactMap { raw -> URL? in
+            guard let url = URL(string: raw),
+                  url.scheme?.lowercased() == "https",
+                  url.user == nil, url.password == nil else { return nil }
+            return url
+        }
+        guard !candidates.isEmpty else { return nil }
+
+        return await withTaskGroup(of: String?.self, returning: String?.self) { group in
+            let concurrency = min(4, candidates.count)
+            var nextIndex = 0
+
+            func addCandidate(_ url: URL) {
                 group.addTask {
                     guard !Task.isCancelled else { return nil }
                     var request = URLRequest(url: url)
-                    request.timeoutInterval = 7
+                    request.timeoutInterval = 5
                     request.setValue("image/*", forHTTPHeaderField: "Accept")
                     do {
                         let (data, response) = try await URLSession.shared.boundedData(
                             for: request,
-                            maximumResponseBytes: 16 * 1_024 * 1_024
+                            maximumResponseBytes: 8 * 1_024 * 1_024
                         )
                         guard let http = response as? HTTPURLResponse,
                               http.statusCode == 200,
@@ -3722,7 +3752,9 @@ actor TitlelessHeroArtworkService {
                               http.url?.user == nil,
                               http.url?.password == nil,
                               Self.isLandscapeImage(data),
-                              TMDBService.alternatePosterContainsText(in: data) != true else {
+                              // OCR uncertainty is not proof of titleless art.
+                              // Only positively text-free images may be shown.
+                              TMDBService.alternatePosterContainsText(in: data) == false else {
                             return nil
                         }
                         return url.absoluteString
@@ -3731,10 +3763,19 @@ actor TitlelessHeroArtworkService {
                     }
                 }
             }
-            for await candidate in group {
+
+            while nextIndex < concurrency {
+                addCandidate(candidates[nextIndex])
+                nextIndex += 1
+            }
+            while let candidate = await group.next() {
                 if let candidate {
                     group.cancelAll()
                     return candidate
+                }
+                if nextIndex < candidates.count {
+                    addCandidate(candidates[nextIndex])
+                    nextIndex += 1
                 }
             }
             return nil

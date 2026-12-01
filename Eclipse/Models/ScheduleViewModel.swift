@@ -246,7 +246,7 @@ private enum ScheduleSourceLoadError: LocalizedError {
 }
 
 struct ScheduleEntry: Identifiable, Sendable {
-    let id: String
+    var id: String
     let source: ScheduleSource
     var provider: ScheduleProvider
     let sourceMediaId: Int
@@ -259,12 +259,16 @@ struct ScheduleEntry: Identifiable, Sendable {
     let romajiTitle: String?
     let nativeTitle: String?
     let format: String?
+    var isDubbedRelease = false
+    var dubLanguage: String? = nil
+    var dubReleaseStatus: String? = nil
     let overview: String?
-    let metadataTags: [String]
+    var metadataTags: [String]
     var hasKnownAiringTime: Bool
     var isStreamingRelease: Bool
-    let tmdbId: Int?
+    var tmdbId: Int?
     var originalLanguage: String?
+    var originCountryCodes: [String] = []
     var scheduleSourceURL: String? = nil
     let releaseYear: Int?
     var runtimeMinutes: Int?
@@ -557,16 +561,20 @@ final class ScheduleViewModel: ObservableObject {
     private var animeScheduleLoadPolicyKey: String?
     private var animeScheduleLastFailurePolicyKey: String?
     private var westernScheduleEntries: [ScheduleEntry]?
+    private var westernScheduleResearchCandidates: [ScheduleEntry]?
     private var westernScheduleFetchedAt: Date?
     private var westernScheduleDayCount = 0
     private var westernScheduleLastAttemptAt: Date?
     private var westernScheduleLastFailureAt: Date?
     private var westernScheduleLoadTask: Task<[ScheduleEntry], Error>?
+    private var westernDubResearchTask: Task<Void, Never>?
     private var westernScheduleLoadID: UUID?
     private var movieScheduleEntries: [ScheduleEntry]?
+    private var movieScheduleResearchCandidates: [ScheduleEntry]?
     private var movieScheduleFetchedAt: Date?
     private var movieScheduleDayCount = 0
     private var movieScheduleLastFailureAt: Date?
+    private var movieDubResearchTask: Task<Void, Never>?
     private var activeLoadID: UUID?
     private var activeLoadMode: ScheduleMode?
     private var activeLoadDayCount: Int?
@@ -1400,6 +1408,69 @@ final class ScheduleViewModel: ObservableObject {
     }
 
     @MainActor
+    private func startWesternAndMovieDubResearch(
+        entries: [ScheduleEntry],
+        isMovieSchedule: Bool,
+        fetchedAt: Date,
+        dayCount: Int
+    ) {
+        let originals = entries.filter { !$0.isDubbedRelease && $0.tmdbId != nil }
+        guard !originals.isEmpty else { return }
+        if isMovieSchedule {
+            movieDubResearchTask?.cancel()
+            movieDubResearchTask = Task { @MainActor [weak self] in
+                let additions = await SpanishDubAIResearchService.shared.researchWestern(entries: originals)
+                guard let self, !Task.isCancelled,
+                      self.movieScheduleFetchedAt == fetchedAt,
+                      self.movieScheduleDayCount >= dayCount else { return }
+                self.movieScheduleEntries = Self.mergingDubScheduleEntries(additions, into: self.movieScheduleEntries ?? originals)
+                self.publishDubScheduleEntries(additions, dayCount: dayCount, isMovieSchedule: true)
+            }
+        } else {
+            westernDubResearchTask?.cancel()
+            westernDubResearchTask = Task { @MainActor [weak self] in
+                let additions = await SpanishDubAIResearchService.shared.researchWestern(entries: originals)
+                guard let self, !Task.isCancelled,
+                      self.westernScheduleFetchedAt == fetchedAt,
+                      self.westernScheduleDayCount >= dayCount else { return }
+                self.westernScheduleEntries = Self.mergingDubScheduleEntries(additions, into: self.westernScheduleEntries ?? originals)
+                self.publishDubScheduleEntries(additions, dayCount: dayCount, isMovieSchedule: false)
+            }
+        }
+    }
+
+    private static func mergingDubScheduleEntries(
+        _ additions: [ScheduleEntry],
+        into existing: [ScheduleEntry]
+    ) -> [ScheduleEntry] {
+        var byID: [String: ScheduleEntry] = [:]
+        for entry in existing { byID[entry.id] = entry }
+        for entry in additions { byID[entry.id] = entry }
+        return byID.values.sorted { $0.airingAt < $1.airingAt }
+    }
+
+    @MainActor
+    private func publishDubScheduleEntries(
+        _ additions: [ScheduleEntry],
+        dayCount: Int,
+        isMovieSchedule: Bool
+    ) {
+        guard !additions.isEmpty else { return }
+        let matchesMode = isMovieSchedule
+            ? loadedScheduleMode == .movies
+            : (loadedScheduleMode == .western || loadedScheduleMode == .combined)
+        guard matchesMode else { return }
+        let visibleAdditions = additions.filter { scheduleEntryPassesConfiguredFilters($0) }
+        guard !visibleAdditions.isEmpty else { return }
+        scheduleEntries = Self.mergingDubScheduleEntries(visibleAdditions, into: scheduleEntries)
+        updateBuckets(
+            with: scheduleEntries,
+            localTimeZone: currentLocalTimeZone,
+            dayCount: loadedScheduleDayCount ?? dayCount
+        )
+    }
+
+    @MainActor
     private func westernEntries(dayCount: Int, forceRefresh: Bool) async throws -> [ScheduleEntry] {
         if !forceRefresh,
            scheduleCacheIsFresh(
@@ -1408,6 +1479,9 @@ final class ScheduleViewModel: ObservableObject {
                 requiredDayCount: dayCount
            ),
            let cached = cachedWesternEntries(for: dayCount) {
+            if let fetchedAt = westernScheduleFetchedAt {
+                startWesternAndMovieDubResearch(entries: westernScheduleResearchCandidates ?? cached, isMovieSchedule: false, fetchedAt: fetchedAt, dayCount: dayCount)
+            }
             return cached
         }
         if let westernScheduleLoadTask {
@@ -1418,6 +1492,9 @@ final class ScheduleViewModel: ObservableObject {
                     cachedDayCount: westernScheduleDayCount,
                     requiredDayCount: dayCount
                ) {
+                if let fetchedAt = westernScheduleFetchedAt {
+                    startWesternAndMovieDubResearch(entries: westernScheduleResearchCandidates ?? cached, isMovieSchedule: false, fetchedAt: fetchedAt, dayCount: dayCount)
+                }
                 return cached
             }
             return try await westernEntries(dayCount: dayCount, forceRefresh: forceRefresh)
@@ -1436,6 +1513,7 @@ final class ScheduleViewModel: ObservableObject {
                 // TVMaze is the primary Series calendar. It provides episode
                 // air dates without requiring a Trakt client ID or OAuth setup.
                 let rawEntries = try await TVMazeService.shared.fetchSchedule(dayCount: dayCount)
+                self.westernScheduleResearchCandidates = rawEntries
                 try Task.checkCancellation()
                 let languageFiltered = ScheduleAudioLanguagePolicy.filter(
                     entries: rawEntries,
@@ -1470,6 +1548,9 @@ final class ScheduleViewModel: ObservableObject {
                 cachedDayCount: westernScheduleDayCount,
                 requiredDayCount: dayCount
            ) {
+            if let fetchedAt = westernScheduleFetchedAt {
+                startWesternAndMovieDubResearch(entries: westernScheduleResearchCandidates ?? cached, isMovieSchedule: false, fetchedAt: fetchedAt, dayCount: dayCount)
+            }
             return cached
         }
         return try await westernEntries(dayCount: dayCount, forceRefresh: forceRefresh)
@@ -1485,7 +1566,11 @@ final class ScheduleViewModel: ObservableObject {
                 requiredDayCount: dayCount
            ),
            let cached = movieScheduleEntries {
-            return cached.filter { $0.airingAt >= window.start && $0.airingAt < window.end }
+            let visible = cached.filter { $0.airingAt >= window.start && $0.airingAt < window.end }
+            if let fetchedAt = movieScheduleFetchedAt {
+                startWesternAndMovieDubResearch(entries: movieScheduleResearchCandidates ?? visible, isMovieSchedule: true, fetchedAt: fetchedAt, dayCount: dayCount)
+            }
+            return visible
         }
         if !forceRefresh, retryIsCoolingDown(since: movieScheduleLastFailureAt) {
             throw ScheduleSourceLoadError.retryDeferred("Movies")
@@ -1494,6 +1579,7 @@ final class ScheduleViewModel: ObservableObject {
             // TMDB is the primary movie calendar provider. It requires no Trakt
             // client ID and is available with the app's existing TMDB configuration.
             let rawEntries = try await tmdbUpcomingMovieEntries(in: window)
+            movieScheduleResearchCandidates = rawEntries
             try Task.checkCancellation()
             let languageFiltered = ScheduleAudioLanguagePolicy.filter(
                 entries: rawEntries,
@@ -1505,6 +1591,12 @@ final class ScheduleViewModel: ObservableObject {
             movieScheduleDayCount = dayCount
             movieScheduleFetchedAt = Date()
             movieScheduleLastFailureAt = nil
+            startWesternAndMovieDubResearch(
+                entries: movieScheduleResearchCandidates ?? filteredEntries,
+                isMovieSchedule: true,
+                fetchedAt: movieScheduleFetchedAt ?? Date(),
+                dayCount: dayCount
+            )
             return filteredEntries.filter { $0.airingAt >= window.start && $0.airingAt < window.end }
         } catch {
             movieScheduleLastFailureAt = Date()
@@ -1521,11 +1613,17 @@ final class ScheduleViewModel: ObservableObject {
         async let thirdPage = TMDBService.shared.getUpcomingMovies(page: 3)
         async let fourthPage = TMDBService.shared.getUpcomingMovies(page: 4)
         async let fifthPage = TMDBService.shared.getUpcomingMovies(page: 5)
-        let (pageOne, pageTwo, pageThree, pageFour, pageFive) = try await (
-            firstPage, secondPage, thirdPage, fourthPage, fifthPage
+        // Add an independent Australian-native feed. A failed optional regional
+        // feed must never prevent the primary worldwide movie calendar loading.
+        async let australianPageOne: [TMDBMovie]? = try? await TMDBService.shared.getUpcomingAustralianNativeMovies(page: 1)
+        async let australianPageTwo: [TMDBMovie]? = try? await TMDBService.shared.getUpcomingAustralianNativeMovies(page: 2)
+        let (pageOne, pageTwo, pageThree, pageFour, pageFive, australianOne, australianTwo) = try await (
+            firstPage, secondPage, thirdPage, fourthPage, fifthPage, australianPageOne, australianPageTwo
         )
+        let australianMovies = (australianOne ?? []) + (australianTwo ?? [])
+        let australianNativeMovieIDs = Set(australianMovies.map { $0.id })
         var seenMovieIDs = Set<Int>()
-        let movies = (pageOne + pageTwo + pageThree + pageFour + pageFive)
+        let movies = (pageOne + pageTwo + pageThree + pageFour + pageFive + australianMovies)
             .filter { seenMovieIDs.insert($0.id).inserted }
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
@@ -1541,7 +1639,12 @@ final class ScheduleViewModel: ObservableObject {
                     language: movie.originalLanguage,
                     genres: (movie.genreIds ?? []).map { $0 == 16 ? "animation" : String($0) }
                   ) else { return nil }
-            return ScheduleEntry(tmdbUpcomingMovie: movie, releaseDate: releaseDate)
+            var entry = ScheduleEntry(tmdbUpcomingMovie: movie, releaseDate: releaseDate)
+            if australianNativeMovieIDs.contains(movie.id) {
+                entry.originCountryCodes = ["AU"]
+                entry.metadataTags = Array(Set(entry.metadataTags + ["Australia", "Native English"]))
+            }
+            return entry
         }
         .sorted { $0.airingAt < $1.airingAt }
     }
@@ -2439,6 +2542,12 @@ private enum TraktScheduleError: LocalizedError {
 }
 
 private actor TVMazeService {
+    private struct MatchedTMDBShow: Sendable {
+        let id: Int
+        let originalLanguage: String?
+        let originCountry: [String]?
+    }
+
     static let shared = TVMazeService()
 
     private let baseURL = URL(string: "https://api.tvmaze.com")!
@@ -2474,6 +2583,9 @@ private actor TVMazeService {
                     path: "schedule",
                     requiresEnglishLanguage: false,
                     isOptional: false,
+                    isCanadianFeed: false,
+                    isAustralianFeed: false,
+                    isKoreanFeed: false,
                     queryItems: [
                         URLQueryItem(name: "country", value: regionCode),
                         URLQueryItem(name: "date", value: dateString)
@@ -2483,8 +2595,59 @@ private actor TVMazeService {
                     path: "schedule/web",
                     requiresEnglishLanguage: true,
                     isOptional: true,
+                    isCanadianFeed: false,
+                    isAustralianFeed: false,
+                    isKoreanFeed: false,
                     queryItems: [
                         URLQueryItem(name: "country", value: ""),
+                        URLQueryItem(name: "date", value: dateString)
+                    ]
+                ),
+                // The selected-region schedule does not include Canadian
+                // premieres for users elsewhere. Add a Canada feed, but only
+                // accept English-language shows on Canadian networks; final
+                // production-country confirmation is performed with TMDB.
+                (
+                    path: "schedule",
+                    requiresEnglishLanguage: true,
+                    isOptional: true,
+                    isCanadianFeed: true,
+                    isAustralianFeed: false,
+                    isKoreanFeed: false,
+                    queryItems: [
+                        URLQueryItem(name: "country", value: "CA"),
+                        URLQueryItem(name: "date", value: dateString)
+                    ]
+                ),
+                // Australian broadcast networks provide an additional English-native
+                // schedule feed regardless of the user's selected region. TMDB
+                // country/language verification below prevents imported titles
+                // merely airing in Australia from being treated as Australian
+                // native productions.
+                (
+                    path: "schedule",
+                    requiresEnglishLanguage: true,
+                    isOptional: true,
+                    isCanadianFeed: false,
+                    isAustralianFeed: true,
+                    isKoreanFeed: false,
+                    queryItems: [
+                        URLQueryItem(name: "country", value: "AU"),
+                        URLQueryItem(name: "date", value: dateString)
+                    ]
+                ),
+                // Korean broadcast dates are the source calendar for K-dramas;
+                // dubbed release research below adds only independently cited
+                // English/Spanish dates to the user's visible schedule.
+                (
+                    path: "schedule",
+                    requiresEnglishLanguage: false,
+                    isOptional: true,
+                    isCanadianFeed: false,
+                    isAustralianFeed: false,
+                    isKoreanFeed: true,
+                    queryItems: [
+                        URLQueryItem(name: "country", value: "KR"),
                         URLQueryItem(name: "date", value: dateString)
                     ]
                 )
@@ -2504,14 +2667,135 @@ private actor TVMazeService {
                     )
                     continue
                 }
-                for episode in episodes where episode.show.isWesternScheduleCandidate
-                    {
+                for episode in episodes where episode.show.isWesternScheduleCandidate {
+                    if feed.isCanadianFeed {
+                        guard episode.show.isEnglishLanguage,
+                              episode.show.isCanadianNetwork else { continue }
+                    }
+                    if feed.isAustralianFeed {
+                        guard episode.show.isEnglishLanguage,
+                              episode.show.isAustralianNetwork else { continue }
+                    }
+                    if feed.isKoreanFeed {
+                        guard episode.show.isKoreanLanguage else { continue }
+                    }
                     episodesById[episode.id] = episode
                 }
             }
         }
 
-        return scheduleEntries(from: episodesById)
+        let entries = scheduleEntries(from: episodesById)
+        return await enrichScheduleTMDBMetadata(entries, episodesByID: episodesById)
+    }
+
+    private func enrichScheduleTMDBMetadata(
+        _ entries: [ScheduleEntry],
+        episodesByID: [Int: TVMazeScheduleEpisode]
+    ) async -> [ScheduleEntry] {
+        let canadianShowIDs = Set(episodesByID.values.compactMap { episode -> Int? in
+            guard episode.show.isCanadianNetwork, episode.show.isEnglishLanguage else { return nil }
+            return episode.show.id
+        })
+        let australianShowIDs = Set(episodesByID.values.compactMap { episode -> Int? in
+            guard episode.show.isAustralianNetwork, episode.show.isEnglishLanguage else { return nil }
+            return episode.show.id
+        })
+        // Resolve TVMaze shows to TMDB IDs so the schedule can share verified
+        // original-language/country metadata and perform cited dub-date research.
+        let uniqueCandidates = Array(Dictionary(grouping: entries.filter {
+            $0.tmdbId == nil && $0.sourceMediaId > 0
+        }, by: \.sourceMediaId).compactMap { $0.value.first }
+            .sorted {
+                let leftPriority = australianShowIDs.contains($0.sourceMediaId) ? 0
+                    : (canadianShowIDs.contains($0.sourceMediaId) ? 1 : 2)
+                let rightPriority = australianShowIDs.contains($1.sourceMediaId) ? 0
+                    : (canadianShowIDs.contains($1.sourceMediaId) ? 1 : 2)
+                return leftPriority < rightPriority
+            }
+            .prefix(60))
+        guard !uniqueCandidates.isEmpty else { return entries }
+
+        var resolved: [Int: MatchedTMDBShow] = [:]
+        let lookup: @Sendable (ScheduleEntry) async -> (Int, MatchedTMDBShow?) = { entry in
+            guard let rows = try? await TMDBService.shared.searchTVShows(
+                query: entry.title,
+                languageOverride: "en-US",
+                maxPages: 1
+            ) else { return (entry.sourceMediaId, nil) }
+
+            let normalizedTitle = entry.title.lowercased().filter { $0.isLetter || $0.isNumber }
+            let match = rows.first { row in
+                let names = [row.name, row.originalName ?? ""]
+                let exact = names.contains {
+                    $0.lowercased().filter { $0.isLetter || $0.isNumber } == normalizedTitle
+                }
+                let isCanadianProduction = canadianShowIDs.contains(entry.sourceMediaId)
+                let isAustralianProduction = australianShowIDs.contains(entry.sourceMediaId)
+                let countryVerified = (!isCanadianProduction || row.originCountry?.contains("CA") == true)
+                    && (!isAustralianProduction || row.originCountry?.contains("AU") == true)
+                let englishVerified = (!isCanadianProduction && !isAustralianProduction)
+                    || row.originalLanguage?.lowercased() == "en"
+                let languageCompatible = entry.originalLanguage == nil
+                    || row.originalLanguage?.lowercased() == entry.originalLanguage?.lowercased()
+                let yearCompatible: Bool = {
+                    guard let year = entry.releaseYear,
+                          let date = row.firstAirDate,
+                          let foundYear = Int(date.prefix(4)) else { return true }
+                    return abs(year - foundYear) <= 2
+                }()
+                return exact && countryVerified && englishVerified && languageCompatible && yearCompatible
+            }
+            let metadata = match.map {
+                MatchedTMDBShow(id: $0.id, originalLanguage: $0.originalLanguage, originCountry: $0.originCountry)
+            }
+            return (entry.sourceMediaId, metadata)
+        }
+        await withTaskGroup(of: (Int, MatchedTMDBShow?).self) { group in
+            var nextIndex = 0
+            let initialCount = min(4, uniqueCandidates.count)
+            while nextIndex < initialCount {
+                let entry = uniqueCandidates[nextIndex]
+                group.addTask { await lookup(entry) }
+                nextIndex += 1
+            }
+            while let (showID, match) = await group.next() {
+                if let match { resolved[showID] = match }
+                if nextIndex < uniqueCandidates.count {
+                    let entry = uniqueCandidates[nextIndex]
+                    group.addTask { await lookup(entry) }
+                    nextIndex += 1
+                }
+            }
+        }
+
+        return entries.compactMap { entry in
+            guard let match = resolved[entry.sourceMediaId] else {
+                return australianShowIDs.contains(entry.sourceMediaId) ? nil : entry
+            }
+            if canadianShowIDs.contains(entry.sourceMediaId),
+               (match.originCountry?.contains("CA") != true || match.originalLanguage?.lowercased() != "en") {
+                return entry
+            }
+            if australianShowIDs.contains(entry.sourceMediaId),
+               (match.originCountry?.contains("AU") != true || match.originalLanguage?.lowercased() != "en") {
+                return nil
+            }
+            var updated = entry
+            updated.tmdbId = match.id
+            updated.originalLanguage = match.originalLanguage?.lowercased() ?? updated.originalLanguage
+            updated.originCountryCodes = match.originCountry ?? []
+            if canadianShowIDs.contains(entry.sourceMediaId),
+               match.originCountry?.contains("CA") == true,
+               match.originalLanguage?.lowercased() == "en" {
+                updated.metadataTags = Array(Set(updated.metadataTags + ["Canada", "Native English"]))
+            }
+            if australianShowIDs.contains(entry.sourceMediaId),
+               match.originCountry?.contains("AU") == true,
+               match.originalLanguage?.lowercased() == "en" {
+                updated.metadataTags = Array(Set(updated.metadataTags + ["Australia", "Native English"]))
+            }
+            return updated
+        }
     }
 
     private func fetchExtendedSchedule(dayCount: Int) async throws -> [ScheduleEntry] {
@@ -2531,8 +2815,14 @@ private actor TVMazeService {
         var episodesById: [Int: TVMazeScheduleEpisode] = [:]
 
         for episode in episodes {
+            let isCanadianNativeEnglish = episode.show.isCanadianNetwork
+                && episode.show.isEnglishLanguage
+            let isAustralianNativeEnglish = episode.show.isAustralianNetwork
+                && episode.show.isEnglishLanguage
+            let isKoreanDrama = episode.show.isKoreanLanguage
             guard episode.show.isWesternScheduleCandidate,
-                  episode.show.isIncludedInFullSchedule(regionCode: regionCode),
+                  (episode.show.isIncludedInFullSchedule(regionCode: regionCode)
+                    || isCanadianNativeEnglish || isAustralianNativeEnglish || isKoreanDrama),
                   let airing = episode.airing,
                   airing.date >= start,
                   airing.date < end else {
@@ -2541,8 +2831,10 @@ private actor TVMazeService {
             episodesById[episode.id] = episode
         }
 
-        let extendedEntries = scheduleEntries(from: episodesById)
-            .sorted { $0.airingAt < $1.airingAt }
+        let extendedEntries = await enrichScheduleTMDBMetadata(
+            scheduleEntries(from: episodesById),
+            episodesByID: episodesById
+        ).sorted { $0.airingAt < $1.airingAt }
         extendedScheduleCache = (Date(), extendedEntries)
         return entries(extendedEntries, within: dayCount)
     }
@@ -2746,6 +3038,20 @@ fileprivate struct TVMazeShow: Decodable {
 
     var isEnglishLanguage: Bool {
         language?.lowercased() == "english"
+    }
+
+    var isCanadianNetwork: Bool {
+        network?.country?.code?.uppercased() == "CA"
+            || webChannel?.country?.code?.uppercased() == "CA"
+    }
+
+    var isAustralianNetwork: Bool {
+        network?.country?.code?.uppercased() == "AU"
+            || webChannel?.country?.code?.uppercased() == "AU"
+    }
+
+    var isKoreanLanguage: Bool {
+        language?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "korean"
     }
 
     func isIncludedInFullSchedule(regionCode: String) -> Bool {

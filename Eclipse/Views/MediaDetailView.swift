@@ -7070,7 +7070,24 @@ struct MediaDetailContentView: View {
             targetEpisodeNumber: initialEpisodeNumberForHydration
         )
         let rating = await ratingTask
-        let specials = try await specialsTask
+        // A MAL special graph is supplemental to the main anime record. MAL
+        // can return a partial graph (or fail while hydrating one related
+        // special); that must not turn a valid anime detail route into a full
+        // page error. Keep the primary anime/season usable and show the normal
+        // safe fallback notice when the requested special cannot be resolved.
+        let specials: [AniListSpecialSearchEntry]
+        do {
+            specials = try await specialsTask
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            try Task.checkCancellation()
+            Logger.shared.log(
+                "MediaDetailView: MAL/AniList special graph hydration failed for tmdbId=\\(detail.id); retaining primary anime detail: \\(error.localizedDescription)",
+                type: "AniList"
+            )
+            specials = []
+        }
         var initialSeasonDetail = try await initialSeasonDetailTask
         let providerAliases = Self.animeProviderAliasMap(
             seasons: animeData.seasons,
@@ -7098,14 +7115,10 @@ struct MediaDetailContentView: View {
                    aliases: providerAliases
                )
            }) {
-            if catalogSpecialID != nil {
-                throw NSError(
-                    domain: "AnimeDetail",
-                    code: -4,
-                    userInfo: [NSLocalizedDescriptionKey: "This anime special could not be matched safely on this device."]
-                )
-            }
-            initialRouteNotice = "Eclipse opened the show, but this special could not be matched safely on this device."
+            // Do not fail the whole detail page because a special could not
+            // be hydrated or safely matched. Fall back to the main anime and
+            // retain an explicit notice instead of opening the wrong special.
+            initialRouteNotice = "Eclipse opened the anime, but its special could not be loaded. The main anime is shown instead."
             initialSpecialID = nil
             initialSeasonNumber = animeData.seasons.first?.seasonNumber
             initialSeasonDetail = try await prepareInitialAnimeSeasonDetail(
