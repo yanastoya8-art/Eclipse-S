@@ -7,6 +7,8 @@ struct EclipseServerScheduleResponse {
     let isPartial: Bool
     let warnings: [String]
     let pagesFetched: Int
+    let successfulSources: Set<String>
+    let authoritativeSources: Set<String>
 }
 
 struct EclipseServerSearchResponse {
@@ -277,7 +279,7 @@ actor EclipseServerCatalogService {
     ) async -> EclipseServerScheduleResponse? {
         await refreshManifestIfNeeded()
         guard !mediaTypes.isEmpty else {
-            return EclipseServerScheduleResponse(rows: [], isPartial: false, warnings: [], pagesFetched: 0)
+            return EclipseServerScheduleResponse(rows: [], isPartial: false, warnings: [], pagesFetched: 0, successfulSources: [], authoritativeSources: [])
         }
         let preferences = await Self.currentPreferences()
         let preferencesData = try? JSONSerialization.data(withJSONObject: preferences, options: [.sortedKeys])
@@ -298,6 +300,8 @@ actor EclipseServerCatalogService {
         var isPartial = false
         var warnings = Set<String>()
         var pagesFetched = 0
+        var successfulSourceNames = Set<String>()
+        var authoritativeSourceNames = Set<String>()
         repeat {
             var components = URLComponents(url: baseURL.appendingPathComponent("/api/v1/catalog/schedule"), resolvingAgainstBaseURL: false)
             components?.queryItems = [
@@ -338,6 +342,8 @@ actor EclipseServerCatalogService {
                 }
                 pagesFetched += 1
                 output.append(contentsOf: rows)
+                successfulSourceNames.formUnion(root["successfulSources"] as? [String] ?? [])
+                authoritativeSourceNames.formUnion(root["authoritativeSources"] as? [String] ?? [])
                 if root["partial"] as? Bool == true { isPartial = true }
                 for warning in (root["warnings"] as? [String] ?? []) { warnings.insert(warning) }
                 guard pagination["hasMore"] as? Bool == true else { break }
@@ -364,7 +370,9 @@ actor EclipseServerCatalogService {
             rows: output,
             isPartial: isPartial,
             warnings: warnings.sorted(),
-            pagesFetched: pagesFetched
+            pagesFetched: pagesFetched,
+            successfulSources: successfulSourceNames,
+            authoritativeSources: authoritativeSourceNames
         )
     }
 
