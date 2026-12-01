@@ -3494,14 +3494,10 @@ struct MediaDetailContentView: View {
         }
 
         do {
-            var rating = try? await TaizenAnimeAgeRatingService.shared.rating(anilistID: anilistID)
-            // Taizen coverage is incomplete. Use the linked MAL entry as a
-            // second authoritative classification source when configured.
-            if rating == nil || rating == .unknown,
-               MALMetadataService.shared.isConfigured,
-               let malID = resolvedMALID, malID > 0 {
-                rating = await MALMetadataService.shared.fetchMaturityRating(malID: malID)
-            }
+            let rating = await EclipseServerCatalogService.shared.fetchAnimeAgeRating(
+                anilistID: anilistID,
+                malID: resolvedMALID
+            )
             guard !Task.isCancelled,
                   animeAgeRatingRequestID == requestID,
                   searchResult.stableIdentity == requestIdentity,
