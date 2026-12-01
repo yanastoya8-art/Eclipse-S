@@ -45,17 +45,21 @@ actor EclipseServerCatalogService {
         var body: [String: Int] = [:]
         if let anilistID, anilistID > 0 { body["anilistID"] = anilistID }
         if let malID, malID > 0 { body["malID"] = malID }
-        guard !body.isEmpty, let data = try? JSONSerialization.data(withJSONObject: body),
-              let (responseData, response) = try? await URLSession.shared.data(for: {
-                  var value = request
-                  value.httpBody = data
-                  return value
-              }()) ,
-              let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-              let root = try? JSONSerialization.jsonObject(with: responseData) as? [String: Any] else {
+        guard !body.isEmpty, let data = try? JSONSerialization.data(withJSONObject: body) else {
             return nil
         }
-        return root["ageRating"] as? String
+        request.httpBody = data
+        do {
+            let (responseData, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse,
+                  (200..<300).contains(http.statusCode),
+                  let root = try JSONSerialization.jsonObject(with: responseData) as? [String: Any] else {
+                return nil
+            }
+            return root["ageRating"] as? String
+        } catch {
+            return nil
+        }
     }
 
 
