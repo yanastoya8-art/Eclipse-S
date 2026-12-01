@@ -478,10 +478,7 @@ struct ScheduleEntry: Identifiable, Sendable {
         } ?? audio.first { option in
             (option["kind"] as? String) == (dateKind == "dub" ? "dub" : "native")
         }
-        let sourceID = [
-            source["id"] as? String ?? "",
-            selectedAudio?["source"] as? String ?? ""
-        ].joined(separator: " ").lowercased()
+        let sourceID = (selectedAudio?["source"] as? String ?? source["id"] as? String ?? "").lowercased()
         let audioLanguage = selectedAudio?["language"] as? String
         let anilist = ids["anilist"] as? Int
         let mal = ids["mal"] as? Int
