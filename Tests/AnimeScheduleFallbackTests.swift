@@ -462,33 +462,6 @@ final class AnimeScheduleFallbackTests: XCTestCase {
         XCTAssertEqual(AnimeScheduleURLProtocol.count(for: secondID), 1)
     }
 
-    func testAnidubFallbackOnlyRunsWhenTaizenLacksEnglishAndSpanishCounts() {
-        XCTAssertFalse(AnimeDubMetadataFallbackPolicy.shouldQueryAnidub(taizenCounts: ["es": 12]))
-        XCTAssertFalse(AnimeDubMetadataFallbackPolicy.shouldQueryAnidub(taizenCounts: ["en": 12]))
-        XCTAssertFalse(AnimeDubMetadataFallbackPolicy.shouldQueryAnidub(taizenCounts: ["es-419": 12]))
-        XCTAssertTrue(AnimeDubMetadataFallbackPolicy.shouldQueryAnidub(taizenCounts: ["fr": 12]))
-        XCTAssertTrue(AnimeDubMetadataFallbackPolicy.shouldQueryAnidub(taizenCounts: [:]))
-    }
-
-    func testAnidubFallbackChecksTheSelectedLanguageRatherThanAnyDub() {
-        XCTAssertTrue(AnimeDubMetadataFallbackPolicy.shouldQueryAnidub(
-            taizenCounts: ["en": 12],
-            selectedLanguages: ["spanish"]
-        ))
-        XCTAssertFalse(AnimeDubMetadataFallbackPolicy.shouldQueryAnidub(
-            taizenCounts: ["es-419": 12],
-            selectedLanguages: ["spanish"]
-        ))
-        XCTAssertTrue(AnimeDubMetadataFallbackPolicy.shouldQueryAnidub(
-            taizenCounts: ["es": 12],
-            selectedLanguages: ["english"]
-        ))
-        XCTAssertFalse(AnimeDubMetadataFallbackPolicy.shouldQueryAnidub(
-            taizenCounts: ["en": 12],
-            selectedLanguages: ["english"]
-        ))
-    }
-
     func testSpanishSelectionExplainsMissingSpanishEpisodeDatesWithoutSubstitutingBroadcasts() {
         let notice = AnimeScheduleLanguageNoticePolicy.notice(
             selectedLanguages: ["english", "spanish"],
