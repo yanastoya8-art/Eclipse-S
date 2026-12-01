@@ -98,9 +98,9 @@ jobs:
         run: |
           set -euo pipefail
           {
-            printf 'ANILIST_CLIENT_ID = %s\\n' "${ANILIST_CLIENT_ID:-}"
-            printf 'ANILIST_CLIENT_SECRET = %s\\n' "${ANILIST_CLIENT_SECRET:-}"
-            printf 'ANILIST_REDIRECT_URI = %s\\n' "${ANILIST_REDIRECT_URI:-}"
+            printf 'ANILIST_CLIENT_ID = %s\n' "${ANILIST_CLIENT_ID:-}"
+            printf 'ANILIST_CLIENT_SECRET = %s\n' "${ANILIST_CLIENT_SECRET:-}"
+            printf 'ANILIST_REDIRECT_URI = %s\n' "${ANILIST_REDIRECT_URI:-}"
           } > Build.local.xcconfig
 
       - name: Parse all iOS app and test Swift sources
@@ -391,7 +391,7 @@ jobs:
               if not device or not simulator:
                   failures.append(f"{name}: missing iOS arm64 device/simulator slices; libraries={libraries}")
           if failures:
-              raise SystemExit("\\n".join(failures))
+              raise SystemExit("\n".join(failures))
           print(f"Validated {len(required)} iOS device + Apple-silicon simulator XCFrameworks in {root}")
           PY
 
