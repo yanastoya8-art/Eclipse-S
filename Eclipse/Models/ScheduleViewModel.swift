@@ -1556,7 +1556,11 @@ final class ScheduleViewModel: ObservableObject {
                 requiredDayCount: dayCount
            ),
            let cached = movieScheduleEntries {
-            return cached.filter { $0.airingAt >= window.start && $0.airingAt < window.end }
+            let visible = cached.filter { $0.airingAt >= window.start && $0.airingAt < window.end }
+            if let fetchedAt = movieScheduleFetchedAt {
+                startWesternAndMovieDubResearch(entries: visible, isMovieSchedule: true, fetchedAt: fetchedAt, dayCount: dayCount)
+            }
+            return visible
         }
         if !forceRefresh, retryIsCoolingDown(since: movieScheduleLastFailureAt) {
             throw ScheduleSourceLoadError.retryDeferred("Movies")
@@ -2608,7 +2612,7 @@ private actor TVMazeService {
         }
 
         let entries = scheduleEntries(from: episodesById)
-        return await enrichCanadianNativeEnglishMetadata(entries, episodesByID: episodesById)
+        return await enrichScheduleTMDBMetadata(entries, episodesByID: episodesById)
     }
 
     private func enrichCanadianNativeEnglishMetadata(
@@ -2619,11 +2623,11 @@ private actor TVMazeService {
             guard episode.show.isCanadianNetwork, episode.show.isEnglishLanguage else { return nil }
             return episode.show.id
         })
-        guard !canadianShowIDs.isEmpty else { return entries }
-
-        let uniqueCandidates = Dictionary(grouping: entries.filter {
-            canadianShowIDs.contains($0.sourceMediaId) && $0.originalLanguage == "en"
-        }, by: \.sourceMediaId).compactMap { $0.value.first }
+        // Resolve TVMaze shows to TMDB IDs so the schedule can share verified
+        // original-language/country metadata and perform cited dub-date research.
+        let uniqueCandidates = Array(Dictionary(grouping: entries.filter {
+            $0.tmdbId == nil && $0.sourceMediaId > 0
+        }, by: \.sourceMediaId).compactMap { $0.value.first }.prefix(40))
         guard !uniqueCandidates.isEmpty else { return entries }
 
         var resolved: [Int: TMDBTVShow] = [:]
@@ -2640,15 +2644,18 @@ private actor TVMazeService {
                 let exact = names.contains {
                     $0.lowercased().filter { $0.isLetter || $0.isNumber } == normalizedTitle
                 }
-                let countryVerified = row.originCountry?.contains("CA") == true
-                let englishVerified = row.originalLanguage?.lowercased() == "en"
+                let isCanadianProduction = canadianShowIDs.contains(entry.sourceMediaId)
+                let countryVerified = !isCanadianProduction || row.originCountry?.contains("CA") == true
+                let englishVerified = !isCanadianProduction || row.originalLanguage?.lowercased() == "en"
+                let languageCompatible = entry.originalLanguage == nil
+                    || row.originalLanguage?.lowercased() == entry.originalLanguage?.lowercased()
                 let yearCompatible: Bool = {
                     guard let year = entry.releaseYear,
                           let date = row.firstAirDate,
                           let foundYear = Int(date.prefix(4)) else { return true }
                     return abs(year - foundYear) <= 2
                 }()
-                return exact && countryVerified && englishVerified && yearCompatible
+                return exact && countryVerified && englishVerified && languageCompatible && yearCompatible
             }
             return (entry.sourceMediaId, match)
         }
@@ -2676,9 +2683,13 @@ private actor TVMazeService {
                   match.originalLanguage?.lowercased() == "en" else { return entry }
             var updated = entry
             updated.tmdbId = match.id
-            updated.originalLanguage = "en"
-            updated.originCountryCodes = ["CA"]
-            updated.metadataTags = Array(Set(updated.metadataTags + ["Canada", "Native English"]))
+            updated.originalLanguage = match.originalLanguage?.lowercased() ?? updated.originalLanguage
+            updated.originCountryCodes = match.originCountry ?? []
+            if canadianShowIDs.contains(entry.sourceMediaId),
+               match.originCountry?.contains("CA") == true,
+               match.originalLanguage?.lowercased() == "en" {
+                updated.metadataTags = Array(Set(updated.metadataTags + ["Canada", "Native English"]))
+            }
             return updated
         }
     }
