@@ -443,10 +443,13 @@ actor EclipseServerCatalogService {
         var normalized: [String: [TMDBSearchResult]] = [:]
         var failures: [String: String] = [:]
         for outcome in outcomes {
-            normalized[outcome.catalogID, default: []].append(contentsOf: outcome.rows)
             let failureKey = "\(outcome.catalogID)/\(outcome.mediaType)"
             if let failureMessage = outcome.failureMessage {
                 failures[failureKey] = failureMessage
+            } else {
+                // A valid empty page is still a successful refresh. Failed
+                // requests are omitted so callers can retain their last good shelf.
+                normalized[outcome.catalogID, default: []].append(contentsOf: outcome.rows)
             }
             Logger.shared.log(
                 "HomeServerCatalog: catalog=\(outcome.catalogID) media_type=\(outcome.mediaType) outcome=\(outcome.failureMessage == nil ? "success" : "failed") raw_count=\(outcome.rawResultCount) mapped_count=\(outcome.rows.count) duration_ms=\(outcome.durationMilliseconds) \(outcome.diagnostic)",
