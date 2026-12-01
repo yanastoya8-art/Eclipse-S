@@ -896,11 +896,17 @@ final class ScheduleViewModel: ObservableObject {
         guard original != nil || dubbed != nil else {
             throw URLError(.badServerResponse)
         }
+        for response in [original, dubbed].compactMap({ $0 }) where response.isPartial {
+            Logger.shared.log(
+                "Server schedule returned partial data after \(response.pagesFetched) page(s): \(response.warnings.joined(separator: ", "))",
+                type: "Anime"
+            )
+        }
         // Server filtering has already applied the requested languages, date
         // window, year floor, genres and provider eligibility. Do not run any
         // app-side schedule eligibility predicates over these returned rows.
-        let serverEntries = (original ?? []).map { ScheduleEntry(serverRow: $0, dateKind: "original") }
-            + (dubbed ?? []).map { ScheduleEntry(serverRow: $0, dateKind: "dub") }
+        let serverEntries = (original?.rows ?? []).map { ScheduleEntry(serverRow: $0, dateKind: "original") }
+            + (dubbed?.rows ?? []).map { ScheduleEntry(serverRow: $0, dateKind: "dub") }
         // A provider-reported dubbed-episode COUNT is not episode-level
         // verification: it does not prove which episode numbers are dubbed.
         // Keep the count as informational metadata, but never use it to remove
