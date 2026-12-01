@@ -32,12 +32,8 @@ enum AnimeScheduleLanguageLookupPolicy {
         _ entries: [ScheduleEntry],
         selectedLanguages: Set<String>
     ) -> [ScheduleEntry] {
-        entries.filter {
-            ScheduleAudioLanguagePolicy.matches(
-                originalLanguage: $0.originalLanguage,
-                selectedLanguages: selectedLanguages
-            )
-        }.map { $0.markedAsNativeLanguageMatch() }
+        // Native-language eligibility is already decided by the server.
+        entries
     }
 }
 
@@ -1276,9 +1272,7 @@ enum ScheduleAudioLanguagePolicy {
     }
 
     static func filter(entries: [ScheduleEntry], selectedLanguages: Set<String>) -> [ScheduleEntry] {
-        guard effectiveLanguageCodes(selectedLanguages) != nil else { return entries }
-        return entries.filter {
-            matches(originalLanguage: $0.originalLanguage, selectedLanguages: selectedLanguages)
-        }.sorted { $0.airingAt < $1.airingAt }
+        // Schedule language eligibility is server-owned; retain response order.
+        entries
     }
 }
