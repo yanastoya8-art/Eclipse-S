@@ -2545,54 +2545,58 @@ private actor TVMazeService {
         })
         guard !canadianShowIDs.isEmpty else { return entries }
 
-        let candidates = entries.filter {
+        let uniqueCandidates = Dictionary(grouping: entries.filter {
             canadianShowIDs.contains($0.sourceMediaId) && $0.originalLanguage == "en"
-        }
-        guard !candidates.isEmpty else { return entries }
+        }, by: \.sourceMediaId).compactMap { $0.value.first }
+        guard !uniqueCandidates.isEmpty else { return entries }
 
         var resolved: [Int: TMDBTVShow] = [:]
-        var cursor = 0
         await withTaskGroup(of: (Int, TMDBTVShow?).self) { group in
-            for _ in 0..<min(4, candidates.count) {
+            func addCandidate(_ entry: ScheduleEntry) {
                 group.addTask {
-                    while true {
-                        let index = cursor
-                        // The cursor is protected by the actor-isolated parent
-                        // task below; each worker claims its slot before await.
-                        guard index < candidates.count else { return (index, nil) }
-                        cursor += 1
-                        let entry = candidates[index]
-                        guard let rows = try? await TMDBService.shared.searchTVShows(
-                            query: entry.title,
-                            languageOverride: "en-US",
-                            maxPages: 1
-                        ) else { continue }
-                        let normalizedTitle = entry.title.lowercased().filter { $0.isLetter || $0.isNumber }
-                        let match = rows.first { row in
-                            let names = [row.name, row.originalName ?? ""]
-                            let exact = names.contains { $0.lowercased().filter { $0.isLetter || $0.isNumber } == normalizedTitle }
-                            let countryVerified = row.originCountry?.contains("CA") == true
-                            let englishVerified = row.originalLanguage?.lowercased() == "en"
-                            let yearCompatible: Bool = {
-                                guard let year = entry.releaseYear,
-                                      let date = row.firstAirDate,
-                                      let foundYear = Int(date.prefix(4)) else { return true }
-                                return abs(year - foundYear) <= 2
-                            }()
-                            return exact && countryVerified && englishVerified && yearCompatible
+                    guard let rows = try? await TMDBService.shared.searchTVShows(
+                        query: entry.title,
+                        languageOverride: "en-US",
+                        maxPages: 1
+                    ) else { return (entry.sourceMediaId, nil) }
+
+                    let normalizedTitle = entry.title.lowercased().filter { $0.isLetter || $0.isNumber }
+                    let match = rows.first { row in
+                        let names = [row.name, row.originalName ?? ""]
+                        let exact = names.contains {
+                            $0.lowercased().filter { $0.isLetter || $0.isNumber } == normalizedTitle
                         }
-                        return (index, match)
+                        let countryVerified = row.originCountry?.contains("CA") == true
+                        let englishVerified = row.originalLanguage?.lowercased() == "en"
+                        let yearCompatible: Bool = {
+                            guard let year = entry.releaseYear,
+                                  let date = row.firstAirDate,
+                                  let foundYear = Int(date.prefix(4)) else { return true }
+                            return abs(year - foundYear) <= 2
+                        }()
+                        return exact && countryVerified && englishVerified && yearCompatible
                     }
+                    return (entry.sourceMediaId, match)
                 }
             }
-            for await (index, match) in group {
-                if let match { resolved[index] = match }
+
+            var nextIndex = 0
+            let initialCount = min(4, uniqueCandidates.count)
+            while nextIndex < initialCount {
+                addCandidate(uniqueCandidates[nextIndex])
+                nextIndex += 1
+            }
+            while let (showID, match) = await group.next() {
+                if let match { resolved[showID] = match }
+                if nextIndex < uniqueCandidates.count {
+                    addCandidate(uniqueCandidates[nextIndex])
+                    nextIndex += 1
+                }
             }
         }
 
         return entries.map { entry in
-            guard canadianShowIDs.contains(entry.sourceMediaId),
-                  let match = resolved.first(where: { candidates[$0.key].sourceMediaId == entry.sourceMediaId })?.value,
+            guard let match = resolved[entry.sourceMediaId],
                   match.originCountry?.contains("CA") == true,
                   match.originalLanguage?.lowercased() == "en" else { return entry }
             var updated = entry
