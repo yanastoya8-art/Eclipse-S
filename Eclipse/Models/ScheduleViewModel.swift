@@ -508,11 +508,12 @@ struct ScheduleEntry: Identifiable, Sendable {
         dubLanguage = audioLanguage
         dubReleaseStatus = selectedAudio?["releaseDateKnown"] as? Bool == true ? "confirmed" : nil
         dubbedEpisodes = selectedAudio?["dubbedEpisodes"] as? Int
-        if let verifiedEpisodes = selectedAudio?["verifiedEpisodes"] as? [Int], !verifiedEpisodes.isEmpty {
-            verifiedDubbedEpisodes = Set(verifiedEpisodes.filter { $0 > 0 })
-        } else {
-            verifiedDubbedEpisodes = nil
-        }
+        let verifiedEpisodeNumbers = audio
+            .filter { ($0["kind"] as? String) == "dub"
+                && (audioLanguage == nil || ($0["language"] as? String) == audioLanguage) }
+            .flatMap { $0["verifiedEpisodes"] as? [Int] ?? [] }
+            .filter { $0 > 0 }
+        verifiedDubbedEpisodes = verifiedEpisodeNumbers.isEmpty ? nil : Set(verifiedEpisodeNumbers)
         overview = nil
         metadataTags = (row["genres"] as? [String] ?? []) + (row["tvMazeGenres"] as? [String] ?? [])
         hasKnownAiringTime = dateKind == "original" && originalInstant != nil
