@@ -162,6 +162,63 @@ actor EclipseServerCatalogService {
         }
     }
 
+    /// Fetches the server-owned schedule. All provider aggregation and
+    /// eligibility filtering happen before these rows reach the iOS client.
+    func schedule(
+        mediaTypes: [String],
+        dayCount: Int,
+        timezone: String,
+        dateKind: String
+    ) async -> [[String: Any]]? {
+        await refreshManifestIfNeeded()
+        guard !mediaTypes.isEmpty else { return [] }
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "yyyy-MM-dd"
+        let today = formatter.string(from: Date())
+        let end = Calendar(identifier: .gregorian).date(byAdding: .day, value: max(1, min(dayCount, 62)) - 1, to: formatter.date(from: today) ?? Date()) ?? Date()
+        let to = formatter.string(from: end)
+        var page = 1
+        var output: [[String: Any]] = []
+        repeat {
+            var components = URLComponents(url: baseURL.appendingPathComponent("/api/v1/catalog/schedule"), resolvingAgainstBaseURL: false)
+            components?.queryItems = [
+                URLQueryItem(name: "from", value: today),
+                URLQueryItem(name: "to", value: to),
+                URLQueryItem(name: "timezone", value: timezone),
+                URLQueryItem(name: "mediaType", value: mediaTypes.joined(separator: ",")),
+                URLQueryItem(name: "languages", value: "en,es"),
+                URLQueryItem(name: "dateKind", value: dateKind),
+                URLQueryItem(name: "minYear", value: "1994"),
+                URLQueryItem(name: "page", value: String(page)),
+                URLQueryItem(name: "pageSize", value: "100")
+            ]
+            guard let url = components?.url else { return nil }
+            do {
+                var request = URLRequest(url: url)
+                request.httpMethod = "GET"
+                request.timeoutInterval = 45
+                request.setValue("application/json", forHTTPHeaderField: "Accept")
+                let (data, response) = try await URLSession.shared.data(for: request)
+                guard let http = response as? HTTPURLResponse,
+                      (200..<300).contains(http.statusCode),
+                      let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      let rows = root["results"] as? [[String: Any]] else {
+                    return nil
+                }
+                output.append(contentsOf: rows)
+                let pagination = root["pagination"] as? [String: Any]
+                guard pagination?["hasMore"] as? Bool == true, page < 100 else { break }
+                page += 1
+            } catch {
+                return nil
+            }
+        } while true
+        return output
+    }
+
     /// Fetches the supplementary MyAnimeList genre labels for one anime.
     /// AniList genres are already available from the initial anime metadata, so this
     /// request is intentionally independent and can update the detail page later.
