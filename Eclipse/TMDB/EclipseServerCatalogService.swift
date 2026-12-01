@@ -76,6 +76,10 @@ actor EclipseServerCatalogService {
                         }
                         let statuses = root["providerStatus"] as? [String: [String: Any]] ?? [:]
                         let hasHealthyProvider = statuses.values.contains { $0["ok"] as? Bool == true }
+                        if root["partial"] as? Bool == true {
+                            let warnings = (root["warnings"] as? [String] ?? []).joined(separator: ", ")
+                            Logger.shared.log("Server search returned partial catalogue data for \(mediaType): \(warnings)", type: "Catalog")
+                        }
                         return (hasHealthyProvider || !rows.isEmpty, Self.mapResults(rows, requestedMediaType: mediaType))
                     } catch {
                         return (false, [])
