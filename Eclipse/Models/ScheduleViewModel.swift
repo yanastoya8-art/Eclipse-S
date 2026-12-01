@@ -1613,11 +1613,17 @@ final class ScheduleViewModel: ObservableObject {
         async let thirdPage = TMDBService.shared.getUpcomingMovies(page: 3)
         async let fourthPage = TMDBService.shared.getUpcomingMovies(page: 4)
         async let fifthPage = TMDBService.shared.getUpcomingMovies(page: 5)
-        let (pageOne, pageTwo, pageThree, pageFour, pageFive) = try await (
-            firstPage, secondPage, thirdPage, fourthPage, fifthPage
+        // Add an independent Australian-native feed. A failed optional regional
+        // feed must never prevent the primary worldwide movie calendar loading.
+        async let australianPageOne: [TMDBMovie]? = try? await TMDBService.shared.getUpcomingAustralianNativeMovies(page: 1)
+        async let australianPageTwo: [TMDBMovie]? = try? await TMDBService.shared.getUpcomingAustralianNativeMovies(page: 2)
+        let (pageOne, pageTwo, pageThree, pageFour, pageFive, australianOne, australianTwo) = try await (
+            firstPage, secondPage, thirdPage, fourthPage, fifthPage, australianPageOne, australianPageTwo
         )
+        let australianMovies = (australianOne ?? []) + (australianTwo ?? [])
+        let australianNativeMovieIDs = Set(australianMovies.map(\\.id))
         var seenMovieIDs = Set<Int>()
-        let movies = (pageOne + pageTwo + pageThree + pageFour + pageFive)
+        let movies = (pageOne + pageTwo + pageThree + pageFour + pageFive + australianMovies)
             .filter { seenMovieIDs.insert($0.id).inserted }
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
@@ -1633,7 +1639,12 @@ final class ScheduleViewModel: ObservableObject {
                     language: movie.originalLanguage,
                     genres: (movie.genreIds ?? []).map { $0 == 16 ? "animation" : String($0) }
                   ) else { return nil }
-            return ScheduleEntry(tmdbUpcomingMovie: movie, releaseDate: releaseDate)
+            var entry = ScheduleEntry(tmdbUpcomingMovie: movie, releaseDate: releaseDate)
+            if australianNativeMovieIDs.contains(movie.id) {
+                entry.originCountryCodes = ["AU"]
+                entry.metadataTags = Array(Set(entry.metadataTags + ["Australia", "Native English"]))
+            }
+            return entry
         }
         .sorted { $0.airingAt < $1.airingAt }
     }
