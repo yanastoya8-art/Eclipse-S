@@ -2192,60 +2192,29 @@ class TMDBService: ObservableObject {
         let normalizedID = imdbID.trimmingCharacters(in: .whitespacesAndNewlines)
         guard normalizedID.range(of: #"^tt[0-9]{7,10}$"#, options: .regularExpression) != nil else { return nil }
         let cacheKey = "tvmaze-poster-\(normalizedID)"
-        if let cached: String = detailCache.get(key: cacheKey) {
-            return cached == "-" ? nil : cached
-        }
-        guard var components = URLComponents(string: "https://api.tvmaze.com/lookup/shows") else { return nil }
-        components.queryItems = [URLQueryItem(name: "imdb", value: normalizedID)]
-        guard let url = components.url else { return nil }
-        var request = URLRequest(url: url)
-        request.timeoutInterval = 8
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
-        do {
-            let (lookupData, lookupResponse) = try await URLSession.shared.boundedData(for: request, maximumResponseBytes: 512 * 1024)
-            guard let lookupHTTP = lookupResponse as? HTTPURLResponse else {
-                detailCache.set(key: cacheKey, value: "-")
-                return nil
-            }
-            var showData = lookupData
-            if let finalURL = lookupResponse.url,
-               finalURL.host?.lowercased() == "www.tvmaze.com",
-               finalURL.pathComponents.count >= 3,
-               finalURL.pathComponents[1] == "shows",
-               let showID = Int(finalURL.pathComponents[2]), showID > 0 {
-                // TVmaze's documented lookup endpoint redirects to the public
-                // show page. Resolve that ID through the JSON show endpoint.
-                guard let showAPIURL = URL(string: "https://api.tvmaze.com/shows/\(showID)") else { return nil }
-                var showRequest = URLRequest(url: showAPIURL)
-                showRequest.timeoutInterval = 8
-                showRequest.setValue("application/json", forHTTPHeaderField: "Accept")
-                let (resolvedData, resolvedResponse) = try await URLSession.shared.boundedData(for: showRequest, maximumResponseBytes: 512 * 1024)
-                guard let resolvedHTTP = resolvedResponse as? HTTPURLResponse, resolvedHTTP.statusCode == 200 else {
-                    detailCache.set(key: cacheKey, value: "-")
-                    return nil
-                }
-                showData = resolvedData
-            } else if lookupHTTP.statusCode != 200 {
-                detailCache.set(key: cacheKey, value: "-")
-                return nil
-            }
-            let decoded = try JSONDecoder().decode(TVMazeShowLookupResponse.self, from: showData)
-            let candidate = decoded.image?.original ?? decoded.image?.medium
-            guard let candidate, let imageURL = URL(string: candidate),
-                  imageURL.scheme?.lowercased() == "https",
-                  imageURL.host?.lowercased() == "static.tvmaze.com",
-                  imageURL.user == nil, imageURL.password == nil else {
-                detailCache.set(key: cacheKey, value: "-")
-                return nil
-            }
-            let result = imageURL.absoluteString
-            detailCache.set(key: cacheKey, value: result)
-            return result
-        } catch {
+        if let cached: String = detailCache.get(key: cacheKey) { return cached == "-" ? nil : cached }
+        guard let data = await EclipseServerCatalogService.shared.fetchTVMazeProvider(imdbID: normalizedID, tvdbID: nil) else {
             detailCache.set(key: cacheKey, value: "-")
             return nil
         }
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let show = root["show"] as? [String: Any],
+              let image = show["image"] as? [String: Any] else {
+            detailCache.set(key: cacheKey, value: "-")
+            return nil
+        }
+        let candidate = image["original"] as? String ?? image["medium"] as? String
+        guard let candidate, let imageURL = URL(string: candidate),
+              imageURL.scheme?.lowercased() == "https",
+              imageURL.host?.lowercased() == "static.tvmaze.com",
+              imageURL.user == nil, imageURL.password == nil else {
+            detailCache.set(key: cacheKey, value: "-")
+            return nil
+        }
+        detailCache.set(key: cacheKey, value: imageURL.absoluteString)
+        return imageURL.absoluteString
     }
+
 
     func getBestLogo(from images: TMDBImagesResponse, preferredLanguage: String? = nil) -> TMDBImage? {
         guard let logos = images.logos, !logos.isEmpty else { return nil }
@@ -4374,14 +4343,10 @@ actor VerifiedDubCatalogueService {
     }
 
     private func anikotoBackendURL(for catalogueURL: URL) -> URL? {
-        let rawBase = UserDefaults.standard.string(forKey: "eclipseShareAPIBaseURL")
-            ?? "https://eclipse-spanish-dub-research.vercel.app"
-        guard var components = URLComponents(string: rawBase.trimmingCharacters(in: .whitespacesAndNewlines)),
-              components.scheme?.lowercased() == "https",
-              components.host != nil,
-              components.user == nil,
-              components.password == nil else { return nil }
-        components.path = "/api/catalog/anikoto"
+        guard catalogueURL.host?.lowercased() == "anikoto.cz"
+                || catalogueURL.host?.lowercased() == "www.anikoto.cz",
+              var components = URLComponents(string: "https://eclipse-catalogue-api-production.up.railway.app") else { return nil }
+        components.path = "/api/v1/catalog/anikoto"
         components.queryItems = [URLQueryItem(name: "url", value: catalogueURL.absoluteString)]
         guard let url = components.url, url.absoluteString.utf8.count <= 8_000 else { return nil }
         return url
@@ -4392,51 +4357,20 @@ actor VerifiedDubCatalogueService {
         if let cached = pageCache[key], Date().timeIntervalSince(cached.storedAt) < cacheLifetime {
             return cached.entries
         }
+        guard source == .aniKoto, let backendURL = anikotoBackendURL(for: url) else { return nil }
         do {
-            let backendURL = source == .aniKoto ? anikotoBackendURL(for: url) : nil
-            let requestURL = backendURL ?? url
-            var request = URLRequest(url: requestURL)
+            var request = URLRequest(url: backendURL)
             request.timeoutInterval = 12
             request.setValue("text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", forHTTPHeaderField: "Accept")
-            if backendURL == nil {
-                request.setValue("EclipseCatalogue/1.0", forHTTPHeaderField: "User-Agent")
-                request.setValue("https://anikoto.cz/", forHTTPHeaderField: "Referer")
-            }
-
-            let requestSession = URLSession.shared
-            var data: Data
-            var response: URLResponse
-            do {
-                (data, response) = try await requestSession.data(for: request)
-            } catch {
-                guard backendURL != nil else { throw error }
-                var fallback = URLRequest(url: url)
-                fallback.timeoutInterval = 12
-                fallback.setValue("text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", forHTTPHeaderField: "Accept")
-                fallback.setValue("EclipseCatalogue/1.0", forHTTPHeaderField: "User-Agent")
-                (data, response) = try await requestSession.data(for: fallback)
-            }
-
-            if backendURL != nil,
-               let http = response as? HTTPURLResponse,
-               !(200..<300).contains(http.statusCode) {
-                var fallback = URLRequest(url: url)
-                fallback.timeoutInterval = 12
-                fallback.setValue("text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", forHTTPHeaderField: "Accept")
-                fallback.setValue("EclipseCatalogue/1.0", forHTTPHeaderField: "User-Agent")
-                (data, response) = try await requestSession.data(for: fallback)
-            }
-
-            guard let response = response as? HTTPURLResponse,
-                  (200..<300).contains(response.statusCode),
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse,
+                  (200..<300).contains(http.statusCode),
                   data.count <= 3_000_000,
                   let html = String(data: data, encoding: .utf8),
                   !html.localizedCaseInsensitiveContains("cf-chl-"),
                   !html.localizedCaseInsensitiveContains("Just a moment..."),
                   !html.localizedCaseInsensitiveContains("anubis_challenge"),
-                  !html.localizedCaseInsensitiveContains("captcha") else {
-                return nil
-            }
+                  !html.localizedCaseInsensitiveContains("captcha") else { return nil }
             let entries = Self.parseAnikoto(html, baseURL: url)
             guard !entries.isEmpty else { return nil }
             pageCache[key] = CachedPage(storedAt: Date(), entries: entries)
@@ -4445,7 +4379,7 @@ actor VerifiedDubCatalogueService {
             }
             return entries
         } catch {
-            Logger.shared.log("VerifiedDubCatalogueService: catalogue request failed: \(error.localizedDescription)", type: "Browse")
+            Logger.shared.log("VerifiedDubCatalogueService: server Anikoto proxy failed: \(error.localizedDescription)", type: "Browse")
             return nil
         }
     }
