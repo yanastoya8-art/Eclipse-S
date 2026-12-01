@@ -36,6 +36,24 @@ actor EclipseServerCatalogService {
         return data
     }
 
+
+    func fetchTVMazeProvider(imdbID: String?, tvdbID: Int?) async throws -> Data {
+        var request = URLRequest(url: baseURL.appendingPathComponent("/api/v1/provider/tvmaze"))
+        request.httpMethod = "POST"
+        request.timeoutInterval = 14
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        var body: [String: Any] = [:]
+        if let imdbID, !imdbID.isEmpty { body["imdbID"] = imdbID }
+        if let tvdbID, tvdbID > 0 { body["tvdbID"] = tvdbID }
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            throw NSError(domain: "EclipseServerDetail", code: (response as? HTTPURLResponse)?.statusCode ?? -1)
+        }
+        return data
+    }
+
     func fetchAnimeAgeRating(anilistID: Int?, malID: Int?) async -> String? {
         var request = URLRequest(url: baseURL.appendingPathComponent("/api/v1/provider/anime-age"))
         request.httpMethod = "POST"
