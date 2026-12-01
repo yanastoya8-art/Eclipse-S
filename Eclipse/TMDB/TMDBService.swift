@@ -3752,12 +3752,23 @@ actor TitlelessHeroArtworkService {
                 let (data, response) = try await URLSession.shared.boundedData(for: request, maximumResponseBytes: 6 * 1_024 * 1_024)
                 guard let http = response as? HTTPURLResponse,
                       http.statusCode == 200,
-                      http.url?.host?.lowercased() == allowedHost,
+                      http.url?.scheme?.lowercased() == "https",
+                      http.url?.host?.isEmpty == false,
+                      http.url?.user == nil,
+                      http.url?.password == nil,
                       http.mimeType?.lowercased().hasPrefix("image/") == true,
-                      Self.isLandscapeImage(data),
-                      let hasText = TMDBService.alternatePosterContainsText(in: data),
-                      !hasText else { continue }
-                return url.absoluteString
+                      Self.isLandscapeImage(data) else { continue }
+
+                // OCR is a title-removal check, not an artwork-availability
+                // gate. Vision can return nil when a language model is missing,
+                // image decoding is limited, or recognition fails on a device.
+                // Reject only a positively identified text-bearing image; an
+                // otherwise valid provider background must not be discarded
+                // simply because OCR could not make a determination.
+                if TMDBService.alternatePosterContainsText(in: data) == true {
+                    continue
+                }
+                return (http.url ?? url).absoluteString
             } catch {
                 continue
             }
