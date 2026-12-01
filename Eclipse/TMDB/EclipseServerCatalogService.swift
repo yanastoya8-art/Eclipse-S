@@ -1,5 +1,72 @@
 import Foundation
 
+struct HomeCatalogDiscoveryResult: Sendable {
+    let catalogs: [String: [TMDBSearchResult]]
+    let failures: [String: String]
+}
+
+private struct HomeCatalogRequestOutcome: Sendable {
+    let catalogID: String
+    let mediaType: String
+    let rows: [TMDBSearchResult]
+    let rawResultCount: Int
+    let failureMessage: String?
+    let diagnostic: String
+    let durationMilliseconds: Int
+}
+
+enum ServerCatalogFailurePresentation {
+    static func message(statusCode: Int) -> String {
+        switch statusCode {
+        case 401, 403:
+            return "Eclipse catalogue API rejected the server credentials (HTTP 401/403). Verify the catalogue service configuration, then tap Retry."
+        case 408, 425:
+            return "Eclipse catalogue API could not complete the request (HTTP \(statusCode)). Wait briefly, then tap Retry."
+        case 429:
+            return "Eclipse catalogue API is rate-limited (HTTP 429). Wait briefly, then tap Retry."
+        case 500...599:
+            return "Eclipse catalogue API is temporarily unavailable (HTTP \(statusCode)). Wait a moment, then tap Retry."
+        case 400...499:
+            return "Eclipse catalogue API rejected a Home request (HTTP \(statusCode)). Check the server request, then tap Retry."
+        default:
+            return "Eclipse catalogue API request failed (HTTP \(statusCode)). Tap Retry."
+        }
+    }
+
+    static func message(for error: Error) -> String {
+        let nsError = error as NSError
+        guard nsError.domain == NSURLErrorDomain else {
+            return "Eclipse catalogue API could not load a Home catalog. Tap Retry."
+        }
+
+        switch URLError.Code(rawValue: nsError.code) {
+        case .timedOut:
+            return "Eclipse catalogue API timed out. Check your internet connection, then tap Retry."
+        case .notConnectedToInternet, .networkConnectionLost, .cannotConnectToHost,
+             .cannotFindHost, .dnsLookupFailed, .resourceUnavailable:
+            return "Eclipse could not reach the catalogue API. Check your internet connection, then tap Retry."
+        default:
+            return "Eclipse could not reach the catalogue API. Check your internet connection, then tap Retry."
+        }
+    }
+
+    static func diagnostic(statusCode: Int) -> String {
+        "http_status=\(statusCode) endpoint=/api/v1/catalog/discover"
+    }
+
+    static func diagnostic(for error: Error) -> String {
+        let nsError = error as NSError
+        if nsError.domain == NSURLErrorDomain {
+            return "transport_domain=NSURLErrorDomain transport_code=\(nsError.code)"
+        }
+        if nsError.domain == NSPOSIXErrorDomain {
+            return "transport_domain=NSPOSIXErrorDomain transport_code=\(nsError.code)"
+        }
+        // Never log arbitrary error domains, localized descriptions, or failing URLs.
+        return "failure=other error_code=\(nsError.code)"
+    }
+}
+
 /// The app talks to one stable catalogue API. Provider discovery, filtering and
 /// provider selection live on the server so catalogue edits do not require an IPA.
 actor EclipseServerCatalogService {
@@ -210,8 +277,19 @@ actor EclipseServerCatalogService {
     }
 
     func discoverHomeCatalogs(catalogIDs: Set<String>) async -> [String: [TMDBSearchResult]] {
+        await discoverHomeCatalogsWithDiagnostics(catalogIDs: catalogIDs).catalogs
+    }
+
+    /// Returns per-catalog failures alongside valid partial results. The app
+    /// remains server-owned; this reports server outages instead of silently
+    /// turning failed requests into indistinguishable empty shelves.
+    func discoverHomeCatalogsWithDiagnostics(
+        catalogIDs: Set<String>
+    ) async -> HomeCatalogDiscoveryResult {
         await refreshManifestIfNeeded()
-        guard serverOwnsCatalogues else { return [:] }
+        guard serverOwnsCatalogues else {
+            return HomeCatalogDiscoveryResult(catalogs: [:], failures: [:])
+        }
         let preferences = await Self.currentPreferences()
         let unofficialKeywordNames = await MainActor.run {
             ProfileSettingsStore.active.bool(forKey: "catalogHideUnofficialContent")
@@ -273,9 +351,14 @@ actor EclipseServerCatalogService {
             }
         }
 
-        let results = await withTaskGroup(of: (String, [TMDBSearchResult]).self) { group in
+        let outcomes = await withTaskGroup(of: HomeCatalogRequestOutcome.self) { group in
             for (catalogID, mediaType, filters) in requests {
                 group.addTask { [baseURL] in
+                    let startedAt = ProcessInfo.processInfo.systemUptime
+                    func durationMilliseconds() -> Int {
+                        Int(((ProcessInfo.processInfo.systemUptime - startedAt) * 1_000).rounded())
+                    }
+
                     do {
                         var request = URLRequest(url: baseURL.appendingPathComponent("/api/v1/catalog/discover"))
                         request.httpMethod = "POST"
@@ -293,24 +376,84 @@ actor EclipseServerCatalogService {
                             "browseFilters": filters
                         ], options: [.sortedKeys])
                         let (data, response) = try await URLSession.shared.data(for: request)
-                        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-                              let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                              let rows = root["results"] as? [[String: Any]] else { return (catalogID, []) }
+                        guard let http = response as? HTTPURLResponse else {
+                            return HomeCatalogRequestOutcome(
+                                catalogID: catalogID,
+                                mediaType: mediaType,
+                                rows: [],
+                                rawResultCount: 0,
+                                failureMessage: "Eclipse catalogue API returned an invalid response. Tap Retry.",
+                                diagnostic: "failure=invalid_http_response",
+                                durationMilliseconds: durationMilliseconds()
+                            )
+                        }
+                        guard (200..<300).contains(http.statusCode) else {
+                            return HomeCatalogRequestOutcome(
+                                catalogID: catalogID,
+                                mediaType: mediaType,
+                                rows: [],
+                                rawResultCount: 0,
+                                failureMessage: ServerCatalogFailurePresentation.message(statusCode: http.statusCode),
+                                diagnostic: ServerCatalogFailurePresentation.diagnostic(statusCode: http.statusCode),
+                                durationMilliseconds: durationMilliseconds()
+                            )
+                        }
+                        guard let json = try? JSONSerialization.jsonObject(with: data),
+                              let root = json as? [String: Any],
+                              let rows = root["results"] as? [[String: Any]] else {
+                            return HomeCatalogRequestOutcome(
+                                catalogID: catalogID,
+                                mediaType: mediaType,
+                                rows: [],
+                                rawResultCount: 0,
+                                failureMessage: "Eclipse catalogue API returned unreadable catalog data. Tap Retry.",
+                                diagnostic: "failure=invalid_response_body",
+                                durationMilliseconds: durationMilliseconds()
+                            )
+                        }
                         let mapped = Self.mapResults(rows, requestedMediaType: mediaType)
-                        return (catalogID, mapped)
+                        return HomeCatalogRequestOutcome(
+                            catalogID: catalogID,
+                            mediaType: mediaType,
+                            rows: mapped,
+                            rawResultCount: rows.count,
+                            failureMessage: nil,
+                            diagnostic: "http_status=\(http.statusCode)",
+                            durationMilliseconds: durationMilliseconds()
+                        )
                     } catch {
-                        return (catalogID, [])
+                        return HomeCatalogRequestOutcome(
+                            catalogID: catalogID,
+                            mediaType: mediaType,
+                            rows: [],
+                            rawResultCount: 0,
+                            failureMessage: ServerCatalogFailurePresentation.message(for: error),
+                            diagnostic: ServerCatalogFailurePresentation.diagnostic(for: error),
+                            durationMilliseconds: durationMilliseconds()
+                        )
                     }
                 }
             }
-            var output: [String: [TMDBSearchResult]] = [:]
-            for await (catalogID, rows) in group {
-                output[catalogID, default: []].append(contentsOf: rows)
-            }
+
+            var output: [HomeCatalogRequestOutcome] = []
+            for await outcome in group { output.append(outcome) }
             return output
         }
 
-        var normalized = results
+        var normalized: [String: [TMDBSearchResult]] = [:]
+        var failures: [String: String] = [:]
+        for outcome in outcomes {
+            normalized[outcome.catalogID, default: []].append(contentsOf: outcome.rows)
+            let failureKey = "\(outcome.catalogID)/\(outcome.mediaType)"
+            if let failureMessage = outcome.failureMessage {
+                failures[failureKey] = failureMessage
+            }
+            Logger.shared.log(
+                "HomeServerCatalog: catalog=\(outcome.catalogID) media_type=\(outcome.mediaType) outcome=\(outcome.failureMessage == nil ? "success" : "failed") raw_count=\(outcome.rawResultCount) mapped_count=\(outcome.rows.count) duration_ms=\(outcome.durationMilliseconds) \(outcome.diagnostic)",
+                type: outcome.failureMessage == nil ? "Catalog" : "Error"
+            )
+        }
+
         if let values = normalized["topRatedMovies"], requested.contains("bestMovies") { normalized["bestMovies"] = values }
         if let values = normalized["topRatedTVShows"], requested.contains("bestTVShows") { normalized["bestTVShows"] = values }
         if let values = normalized["topRatedAnime"], requested.contains("bestAnime") { normalized["bestAnime"] = values }
@@ -321,7 +464,7 @@ actor EclipseServerCatalogService {
         for catalogID in ["trending", "featured"] {
             normalized[catalogID] = normalized[catalogID]?.sorted { $0.popularity > $1.popularity }
         }
-        return normalized
+        return HomeCatalogDiscoveryResult(catalogs: normalized, failures: failures)
     }
 
     func discoverFirstPages(force: Bool) async -> [TMDBSearchResult] {
