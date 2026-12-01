@@ -259,6 +259,8 @@ struct ScheduleEntry: Identifiable, Sendable {
     let romajiTitle: String?
     let nativeTitle: String?
     let format: String?
+    var isDubbedRelease = false
+    var dubLanguage: String? = nil
     let overview: String?
     var metadataTags: [String]
     var hasKnownAiringTime: Bool
