@@ -755,3 +755,83 @@ final class HomeCatalogRequestDiagnosticTests: XCTestCase {
         )
     }
 }
+
+
+final class ServerCatalogFailurePresentationTests: XCTestCase {
+    func testUnauthorizedServerResponseExplainsConfigurationFailure() {
+        let message = ServerCatalogFailurePresentation.message(statusCode: 401)
+        XCTAssertTrue(message.contains("rejected the server credentials"))
+        XCTAssertTrue(message.contains("401/403"))
+        XCTAssertFalse(message.contains("internet connection"))
+    }
+
+    func testRateLimitAndServerErrorsHaveDistinctRetryGuidance() {
+        let rateLimited = ServerCatalogFailurePresentation.message(statusCode: 429)
+        let unavailable = ServerCatalogFailurePresentation.message(statusCode: 503)
+
+        XCTAssertTrue(rateLimited.contains("rate-limited"))
+        XCTAssertTrue(rateLimited.contains("Retry"))
+        XCTAssertTrue(unavailable.contains("temporarily unavailable"))
+        XCTAssertTrue(unavailable.contains("503"))
+    }
+
+    func testTransportFailuresIdentifyServerConnectivityWithoutLeakingURL() {
+        let secret = "catalog-test-token"
+        let error = NSError(
+            domain: NSURLErrorDomain,
+            code: URLError.Code.notConnectedToInternet.rawValue,
+            userInfo: [
+                NSURLErrorFailingURLStringErrorKey: "https://catalog.example/api?token=\(secret)",
+                NSLocalizedDescriptionKey: "Could not reach https://catalog.example/api?token=\(secret)"
+            ]
+        )
+
+        let message = ServerCatalogFailurePresentation.message(for: error)
+        let diagnostic = ServerCatalogFailurePresentation.diagnostic(for: error)
+
+        XCTAssertTrue(message.contains("internet connection"))
+        XCTAssertTrue(diagnostic.contains("transport_domain=NSURLErrorDomain"))
+        XCTAssertTrue(diagnostic.contains("transport_code=\(URLError.Code.notConnectedToInternet.rawValue)"))
+        XCTAssertFalse(message.contains(secret))
+        XCTAssertFalse(diagnostic.contains(secret))
+        XCTAssertFalse(diagnostic.contains("catalog.example"))
+    }
+
+    func testUnknownTransportDomainAndDescriptionAreRedacted() {
+        let secret = "catalog-test-token"
+        let error = NSError(
+            domain: "https://catalog.example/private?token=\(secret)",
+            code: 73,
+            userInfo: [NSLocalizedDescriptionKey: "Request failed for \(secret)"]
+        )
+
+        let diagnostic = ServerCatalogFailurePresentation.diagnostic(for: error)
+
+        XCTAssertEqual(diagnostic, "failure=other error_code=73")
+        XCTAssertFalse(diagnostic.contains(secret))
+        XCTAssertFalse(diagnostic.contains("catalog.example"))
+        XCTAssertFalse(diagnostic.contains("Request failed"))
+    }
+
+    func testServerStatusDiagnosticContainsOnlyStaticEndpointPath() {
+        let diagnostic = ServerCatalogFailurePresentation.diagnostic(statusCode: 503)
+
+        XCTAssertEqual(
+            diagnostic,
+            "http_status=503 endpoint=/api/v1/catalog/discover"
+        )
+        XCTAssertFalse(diagnostic.contains("?"))
+        XCTAssertFalse(diagnostic.contains("https://"))
+    }
+
+    func testServerConnectivityFailureIsPrioritizedOverGenericOutage() {
+        let summary = HomeCatalogFailureSummary.message(from: [
+            "popularMovies/movie": ServerCatalogFailurePresentation.message(statusCode: 503),
+            "popularTVShows/series": ServerCatalogFailurePresentation.message(
+                for: URLError(.notConnectedToInternet)
+            )
+        ])
+
+        XCTAssertTrue(summary?.hasPrefix("popularTVShows/series:") == true)
+    }
+}
