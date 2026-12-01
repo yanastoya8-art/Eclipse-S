@@ -3755,7 +3755,6 @@ actor TitlelessHeroArtworkService {
                       http.url?.host?.isEmpty == false,
                       http.url?.user == nil,
                       http.url?.password == nil,
-                      http.mimeType?.lowercased().hasPrefix("image/") == true,
                       Self.isLandscapeImage(data) else { continue }
 
                 // OCR is a title-removal check, not an artwork-availability
