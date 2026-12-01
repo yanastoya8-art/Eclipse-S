@@ -6872,7 +6872,6 @@ final class MediaStateSyncManager: NSObject, ObservableObject {
             }
             defaults.removeObject(forKey: key)
         }
-        HomeCatalogLayoutStore.shared.reloadFromStorage()
         EclipseTheme.shared.reloadMediaAppearanceFromDefaults()
         CatalogManager.shared.resetCatalogsForMediaStateAccountChange()
 #if (!os(iOS) && !os(macOS) && !os(tvOS)) || targetEnvironment(macCatalyst)
