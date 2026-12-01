@@ -563,11 +563,13 @@ final class ScheduleViewModel: ObservableObject {
     private var westernScheduleLastAttemptAt: Date?
     private var westernScheduleLastFailureAt: Date?
     private var westernScheduleLoadTask: Task<[ScheduleEntry], Error>?
+    private var westernDubResearchTask: Task<Void, Never>?
     private var westernScheduleLoadID: UUID?
     private var movieScheduleEntries: [ScheduleEntry]?
     private var movieScheduleFetchedAt: Date?
     private var movieScheduleDayCount = 0
     private var movieScheduleLastFailureAt: Date?
+    private var movieDubResearchTask: Task<Void, Never>?
     private var activeLoadID: UUID?
     private var activeLoadMode: ScheduleMode?
     private var activeLoadDayCount: Int?
@@ -1401,6 +1403,68 @@ final class ScheduleViewModel: ObservableObject {
     }
 
     @MainActor
+    private func startWesternAndMovieDubResearch(
+        entries: [ScheduleEntry],
+        isMovieSchedule: Bool,
+        fetchedAt: Date,
+        dayCount: Int
+    ) {
+        let originals = entries.filter { !$0.isDubbedRelease && $0.tmdbId != nil }
+        guard !originals.isEmpty else { return }
+        if isMovieSchedule {
+            movieDubResearchTask?.cancel()
+            movieDubResearchTask = Task { @MainActor [weak self] in
+                let additions = await SpanishDubAIResearchService.shared.researchWestern(entries: originals)
+                guard let self, !Task.isCancelled,
+                      self.movieScheduleFetchedAt == fetchedAt,
+                      self.movieScheduleDayCount >= dayCount else { return }
+                self.movieScheduleEntries = Self.mergingDubScheduleEntries(additions, into: self.movieScheduleEntries ?? originals)
+                self.publishDubScheduleEntries(additions, dayCount: dayCount, isMovieSchedule: true)
+            }
+        } else {
+            westernDubResearchTask?.cancel()
+            westernDubResearchTask = Task { @MainActor [weak self] in
+                let additions = await SpanishDubAIResearchService.shared.researchWestern(entries: originals)
+                guard let self, !Task.isCancelled,
+                      self.westernScheduleFetchedAt == fetchedAt,
+                      self.westernScheduleDayCount >= dayCount else { return }
+                self.westernScheduleEntries = Self.mergingDubScheduleEntries(additions, into: self.westernScheduleEntries ?? originals)
+                self.publishDubScheduleEntries(additions, dayCount: dayCount, isMovieSchedule: false)
+            }
+        }
+    }
+
+    private static func mergingDubScheduleEntries(
+        _ additions: [ScheduleEntry],
+        into existing: [ScheduleEntry]
+    ) -> [ScheduleEntry] {
+        var byID = Dictionary(uniqueKeysWithValues: existing.map { ($0.id, $0) })
+        for entry in additions { byID[entry.id] = entry }
+        return byID.values.sorted { $0.airingAt < $1.airingAt }
+    }
+
+    @MainActor
+    private func publishDubScheduleEntries(
+        _ additions: [ScheduleEntry],
+        dayCount: Int,
+        isMovieSchedule: Bool
+    ) {
+        guard !additions.isEmpty else { return }
+        let matchesMode = isMovieSchedule
+            ? loadedScheduleMode == .movies
+            : (loadedScheduleMode == .western || loadedScheduleMode == .combined)
+        guard matchesMode else { return }
+        let visibleAdditions = additions.filter { scheduleEntryPassesConfiguredFilters($0) }
+        guard !visibleAdditions.isEmpty else { return }
+        scheduleEntries = Self.mergingDubScheduleEntries(visibleAdditions, into: scheduleEntries)
+        updateBuckets(
+            with: scheduleEntries,
+            localTimeZone: currentLocalTimeZone,
+            dayCount: loadedScheduleDayCount ?? dayCount
+        )
+    }
+
+    @MainActor
     private func westernEntries(dayCount: Int, forceRefresh: Bool) async throws -> [ScheduleEntry] {
         if !forceRefresh,
            scheduleCacheIsFresh(
@@ -1409,6 +1473,9 @@ final class ScheduleViewModel: ObservableObject {
                 requiredDayCount: dayCount
            ),
            let cached = cachedWesternEntries(for: dayCount) {
+            if let fetchedAt = westernScheduleFetchedAt {
+                startWesternAndMovieDubResearch(entries: cached, isMovieSchedule: false, fetchedAt: fetchedAt, dayCount: dayCount)
+            }
             return cached
         }
         if let westernScheduleLoadTask {
@@ -1471,6 +1538,9 @@ final class ScheduleViewModel: ObservableObject {
                 cachedDayCount: westernScheduleDayCount,
                 requiredDayCount: dayCount
            ) {
+            if let fetchedAt = westernScheduleFetchedAt {
+                startWesternAndMovieDubResearch(entries: cached, isMovieSchedule: false, fetchedAt: fetchedAt, dayCount: dayCount)
+            }
             return cached
         }
         return try await westernEntries(dayCount: dayCount, forceRefresh: forceRefresh)
@@ -1506,6 +1576,12 @@ final class ScheduleViewModel: ObservableObject {
             movieScheduleDayCount = dayCount
             movieScheduleFetchedAt = Date()
             movieScheduleLastFailureAt = nil
+            startWesternAndMovieDubResearch(
+                entries: filteredEntries,
+                isMovieSchedule: true,
+                fetchedAt: movieScheduleFetchedAt ?? Date(),
+                dayCount: dayCount
+            )
             return filteredEntries.filter { $0.airingAt >= window.start && $0.airingAt < window.end }
         } catch {
             movieScheduleLastFailureAt = Date()
