@@ -631,9 +631,17 @@ final class HomeViewModel: ObservableObject {
                 for (catalogID, message) in serverDiscovery.failures {
                     await catalogFailureRecorder.record(catalogID: catalogID, message: message)
                 }
-                rawAnimeByCatalogID = serverCatalogs.filter { HomeCatalogFilterPolicy.usesAnimeFiltering(catalogID: $0.key) }
-                await contentFilter.prepareMaturityRatings(for: Array(serverCatalogs.values.joined()))
-                let filteredCatalogs = serverCatalogs.map { catalogID, results in
+                let existingServerCatalogs = await MainActor.run {
+                    self.loadGeneration == generation ? self.unfilteredCatalogResults : [:]
+                }
+                guard !Task.isCancelled else { return }
+                let mergedServerCatalogs = HomeCatalogRefreshMergePolicy.merge(
+                    existing: existingServerCatalogs,
+                    refreshed: serverCatalogs
+                )
+                rawAnimeByCatalogID = mergedServerCatalogs.filter { HomeCatalogFilterPolicy.usesAnimeFiltering(catalogID: $0.key) }
+                await contentFilter.prepareMaturityRatings(for: Array(mergedServerCatalogs.values.joined()))
+                let filteredCatalogs = mergedServerCatalogs.map { catalogID, results in
                     let isUpcoming = HomeCatalogFilterPolicy.allowsUpcomingContent(catalogID: catalogID)
                     let filtered = HomeCatalogFilterPolicy.usesAnimeFiltering(catalogID: catalogID)
                         ? contentFilter.filterFastAnimeSearchResults(results)
@@ -653,7 +661,7 @@ final class HomeViewModel: ObservableObject {
                 )
                 await MainActor.run {
                     guard self.loadGeneration == generation else { return }
-                    self.unfilteredCatalogResults = serverCatalogs
+                    self.unfilteredCatalogResults = mergedServerCatalogs
                     self.catalogResults = loadedCatalogs
                     self.applyHeroBannerSelection()
                     self.errorMessage = nil
