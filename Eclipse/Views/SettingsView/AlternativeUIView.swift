@@ -126,19 +126,18 @@ struct AlternativeUIView: View {
     @AppStorage(LibraryDisplaySettings.collectionLayoutKey) private var collectionLayoutRaw = LibraryCollectionLayout.defaultValue.rawValue
 
     @AppStorage(ExperimentalMediaDesignPreset.storageKey) private var experimentalDesignPreset = ExperimentalMediaDesignPreset.defaultValue.rawValue
-    @AppStorage(ExperimentalHomeCardShape.storageKey) private var experimentalHomeCardShape = ExperimentalHomeCardShape.defaultValue.rawValue
     @AppStorage(ExperimentalVisualTuning.sectionSpacingScaleKey) private var experimentalSectionSpacingScale = ExperimentalVisualTuning.defaultSectionSpacingScale
     @AppStorage(ExperimentalVisualTuning.cardRadiusScaleKey) private var experimentalCardRadiusScale = ExperimentalVisualTuning.defaultCardRadiusScale
     @AppStorage(ExperimentalVisualTuning.mediaCardScaleKey) private var experimentalMediaCardScale = ExperimentalVisualTuning.defaultMediaCardScale
     @AppStorage(ExperimentalVisualTuning.glassStrengthKey) private var experimentalGlassStrength = ExperimentalVisualTuning.defaultGlassStrength
     @AppStorage(ExperimentalVisualTuning.heroHeightScaleKey) private var experimentalHeroHeightScale = ExperimentalVisualTuning.defaultHeroHeightScale
-    @AppStorage(HomeAnimatedBackgroundSettings.enabledKey) private var homeAnimatedBackgroundEnabled = HomeAnimatedBackgroundSettings.defaultEnabled
-    @AppStorage(HomeAnimatedBackgroundQuality.storageKey) private var homeAnimatedBackgroundQuality = HomeAnimatedBackgroundQuality.defaultValue.rawValue
-    @AppStorage(HomeAnimatedBackgroundFrameRate.storageKey) private var homeAnimatedBackgroundFrameRate = HomeAnimatedBackgroundFrameRate.defaultValue.rawValue
-    @AppStorage(HomeAnimatedBackgroundParticleColor.storageKey, store: ProfileSettingsStore.active) private var homeAnimatedBackgroundParticleColor = HomeAnimatedBackgroundParticleColor.defaultValue.rawValue
-    @AppStorage(HomeAnimatedBackgroundSettings.detailBackgroundKey) private var detailAnimatedBackgroundEnabled = true
-    @AppStorage(HomeAnimatedBackgroundSettings.downloadsBackgroundKey) private var downloadsAnimatedBackgroundEnabled = true
-    @AppStorage(HomeAnimatedBackgroundParticleColor.customColorDataKey, store: ProfileSettingsStore.active) private var customAnimationParticleColorData = Data()
+    @AppStorage(AmbientBackgroundSettings.enabledKey) private var ambientBackgroundEnabled = AmbientBackgroundSettings.defaultEnabled
+    @AppStorage(AmbientBackgroundQuality.storageKey) private var ambientBackgroundQuality = AmbientBackgroundQuality.defaultValue.rawValue
+    @AppStorage(AmbientBackgroundFrameRate.storageKey) private var ambientBackgroundFrameRate = AmbientBackgroundFrameRate.defaultValue.rawValue
+    @AppStorage(AmbientBackgroundParticleColor.storageKey, store: ProfileSettingsStore.active) private var ambientBackgroundParticleColor = AmbientBackgroundParticleColor.defaultValue.rawValue
+    @AppStorage(AmbientBackgroundSettings.detailBackgroundKey) private var detailAnimatedBackgroundEnabled = true
+    @AppStorage(AmbientBackgroundSettings.downloadsBackgroundKey) private var downloadsAnimatedBackgroundEnabled = true
+    @AppStorage(AmbientBackgroundParticleColor.customColorDataKey, store: ProfileSettingsStore.active) private var customAnimationParticleColorData = Data()
     @AppStorage(AppPerformanceOverlaySettings.enabledKey) private var appPerformanceOverlayEnabled = AppPerformanceOverlaySettings.defaultEnabled
 #if !os(tvOS)
     @AppStorage("hideSplashScreen", store: ProfileSettingsStore.device) private var hideSplashScreen = false
@@ -575,7 +574,7 @@ struct AlternativeUIView: View {
             toggleRow(
                 title: "Animated Background",
                 description: "Show ambient motion behind broad app surfaces.",
-                isOn: $homeAnimatedBackgroundEnabled
+                isOn: $ambientBackgroundEnabled
             )
             .id(AppearanceSettingsSearchTarget.animatedBackground.anchorID)
 
@@ -591,8 +590,8 @@ struct AlternativeUIView: View {
                 title: "Animation Quality",
                 description: "Low keeps the core eclipse rings and particles. Medium adds a plasma field, starfield, orbiting embers, energy wavefronts, and a corona. High adds denser motion, a kinetic mesh, more orbiting embers, and meteor bursts."
             ) {
-                Picker("", selection: $homeAnimatedBackgroundQuality) {
-                    ForEach(HomeAnimatedBackgroundQuality.allCases) { quality in
+                Picker("", selection: $ambientBackgroundQuality) {
+                    ForEach(AmbientBackgroundQuality.allCases) { quality in
                         Text(quality.displayName).tag(quality.rawValue)
                     }
                 }
@@ -604,18 +603,18 @@ struct AlternativeUIView: View {
                 title: "Animation Color",
                 description: "Choose the particle color used by animated backgrounds throughout the app."
             ) {
-                Picker("", selection: $homeAnimatedBackgroundParticleColor) {
-                    ForEach(HomeAnimatedBackgroundParticleColor.allCases) { color in
+                Picker("", selection: $ambientBackgroundParticleColor) {
+                    ForEach(AmbientBackgroundParticleColor.allCases) { color in
                         Text(color.displayName).tag(color.rawValue)
                     }
                 }
                 .pickerStyle(.menu)
                 .accessibilityLabel("Animation Color")
                 .accessibilityIdentifier("settings.appearance.animationColor")
-                .accessibilityValue(HomeAnimatedBackgroundParticleColor.resolved(homeAnimatedBackgroundParticleColor).displayName)
+                .accessibilityValue(AmbientBackgroundParticleColor.resolved(ambientBackgroundParticleColor).displayName)
                 .id(AppearanceSettingsSearchTarget.animationColor.anchorID)
             }
-            if HomeAnimatedBackgroundParticleColor.resolved(homeAnimatedBackgroundParticleColor) == .custom {
+            if AmbientBackgroundParticleColor.resolved(ambientBackgroundParticleColor) == .custom {
                 settingRow(
                     title: "Custom Animation Color",
                     description: "Choose the exact color used by all animated background particles and motion layers."
@@ -632,8 +631,8 @@ struct AlternativeUIView: View {
                 title: "Animation Frame Rate",
                 description: "Choose 20, 30, 60, or 120 FPS for background motion. Higher rates use more power; the display and system may limit the actual rate."
             ) {
-                Picker("", selection: $homeAnimatedBackgroundFrameRate) {
-                    ForEach(HomeAnimatedBackgroundFrameRate.allCases) { frameRate in
+                Picker("", selection: $ambientBackgroundFrameRate) {
+                    ForEach(AmbientBackgroundFrameRate.allCases) { frameRate in
                         Text(frameRate.displayName).tag(frameRate.rawValue)
                     }
                 }
@@ -641,7 +640,7 @@ struct AlternativeUIView: View {
                 .id(AppearanceSettingsSearchTarget.animationFrameRate.anchorID)
                 .accessibilityLabel("Animation Frame Rate")
                 .accessibilityIdentifier("settings.appearance.animationFrameRate")
-                .accessibilityValue(HomeAnimatedBackgroundFrameRate(rawValue: homeAnimatedBackgroundFrameRate)?.displayName ?? homeAnimatedBackgroundFrameRate)
+                .accessibilityValue(AmbientBackgroundFrameRate(rawValue: ambientBackgroundFrameRate)?.displayName ?? ambientBackgroundFrameRate)
             }
 
             toggleRow(
@@ -1447,16 +1446,15 @@ struct AlternativeUIView: View {
             theme.customPaletteColors = AppearanceConfig.defaultCustomColors
         }
         experimentalDesignPreset = ExperimentalMediaDesignPreset.defaultValue.rawValue
-        experimentalHomeCardShape = ExperimentalHomeCardShape.defaultValue.rawValue
         experimentalHeroHeightScale = ExperimentalVisualTuning.defaultHeroHeightScale
         experimentalSectionSpacingScale = ExperimentalVisualTuning.defaultSectionSpacingScale
         experimentalCardRadiusScale = ExperimentalVisualTuning.defaultCardRadiusScale
         experimentalMediaCardScale = ExperimentalVisualTuning.defaultMediaCardScale
         experimentalGlassStrength = ExperimentalVisualTuning.defaultGlassStrength
-        homeAnimatedBackgroundEnabled = HomeAnimatedBackgroundSettings.defaultEnabled
-        homeAnimatedBackgroundQuality = HomeAnimatedBackgroundQuality.defaultValue.rawValue
-        homeAnimatedBackgroundFrameRate = HomeAnimatedBackgroundFrameRate.defaultValue.rawValue
-        homeAnimatedBackgroundParticleColor = HomeAnimatedBackgroundParticleColor.defaultValue.rawValue
+        ambientBackgroundEnabled = AmbientBackgroundSettings.defaultEnabled
+        ambientBackgroundQuality = AmbientBackgroundQuality.defaultValue.rawValue
+        ambientBackgroundFrameRate = AmbientBackgroundFrameRate.defaultValue.rawValue
+        ambientBackgroundParticleColor = AmbientBackgroundParticleColor.defaultValue.rawValue
         appPerformanceOverlayEnabled = AppPerformanceOverlaySettings.defaultEnabled
 #if !os(tvOS)
         hideSplashScreen = false
@@ -1467,7 +1465,6 @@ struct AlternativeUIView: View {
         mediaDetailSimilarTitlesEnabled = MediaDetailSimilarTitlesSettings.defaultEnabled
         showsBookmarksSection = LibraryDisplaySettings.defaultShowBookmarksSection
         collectionLayoutRaw = LibraryCollectionLayout.defaultValue.rawValue
-        HomeCatalogLayoutStore.shared.resetAll()
     }
 }
 
