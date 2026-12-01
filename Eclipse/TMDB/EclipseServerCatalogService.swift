@@ -422,7 +422,7 @@ actor EclipseServerCatalogService {
                   !certification.isEmpty else { return nil }
             return MaturityRating.ratingForFiltering(certification: certification)
         } catch {
-            Logger.shared.log("Server anime age metadata unavailable: \\(error.localizedDescription)", type: "Anime")
+            Logger.shared.log("Server anime age metadata unavailable: \(error.localizedDescription)", type: "Anime")
             return nil
         }
     }
