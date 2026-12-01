@@ -564,6 +564,8 @@
 		ECA1B2C3D4E5F60718293002 /* MangaCatalogManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = ECA1B2C3D4E5F60718293102 /* MangaCatalogManager.swift */; };
 
 
+		ECA1B2C3D4E5F60718293003 /* MangaHomeViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = ECA1B2C3D4E5F60718293103 /* MangaHomeViewModel.swift */; };
+
 /* Begin PBXCopyFilesBuildPhase section */
 		12F745372EB539F000889684 /* Embed Frameworks */ = {
 			isa = PBXCopyFilesBuildPhase;
