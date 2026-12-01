@@ -264,6 +264,8 @@ struct ScheduleEntry: Identifiable, Sendable {
     var dubReleaseStatus: String? = nil
     /// Provider-confirmed number of dubbed episodes, when the schedule source reports it.
     var dubbedEpisodes: Int? = nil
+    /// Exact episode numbers verified by an episode-level provider, never inferred from a count.
+    var verifiedDubbedEpisodes: Set<Int>? = nil
     let overview: String?
     var metadataTags: [String]
     var hasKnownAiringTime: Bool
@@ -506,6 +508,11 @@ struct ScheduleEntry: Identifiable, Sendable {
         dubLanguage = audioLanguage
         dubReleaseStatus = selectedAudio?["releaseDateKnown"] as? Bool == true ? "confirmed" : nil
         dubbedEpisodes = selectedAudio?["dubbedEpisodes"] as? Int
+        if let verifiedEpisodes = selectedAudio?["verifiedEpisodes"] as? [Int], !verifiedEpisodes.isEmpty {
+            verifiedDubbedEpisodes = Set(verifiedEpisodes.filter { $0 > 0 })
+        } else {
+            verifiedDubbedEpisodes = nil
+        }
         overview = nil
         metadataTags = (row["genres"] as? [String] ?? []) + (row["tvMazeGenres"] as? [String] ?? [])
         hasKnownAiringTime = dateKind == "original" && originalInstant != nil
@@ -953,6 +960,9 @@ final class ScheduleViewModel: ObservableObject {
         let seaDubEntries = seaDub?.entries.map(ScheduleEntry.init(animeEntry:)) ?? []
         return entries.filter { entry in
             guard entry.source == .anime, entry.isDubbedRelease else { return true }
+            if let verifiedEpisodes = entry.verifiedDubbedEpisodes, entry.episode > 0 {
+                return verifiedEpisodes.contains(entry.episode)
+            }
             switch entry.provider {
             case .tsuzuki:
                 guard let tsuzuki else { return true }
