@@ -17,22 +17,7 @@ class CatalogManager: ObservableObject {
             if supportedCatalogs != catalogs {
                 catalogs = supportedCatalogs
             }
-            advanceMediaStateRevision()
         }
-    }
-    private let mediaStateRevisionLock = NSLock()
-    private var mutationRevision: UInt64 = 0
-
-    var mediaStateRevision: UInt64 {
-        mediaStateRevisionLock.lock()
-        defer { mediaStateRevisionLock.unlock() }
-        return mutationRevision
-    }
-
-    private func advanceMediaStateRevision() {
-        mediaStateRevisionLock.lock()
-        mutationRevision &+= 1
-        mediaStateRevisionLock.unlock()
     }
 
     private let userDefaults = UserDefaults.standard
@@ -96,22 +81,6 @@ class CatalogManager: ObservableObject {
         loadCatalogs()
     }
 
-    func catalogsForMediaStateSync(forProfile profileID: UUID) -> [Catalog]? {
-        guard profileID != activeProfileID else { return catalogsForMediaStateSync }
-        let key = Self.catalogsKey(for: profileID)
-        guard userDefaults.object(forKey: key) != nil else {
-            return Self.makeBaselineCatalogs(forProfile: profileID).filter(\.isMediaStateSyncEligible)
-        }
-        guard let data = userDefaults.data(forKey: key) else { return nil }
-        guard let stored = try? JSONDecoder().decode([Catalog].self, from: data) else {
-            return nil
-        }
-        let normalized = stored.isEmpty
-            ? Self.makeBaselineCatalogs(forProfile: profileID)
-            : stored
-        return Self.removingRetiredCatalogs(from: normalized).filter(\.isMediaStateSyncEligible)
-    }
-
     func catalogsForBackup(forProfile profileID: UUID) -> [Catalog]? {
         if profileID == activeProfileID {
             return activeCatalogStoreIsReadable ? catalogs : nil
@@ -127,9 +96,9 @@ class CatalogManager: ObservableObject {
         return Self.removingRetiredCatalogs(from: stored.isEmpty ? Self.makeBaselineCatalogs(forProfile: profileID) : stored)
     }
 
-    func replaceCatalogsForMediaState(_ newCatalogs: [Catalog], forProfile profileID: UUID) {
+    func replaceCatalogsFromBackup(_ newCatalogs: [Catalog], forProfile profileID: UUID) {
         if profileID == activeProfileID {
-            replaceCatalogsForMediaState(newCatalogs)
+            replaceCatalogsFromBackup(newCatalogs)
             return
         }
 
@@ -154,39 +123,11 @@ class CatalogManager: ObservableObject {
                 return updated
             }
         guard let data = try? JSONEncoder().encode(normalized) else { return }
-        advanceMediaStateRevision()
         userDefaults.set(data, forKey: Self.catalogsKey(for: profileID))
-    }
-
-    func hasMeaningfulCustomization(forProfile profileID: UUID) -> Bool {
-        guard profileID != activeProfileID else { return hasMeaningfulLocalCustomization }
-        guard let data = userDefaults.data(forKey: Self.catalogsKey(for: profileID)),
-              let stored = try? JSONDecoder().decode([Catalog].self, from: data) else {
-            return false
-        }
-        let normalized = stored.isEmpty
-            ? Self.makeBaselineCatalogs(forProfile: profileID)
-            : stored
-        return Self.removingRetiredCatalogs(from: normalized) != Self.makeBaselineCatalogs(forProfile: profileID)
-    }
-
-    func discardStore(forProfile profileID: UUID) {
-        guard profileID != activeProfileID else { return }
-        advanceMediaStateRevision()
-        userDefaults.removeObject(forKey: Self.catalogsKey(for: profileID))
     }
 
     static func makeBaselineCatalogs(forProfile profileID: UUID) -> [Catalog] {
         []
-    }
-
-    var hasMeaningfulLocalCustomization: Bool {
-        catalogs != Self.makeBaselineCatalogs(forProfile: activeProfileID)
-    }
-
-    var catalogsForMediaStateSync: [Catalog]? {
-        guard activeCatalogStoreIsReadable else { return nil }
-        return catalogs.filter(\.isMediaStateSyncEligible)
     }
 
     private func loadCatalogs() {
@@ -248,7 +189,7 @@ class CatalogManager: ObservableObject {
         }
     }
 
-    func replaceCatalogsForMediaState(_ newCatalogs: [Catalog]) {
+    func replaceCatalogsFromBackup(_ newCatalogs: [Catalog]) {
         let localProviderCatalogs = catalogs.filter { !$0.isMediaStateSyncEligible }
         let sharedCatalogs = Self.removingRetiredCatalogs(from: newCatalogs).filter(\.isMediaStateSyncEligible)
         catalogs = (sharedCatalogs + localProviderCatalogs)
@@ -262,11 +203,6 @@ class CatalogManager: ObservableObject {
             return updated
         }
         saveCatalogs()
-    }
-
-    func resetCatalogsForMediaStateAccountChange() {
-        userDefaults.removeObject(forKey: catalogsKey)
-        loadCatalogs()
     }
 
     func toggleCatalog(id: String) {
