@@ -172,6 +172,9 @@ actor EclipseServerCatalogService {
     ) async -> [[String: Any]]? {
         await refreshManifestIfNeeded()
         guard !mediaTypes.isEmpty else { return [] }
+        let preferences = await Self.currentPreferences()
+        let preferencesData = try? JSONSerialization.data(withJSONObject: preferences, options: [.sortedKeys])
+        let preferencesJSON = preferencesData.flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
         let formatter = DateFormatter()
         formatter.calendar = Calendar(identifier: .gregorian)
         formatter.locale = Locale(identifier: "en_US_POSIX")
@@ -192,6 +195,7 @@ actor EclipseServerCatalogService {
                 URLQueryItem(name: "languages", value: "en,es"),
                 URLQueryItem(name: "dateKind", value: dateKind),
                 URLQueryItem(name: "minYear", value: "1994"),
+                URLQueryItem(name: "preferences", value: preferencesJSON),
                 URLQueryItem(name: "page", value: String(page)),
                 URLQueryItem(name: "pageSize", value: "100")
             ]
