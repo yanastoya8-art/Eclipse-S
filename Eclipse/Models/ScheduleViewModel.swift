@@ -901,17 +901,12 @@ final class ScheduleViewModel: ObservableObject {
         // app-side schedule eligibility predicates over these returned rows.
         let serverEntries = (original ?? []).map { ScheduleEntry(serverRow: $0, dateKind: "original") }
             + (dubbed ?? []).map { ScheduleEntry(serverRow: $0, dateKind: "dub") }
-        // Keep the explicitly permitted client-side check narrowly scoped to
-        // individual anime episodes. If a provider reports the number of
-        // dubbed episodes, an episode beyond that verified count is excluded;
-        // all title-level language, age, runtime, genre and country decisions
-        // have already been made by the server.
-        let entries = serverEntries.filter { entry in
-            guard entry.source == .anime, entry.isDubbedRelease,
-                  let verifiedCount = entry.dubbedEpisodes,
-                  entry.episode > 0 else { return true }
-            return entry.episode <= verifiedCount
-        }.sorted { $0.airingAt < $1.airingAt }
+        // A provider-reported dubbed-episode COUNT is not episode-level
+        // verification: it does not prove which episode numbers are dubbed.
+        // Keep the count as informational metadata, but never use it to remove
+        // individual schedule rows. A future verifier must return explicit
+        // verified episode numbers before this client-side check is enabled.
+        let entries = serverEntries.sorted { $0.airingAt < $1.airingAt }
         let successfulSources: Set<ScheduleSource> = Set(mediaTypes.compactMap { type in
             type == "anime" ? .anime : (type == "movie" ? nil : .western)
         })
@@ -941,15 +936,11 @@ final class ScheduleViewModel: ObservableObject {
 
     private func filteredAnimeScheduleResult(_ result: AnimeScheduleLoadResult) -> AnimeScheduleLoadResult {
         // Catalogue-level language, age, category, year and runtime filters
-        // are server-owned. The only retained client-side schedule check is
-        // episode-level verification when a provider reports a dubbed count.
-        let verifiedEpisodes = result.entries.filter { entry in
-            guard entry.source == .anime, entry.isDubbedRelease,
-                  let count = entry.dubbedEpisodes, entry.episode > 0 else { return true }
-            return entry.episode <= count
-        }
+        // are server-owned. A provider-reported dubbed episode COUNT is not
+        // evidence for an individual episode number, so it must not be used as
+        // an eligibility predicate.
         return AnimeScheduleLoadResult(
-            entries: ScheduleEntryMergePolicy.earliestByEpisode(verifiedEpisodes),
+            entries: ScheduleEntryMergePolicy.earliestByEpisode(result.entries),
             isAuthoritativeForNotifications: result.isAuthoritativeForNotifications,
             notice: result.notice
         )
