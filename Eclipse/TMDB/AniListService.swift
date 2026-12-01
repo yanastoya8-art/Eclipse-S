@@ -11242,7 +11242,7 @@ final class AniListService {
         // Public AniList reads go through Eclipse's server-side CDN cache.
         // Authenticated or unusually large operations remain direct requests.
         var request: URLRequest
-        if token == nil && AniListGraphQLDocumentPolicy.isReadOnly(query) {
+        if AniListGraphQLDocumentPolicy.isReadOnly(query) && (token == nil || isDetailReadyPath) {
             guard let serverRequest = makeCachedBackendGraphQLRequest(
                 query: query,
                 variables: variables,
