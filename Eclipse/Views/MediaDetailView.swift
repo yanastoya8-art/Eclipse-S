@@ -6703,8 +6703,9 @@ struct MediaDetailContentView: View {
             if candidates.count >= 40 { break }
         }
 
-        let allowed = await TMDBContentFilter.shared.filterSearchResultsResolvingRatings(candidates)
-        return Array(allowed.prefix(15))
+        // Similar-title candidates are already sourced from the server-backed TMDB service.
+        // Do not run local catalogue eligibility or metadata-provider checks here.
+        return Array(candidates.prefix(15))
     }
 
     private struct ResolvedAnimeDetailMetadata {
