@@ -81,6 +81,11 @@ class CatalogManager: ObservableObject {
         loadCatalogs()
     }
 
+    func discardStore(forProfile profileID: UUID) {
+        guard profileID != activeProfileID else { return }
+        userDefaults.removeObject(forKey: Self.catalogsKey(for: profileID))
+    }
+
     func catalogsForBackup(forProfile profileID: UUID) -> [Catalog]? {
         if profileID == activeProfileID {
             return activeCatalogStoreIsReadable ? catalogs : nil
