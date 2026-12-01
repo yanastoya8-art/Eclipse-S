@@ -3493,26 +3493,15 @@ struct MediaDetailContentView: View {
             anilistID = resolvedID
         }
 
-        do {
-            let rating = await EclipseServerCatalogService.shared.fetchAnimeAgeRating(
-                anilistID: anilistID,
-                malID: resolvedMALID
-            )
-            guard !Task.isCancelled,
-                  animeAgeRatingRequestID == requestID,
-                  searchResult.stableIdentity == requestIdentity,
-                  selectedLanguage == requestLanguage else { return }
-            animeAgeCertification = rating
-        } catch {
-            guard !Task.isCancelled,
-                  animeAgeRatingRequestID == requestID,
-                  searchResult.stableIdentity == requestIdentity,
-                  selectedLanguage == requestLanguage else { return }
-            Logger.shared.log(
-                "Anime age-rating metadata unavailable for AniList \(anilistID): \(error.localizedDescription)",
-                type: "Anime"
-            )
-        }
+        let rating = await EclipseServerCatalogService.shared.fetchAnimeAgeRating(
+            anilistID: anilistID,
+            malID: resolvedMALID
+        )
+        guard !Task.isCancelled,
+              animeAgeRatingRequestID == requestID,
+              searchResult.stableIdentity == requestIdentity,
+              selectedLanguage == requestLanguage else { return }
+        animeAgeCertification = rating
     }
 
     @ViewBuilder
