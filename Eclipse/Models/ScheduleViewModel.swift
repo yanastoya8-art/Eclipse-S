@@ -638,35 +638,7 @@ final class ScheduleViewModel: ObservableObject {
     private(set) var loadedScheduleMode: ScheduleMode?
     private(set) var loadedScheduleDayCount: Int?
 
-    private let scheduleCacheMaxAge: TimeInterval = 6 * 60 * 60
-    private let animeAuthoritativeRetryInterval: TimeInterval = 15 * 60
-    private let failedSourceRetryInterval: TimeInterval = 60
-    private var animeScheduleResult: AnimeScheduleLoadResult?
-    private var animeScheduleFetchedAt: Date?
-    private var animeScheduleDayCount = 0
-    private var animeScheduleLastAttemptAt: Date?
-    private var animeScheduleLastFailureAt: Date?
-    private var animeScheduleLoadTask: Task<AnimeScheduleLoadResult, Error>?
-    private var spanishDubResearchTask: Task<Void, Never>?
-    private var animeScheduleLoadID: UUID?
-    private var animeScheduleCachedPolicyKey: String?
-    private var animeScheduleLoadPolicyKey: String?
-    private var animeScheduleLastFailurePolicyKey: String?
-    private var westernScheduleEntries: [ScheduleEntry]?
-    private var westernScheduleResearchCandidates: [ScheduleEntry]?
-    private var westernScheduleFetchedAt: Date?
-    private var westernScheduleDayCount = 0
-    private var westernScheduleLastAttemptAt: Date?
-    private var westernScheduleLastFailureAt: Date?
-    private var westernScheduleLoadTask: Task<[ScheduleEntry], Error>?
-    private var westernDubResearchTask: Task<Void, Never>?
-    private var westernScheduleLoadID: UUID?
-    private var movieScheduleEntries: [ScheduleEntry]?
-    private var movieScheduleResearchCandidates: [ScheduleEntry]?
-    private var movieScheduleFetchedAt: Date?
-    private var movieScheduleDayCount = 0
-    private var movieScheduleLastFailureAt: Date?
-    private var movieDubResearchTask: Task<Void, Never>?
+
     private var activeLoadID: UUID?
     private var activeLoadMode: ScheduleMode?
     private var activeLoadDayCount: Int?
@@ -1010,22 +982,6 @@ final class ScheduleViewModel: ObservableObject {
             }
             scheduleEntries = hydratedEntries
 
-            if var cachedWesternEntries = westernScheduleEntries {
-                for index in cachedWesternEntries.indices {
-                    guard let tmdbId = cachedWesternEntries[index].tmdbId,
-                          let detail = details[tmdbId] else { continue }
-                    cachedWesternEntries[index].coverImage = detail.fullPosterURL
-                }
-                westernScheduleEntries = cachedWesternEntries
-            }
-            if var cachedMovieEntries = movieScheduleEntries {
-                for index in cachedMovieEntries.indices {
-                    guard let tmdbId = cachedMovieEntries[index].tmdbId,
-                          let poster = moviePosters[tmdbId] else { continue }
-                    cachedMovieEntries[index].coverImage = poster
-                }
-                movieScheduleEntries = cachedMovieEntries
-            }
             updateBuckets(
                 with: hydratedEntries,
                 localTimeZone: currentLocalTimeZone,
