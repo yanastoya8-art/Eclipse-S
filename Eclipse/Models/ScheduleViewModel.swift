@@ -901,14 +901,16 @@ final class ScheduleViewModel: ObservableObject {
             dateKind: "dub"
         )
         let (original, dubbed) = await (originalRows, dubRows)
-        guard let original, let dubbed else {
+        // Each date-kind request is independent. Keep all rows from a healthy
+        // response if the other endpoint call or a later page fails.
+        guard original != nil || dubbed != nil else {
             throw URLError(.badServerResponse)
         }
         // Server filtering has already applied the requested languages, date
         // window, year floor, genres and provider eligibility. Do not run any
         // app-side schedule eligibility predicates over these returned rows.
-        let serverEntries = original.map { ScheduleEntry(serverRow: $0, dateKind: "original") }
-            + dubbed.map { ScheduleEntry(serverRow: $0, dateKind: "dub") }
+        let serverEntries = (original ?? []).map { ScheduleEntry(serverRow: $0, dateKind: "original") }
+            + (dubbed ?? []).map { ScheduleEntry(serverRow: $0, dateKind: "dub") }
         // Keep the explicitly permitted client-side check narrowly scoped to
         // individual anime episodes. If a provider reports the number of
         // dubbed episodes, an episode beyond that verified count is excluded;
