@@ -18,6 +18,17 @@ import Kingfisher
 import Nuke
 #endif
 
+private struct EclipseStartupOverlayVisibleKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    var eclipseStartupOverlayVisible: Bool {
+        get { self[EclipseStartupOverlayVisibleKey.self] }
+        set { self[EclipseStartupOverlayVisibleKey.self] = newValue }
+    }
+}
+
 class AppDelegate: NSObject, UIApplicationDelegate {
 
     func application(
