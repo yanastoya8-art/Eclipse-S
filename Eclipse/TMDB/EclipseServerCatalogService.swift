@@ -334,12 +334,9 @@ actor EclipseServerCatalogService {
                 "movie": 1994,
                 "series": 1994
             ]
-            var originalLanguages: [String: [String]] = [:]
-            for (mediaType, key) in [("movie", "catalogOriginalLanguagesMovies"), ("series", "catalogOriginalLanguagesTVShows"), ("anime", "catalogOriginalLanguagesAnime")] {
-                let values = (defaults.array(forKey: key) as? [String] ?? []).map { $0.lowercased() }.filter { $0.range(of: "^[a-z]{2,3}$", options: .regularExpression) != nil }
-                if !values.isEmpty { originalLanguages[mediaType] = values }
-            }
-            if !originalLanguages.isEmpty { preferences["originalLanguagesByMediaType"] = originalLanguages }
+            // Do not serialize legacy original-language preferences. The fixed
+            // English/Spanish audio eligibility is independent from browse
+            // origin-country selection, which is sent as originCountries.
             if defaults.bool(forKey: "catalogHideUnder20MinuteContent") {
                 // Apply the same minimum episode/movie duration to each catalogue type.
                 // The server uses "series" for TV shows.
