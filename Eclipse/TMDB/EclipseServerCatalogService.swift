@@ -11,7 +11,8 @@ actor EclipseServerCatalogService {
         struct Refresh: Decodable { let intervalSeconds: Int? }
     }
 
-    private let baseURL = URL(string: "https://eclipse-catalogue-api-production.up.railway.app")!
+    nonisolated static let providerBaseURL = URL(string: "https://eclipse-catalogue-api-production.up.railway.app")!
+    private let baseURL = providerBaseURL
     private var manifest: Manifest?
     private var manifestFetchedAt: Date?
     private var lastSearchSucceeded = false
@@ -20,6 +21,46 @@ actor EclipseServerCatalogService {
     private init() {}
 
     var lastRequestSucceeded: Bool { lastSearchSucceeded }
+
+    /// Fetches TMDB metadata through the server-owned provider adapter. The
+    /// API key is held only by the server; the app sends a bounded path/parameter request.
+    func fetchTMDBProvider(path: String, parameters: [String: [String]]) async throws -> Data {
+        var request = URLRequest(url: baseURL.appendingPathComponent("/api/v1/provider/tmdb"))
+        request.httpMethod = "POST"
+        request.timeoutInterval = 18
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.httpBody = try JSONSerialization.data(withJSONObject: [
+            "path": path,
+            "parameters": parameters
+        ], options: [.sortedKeys])
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            throw NSError(domain: "EclipseServerDetail", code: (response as? HTTPURLResponse)?.statusCode ?? -1,
+                          userInfo: [NSLocalizedDescriptionKey: "The server could not load title metadata."])
+        }
+        return data
+    }
+
+    /// Sends read-only AniList GraphQL documents to the server. Mutations are
+    /// never issued by the detail metadata client.
+    func fetchAniListProvider(query: String, variables: [String: String]?) async throws -> Data {
+        var request = URLRequest(url: baseURL.appendingPathComponent("/api/v1/provider/anilist"))
+        request.httpMethod = "POST"
+        request.timeoutInterval = 18
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        var body: [String: Any] = ["query": query]
+        if let variables { body["variables"] = variables }
+        request.httpBody = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            throw NSError(domain: "EclipseServerDetail", code: (response as? HTTPURLResponse)?.statusCode ?? -1,
+                          userInfo: [NSLocalizedDescriptionKey: "The server could not load anime metadata."])
+        }
+        return data
+    }
+
     var serverOwnsCatalogues: Bool { manifest?.serverOwnedCatalogues != false }
     func search(query: String, mediaTypes: [String]) async -> [TMDBSearchResult] {
         lastSearchSucceeded = false
