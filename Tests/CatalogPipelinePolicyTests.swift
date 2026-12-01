@@ -1,0 +1,157 @@
+import Foundation
+import XCTest
+@testable import Eclipse
+
+final class CatalogContentFilterRegressionTests: XCTestCase {
+    func testRuntimeFilterUsesShortestReportedEpisodeRuntime() {
+        XCTAssertEqual(CatalogRuntimeFilterPolicy.shortestReportedRuntime([24, 12, 22]), 12)
+        XCTAssertEqual(CatalogRuntimeFilterPolicy.shortestReportedRuntime([0, -1, 25]), 25)
+        XCTAssertNil(CatalogRuntimeFilterPolicy.shortestReportedRuntime(nil))
+    }
+
+    func testRuntimeFilterFailsClosedForUnknownRuntime() {
+        XCTAssertFalse(CatalogRuntimeFilterPolicy.shouldInclude(runtimeMinutes: nil))
+        XCTAssertFalse(CatalogRuntimeFilterPolicy.shouldInclude(runtimeMinutes: 0))
+        XCTAssertFalse(CatalogRuntimeFilterPolicy.shouldInclude(runtimeMinutes: 19))
+        XCTAssertTrue(CatalogRuntimeFilterPolicy.shouldInclude(runtimeMinutes: 20))
+        XCTAssertTrue(CatalogRuntimeFilterPolicy.shouldInclude(runtimeMinutes: 42))
+    }
+
+    func testUnofficialProductionFilterChecksProductionCompanyNames() {
+        XCTAssertTrue(TMDBContentFilter.isUnofficialCreatorContent(
+            title: "A New Web Series",
+            overview: nil,
+            productionCompanies: ["Example Creator Studio"]
+        ))
+        XCTAssertTrue(TMDBContentFilter.isUnofficialCreatorContent(
+            title: "Fan Project",
+            overview: nil,
+            productionCompanies: ["Independent Fanmade Studios"]
+        ))
+        XCTAssertFalse(TMDBContentFilter.isUnofficialCreatorContent(
+            title: "A Feature Film",
+            overview: nil,
+            productionCompanies: ["Studio Ghibli"]
+        ))
+    }
+}
+
+final class CatalogRuntimeAndProductionFilterPolicyTests: XCTestCase {
+    func testMinimumRuntimeRejectsUnknownAndShortEpisodes() {
+        XCTAssertFalse(CatalogRuntimeFilterPolicy.shouldInclude(runtimeMinutes: nil))
+        XCTAssertFalse(CatalogRuntimeFilterPolicy.shouldInclude(runtimeMinutes: 0))
+        XCTAssertFalse(CatalogRuntimeFilterPolicy.shouldInclude(runtimeMinutes: 19))
+        XCTAssertTrue(CatalogRuntimeFilterPolicy.shouldInclude(runtimeMinutes: 20))
+        XCTAssertTrue(CatalogRuntimeFilterPolicy.shouldInclude(runtimeMinutes: 45))
+    }
+
+    func testSeriesRuntimeUsesShortestReportedEpisode() {
+        XCTAssertEqual(CatalogRuntimeFilterPolicy.shortestReportedRuntime([42, 18, 45]), 18)
+        XCTAssertEqual(CatalogRuntimeFilterPolicy.shortestReportedRuntime([20, 24, 42]), 20)
+        XCTAssertNil(CatalogRuntimeFilterPolicy.shortestReportedRuntime([0, -1, nil].compactMap { $0 }))
+        XCTAssertNil(CatalogRuntimeFilterPolicy.shortestReportedRuntime(nil))
+    }
+
+    func testUnofficialProductionDetectionIncludesProductionCompanyMetadata() {
+        XCTAssertTrue(TMDBContentFilter.isUnofficialCreatorContent(
+            title: "A New Series",
+            overview: "An original scripted show",
+            productionCompanies: ["YouTuber Studios"]
+        ))
+        XCTAssertTrue(TMDBContentFilter.isUnofficialCreatorContent(
+            title: "A Fan Project",
+            overview: nil,
+            productionCompanies: ["Independent Web Animation"]
+        ))
+        XCTAssertFalse(TMDBContentFilter.isUnofficialCreatorContent(
+            title: "A New Series",
+            overview: "An original scripted show",
+            productionCompanies: ["Warner Bros. Television"]
+        ))
+    }
+
+    func testUnofficialProductionDetectionCatchesCreatorPlatformTerms() {
+        XCTAssertTrue(TMDBContentFilter.isUnofficialCreatorContent(
+            title: "Creator Original",
+            overview: "A series made for YouTube by a digital creator",
+            productionCompanies: []
+        ))
+        XCTAssertTrue(TMDBContentFilter.isUnofficialCreatorContent(
+            title: "Fan Series",
+            overview: "An independent web series",
+            productionCompanies: []
+        ))
+    }
+}
+
+
+
+final class BrowseAnimeClassifierTests: XCTestCase {
+    private func result(
+        genreIDs: [Int]?,
+        language: String?,
+        countries: [String]?
+    ) -> TMDBSearchResult {
+        TMDBSearchResult(
+            id: 42,
+            mediaType: "tv",
+            title: nil,
+            name: "Fixture",
+            overview: nil,
+            posterPath: nil,
+            backdropPath: nil,
+            releaseDate: nil,
+            firstAirDate: "2026-01-01",
+            voteAverage: 7,
+            popularity: 10,
+            adult: false,
+            genreIds: genreIDs,
+            originalLanguage: language,
+            originCountry: countries
+        )
+    }
+
+    func testMetadataIncompleteAnimationIsNotDroppedFromTVBrowse() {
+        let item = result(genreIDs: [16], language: nil, countries: nil)
+        XCTAssertTrue(BrowseAnimeClassifier.shouldIncludeInTV(item))
+        XCTAssertTrue(BrowseAnimeClassifier.isAnime(item))
+    }
+
+    func testConfirmedJapaneseAnimationIsKeptOutOfTVBrowse() {
+        let item = result(genreIDs: [16], language: "ja", countries: ["JP"])
+        XCTAssertFalse(BrowseAnimeClassifier.shouldIncludeInTV(item))
+    }
+
+    func testWesternAnimationRemainsInTVBrowse() {
+        let item = result(genreIDs: [16], language: "en", countries: ["US"])
+        XCTAssertTrue(BrowseAnimeClassifier.shouldIncludeInTV(item))
+        XCTAssertFalse(BrowseAnimeClassifier.isAnime(item))
+    }
+}
+
+final class AniListCatalogPaginationTests: XCTestCase {
+    func testAniListContinuationKeepsPagingWhenCurrentPageHasNoTMDBMatches() {
+        let page = AniListCatalogPageResult(results: [], hasMore: true)
+
+        XCTAssertTrue(page.results.isEmpty)
+        XCTAssertTrue(page.hasMore)
+        XCTAssertTrue(AniListCatalogPageResult.shouldContinue(
+            aniListHasNextPage: page.hasMore,
+            malHasNextPage: false
+        ))
+    }
+
+    func testMALContinuationCanKeepPagingWhenAniListHasEnded() {
+        XCTAssertTrue(AniListCatalogPageResult.shouldContinue(
+            aniListHasNextPage: false,
+            malHasNextPage: true
+        ))
+    }
+
+    func testAnimePaginationStopsWhenBothProvidersHaveEnded() {
+        XCTAssertFalse(AniListCatalogPageResult.shouldContinue(
+            aniListHasNextPage: false,
+            malHasNextPage: false
+        ))
+    }
+}
