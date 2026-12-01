@@ -1100,23 +1100,9 @@ class TMDBContentFilter: ObservableObject {
     func filterContinueWatchingResolvingRatings(
         _ items: [ContinueWatchingItem]
     ) async -> [ContinueWatchingItem] {
-        guard ProfileManager.shared.isKidsModeActive else { return items }
-        await TMDBMaturityRatingStore.shared.resolve(
-            items.map { (isMovie: $0.isMovie, id: $0.tmdbId) }
-        )
-        return items.filter { item in
-            guard TMDBMaturityRatingStore.shared.isAllowedForKids(isMovie: item.isMovie, id: item.tmdbId) else {
-                return false
-            }
-            guard TMDBMaturityRatingStore.shared.kidsDetailPolicyAllows(
-                isMovie: item.isMovie,
-                id: item.tmdbId
-            ) == true else {
-                return false
-            }
-
-            return Self.kidsTextHeuristicsAllow(title: item.title)
-        }
+        // Local watch-state rows are not a catalogue source. Do not run a
+        // second local age/Kids heuristic against metadata supplied by server.
+        items
     }
 
     func filterSearchResults(
@@ -1161,121 +1147,13 @@ class TMDBContentFilter: ObservableObject {
     }
 
     func filterMovies(_ movies: [TMDBMovie]) -> [TMDBMovie] {
-        let searchResults = movies.map(\.asSearchResult)
-        Task(priority: .utility) { await self.prepareMaturityRatings(for: searchResults) }
-        if ProfileSettingsStore.active.bool(forKey: "catalogHideUnofficialContent") {
-            Task(priority: .utility) { await self.resolveProductionMetadata(for: searchResults) }
-        }
-        if DubLanguageSelectionPolicy.requiresEnglishSpanishAudio {
-            scheduleAnimeAudioMetadataResolutionIfNeeded(for: movies.map(\.asSearchResult))
-        }
-        return movies.filter { movie in
-            guard shouldIncludeUnofficialProduction(
-                title: movie.title,
-                overview: movie.overview,
-                result: movie.asSearchResult
-            ) else { return false }
-            guard movie.adult != true else { return false }
-            guard shouldIncludeCatalogTitle(movie.title) else { return false }
-            let movieResult = movie.asSearchResult
-            let movieAnime = Self.isAnimeResult(movieResult)
-            guard !shouldExcludeAnimeSpecialOrOVA(movieResult) else { return false }
-            if movieAnime, !shouldIncludeAnimeCategoryFilters(movie.asSearchResult) { return false }
-            if ProfileSettingsStore.active.bool(forKey: "catalogHideUnder20MinuteContent") {
-                guard CatalogRuntimeFilterPolicy.shouldInclude(
-                    runtimeMinutes: cachedRuntimeMinutes(for: "movie-\(movie.id)")
-                ) else { return false }
-            }
-            guard !Self.shouldHideForReleaseDate(
-                rawDate: movie.releaseDate,
-                isAnime: false,
-                isMovie: true,
-                defaults: ProfileSettingsStore.active
-            ) else { return false }
-            if DubLanguageSelectionPolicy.requiresEnglishSpanishAudio {
-                // Native audio only qualifies when it matches the user's selected
-                // language(s); English must not satisfy a Spanish-only selection.
-                guard shouldIncludeForConfiguredAgeAndAudio(movieResult) else { return false }
-            }
-            if movieAnime {
-                guard shouldIncludeAnimeAgeRating(movie.asSearchResult) else { return false }
-            } else {
-                guard shouldIncludeTMDBAgeRating(
-                    isMovie: true,
-                    id: movie.id,
-                    enabled: Self.ageFilterEnabled("catalogHideBelowPG13Movies")
-                ) else { return false }
-            }
-            guard shouldIncludeForKids(
-                title: movie.title,
-                overview: movie.overview,
-                isMovie: true,
-                tmdbID: movie.id,
-                animeResult: movieResult
-            ) else { return false }
-            return shouldIncludeContent(genreIds: movie.genreIds)
-        }
+        // All movie eligibility is decided by Eclipse Server Catalogue.
+        movies
     }
 
     func filterTVShows(_ tvShows: [TMDBTVShow]) -> [TMDBTVShow] {
-        let searchResults = tvShows.map(\.asSearchResult)
-        Task(priority: .utility) { await self.prepareMaturityRatings(for: searchResults) }
-        if ProfileSettingsStore.active.bool(forKey: "catalogHideUnofficialContent") {
-            Task(priority: .utility) { await self.resolveProductionMetadata(for: searchResults) }
-        }
-        if DubLanguageSelectionPolicy.requiresEnglishSpanishAudio {
-            scheduleAnimeAudioMetadataResolutionIfNeeded(for: tvShows.map(\.asSearchResult))
-        }
-        return tvShows.filter { tvShow in
-            guard shouldIncludeUnofficialProduction(
-                title: tvShow.name,
-                overview: tvShow.overview,
-                result: tvShow.asSearchResult
-            ) else { return false }
-            guard tvShow.adult != true else { return false }
-            guard shouldIncludeCatalogTitle(tvShow.name) else { return false }
-            let tvResult = tvShow.asSearchResult
-            guard !shouldExcludeAnimeSpecialOrOVA(tvResult) else { return false }
-            let animeCountries: Set<String> = ["JP", "CN", "KR", "TW"]
-            let animeLanguages: Set<String> = ["ja", "zh", "ko"]
-            let isAnime = tvShow.genreIds?.contains(16) == true
-                && (animeLanguages.contains(tvShow.originalLanguage?.lowercased() ?? "")
-                    || tvShow.originCountry?.contains(where: { animeCountries.contains($0) }) == true)
-            if isAnime, !shouldIncludeAnimeCategoryFilters(tvShow.asSearchResult) { return false }
-            if ProfileSettingsStore.active.bool(forKey: "catalogHideUnder20MinuteContent") {
-                guard CatalogRuntimeFilterPolicy.shouldInclude(
-                    runtimeMinutes: cachedRuntimeMinutes(for: "tv-\(tvShow.id)")
-                ) else { return false }
-            }
-            guard !Self.shouldHideForReleaseDate(
-                rawDate: tvShow.firstAirDate,
-                isAnime: isAnime,
-                isMovie: false,
-                defaults: ProfileSettingsStore.active
-            ) else { return false }
-            if DubLanguageSelectionPolicy.requiresEnglishSpanishAudio {
-                // Apply the same selected-language check to native-language
-                // titles and titles that need verified dub metadata.
-                guard shouldIncludeForConfiguredAgeAndAudio(tvResult) else { return false }
-            }
-            if isAnime {
-                guard shouldIncludeAnimeAgeRating(tvShow.asSearchResult) else { return false }
-            } else {
-                guard shouldIncludeTMDBAgeRating(
-                    isMovie: false,
-                    id: tvShow.id,
-                    enabled: Self.ageFilterEnabled("catalogHideBelowTV14Shows")
-                ) else { return false }
-            }
-            guard shouldIncludeForKids(
-                title: tvShow.name,
-                overview: tvShow.overview,
-                isMovie: false,
-                tmdbID: tvShow.id,
-                animeResult: tvResult
-            ) else { return false }
-            return shouldIncludeContent(genreIds: tvShow.genreIds)
-        }
+        // All TV eligibility is decided by Eclipse Server Catalogue.
+        tvShows
     }
 
     private func shouldExcludeAnimeSpecialOrOVA(
