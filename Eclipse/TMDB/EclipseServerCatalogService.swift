@@ -20,7 +20,7 @@ actor EclipseServerCatalogService {
     private init() {}
 
     var lastRequestSucceeded: Bool { lastSearchSucceeded }
-    var serverOwnsCatalogues: Bool { manifest?.serverOwnedCatalogues == true }
+    var serverOwnsCatalogues: Bool { manifest?.serverOwnedCatalogues != false }
     func search(query: String, mediaTypes: [String]) async -> [TMDBSearchResult] {
         lastSearchSucceeded = false
         guard !mediaTypes.isEmpty else {
