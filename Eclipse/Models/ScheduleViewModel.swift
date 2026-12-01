@@ -969,7 +969,7 @@ final class ScheduleViewModel: ObservableObject {
         let tsuzukiEntries = tsuzuki?.entries.map(ScheduleEntry.init(animeEntry:)) ?? []
         let seaDubEntries = seaDub?.entries.map(ScheduleEntry.init(animeEntry:)) ?? []
         return entries.filter { entry in
-            guard entry.source == .anime, entry.isDubbedRelease else { return true }
+            guard entry.source == .anime, entry.isDubbedRelease, entry.episode > 0 else { return true }
             if let verifiedEpisodes = entry.verifiedDubbedEpisodes {
                 return ScheduleEpisodeDubVerificationPolicy.shouldInclude(
                     episode: entry.episode,
