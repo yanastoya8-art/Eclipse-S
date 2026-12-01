@@ -26,6 +26,21 @@ enum HomeCatalogFilterPolicy {
     }
 }
 
+enum HomeCatalogRefreshMergePolicy {
+    /// Replace only catalogues that returned a valid server response. Missing
+    /// keys represent failed requests and must retain the previous good snapshot.
+    static func merge<Item>(
+        existing: [String: [Item]],
+        refreshed: [String: [Item]]
+    ) -> [String: [Item]] {
+        var merged = existing
+        for (catalogID, results) in refreshed {
+            merged[catalogID] = results
+        }
+        return merged
+    }
+}
+
 enum HomeCatalogLoadPolicy {
     static func requiresTrendingSeed(enabledCatalogIDs: Set<String>) -> Bool {
         enabledCatalogIDs.contains("trending") || enabledCatalogIDs.contains("forYou")
@@ -490,15 +505,23 @@ final class HomeViewModel: ObservableObject {
                 }
                 return ids
             }
-            let serverCatalogs = await EclipseServerCatalogService.shared.discoverHomeCatalogs(catalogIDs: enabledIDs)
+            let serverDiscovery = await EclipseServerCatalogService.shared.discoverHomeCatalogsWithDiagnostics(
+                catalogIDs: enabledIDs
+            )
             guard !Task.isCancelled, self.catalogFilterGeneration == filterGeneration,
                   self.loadGeneration == loadGenerationSnapshot else { return }
+            let serverCatalogs = serverDiscovery.catalogs
             await contentFilter.prepareMaturityRatings(for: Array(serverCatalogs.values.joined()))
             guard !Task.isCancelled, self.catalogFilterGeneration == filterGeneration,
                   self.loadGeneration == loadGenerationSnapshot else { return }
-            for catalogID in enabledIDs {
-                let raw = serverCatalogs[catalogID] ?? []
-                self.unfilteredCatalogResults[catalogID] = raw
+
+            self.unfilteredCatalogResults = HomeCatalogRefreshMergePolicy.merge(
+                existing: self.unfilteredCatalogResults,
+                refreshed: serverCatalogs
+            )
+            // Update only successful responses. A failed request must not replace
+            // a previously visible shelf with an empty array.
+            for (catalogID, raw) in serverCatalogs {
                 self.catalogResults[catalogID] = HomeCatalogFilterPolicy.usesAnimeFiltering(catalogID: catalogID)
                     ? contentFilter.filterFastAnimeSearchResults(raw)
                     : contentFilter.filterSearchResults(raw, allowUpcomingContent: HomeCatalogFilterPolicy.allowsUpcomingContent(catalogID: catalogID))
