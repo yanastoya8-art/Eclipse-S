@@ -11243,13 +11243,15 @@ final class AniListService {
         // Authenticated or unusually large operations remain direct requests.
         var request = directRequest
         var isUsingBackendProxy = false
-        if token == nil,
-           AniListGraphQLDocumentPolicy.isReadOnly(query),
-           let cachedRequest = makeCachedBackendGraphQLRequest(
+        if AniListGraphQLDocumentPolicy.isReadOnly(query) && (token == nil || isDetailReadyPath) {
+            guard let cachedRequest = makeCachedBackendGraphQLRequest(
                 query: query,
                 variables: variables,
                 timeout: isDetailReadyPath ? 8 : 30
-           ) {
+            ) else {
+                throw NSError(domain: "AniList", code: -4,
+                              userInfo: [NSLocalizedDescriptionKey: "Eclipse server metadata proxy is unavailable"])
+            }
             request = cachedRequest
             isUsingBackendProxy = true
         }
@@ -11303,25 +11305,9 @@ final class AniListService {
                         maximumResponseBytes: RemoteMediaNumericBoundary.maximumMetadataResponseBytes
                     )
                 } catch {
-                    guard isUsingBackendProxy else { throw error }
-                    // Keep the feature resilient if the optional backend is
-                    // unavailable: fall back to AniList's public GraphQL API.
-                    isUsingBackendProxy = false
-                    request = directRequest
-                    responsePair = try await session.boundedData(
-                        for: request,
-                        maximumResponseBytes: RemoteMediaNumericBoundary.maximumMetadataResponseBytes
-                    )
+                    throw error
                 }
-                if isUsingBackendProxy,
-                   (responsePair?.1 as? HTTPURLResponse)?.statusCode != 200 {
-                    isUsingBackendProxy = false
-                    request = directRequest
-                    responsePair = try await session.boundedData(
-                        for: request,
-                        maximumResponseBytes: RemoteMediaNumericBoundary.maximumMetadataResponseBytes
-                    )
-                }
+
                 guard let responsePair else {
                     throw NSError(domain: "AniList", code: -1,
                                   userInfo: [NSLocalizedDescriptionKey: "Missing AniList response"])
@@ -11443,27 +11429,18 @@ final class AniListService {
         variables: [String: String]?,
         timeout: TimeInterval
     ) -> URLRequest? {
-        guard query.utf8.count <= 7_000 else { return nil }
-        let configuredBase = UserDefaults.standard.string(forKey: "eclipseShareAPIBaseURL")
-            ?? "https://eclipse-spanish-dub-research.vercel.app"
-        guard var components = URLComponents(string: configuredBase.trimmingCharacters(in: .whitespacesAndNewlines)),
-              components.scheme?.lowercased() == "https",
-              let host = components.host?.lowercased(),
-              !host.isEmpty,
-              components.user == nil,
-              components.password == nil else { return nil }
-        components.path = "/api/anime/anilist"
-        components.queryItems = [URLQueryItem(name: "query", value: query)]
-        if let variables,
-           let data = try? JSONSerialization.data(withJSONObject: variables, options: [.sortedKeys]),
-           let value = String(data: data, encoding: .utf8) {
-            components.queryItems?.append(URLQueryItem(name: "variables", value: value))
+        guard query.utf8.count <= 20_000 else { return nil }
+        guard let url = URL(string: "https://eclipse-catalogue-api-production.up.railway.app/api/v1/provider/anilist") else {
+            return nil
         }
-        guard let url = components.url, url.absoluteString.utf8.count <= 12_000 else { return nil }
         var request = URLRequest(url: url)
-        request.httpMethod = "GET"
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.httpMethod = "POST"
         request.timeoutInterval = timeout
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        var body: [String: Any] = ["query": query]
+        if let variables { body["variables"] = variables }
+        request.httpBody = try? JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
         return request
     }
 
