@@ -196,7 +196,7 @@ struct DiscoverDetailView: View {
             if items.isEmpty {
                 items = initialItems
                 initialPageItemCount = initialItems.count
-                if filteredItems.isEmpty && loadInitial == nil {
+                if items.isEmpty && loadInitial == nil {
                     loadNextPage()
                 }
             }
