@@ -200,7 +200,7 @@ struct DownloadsView: View {
 #endif
         .navigationTitle("Downloads")
         .background(SettingsGradientBackground(
-            allowsAnimatedBackground: ProfileSettingsStore.active.object(forKey: HomeAnimatedBackgroundSettings.downloadsBackgroundKey) == nil ? true : ProfileSettingsStore.active.bool(forKey: HomeAnimatedBackgroundSettings.downloadsBackgroundKey)
+            allowsAnimatedBackground: ProfileSettingsStore.active.object(forKey: AmbientBackgroundSettings.downloadsBackgroundKey) == nil ? true : ProfileSettingsStore.active.bool(forKey: AmbientBackgroundSettings.downloadsBackgroundKey)
         ).ignoresSafeArea())
 #if os(iOS)
         .navigationBarTitleDisplayMode(.large)

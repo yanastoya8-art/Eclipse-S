@@ -16,6 +16,7 @@ enum MediaStateKind: String, Codable, CaseIterable, Sendable {
     case hiddenUpNext
     case rating
     case setting
+    // Legacy Home catalogue-order records remain decodable but are no longer emitted or applied.
     case catalogOrder
     case skyStreamMetadata
     case profile
@@ -1285,14 +1286,6 @@ enum MediaStateLibraryRestorePolicy {
     }
 }
 
-enum MediaStateCatalogRestorePolicy {
-    static func hasCatalogOrderHistory(
-        in records: [MediaStateEnvelope]
-    ) -> Bool {
-        records.contains { $0.kind == .catalogOrder }
-    }
-}
-
 enum MediaStateProgressRestorePolicy {
     static func hasWatchHistory(
         in records: [MediaStateEnvelope]
@@ -1736,7 +1729,6 @@ enum MediaStateSettingRegistry {
         "mediaDetailSimilarTitlesEnabled",
         "mediaDetailTitleArtworkEnabled",
         "mediaDetailAlternatePosterEnabled",
-        "homeCatalogLayoutOverrides",
         "appearancePalette",
         "appearanceBleedStrength",
         "appearanceBackgroundIntensity",
@@ -1747,20 +1739,16 @@ enum MediaStateSettingRegistry {
         "homeAnimatedBackgroundFrameRate",
         "mpvPlayerSkinTintControlsOnly",
         "experimentalMediaDesignPreset",
-        "experimentalHomeCardShape",
         "experimentalHeroHeightScale",
         "experimentalSectionSpacingScale",
         "experimentalCardRadiusScale",
         "experimentalMediaCardScale",
-        "heroBannerCatalogId",
-        "heroBannerBehavior",
         "subtitles_fontSize",
         "subtitles_strokeWidth",
         "subtitles_foregroundColor",
         "subtitles_strokeColor",
         "subtitles_closedCaptionBackground",
         "playerSubtitleOverlayBottomConstant",
-        "performanceModeFastAnimeCatalogOverrides",
 
         "atmosphereSolidColorSource",
         "atmosphereSolidColor",
@@ -1981,8 +1969,6 @@ enum MediaStateSettingValueValidator {
     private static let dataKeys: Set<String> = [
         MediaStateServiceSourcesPayload.settingKey,
         "subtitles_foregroundColor", "subtitles_strokeColor",
-        "homeCatalogLayoutOverrides",
-        "performanceModeFastAnimeCatalogOverrides",
         "browseFilterPreferences"
     ]
 
@@ -2100,30 +2086,6 @@ enum MediaStateSettingValueValidator {
                 }
                 return canonical == value
             }
-            if key == "homeCatalogLayoutOverrides" {
-                guard value.count <= 262_144,
-                      let overrides = try? JSONDecoder().decode(
-                        [String: CatalogLayoutOverride].self,
-                        from: value
-                      ),
-                      overrides.count <= 512 else { return false }
-                return overrides.allSatisfy { entry in
-                    !entry.key.isEmpty && entry.key.utf8.count <= 2_048
-                        && (entry.value.sizeScale.map {
-                            $0.isFinite && HomeCatalogLayoutStore.sizeRange.contains($0)
-                        } ?? true)
-                }
-            }
-            if key == "performanceModeFastAnimeCatalogOverrides" {
-                guard value.count <= 8_192,
-                      let overrides = try? JSONDecoder().decode(
-                        [String: Bool].self,
-                        from: value
-                      ) else { return false }
-                return Set(overrides.keys).isSubset(
-                    of: PerformanceModeSettings.animeCatalogIds.union(["upcomingAnime"])
-                )
-            }
             if key == "browseFilterPreferences" {
                 guard value.count <= 16_384,
                       let decoded = try? JSONSerialization.jsonObject(with: value),
@@ -2141,8 +2103,7 @@ enum MediaStateSettingValueValidator {
         }
 
         guard let string = value as? String else { return false }
-        let maximum = key == "homeCatalogLayoutOverrides"
-            || key == "localNotificationSubscriptions"
+        let maximum = key == "localNotificationSubscriptions"
             || key == "localNotificationEpisodeReminders" ? 262_144 : 8_192
         return string.utf8.count <= maximum
     }

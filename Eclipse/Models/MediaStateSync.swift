@@ -3594,7 +3594,6 @@ final class MediaStateSyncManager: NSObject, ObservableObject {
         let archiveOwner: String?
         let libraryRevision: UInt64
         let ratingRevision: UInt64
-        let catalogRevision: UInt64
         let rosterGeneration: UInt64
         let activeProfileID: UUID
         let playbackLease: MediaStatePlaybackLeaseSnapshot
@@ -3604,7 +3603,6 @@ final class MediaStateSyncManager: NSObject, ObservableObject {
         let profileID: UUID
         let library: [CapturedLibraryCollection]?
         let ratings: CapturedRatings?
-        let catalogs: [Catalog]?
     }
 
     indirect enum CapturedPropertyListValue: Equatable, Sendable {
@@ -3780,7 +3778,6 @@ final class MediaStateSyncManager: NSObject, ObservableObject {
             archiveOwner: archive.accountOwnerRecordName,
             libraryRevision: LibraryManager.shared.mediaStateRevision,
             ratingRevision: UserRatingManager.shared.mediaStateRevision,
-            catalogRevision: CatalogManager.shared.mediaStateRevision,
             rosterGeneration: ProfileManager.shared.rosterGeneration,
             activeProfileID: ProfileManager.shared.activeProfileID,
             playbackLease: MediaStatePlaybackLease.snapshot
@@ -3842,7 +3839,6 @@ final class MediaStateSyncManager: NSObject, ObservableObject {
                     profileID: profile.id,
                     library: library,
                     ratings: ratings,
-                    catalogs: CatalogManager.shared.catalogsForMediaStateSync(forProfile: profile.id)
                 ))
                 if !ProfileSettingsStore.sharesServices || profile.id == ProfileManager.defaultProfileID {
                     serviceSources[profile.id] = CapturedAutomaticServiceSources(
@@ -3957,16 +3953,6 @@ final class MediaStateSyncManager: NSObject, ObservableObject {
             preserveUnreadableCapture(
                 ratingsCaptured,
                 kinds: [.rating],
-                profileID: profile.profileID,
-                priorNames: input.archive.lastLocalRecordNames,
-                snapshot: &snapshot
-            )
-            let catalogsCaptured = profile.catalogs.map {
-                addCatalogRecord($0, to: &snapshot.records, profileID: profile.profileID, encoder: encoder)
-            } ?? false
-            preserveUnreadableCapture(
-                catalogsCaptured,
-                kinds: [.catalogOrder],
                 profileID: profile.profileID,
                 priorNames: input.archive.lastLocalRecordNames,
                 snapshot: &snapshot
@@ -4448,8 +4434,6 @@ final class MediaStateSyncManager: NSObject, ObservableObject {
         .libraryCollection, .libraryMembership
     ]
 
-    private static let catalogDomainKinds: Set<MediaStateKind> = [.catalogOrder]
-
     private func recordNames(
         ofKinds kinds: Set<MediaStateKind>,
         ofProfile profileID: UUID,
@@ -4520,13 +4504,6 @@ final class MediaStateSyncManager: NSObject, ObservableObject {
                 addRatingRecords(to: &snapshot.records, profileID: profile.id),
                 kinds: Self.ratingDomainKinds,
                 domain: "ratings",
-                profileID: profile.id,
-                into: &snapshot
-            )
-            preserveIfUnreadable(
-                addCatalogRecord(to: &snapshot.records, profileID: profile.id),
-                kinds: Self.catalogDomainKinds,
-                domain: "catalog ordering",
                 profileID: profile.id,
                 into: &snapshot
             )
@@ -4647,16 +4624,6 @@ final class MediaStateSyncManager: NSObject, ObservableObject {
                 }
             }
 
-            if !CatalogManager.shared.hasMeaningfulCustomization(forProfile: profile.id) {
-                let name = MediaStateRecordName.make(
-                    kind: .catalogOrder,
-                    identifier: "home",
-                    profileID: profile.id
-                )
-                if snapshot == nil || snapshot?[name] != nil {
-                    result.insert(name)
-                }
-            }
         }
 
         let persistentSettingKeys: Set<String>
@@ -5247,30 +5214,6 @@ final class MediaStateSyncManager: NSObject, ObservableObject {
     }
 
     @discardableResult
-    private func addCatalogRecord(to result: inout [String: MediaStateEnvelope], profileID: UUID) -> Bool {
-        guard let catalogs = CatalogManager.shared.catalogsForMediaStateSync(forProfile: profileID) else { return false }
-        return Self.addCatalogRecord(catalogs, to: &result, profileID: profileID, encoder: encoder)
-    }
-
-    @discardableResult
-    nonisolated private static func addCatalogRecord(
-        _ catalogs: [Catalog],
-        to result: inout [String: MediaStateEnvelope],
-        profileID: UUID,
-        encoder: JSONEncoder
-    ) -> Bool {
-        guard let data = try? encoder.encode(catalogs) else { return false }
-        let name = MediaStateRecordName.make(kind: .catalogOrder, identifier: "home", profileID: profileID)
-        result[name] = MediaStateEnvelope(
-            recordName: name,
-            kind: .catalogOrder,
-            payload: data,
-            modifiedAt: .distantPast
-        )
-        return true
-    }
-
-    @discardableResult
     private func addSkyStreamMetadataRecord(
         to result: inout [String: MediaStateEnvelope],
         profileID: UUID
@@ -5733,7 +5676,6 @@ final class MediaStateSyncManager: NSObject, ObservableObject {
             if !applyRatingRecords(forProfile: profileID) {
                 failedDomains[profileID, default: []].insert(.rating)
             }
-            applyCatalogRecord(forProfile: profileID)
         }
         let serviceSourcesApplied = applyServiceSourcesRecords()
         applySettingRecords()
@@ -6107,7 +6049,6 @@ final class MediaStateSyncManager: NSObject, ObservableObject {
                 return ProfileSettingsStore.device
             }
         }
-        HomeCatalogLayoutStore.shared.reloadFromStorage()
         EclipseTheme.shared.reloadForActiveProfile()
         AlgorithmManager.shared.reloadForActiveProfile()
         AccentColorManager.shared.reloadForActiveProfile()
@@ -6260,29 +6201,6 @@ final class MediaStateSyncManager: NSObject, ObservableObject {
         return true
     }
 #endif
-
-    private func applyCatalogRecord(forProfile profileID: UUID) {
-        let allRecords = recordsOwned(by: profileID)
-        guard MediaStateCatalogRestorePolicy.hasCatalogOrderHistory(in: allRecords) else {
-            return
-        }
-
-        guard let envelope = activeRecords(of: .catalogOrder, forProfile: profileID).first,
-              let catalogs = try? decoder.decode([Catalog].self, from: envelope.payload),
-              !catalogs.isEmpty else {
-
-            if profileID == ProfileManager.shared.activeProfileID {
-                CatalogManager.shared.resetCatalogsForMediaStateAccountChange()
-            } else {
-                CatalogManager.shared.discardStore(forProfile: profileID)
-            }
-            return
-        }
-        CatalogManager.shared.replaceCatalogsForMediaState(
-            catalogs.sorted { $0.order < $1.order },
-            forProfile: profileID
-        )
-    }
 
     private func applySkyStreamMetadataRecords() {
         guard archive.records.values.contains(where: { $0.kind == .skyStreamMetadata }) else {
@@ -6873,9 +6791,7 @@ final class MediaStateSyncManager: NSObject, ObservableObject {
             }
             defaults.removeObject(forKey: key)
         }
-        HomeCatalogLayoutStore.shared.reloadFromStorage()
         EclipseTheme.shared.reloadMediaAppearanceFromDefaults()
-        CatalogManager.shared.resetCatalogsForMediaStateAccountChange()
 #if (!os(iOS) && !os(macOS) && !os(tvOS)) || targetEnvironment(macCatalyst)
 
         SkyStreamPluginManager.shared.clearOpaqueMediaStateSnapshotData()

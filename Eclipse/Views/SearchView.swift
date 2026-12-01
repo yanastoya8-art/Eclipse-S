@@ -1774,12 +1774,8 @@ struct BrowseMediaView: View {
     // TV/Anime/Movies restores already-loaded pages immediately instead of
     // issuing the same catalogue requests again.
     @StateObject private var browseSessionCache = BrowseSessionCache.shared
-    // Keep the provider snapshot separate from the visible filtered grid.
-    // Metadata notifications should re-filter these rows, not restart the query.
+    // Retain server pages for pagination and per-category session caching.
     @State private var unfilteredResults: [TMDBSearchResult] = []
-    @State private var filterRefreshTask: Task<Void, Never>?
-    @State private var filterRefreshGeneration = 0
-    @State private var filterRefreshPending = false
     @State private var currentPage = 1
     @State private var hasMorePages = true
     @State private var emptyAutoFillBatches = 0
@@ -1893,10 +1889,7 @@ struct BrowseMediaView: View {
             return
         }
         let signature = browseCatalogSettingsSignature
-        guard signature != lastBrowseCatalogSettingsSignature else {
-            reapplyCurrentFiltersToRetainedResults()
-            return
-        }
+        guard signature != lastBrowseCatalogSettingsSignature else { return }
         lastBrowseCatalogSettingsSignature = signature
         reloadResults()
     }
@@ -2183,9 +2176,6 @@ struct BrowseMediaView: View {
                 loadPage(interrupted.page, replacing: interrupted.replacing)
             } else if results.isEmpty && !isLoading {
                 reloadResults()
-            } else if filterRefreshPending && !isLoading {
-                filterRefreshPending = false
-                reapplyCurrentFiltersToRetainedResults()
             }
         }
         .onDisappear {
@@ -2212,9 +2202,6 @@ struct BrowseMediaView: View {
             activeBrowseLoadPage = nil
             requestSerial += 1
             browseQueryGeneration = UUID()
-            filterRefreshTask?.cancel()
-            filterRefreshTask = nil
-            filterRefreshPending = false
             isLoading = false
             errorMessage = nil
             failedBrowseLoad = nil
@@ -2813,10 +2800,6 @@ struct BrowseMediaView: View {
         failedBrowseLoad = nil
         requestSerial += 1
         browseQueryGeneration = UUID()
-        filterRefreshGeneration += 1
-        filterRefreshTask?.cancel()
-        filterRefreshTask = nil
-        filterRefreshPending = false
         currentPage = 1
         hasMorePages = true
         // Retain the last successful page while the new category/filter query
@@ -2839,71 +2822,11 @@ struct BrowseMediaView: View {
         activeBrowseLoadPage = nil
         requestSerial += 1
         browseQueryGeneration = UUID()
-        filterRefreshGeneration += 1
         loadTask?.cancel()
         loadTask = nil
-        if filterRefreshTask != nil {
-            filterRefreshPending = true
-        }
-        filterRefreshTask?.cancel()
-        filterRefreshTask = nil
         isLoading = false
     }
 
-    private func reapplyCurrentFiltersToRetainedResults() {
-        guard !unfilteredResults.isEmpty else { return }
-        guard !isLoading else {
-            filterRefreshPending = true
-            return
-        }
-
-        filterRefreshGeneration += 1
-        let generation = filterRefreshGeneration
-        let snapshot = unfilteredResults
-        let selectedMediaType = mediaType
-        let selectedAgeRating = ageRating
-        let allowsUpcomingContent = currentFilters.showsUpcomingOnly == true
-        let excludedGenreIDs = excludedGenreKeys.compactMap { key in
-            selectedMediaType.genres.first(where: { $0.id == key })?.tmdbGenreID
-        }
-        let yearsToExclude = excludedYears
-        let countries = Set(selectedCountryCodes)
-        let selectedSort = sort
-
-        filterRefreshTask?.cancel()
-        filterRefreshTask = Task {
-            let browseTypeFiltered = await filterResultsForBrowseType(
-                snapshot,
-                mediaType: selectedMediaType,
-                ageRating: selectedAgeRating
-            )
-            guard !Task.isCancelled else { return }
-
-            // Required metadata is scheduled by filterResultsForBrowseType.
-            // Apply the current cache-backed predicate now; resolver notifications
-            // re-filter retained rows as ratings arrive instead of holding Browse
-            // behind optional network lookups on every refresh.
-            let contentFiltered = contentFilter.filterSearchResults(
-                filterExcludedResults(
-                    browseTypeFiltered,
-                    excludedGenreIds: excludedGenreIDs,
-                    excludedYears: yearsToExclude
-                ),
-                allowUpcomingContent: allowsUpcomingContent,
-                resolveMetadataInBackground: false
-            )
-            guard !Task.isCancelled else { return }
-            let filtered = regionGuardedResults(contentFiltered, countries: countries)
-
-            await MainActor.run {
-                guard generation == filterRefreshGeneration,
-                      selectedMediaType == mediaType else { return }
-                results = sortedDeduplicatedResults(filtered, by: selectedSort)
-                saveBrowseSession(for: selectedMediaType)
-                filterRefreshTask = nil
-            }
-        }
-    }
 
     private func loadNextPage() {
         guard !isLoading, hasMorePages else { return }
@@ -2947,29 +2870,21 @@ struct BrowseMediaView: View {
             emptyAutoFillBatches = 0
         }
         let queryGeneration = browseQueryGeneration
-        filterRefreshGeneration += 1
-        filterRefreshTask?.cancel()
-        filterRefreshTask = nil
         isLoading = true
         errorMessage = nil
 
         let task = Task {
             do {
                 var accumulatedPageResults: [TMDBSearchResult] = []
-                var accumulatedBrowseTypeResults: [TMDBSearchResult] = []
                 var lastSuccessfulPage = page - 1
                 var nextPage = page
                 var hasMoreAfterBatch = true
                 var pagesScanned = 0
                 var failedPage: Int?
-                var filterDataUnavailable = false
                 var batchNewVisibleCount = 0
                 let previouslyVisibleIDs = existingVisibleIDs
 
-                // One scroll/pagination trigger should be enough to fill the
-                // next grid batch. Strict dub, age and genre filters can reject
-                // most rows on a provider page, so scan a bounded number of
-                // consecutive pages before returning control to the UI.
+                // Fill each scroll batch from the server-filtered page stream.
                 let targetNewVisibleItems = 12
                 let maximumPagesPerTrigger = 6
 
@@ -2988,7 +2903,8 @@ struct BrowseMediaView: View {
                             originCountries: countries,
                             sort: sort,
                             minimumRating: minimumRating,
-                            page: nextPage
+                            page: nextPage,
+                            ageRating: ageRating
                         )
                     } catch is CancellationError {
                         throw CancellationError()
@@ -3002,43 +2918,18 @@ struct BrowseMediaView: View {
                     lastSuccessfulPage = nextPage
                     accumulatedPageResults.append(contentsOf: pageResult.results)
 
-                    // Resolve only the newly fetched page. Previously loaded
-                    // pages already have their identity seeds and metadata.
-                    let filteredPage = await filterResultsForBrowseType(
-                        pageResult.results,
-                        mediaType: browseMediaType,
-                        ageRating: ageRating
-                    )
-                    accumulatedBrowseTypeResults.append(contentsOf: filteredPage)
                     // The website can return valid catalogue cards that
                     // fail TMDB identity matching. Trust its source-page
                     // continuation signal even when this mapped page is empty.
                     hasMoreAfterBatch = pageResult.hasMore
 
-                    let candidateRawResults = sortedDeduplicatedResults(
-                        existingRawResults + accumulatedBrowseTypeResults,
-                        by: sort
-                    )
-                    let candidateContentResults = contentFilter.filterSearchResults(
-                        filterExcludedResults(
-                            candidateRawResults,
-                            excludedGenreIds: excludedGenres.compactMap(\.tmdbGenreID),
-                            excludedYears: excludedYears
-                        ),
-                        allowUpcomingContent: upcomingOnly,
-                        resolveMetadataInBackground: false
-                    )
-                    let candidateVisibleResults = regionGuardedResults(
-                        candidateContentResults,
-                        countries: Set(countries)
+                    let candidateVisibleResults = deduplicatedServerResults(
+                        existingRawResults + accumulatedPageResults
                     )
                     batchNewVisibleCount = candidateVisibleResults.reduce(into: 0) { count, result in
                         if !previouslyVisibleIDs.contains(result.stableIdentity) { count += 1 }
                     }
-                    filterDataUnavailable = await MainActor.run { errorMessage != nil }
-
-                    if filterDataUnavailable
-                        || batchNewVisibleCount >= targetNewVisibleItems
+                    if batchNewVisibleCount >= targetNewVisibleItems
                         || !hasMoreAfterBatch {
                         break
                     }
@@ -3046,41 +2937,23 @@ struct BrowseMediaView: View {
                 }
 
                 try Task.checkCancellation()
-                let browseTypeFiltered = sortedDeduplicatedResults(
-                    existingRawResults + accumulatedBrowseTypeResults,
-                    by: sort
-                )
-                let contentFiltered = contentFilter.filterSearchResults(
-                    filterExcludedResults(
-                        browseTypeFiltered,
-                        excludedGenreIds: excludedGenres.compactMap(\.tmdbGenreID),
-                        excludedYears: excludedYears
-                    ),
-                    allowUpcomingContent: upcomingOnly,
-                    resolveMetadataInBackground: false
-                )
-                let filtered = regionGuardedResults(
-                    contentFiltered,
-                    countries: Set(countries)
-                )
+                let serverResults = deduplicatedServerResults(existingRawResults + accumulatedPageResults)
 
                 await MainActor.run {
                     guard serial == requestSerial else { return }
                     loadTask = nil
                     activeBrowseLoadPage = nil
 
-                    unfilteredResults = sortedDeduplicatedResults(browseTypeFiltered, by: sort)
-                    results = sortedDeduplicatedResults(filtered, by: sort)
+                    unfilteredResults = serverResults
+                    results = serverResults
 
                     Task(priority: .utility) {
                         await SearchResultTitleLogoCache.shared.prefetch(results: accumulatedPageResults)
                     }
 
                     currentPage = lastSuccessfulPage
-                    // A metadata-filter failure can pause automatic fill, but
-                    // it must not mark the provider catalogue as exhausted.
-                    // Keep the source cursor available for continued paging
-                    // or retry once metadata lookups recover.
+                    // Keep the server continuation cursor available for retry
+                    // whenever another page exists.
                     hasMorePages = hasMoreAfterBatch
                     if let failedPage {
                         failedBrowseLoad = (page: failedPage, replacing: false)
@@ -3092,20 +2965,12 @@ struct BrowseMediaView: View {
                     saveBrowseSession(for: browseMediaType)
                     isLoading = false
 
-                    if filterRefreshPending && !filterDataUnavailable {
-                        filterRefreshPending = false
-                        reapplyCurrentFiltersToRetainedResults()
-                    }
-
                     if failedPage == nil,
-                       !filterDataUnavailable,
                        hasMorePages,
                        results.count < 12 {
                         if batchNewVisibleCount == 0 {
-                            // Strict language/age filters can reject many source
-                            // pages. Keep looking for a short bounded window,
-                            // but never leave the screen spinning indefinitely
-                            // when the catalogue has no qualifying anime.
+                            // Continue within the bounded page-fill budget if
+                            // the server reports more data but the page is duplicate-only.
                             if emptyAutoFillBatches < 2 {
                                 emptyAutoFillBatches += 1
                                 loadPage(currentPage + 1, replacing: false)
@@ -3123,7 +2988,7 @@ struct BrowseMediaView: View {
                     if browseMediaType.isAnime {
                         Task {
                             let enriched = await resolveAnimeBrowseIdentities(
-                                accumulatedBrowseTypeResults,
+                                accumulatedPageResults,
                                 resolveArtwork: true
                             )
                             guard queryGeneration == browseQueryGeneration,
@@ -3256,18 +3121,6 @@ struct BrowseMediaView: View {
         let hasMore: Bool
     }
 
-    private func fetchAnimeBrowseCatalog(
-        kind: AniListService.AniListCatalogKind,
-        page: Int
-    ) async -> AniListCatalogPageResult? {
-        await AnimeMetadataService.shared.fetchAnimeCatalogPageWithMAL(
-            kind,
-            page: page,
-            limit: 20,
-            tmdbService: tmdbService
-        )
-    }
-
     private func fetchDiscoverPage(
         mediaType: String,
         isAnime: Bool,
@@ -3279,87 +3132,45 @@ struct BrowseMediaView: View {
         originCountries: [String],
         sort: BrowseSort,
         minimumRating: Double,
-        page: Int
+        page: Int,
+        ageRating: BrowseAgeRating
     ) async throws -> BrowsePageResult {
         let selectedKeywordNames = genres.compactMap(\.keyword)
         let excludedKeywordNames = excludedGenres.compactMap(\.keyword)
-        let selectedDubLanguages = MyDubListDubFilter.shared.selectedLanguages
-        let englishDubSelected = selectedDubLanguages.contains(MyDubListLanguage.english.rawValue)
-        let catalogueSort: String = {
-            if sort == .rank { return "rank" }
-            if sort == .title { return "title" }
-            if sort == .popularity { return "popularity" }
-            if sort == .oldest { return "oldest" }
-            return "newest"
-        }()
-        // TMDB exposes fan-made and unofficial productions as keywords more
-        // reliably than it does in title/overview text. Exclude those at the
-        // discovery query as well as in TMDBContentFilter so Upcoming-only
-        // results cannot reintroduce tagged fan productions.
         let unofficialKeywordNames = ProfileSettingsStore.active.bool(forKey: "catalogHideUnofficialContent")
             ? ["fan film", "fan-made", "fan made", "fan fiction", "fanfiction", "unofficial"]
             : []
-        // Keyword lookup is performed by the catalogue server with the rest of
-        // TMDB discovery, so this client never makes a provider catalogue call.
-        let selectedKeywordIDs: [Int] = []
-        let excludedKeywordIDs: [Int] = []
-        let effectiveGenreIds = Array(Set(genres.compactMap(\.tmdbGenreID))).sorted()
-        // Anime always requires Animation. TV's two default required genres
-        // are ANDed only while both remain selected; removing either in the
-        // filter UI removes the mandatory pair instead of trapping the user.
+        let effectiveGenreIDs = Array(Set(genres.compactMap(\.tmdbGenreID))).sorted()
         let selectedGenreIDs = Set(genres.compactMap(\.tmdbGenreID))
         let requiresFantasyAndSciFi = mediaType == "tv"
             && selectedGenreIDs.contains(14)
             && selectedGenreIDs.contains(878)
-        let requiredGenreIds = isAnime ? [16] : (requiresFantasyAndSciFi ? [14, 878] : [])
-        let excludedGenreIds = Array(Set(excludedGenres.compactMap(\.tmdbGenreID))).sorted()
+        let requiredGenreIDs = isAnime ? [16] : (requiresFantasyAndSciFi ? [14, 878] : [])
+        let excludedGenreIDs = Array(Set(excludedGenres.compactMap(\.tmdbGenreID))).sorted()
         let effectiveCountries = Array(Set(originCountries)).sorted()
         let requestedYears = years.filter { !excludedYears.contains($0) }
         let tmdbSortValue = sort.tmdbValue(for: mediaType == "tv" ? .tv : .movie)
-        let aniListCatalogKind: AniListService.AniListCatalogKind =
-            sort == .rank ? .topRated : (sort == .newest ? .trending : .popular)
-        let ratingFloor: Double? = minimumRating > 0 ? minimumRating : nil
+        let ratingFloor = minimumRating > 0 ? minimumRating : nil
         let voteCountFloor = BrowseDiscoverRatingPolicy.minimumVoteCount(
             isRankSort: sort == .rank,
             minimumRating: minimumRating
         )
-        let passesExternalBrowseFilters: (TMDBSearchResult) -> Bool = { result in
-            // Server results are already enriched with TMDB release, genre,
-            // country, and rating metadata; keep the final UI-side guard for
-            // every provider so an adapter cannot leak off-filter rows.
-            if !requestedYears.isEmpty {
-                guard let year = Int(result.displayDate.prefix(4)), requestedYears.contains(year) else { return false }
-            }
-            // Anime genres/tags come from AniList and are filtered by the
-            // server. Its result rows intentionally do not pretend those labels
-            // are TMDB numeric genre IDs; applying this TMDB-only guard here
-            // would reject every valid AniList anime when a genre is selected.
-            if !isAnime && !selectedGenreIDs.isEmpty {
-                guard let ids = result.genreIds,
-                      ids.contains(where: selectedGenreIDs.contains) else { return false }
-            }
-            if !isAnime && !excludedGenreIds.isEmpty, let ids = result.genreIds,
-               ids.contains(where: excludedGenreIds.contains) { return false }
-            if !effectiveCountries.isEmpty {
-                guard let countries = result.originCountry,
-                      countries.contains(where: effectiveCountries.contains) else { return false }
-            }
-            if upcomingOnly && !Self.hasOfficialUpcomingDate(result) { return false }
-            if let ratingFloor, (result.voteAverage ?? 0) < ratingFloor { return false }
-            return true
-        }
 
         var serverBrowseFilters: [String: Any] = [
-            "genreIds": effectiveGenreIds,
-            "requiredGenreIds": requiredGenreIds,
-            "excludedGenreIds": excludedGenreIds,
-            "keywordIds": selectedKeywordIDs,
-            "excludedKeywordIds": excludedKeywordIDs,
+            "genreIds": effectiveGenreIDs,
+            "requiredGenreIds": requiredGenreIDs,
+            "excludedGenreIds": excludedGenreIDs,
+            "keywordIds": [Int](),
+            "excludedKeywordIds": [Int](),
             "keywordNames": selectedKeywordNames,
             "excludedKeywordNames": Array(Set(excludedKeywordNames + unofficialKeywordNames)).sorted(),
             "originCountries": effectiveCountries,
             "sortBy": tmdbSortValue,
-            "minimumVoteCount": voteCountFloor
+            "minimumVoteCount": voteCountFloor,
+            "selectedYears": requestedYears,
+            "excludedYears": Array(excludedYears).sorted(),
+            "upcomingOnly": upcomingOnly,
+            "browseAgeRating": ageRating.rawValue
         ]
         if isAnime {
             serverBrowseFilters["animeGenres"] = genres.filter { $0.keyword == nil }.map(\.name)
@@ -3376,205 +3187,22 @@ struct BrowseMediaView: View {
                 }
             }()
         }
-        // Origin-country and audio-language preferences are independent. Never derive
-        // an anime language requirement from country of production.
         if upcomingOnly { serverBrowseFilters["dateGte"] = Self.todayDateString() }
         if let ratingFloor { serverBrowseFilters["voteAverageGte"] = ratingFloor }
         if requestedYears.count == 1 { serverBrowseFilters["year"] = requestedYears[0] }
 
-        let serverPage = await EclipseServerCatalogService.shared.browse(
+        let response = await EclipseServerCatalogService.shared.browse(
             mediaType: isAnime ? "anime" : (mediaType == "movie" ? "movie" : "series"),
             page: page,
             filters: serverBrowseFilters
         )
-        let serverOwnsCatalogues = await EclipseServerCatalogService.shared.serverOwnsCatalogues
-        if serverOwnsCatalogues {
-            guard let serverPage else {
-                // A failed request is not an empty catalogue. Surface it to
-                // loadPage so the retry affordance remains available.
-                throw URLError(.badServerResponse)
-            }
-            return BrowsePageResult(
-                results: serverPage.results.filter(passesExternalBrowseFilters),
-                hasMore: serverPage.hasMore
-            )
+        guard await EclipseServerCatalogService.shared.serverOwnsCatalogues,
+              let response else {
+            // Browse is server-only. A missing response is a retryable failure,
+            // never a reason to run local providers or eligibility checks.
+            throw URLError(.badServerResponse)
         }
-
-        // Local provider tasks are retained only for servers that explicitly
-        // advertise client-side fallback. The production catalogue manifest
-        // disables that fallback, so no catalogue provider is called by iOS.
-        let aniListCatalogTask = Task { () -> AniListCatalogPageResult? in
-            guard isAnime else { return nil }
-            return await fetchAnimeBrowseCatalog(kind: aniListCatalogKind, page: page)
-        }
-
-        // Start all selected catalogue providers together. In particular,
-        // Anikoto and AniList/MAL load independently.
-        let anikotoCatalogueTask = Task { () -> VerifiedCataloguePageResult in
-            guard isAnime && englishDubSelected else {
-                return VerifiedCataloguePageResult(results: [], hasMore: false)
-            }
-            return await VerifiedDubCatalogueService.shared.fetchAnikotoEnglishAnimePage(
-                page: page,
-                years: requestedYears,
-                // Anikoto's /filter expects its own genre slugs. BrowseGenre
-                // keyword values are TMDB search keywords and are nil for the
-                // standard TMDB genre choices, so pass the visible genre names.
-                genreNames: genres.map(\.name),
-                sort: catalogueSort,
-                tmdbService: tmdbService
-            )
-        }
-
-        guard !requestedYears.isEmpty || years.isEmpty else {
-            return BrowsePageResult(results: [], hasMore: false)
-        }
-
-        guard !requestedYears.isEmpty else {
-            let fetched: (results: [TMDBSearchResult], hasMore: Bool)
-            if isAnime {
-                fetched = (results: [], hasMore: false)
-            } else {
-                fetched = try await tmdbService.discoverMedia(
-                    mediaType: mediaType,
-                    genreIds: effectiveGenreIds,
-                    requiredGenreIds: requiredGenreIds,
-                    excludedGenreIds: excludedGenreIds,
-                    keywordIds: selectedKeywordIDs,
-                    excludedKeywordIds: excludedKeywordIDs,
-                    dateGte: upcomingOnly ? Self.todayDateString() : nil,
-                    originCountries: effectiveCountries,
-                    originalLanguage: nil,
-                    sortBy: tmdbSortValue,
-                    minimumVoteCount: voteCountFloor,
-                    voteAverageGte: ratingFloor,
-                    page: page
-                )
-            }
-            var results = upcomingOnly
-                ? fetched.results.filter { Self.hasOfficialUpcomingDate($0) }
-                : fetched.results
-            var hasMore = fetched.hasMore
-
-            if isAnime && englishDubSelected {
-                let anikotoPage = await anikotoCatalogueTask.value
-                results = sortedDeduplicatedResults(
-                    results + anikotoPage.results.filter(passesExternalBrowseFilters),
-                    by: sort
-                )
-                hasMore = hasMore || anikotoPage.hasMore
-            }
-
-            if isAnime {
-                // TMDB's animation discover index is incomplete for anime and
-                // often omits titles that AniList still catalogs. Merge a
-                // paged AniList source into the same result pipeline so the
-                // existing dub, age, runtime, and production filters still run.
-                if let aniListPage = await aniListCatalogTask.value {
-                    let aniListResults = aniListPage.results
-                    let selectedCountrySet = Set(effectiveCountries)
-                    let aniListCandidates = aniListResults.compactMap { candidate -> TMDBSearchResult? in
-                        let anime = candidate.withAnimeHint(true)
-                        // AniList genre names are not TMDB numeric genre IDs.
-                        // Genre inclusion/exclusion is handled by the server
-                        // against AniList genres and tags.
-                        if upcomingOnly && !Self.hasOfficialUpcomingDate(anime) { return nil }
-                        if !requestedYears.isEmpty {
-                            guard let year = Int(anime.displayDate.prefix(4)),
-                                  requestedYears.contains(year) else { return nil }
-                        }
-                        if !selectedCountrySet.isEmpty {
-                            guard let countries = anime.originCountry,
-                                  countries.contains(where: selectedCountrySet.contains) else { return nil }
-                        }
-                        if let ratingFloor, (anime.voteAverage ?? 0) < ratingFloor { return nil }
-                        return anime
-                    }
-                    results = sortedDeduplicatedResults(results + aniListCandidates, by: sort)
-                    hasMore = hasMore || aniListPage.hasMore
-                }
-            }
-            return BrowsePageResult(results: results, hasMore: hasMore)
-        }
-
-        return try await withThrowingTaskGroup(of: BrowsePageResult.self) { group in
-            if !isAnime {
-                // TMDB remains the source when the user narrows the year range.
-                for year in requestedYears {
-                    group.addTask {
-                        let fetched = try await tmdbService.discoverMedia(
-                        mediaType: mediaType,
-                        genreIds: effectiveGenreIds,
-                        requiredGenreIds: requiredGenreIds,
-                        excludedGenreIds: excludedGenreIds,
-                        keywordIds: selectedKeywordIDs,
-                        excludedKeywordIds: excludedKeywordIDs,
-                        year: year,
-                        dateGte: upcomingOnly ? Self.todayDateString() : nil,
-                        originCountries: effectiveCountries,
-                        originalLanguage: nil,
-                        sortBy: tmdbSortValue,
-                        minimumVoteCount: voteCountFloor,
-                        voteAverageGte: ratingFloor,
-                        page: page
-                    )
-                    let results = upcomingOnly
-                        ? fetched.results.filter { Self.hasOfficialUpcomingDate($0) }
-                        : fetched.results
-                    return BrowsePageResult(results: results, hasMore: fetched.hasMore)
-                    }
-                }
-            }
-
-            var combined: [TMDBSearchResult] = []
-            var hasMore = false
-
-            for try await result in group {
-                combined.append(contentsOf: result.results)
-                hasMore = hasMore || result.hasMore
-            }
-
-            if isAnime && englishDubSelected {
-                let anikotoPage = await anikotoCatalogueTask.value
-                combined.append(contentsOf: anikotoPage.results.filter(passesExternalBrowseFilters))
-                hasMore = hasMore || anikotoPage.hasMore
-            }
-
-            if isAnime {
-                // Keep AniList in the year-filtered path too. Previously the
-                // AniList merge existed only when no year was selected, so
-                // choosing a year silently removed the primary anime catalogue
-                // and left Browse with only TMDB's incomplete animation index.
-                if let aniListPage = await aniListCatalogTask.value {
-                    let aniListResults = aniListPage.results
-                    let selectedCountrySet = Set(effectiveCountries)
-                    let aniListCandidates = aniListResults.compactMap { candidate -> TMDBSearchResult? in
-                        let anime = candidate.withAnimeHint(true)
-                        // AniList genre names are not TMDB numeric genre IDs.
-                        // Genre inclusion/exclusion is handled by the server
-                        // against AniList genres and tags.
-                        if upcomingOnly && !Self.hasOfficialUpcomingDate(anime) { return nil }
-                        if !requestedYears.isEmpty {
-                            guard let year = Int(anime.displayDate.prefix(4)),
-                                  requestedYears.contains(year) else { return nil }
-                        }
-                        if !selectedCountrySet.isEmpty {
-                            guard let countries = anime.originCountry,
-                                  countries.contains(where: selectedCountrySet.contains) else { return nil }
-                        }
-                        if let ratingFloor, (anime.voteAverage ?? 0) < ratingFloor { return nil }
-                        return anime
-                    }
-                    combined.append(contentsOf: aniListCandidates)
-                    hasMore = hasMore || aniListPage.hasMore
-                }
-            }
-
-            return BrowsePageResult(
-                results: sortedDeduplicatedResults(combined, by: sort),
-                hasMore: hasMore
-            )
-        }
+        return BrowsePageResult(results: response.results, hasMore: response.hasMore)
     }
 
     private static func todayDateString() -> String {
@@ -3586,38 +3214,6 @@ struct BrowseMediaView: View {
         return formatter.string(from: Date())
     }
 
-    private static func hasOfficialUpcomingDate(_ result: TMDBSearchResult) -> Bool {
-        let raw = result.isMovie ? result.releaseDate : (result.firstAirDate ?? result.releaseDate)
-        guard let raw, raw.count >= 10, !raw.hasPrefix("0001-") else { return false }
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withFullDate]
-        guard let announcedDate = formatter.date(from: String(raw.prefix(10))),
-              let today = formatter.date(from: todayDateString()) else { return false }
-        return announcedDate >= today
-    }
-
-    private func filterExcludedResults(
-        _ fetched: [TMDBSearchResult],
-        excludedGenreIds: [Int],
-        excludedYears: Set<Int>
-    ) -> [TMDBSearchResult] {
-        fetched.filter { result in
-            if let year = Int(result.displayDate.prefix(4)), excludedYears.contains(year) {
-                return false
-            }
-
-            // Anime genres are AniList strings/tags and are already
-            // excluded by the server. TMDB numeric genre IDs on a mapped
-            // anime row must not override that authoritative decision.
-            if result.isAnimeHint != true, result.animeIdentitySeed == nil,
-               let genreIds = result.genreIds,
-               genreIds.contains(where: excludedGenreIds.contains) {
-                return false
-            }
-
-            return true
-        }
-    }
 
     private func resolveAnimeBrowseIdentities(
         _ results: [TMDBSearchResult],
@@ -3933,135 +3529,6 @@ struct BrowseMediaView: View {
         }
     }
 
-    private func filterResultsForBrowseType(
-        _ fetched: [TMDBSearchResult],
-        mediaType: BrowseMediaType,
-        ageRating: BrowseAgeRating
-    ) async -> [TMDBSearchResult] {
-        let typeFiltered = fetched.compactMap { result -> TMDBSearchResult? in
-            switch mediaType {
-            case .movie:
-                return result
-            case .tv:
-                // Only remove results that carry explicit anime signals.
-                // The previous classifier could reject ordinary TV titles
-                // when provider identity metadata was incomplete.
-                let language = result.originalLanguage?.lowercased() ?? ""
-                let animeCountries: Set<String> = ["JP", "CN", "KR", "TW"]
-                let hasAnimeSignals = result.animeIdentitySeed != nil
-                    || result.isAnimeHint == true
-                    || (result.genreIds?.contains(16) == true
-                        && (["ja", "zh", "ko"].contains(language)
-                            || result.originCountry?.contains(where: { animeCountries.contains($0) }) == true))
-                return hasAnimeSignals ? nil : result
-            case .anime:
-                // AniList catalogue entries are authoritative anime even when
-                // TMDB has incomplete or incorrect genre metadata for their
-                // mapped TV record. Preserve those candidates; require TMDB's
-                // Animation genre only for results discovered solely by TMDB.
-                if result.isAnimeHint == true || result.animeIdentitySeed != nil {
-                    return result.withAnimeHint(true)
-                }
-                if let genres = result.genreIds, !genres.contains(16) { return nil }
-                return result.withAnimeHint(true)
-            }
-        }
-
-        // Use the effective language set, not only the manually selected
-        // languages. The global English/Spanish audio requirement implicitly
-        // selects both languages and must warm the same dub index on cold Browse.
-        let selectedDubLanguages = MyDubListDubFilter.shared.selectedLanguages
-        let hasClientSideAnimeResults = typeFiltered.contains { !$0.isServerCatalogueVerified }
-        let requiresAnimeIdentity = mediaType.isAnime
-            && ((hasClientSideAnimeResults && !selectedDubLanguages.isEmpty) || ageRating != .all)
-
-        // A cold launch can reach Browse before the asynchronous MyDubList
-        // refresh in TMDBContentFilter.init has finished. The dub predicate
-        // intentionally fails closed while its snapshot is unavailable, which
-        // previously made the entire Anime page look empty. Hydrate the
-        // persisted snapshot synchronously first; only wait for the network
-        // when no matching cached language snapshot exists.
-        if mediaType.isAnime, hasClientSideAnimeResults, !selectedDubLanguages.isEmpty,
-           !MyDubListDubFilter.shared.prepareCachedSnapshot() {
-            // Keep the page in its loading state until the selected-language
-            // identity snapshot is ready. Publishing an empty grid first and
-            // replacing it after a background refresh caused a visible empty
-            // state/flicker and repeated filtering work.
-            // Do not hold the first Browse page on a slow global index request.
-            // Per-title Taizen/audio checks below verify candidates immediately;
-            // the refresh notification re-applies filters when the shared index arrives.
-            Task(priority: .utility) {
-                _ = await MyDubListDubFilter.shared.refresh()
-            }
-            guard !Task.isCancelled else { return [] }
-        }
-        let defaults = ProfileSettingsStore.active
-        let requiresBrowseMetadata = defaults.bool(forKey: "catalogHideUnder20MinuteContent")
-            || defaults.bool(forKey: "catalogHideUnofficialContent")
-            || defaults.bool(forKey: "catalogHideBelowPG13Movies")
-            || defaults.bool(forKey: "catalogHideBelowTV14Shows")
-            || defaults.bool(forKey: "catalogHideBelowPG13Anime")
-            || defaults.bool(forKey: "catalogHideAllAgesMovies")
-            || defaults.bool(forKey: "catalogHideAllAgesSeries")
-            || defaults.bool(forKey: "catalogHideAllAgesAnime")
-        guard ageRating != .all || requiresAnimeIdentity || requiresBrowseMetadata else {
-            return typeFiltered
-        }
-        guard !Task.isCancelled else { return [] }
-
-        // Resolve anime identity only when an anime-specific filter needs it.
-        // Production-company/runtime filters also apply to ordinary TV and
-        // movies, so they must still resolve metadata when Browse's age menu is
-        // set to "Any Age Rating".
-        let shouldResolveAnimeIdentity = mediaType.isAnime
-            && (requiresAnimeIdentity || ageRating != .all)
-        let ratingCandidates = shouldResolveAnimeIdentity
-            ? await resolveAnimeBrowseIdentities(
-                typeFiltered,
-                resolveArtwork: false,
-                requiresAgeRating: ageRating != .all
-            )
-            : typeFiltered
-        guard !Task.isCancelled else { return [] }
-
-        // Resolve all metadata gates before the first filtered grid is published.
-        // This avoids an empty first page when runtime, production, anime age, or
-        // dub metadata is still in flight.
-        await contentFilter.resolveBrowseFilterMetadata(
-            for: ratingCandidates,
-            requiresAnimeAgeRating: ageRating != .all
-        )
-        guard !Task.isCancelled else { return [] }
-
-        if ageRating == .all {
-            return ratingCandidates
-        }
-
-        // Resolve both sources concurrently: anime age classifications come
-        // from Taizen/MAL, while TMDB supplies national movie/TV certifications.
-        async let tmdbRatingResolution: Void = TMDBMaturityRatingStore.shared.resolve(
-            ratingCandidates.map { (isMovie: $0.isMovie, id: $0.id) }
-        )
-        async let animeRatingResolution = resolveBrowseAnimeAgeRatings(
-            ratingCandidates,
-            mediaType: mediaType
-        )
-        await tmdbRatingResolution
-        let animeRatingsByID = await animeRatingResolution
-        guard !Task.isCancelled else { return [] }
-
-        return ratingCandidates.filter { result in
-            let hasExplicitContent = result.adult == true
-                || (mediaType.isAnime && TMDBContentFilter.hasExplicitAnimeMetadata(result))
-            let tmdbRating = TMDBMaturityRatingStore.shared.rating(isMovie: result.isMovie, id: result.id)
-            let animeRating = result.animeIdentitySeed.flatMap { animeRatingsByID[$0.anilistId] }
-            let verifiedAnimeRating = animeRating.flatMap { $0 == .unknown ? nil : $0 }
-            let rating = mediaType.isAnime
-                ? (verifiedAnimeRating ?? tmdbRating)
-                : tmdbRating
-            return ageRating.includes(rating, hasExplicitContent: hasExplicitContent)
-        }
-    }
 
     private func resolveBrowseAnimeAgeRatings(
         _ results: [TMDBSearchResult],
@@ -4106,67 +3573,12 @@ struct BrowseMediaView: View {
         return ratings
     }
 
-    private func regionGuardedResults(_ results: [TMDBSearchResult], countries: Set<String>) -> [TMDBSearchResult] {
-        guard !countries.isEmpty else { return results }
-        // Match only explicit origin-country metadata. Missing country metadata
-        // remains eligible rather than guessing country from spoken language.
-        return results.filter { result in
-            guard let origins = result.originCountry, !origins.isEmpty else { return true }
-            return !countries.isDisjoint(with: origins)
-        }
+
+    private func deduplicatedServerResults(_ fetched: [TMDBSearchResult]) -> [TMDBSearchResult] {
+        var seen = Set<String>()
+        return fetched.filter { seen.insert($0.stableIdentity).inserted }
     }
 
-    private func sortedDeduplicatedResults(_ fetched: [TMDBSearchResult], by sort: BrowseSort) -> [TMDBSearchResult] {
-        var indexes: [String: Int] = [:]
-        var uniqueResults: [TMDBSearchResult] = []
-        for result in fetched {
-            if let existingIndex = indexes[result.stableIdentity] {
-                let existing = uniqueResults[existingIndex]
-                var merged = existing.catalogSource == nil && result.catalogSource != nil
-                    ? result
-                    : existing
-                if existing.isAnimeHint == true || result.isAnimeHint == true {
-                    merged = merged.withAnimeHint(true)
-                }
-                merged = merged.withAnimeIdentitySeed(
-                    existing.animeIdentitySeed?.merging(result.animeIdentitySeed) ?? result.animeIdentitySeed
-                )
-                uniqueResults[existingIndex] = merged
-            } else {
-                indexes[result.stableIdentity] = uniqueResults.count
-                uniqueResults.append(result)
-            }
-        }
-
-        return uniqueResults.sorted { lhs, rhs in
-            switch sort {
-            case .newest, .oldest:
-                if lhs.displayDate != rhs.displayDate {
-                    if lhs.displayDate.isEmpty { return false }
-                    if rhs.displayDate.isEmpty { return true }
-                    return sort == .newest
-                        ? lhs.displayDate > rhs.displayDate
-                        : lhs.displayDate < rhs.displayDate
-                }
-            case .rank:
-                if lhs.voteAverage != rhs.voteAverage {
-                    return (lhs.voteAverage ?? 0) > (rhs.voteAverage ?? 0)
-                }
-            case .title:
-                let comparison = lhs.displayTitle.localizedCaseInsensitiveCompare(rhs.displayTitle)
-                if comparison != .orderedSame {
-                    return comparison == .orderedAscending
-                }
-            case .popularity:
-                break
-            }
-
-            if lhs.popularity != rhs.popularity {
-                return lhs.popularity > rhs.popularity
-            }
-            return lhs.displayTitle.localizedCaseInsensitiveCompare(rhs.displayTitle) == .orderedAscending
-        }
-    }
 }
 
 struct SearchBarEclipse: View {

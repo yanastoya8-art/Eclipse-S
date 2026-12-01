@@ -43,24 +43,14 @@ struct DiscoverDetailView: View {
 
     @State private var items: [TMDBSearchResult] = []
     @State private var initialPageItemCount = 0
-    @State private var filterRefreshRevision = 0
     @State private var paginationCursor = DiscoverPaginationCursor()
     @State private var paginationError: String?
     @State private var isLoadingMore = false
     @State private var paginationSentinelVisible = false
     @State private var activePaginationSentinelID: String?
     @State private var loadGeneration = UUID()
-    @StateObject private var contentFilter = TMDBContentFilter.shared
+    private var displayedItems: [TMDBSearchResult] { items }
     @Environment(\.heroNamespace) private var heroNamespace
-
-    private var filteredItems: [TMDBSearchResult] {
-        _ = filterRefreshRevision
-        return contentFilter.filterSearchResults(
-            items,
-            allowUpcomingContent: allowsUpcomingContent,
-            resolveMetadataInBackground: false
-        )
-    }
 
     private var sectionIdentity: String {
         "\(catalogID)|\(title)"
@@ -70,9 +60,9 @@ struct DiscoverDetailView: View {
     // always re-fire the last visible card's onAppear after a page append,
     // which made Browse appear to stall until the user nudged the scroll view.
     private var paginationTriggerIdentity: String? {
-        guard !filteredItems.isEmpty else { return nil }
-        let triggerIndex = max(0, filteredItems.count - 6)
-        return filteredItems[triggerIndex].stableIdentity
+        guard !displayedItems.isEmpty else { return nil }
+        let triggerIndex = max(0, displayedItems.count - 6)
+        return displayedItems[triggerIndex].stableIdentity
     }
 
     private func loadServerInitialItems() {
@@ -86,12 +76,10 @@ struct DiscoverDetailView: View {
                 let unique = serverItems.filter { known.insert($0.stableIdentity).inserted }
                 if !unique.isEmpty {
                     items.insert(contentsOf: unique, at: 0)
-                    await contentFilter.resolveBrowseFilterMetadata(for: unique)
                     guard generation == loadGeneration else { return }
-                    filterRefreshRevision &+= 1
                 }
             }
-            if filteredItems.isEmpty && paginationCursor.hasMorePages {
+            if items.isEmpty && paginationCursor.hasMorePages {
                 loadNextPage()
             }
         }
@@ -122,7 +110,7 @@ struct DiscoverDetailView: View {
                 }
 
                 LazyVGrid(columns: columns, spacing: isTvOS ? 48 : (isIPad ? 30 : 20)) {
-                    ForEach(filteredItems, id: \.stableIdentity) { item in
+                    ForEach(displayedItems, id: \.stableIdentity) { item in
                         NavigationLink(destination: MediaDetailView(searchResult: item)
                             .heroDestination(id: "discover-\(item.stableIdentity)", namespace: heroNamespace)
                         ) {
@@ -186,8 +174,8 @@ struct DiscoverDetailView: View {
                     .padding(.vertical, 20)
                     .padding(.horizontal, 24)
                     .accessibilityIdentifier("discover.paginationRetry")
-                } else if filteredItems.isEmpty && !paginationCursor.hasMorePages && !isLoadingMore {
-                    Text("No results match the selected filters.")
+                } else if displayedItems.isEmpty && !paginationCursor.hasMorePages && !isLoadingMore {
+                    Text("The server returned no results for this page.")
                         .font(.subheadline)
                         .foregroundColor(.secondary)
                         .frame(maxWidth: .infinity)
@@ -208,16 +196,9 @@ struct DiscoverDetailView: View {
             if items.isEmpty {
                 items = initialItems
                 initialPageItemCount = initialItems.count
-                if filteredItems.isEmpty && loadInitial == nil {
+                if items.isEmpty && loadInitial == nil {
                     loadNextPage()
                 }
-            }
-            let snapshot = items.isEmpty ? initialItems : items
-            Task { @MainActor in
-                await contentFilter.resolveBrowseFilterMetadata(
-                    for: snapshot
-                )
-                filterRefreshRevision &+= 1
             }
             loadServerInitialItems()
         }
@@ -232,24 +213,15 @@ struct DiscoverDetailView: View {
             paginationCursor.reset()
             paginationError = nil
             isLoadingMore = false
-            filterRefreshRevision &+= 1
-            let snapshot = items
-            Task { @MainActor in
-                await contentFilter.resolveBrowseFilterMetadata(
-                    for: snapshot
-                )
-                filterRefreshRevision &+= 1
-            }
             loadServerInitialItems()
-            if filteredItems.isEmpty {
+            if items.isEmpty {
                 loadNextPage()
             }
         }
         .onChangeComp(of: initialItems.map(\.stableIdentity)) { _, _ in
-            // Home may refresh its first-page catalog snapshot after asynchronous
-            // maturity metadata resolves. Replace only that first page and keep
-            // already-loaded pages/currentPage so the visible grid does not jump
-            // back to the top while the user is browsing.
+            // The first-page snapshot may refresh after asynchronous maturity
+            // metadata resolves. Replace only that page and keep already-loaded
+            // pages/currentPage so the visible grid does not jump while browsing.
             let existingTail = initialPageItemCount < items.count
                 ? Array(items.dropFirst(initialPageItemCount))
                 : []
@@ -258,27 +230,8 @@ struct DiscoverDetailView: View {
             initialPageItemCount = initialItems.count
             paginationCursor.refreshFirstPage()
             paginationError = nil
-            let snapshot = items
-            Task { @MainActor in
-                await contentFilter.resolveBrowseFilterMetadata(
-                    for: snapshot
-                )
-                filterRefreshRevision &+= 1
-            }
-            if filteredItems.isEmpty {
+            if items.isEmpty {
                 loadNextPage()
-            }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: TMDBContentFilter.catalogFiltersDidChangeNotification)) { _ in
-            // Metadata notifications mean the cache already changed. Re-running
-            // all metadata resolvers for every accumulated page here repeated work
-            // as individual titles resolved. Refresh only the filter projection;
-            // the page loader owns metadata resolution.
-            Task { @MainActor in
-                filterRefreshRevision &+= 1
-                if filteredItems.isEmpty && paginationCursor.hasMorePages && paginationError == nil {
-                    loadNextPage()
-                }
             }
         }
     }
@@ -522,11 +475,8 @@ struct DiscoverDetailView: View {
         let generation = UUID()
         loadGeneration = generation
         Task { @MainActor in
-            // One user-visible pagination trigger should produce a useful
-            // batch even when strict dub, age, runtime or production filters
-            // reject most provider rows. Keep fetching provider pages until we
-            // have enough newly visible titles, while retaining every unique raw
-            // row so a later filter change can reveal it without refetching.
+            // Server results are rendered as received. Fetch a bounded number
+            // of pages to fill the grid without running any local eligibility checks.
             let targetVisibleItems = 12
             let maximumPagesPerTrigger = 6
             var scannedPages = 0
@@ -550,24 +500,7 @@ struct DiscoverDetailView: View {
                         // refresh below reveals eligible rows as soon as metadata lands.
                         items.append(contentsOf: unique)
                         paginationCursor.didLoadPage(hasUniqueItems: true)
-                        await contentFilter.resolveBrowseFilterMetadata(for: unique)
-                        guard generation == loadGeneration else { return }
-                        filterRefreshRevision &+= 1
-                        let visibleIDs = Set(
-                            contentFilter.filterSearchResults(
-                                unique,
-                                allowUpcomingContent: allowsUpcomingContent,
-                                resolveMetadataInBackground: false
-                            ).map { $0.stableIdentity }
-                        )
-                        visibleItemsAdded += unique.reduce(into: 0) { count, item in
-                            if visibleIDs.contains(item.stableIdentity) { count += 1 }
-                        }
-                        // Do not stop after the first eligible item. Sparse pages
-                        // are common when the selected audio languages are required;
-                        // fill a normal grid-sized batch in this same pagination run.
-                        // Empty-page detection still describes provider output,
-                        // never the current filter projection.
+                        visibleItemsAdded += unique.count
                     } else {
                         paginationCursor.didLoadPage(hasUniqueItems: false)
                     }

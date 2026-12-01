@@ -3499,7 +3499,7 @@ enum RatingTitleLookupPolicy {
 actor TitlelessHeroArtworkService {
     static let shared = TitlelessHeroArtworkService()
     private var resolvedURLs: [String: String] = [:]
-    private let persistedCachePrefix = "Eclipse.TitlelessHeroBackdrop.v2."
+    private let persistedCachePrefix = "Eclipse.TitlelessHeroBackdrop.v3."
 
     private struct ExternalIdentity: Sendable {
         let imdbID: String?
@@ -3589,7 +3589,7 @@ actor TitlelessHeroArtworkService {
                           url.host?.lowercased() == "image.tmdb.org" else { return nil }
                     return url.absoluteString
                 }()
-                return await self.firstValidated(candidates + [suppliedBackdrop].compactMap { $0 }, allowedHost: "image.tmdb.org")
+                return await self.firstValidated(candidates + [suppliedBackdrop].compactMap { $0 })
             }
 
             group.addTask {
@@ -3622,7 +3622,7 @@ actor TitlelessHeroArtworkService {
                           let bannerURL = await AniListService.shared.fetchAnimeBannerImage(anilistID: animeID) else {
                         return nil
                     }
-                    return await self.firstValidated([bannerURL], allowedHost: "s4.anilist.co")
+                    return await self.firstValidated([bannerURL])
                 }
             }
 
@@ -3643,7 +3643,7 @@ actor TitlelessHeroArtworkService {
         guard let imdbID,
               imdbID.range(of: #"^tt[0-9]{7,12}$"#, options: .regularExpression) != nil else { return nil }
         let url = "https://images.metahub.space/background/original/\(imdbID)/img"
-        return await firstValidated([url], allowedHost: "images.metahub.space")
+        return await firstValidated([url])
     }
 
     private func fanartBackgroundURL(isMovie: Bool, imdbID: String?, tvdbID: Int?) async -> String? {
@@ -3687,7 +3687,7 @@ actor TitlelessHeroArtworkService {
                     return (Int($0.likes ?? "") ?? 0) > (Int($1.likes ?? "") ?? 0)
                 }
                 .map(\.url)
-            return await firstValidated(urls, allowedHost: "assets.fanart.tv")
+            return await firstValidated(urls)
         } catch {
             return nil
         }
@@ -3725,7 +3725,7 @@ actor TitlelessHeroArtworkService {
             let images = try JSONDecoder().decode([TVMazeImage].self, from: imagesData)
             let backgrounds = images.filter { $0.type?.lowercased() == "background" }
                 .compactMap { $0.resolutions?["original"]?.url }
-            return await firstValidated(backgrounds, allowedHost: "static.tvmaze.com")
+            return await firstValidated(backgrounds)
         } catch { return nil }
     }
 
@@ -3738,31 +3738,50 @@ actor TitlelessHeroArtworkService {
         return width > height
     }
 
-    private func firstValidated(_ urls: [String], allowedHost: String) async -> String? {
-        for raw in urls {
-            guard !Task.isCancelled,
-                  let url = URL(string: raw),
-                  url.scheme?.lowercased() == "https",
-                  url.host?.lowercased() == allowedHost,
-                  url.user == nil, url.password == nil else { continue }
-            var request = URLRequest(url: url)
-            request.timeoutInterval = 7
-            request.setValue("image/*", forHTTPHeaderField: "Accept")
-            do {
-                let (data, response) = try await URLSession.shared.boundedData(for: request, maximumResponseBytes: 6 * 1_024 * 1_024)
-                guard let http = response as? HTTPURLResponse,
-                      http.statusCode == 200,
-                      http.url?.host?.lowercased() == allowedHost,
-                      http.mimeType?.lowercased().hasPrefix("image/") == true,
-                      Self.isLandscapeImage(data),
-                      let hasText = TMDBService.alternatePosterContainsText(in: data),
-                      !hasText else { continue }
-                return url.absoluteString
-            } catch {
-                continue
+    private func firstValidated(_ urls: [String]) async -> String? {
+        // Do not let one slow or broken image block every later artwork from
+        // the same provider. Probe all candidates concurrently, just like the
+        // provider-level race in firstTitlelessURL, and accept the first
+        // decoded landscape image that is not positively identified as text.
+        await withTaskGroup(of: String?.self, returning: String?.self) { group in
+            for raw in urls {
+                guard let url = URL(string: raw),
+                      url.scheme?.lowercased() == "https",
+                      url.user == nil, url.password == nil else { continue }
+                group.addTask {
+                    guard !Task.isCancelled else { return nil }
+                    var request = URLRequest(url: url)
+                    request.timeoutInterval = 7
+                    request.setValue("image/*", forHTTPHeaderField: "Accept")
+                    do {
+                        let (data, response) = try await URLSession.shared.boundedData(
+                            for: request,
+                            maximumResponseBytes: 16 * 1_024 * 1_024
+                        )
+                        guard let http = response as? HTTPURLResponse,
+                              http.statusCode == 200,
+                              http.url?.scheme?.lowercased() == "https",
+                              http.url?.host?.isEmpty == false,
+                              http.url?.user == nil,
+                              http.url?.password == nil,
+                              Self.isLandscapeImage(data),
+                              TMDBService.alternatePosterContainsText(in: data) != true else {
+                            return nil
+                        }
+                        return url.absoluteString
+                    } catch {
+                        return nil
+                    }
+                }
             }
+            for await candidate in group {
+                if let candidate {
+                    group.cancelAll()
+                    return candidate
+                }
+            }
+            return nil
         }
-        return nil
     }
 }
 

@@ -716,7 +716,6 @@ final class ProfileManager: ObservableObject {
     }
 
     private func republishForActiveKidsModeChange() {
-        CatalogManager.shared.reloadCatalogsForKidsModeChange()
         TMDBContentFilter.shared.activeProfileDidChange()
 
         RecommendationEngine.shared.invalidateCache()
@@ -884,7 +883,6 @@ final class ProfileManager: ObservableObject {
         EclipseTheme.shared.reloadForActiveProfile()
         AccentColorManager.shared.reloadForActiveProfile()
         AlgorithmManager.shared.reloadForActiveProfile()
-        HomeCatalogLayoutStore.shared.reloadForActiveProfile()
         LocalizationManager.shared.reloadForActiveProfile()
 #if !os(tvOS)
 

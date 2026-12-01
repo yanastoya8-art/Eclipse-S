@@ -11,11 +11,19 @@ import SwiftUI
 import UIKit
 #endif
 
+func mediaImageDecodeSize(width: CGFloat, height: CGFloat) -> CGSize {
+#if os(iOS) || os(tvOS)
+    let scale = EclipseViewport.scale
+#else
+    let scale: CGFloat = 2
+#endif
+    return CGSize(width: max(width * scale, 1), height: max(height * scale, 1))
+}
+
 extension Notification.Name {
     static let openScheduleFromLocalNotification = Notification.Name("openScheduleFromLocalNotification")
     static let playerDidClose = Notification.Name("playerDidClose")
     static let playerInterfaceCoverageDidChange = Notification.Name("playerInterfaceCoverageDidChange")
-    static let homeInitialHydrationDidComplete = Notification.Name("homeInitialHydrationDidComplete")
     static let progressDataDidChange = Notification.Name("progressDataDidChange")
     static let eclipseScenePhaseDidChange = Notification.Name("eclipseScenePhaseDidChange")
 }

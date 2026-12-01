@@ -111,7 +111,7 @@ struct EpisodeCell: View {
                 ZStack(alignment: .topTrailing) {
                     KFImage(URL(string: episode.fullStillURL ?? ""))
 
-                        .setProcessor(DownsamplingImageProcessor(size: homeImageDecodeSize(width: 420, height: 236)))
+                        .setProcessor(DownsamplingImageProcessor(size: mediaImageDecodeSize(width: 420, height: 236)))
                         .placeholder {
                             Rectangle()
                                 .fill(Color.white.opacity(0.08))
@@ -251,7 +251,7 @@ struct EpisodeCell: View {
                 ZStack {
                     KFImage(URL(string: episode.fullStillURL ?? ""))
 
-                        .setProcessor(DownsamplingImageProcessor(size: homeImageDecodeSize(width: horizontalCellWidth, height: horizontalImageHeight)))
+                        .setProcessor(DownsamplingImageProcessor(size: mediaImageDecodeSize(width: horizontalCellWidth, height: horizontalImageHeight)))
                         .placeholder {
                             Rectangle()
                                 .fill(Color.gray.opacity(0.3))
@@ -420,7 +420,7 @@ struct EpisodeCell: View {
                 ZStack {
                     KFImage(URL(string: episode.fullStillURL ?? ""))
 
-                        .setProcessor(DownsamplingImageProcessor(size: homeImageDecodeSize(width: isTvOS ? 300 : 120 * iPadScaleSmall, height: isTvOS ? 170 : 68 * iPadScaleSmall)))
+                        .setProcessor(DownsamplingImageProcessor(size: mediaImageDecodeSize(width: isTvOS ? 300 : 120 * iPadScaleSmall, height: isTvOS ? 170 : 68 * iPadScaleSmall)))
                         .placeholder {
                             Rectangle()
                                 .fill(Color.gray.opacity(0.3))
