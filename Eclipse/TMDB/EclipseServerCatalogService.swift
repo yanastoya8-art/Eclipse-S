@@ -23,6 +23,12 @@ actor EclipseServerCatalogService {
     private var manifestFetchedAt: Date?
     private var lastSearchSucceeded = false
     private var providerCursorsByMediaType: [String: [String: String]] = [:]
+    // A discover response can have more than 100 already-filtered rows from
+    // the current provider batch as well as a continuation cursor for the next
+    // provider batch. Drain the current response by offset before advancing
+    // provider page/cursors.
+    private var providerPageByMediaType: [String: Int] = [:]
+    private var providerOffsetByMediaType: [String: Int] = [:]
 
     private init() {}
 
@@ -127,7 +133,13 @@ actor EclipseServerCatalogService {
 
     func browse(mediaType: String, page: Int, filters: [String: Any]) async -> (results: [TMDBSearchResult], hasMore: Bool)? {
         await refreshManifestIfNeeded()
-        if page <= 1 { providerCursorsByMediaType[mediaType] = [:] }
+        if page <= 1 {
+            providerCursorsByMediaType[mediaType] = [:]
+            providerPageByMediaType[mediaType] = 1
+            providerOffsetByMediaType[mediaType] = 0
+        }
+        let serverPage = providerPageByMediaType[mediaType] ?? max(1, page)
+        let serverOffset = providerOffsetByMediaType[mediaType] ?? 0
         let preferences = await Self.currentPreferences()
         do {
             var request = URLRequest(url: baseURL.appendingPathComponent("/api/v1/catalog/discover"))
@@ -138,9 +150,9 @@ actor EclipseServerCatalogService {
             let body: [String: Any] = [
                 "mediaType": mediaType,
                 "query": "",
-                "page": max(1, page),
+                "page": serverPage,
                 "pageSize": 100,
-                "offset": 0,
+                "offset": serverOffset,
                 "preferenceVersion": "ios-settings",
                 "preferences": preferences,
                 "providerCursors": providerCursorsByMediaType[mediaType] ?? [:],
@@ -156,12 +168,31 @@ actor EclipseServerCatalogService {
             }
             let statuses = root["providerStatus"] as? [String: [String: Any]] ?? [:]
             lastSearchSucceeded = statuses.values.contains { $0["ok"] as? Bool == true } || !rows.isEmpty
-            if let cursors = root["nextProviderCursors"] as? [String: String] {
-                providerCursorsByMediaType[mediaType] = cursors
+            let hasMore = root["hasMore"] as? Bool ?? false
+            let nextOffset = root["nextOffset"] as? Int
+            let nextPage = root["nextPage"] as? Int
+            let nextCursors = root["nextProviderCursors"] as? [String: String] ?? [:]
+            if let nextOffset {
+                // More results remain in the current provider batch. Continue
+                // with the same provider page/cursors and advance only offset.
+                providerOffsetByMediaType[mediaType] = nextOffset
+            } else if let nextPage, nextPage > serverPage {
+                // The current filtered batch is drained; now advance the
+                // provider cursors/page and restart the local offset at zero.
+                providerPageByMediaType[mediaType] = nextPage
+                providerOffsetByMediaType[mediaType] = 0
+                providerCursorsByMediaType[mediaType] = nextCursors
+            } else {
+                providerOffsetByMediaType[mediaType] = 0
+                providerCursorsByMediaType[mediaType] = [:]
+                if hasMore {
+                    lastSearchSucceeded = false
+                    return nil
+                }
             }
             return (
                 Self.mapResults(rows, requestedMediaType: mediaType),
-                root["hasMore"] as? Bool ?? false
+                hasMore
             )
         } catch {
             lastSearchSucceeded = false
