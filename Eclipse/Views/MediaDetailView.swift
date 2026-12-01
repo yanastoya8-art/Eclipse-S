@@ -1952,8 +1952,8 @@ struct MediaDetailContentView: View {
                     ),
                     scrollOffset: backgroundScrollOffset
                 )
-                if ProfileSettingsStore.active.object(forKey: HomeAnimatedBackgroundSettings.detailBackgroundKey) == nil
-                    ? true : ProfileSettingsStore.active.bool(forKey: HomeAnimatedBackgroundSettings.detailBackgroundKey) {
+                if ProfileSettingsStore.active.object(forKey: AmbientBackgroundSettings.detailBackgroundKey) == nil
+                    ? true : ProfileSettingsStore.active.bool(forKey: AmbientBackgroundSettings.detailBackgroundKey) {
                     EclipseIsolatedAmbientMotionBackground(
                         topClearance: 0,
                         ambientColor: nil,
@@ -2251,7 +2251,7 @@ struct MediaDetailContentView: View {
             ZStack {
                 ResilientArtworkImage(
                     urls: detailHeroImageURL.map { [$0] } ?? [],
-                    decodeSize: homeImageDecodeSize(width: geometry.size.width, height: geometry.size.height),
+                    decodeSize: mediaImageDecodeSize(width: geometry.size.width, height: geometry.size.height),
                     contentMode: .fill,
                     onImageLoaded: { color in ambientColor = color }
                 ) {
@@ -2305,7 +2305,7 @@ struct MediaDetailContentView: View {
             : [bestPoster, tvShowDetail?.fullBackdropURL, searchResult.fullBackdropURL]
         return ResilientArtworkImage(
             urls: candidates.compactMap { $0 },
-            decodeSize: homeImageDecodeSize(width: width, height: width * 1.5),
+            decodeSize: mediaImageDecodeSize(width: width, height: width * 1.5),
             contentMode: .fill
         ) {
             Rectangle()
@@ -2528,7 +2528,7 @@ struct MediaDetailContentView: View {
         ZStack {
             ResilientArtworkImage(
                 urls: detailHeroImageURL.map { [$0] } ?? [],
-                decodeSize: homeImageDecodeSize(width: bannerWidth, height: bannerHeight),
+                decodeSize: mediaImageDecodeSize(width: bannerWidth, height: bannerHeight),
                 contentMode: .fill,
                 onImageLoaded: { color in ambientColor = color }
             ) {
@@ -4183,7 +4183,7 @@ struct MediaDetailContentView: View {
                             ZStack(alignment: .topTrailing) {
                                 KFImage(URL(string: still.fullURL))
 
-                                    .setProcessor(DownsamplingImageProcessor(size: homeImageDecodeSize(width: experimentalExtrasCardWidth, height: experimentalExtrasCardHeight)))
+                                    .setProcessor(DownsamplingImageProcessor(size: mediaImageDecodeSize(width: experimentalExtrasCardWidth, height: experimentalExtrasCardHeight)))
                                     .placeholder {
                                         RoundedRectangle(cornerRadius: 16, style: .continuous)
                                             .fill(Color.white.opacity(0.08))
@@ -4369,7 +4369,7 @@ struct MediaDetailContentView: View {
                 if !trailer.thumbnailURLs.isEmpty {
                     ResilientArtworkImage(
                         urls: trailer.thumbnailURLs,
-                        decodeSize: homeImageDecodeSize(width: experimentalExtrasCardWidth, height: experimentalExtrasCardHeight),
+                        decodeSize: mediaImageDecodeSize(width: experimentalExtrasCardWidth, height: experimentalExtrasCardHeight),
                         contentMode: .fill
                     ) {
                         RoundedRectangle(cornerRadius: 16, style: .continuous)
@@ -4502,7 +4502,7 @@ struct MediaDetailContentView: View {
 
         return VStack(alignment: .leading, spacing: 8) {
             KFImage(URL(string: item.fullPosterURL ?? ""))
-                .setProcessor(DownsamplingImageProcessor(size: homeImageDecodeSize(width: posterWidth, height: posterHeight)))
+                .setProcessor(DownsamplingImageProcessor(size: mediaImageDecodeSize(width: posterWidth, height: posterHeight)))
                 .placeholder {
                     FallbackImageView(
                         isMovie: item.isMovie,
@@ -4569,7 +4569,7 @@ struct MediaDetailContentView: View {
                             if let url = member.fullProfileURL {
                                 KFImage(URL(string: url))
 
-                                    .setProcessor(DownsamplingImageProcessor(size: homeImageDecodeSize(width: isTvOS ? 140 : 80, height: isTvOS ? 140 : 80)))
+                                    .setProcessor(DownsamplingImageProcessor(size: mediaImageDecodeSize(width: isTvOS ? 140 : 80, height: isTvOS ? 140 : 80)))
                                     .placeholder {
                                         castPlaceholder
                                     }
@@ -4875,7 +4875,7 @@ struct MediaDetailContentView: View {
     private func specialPoster(urlString: String?, fallbackText: String, width: CGFloat, height: CGFloat) -> some View {
         if let urlString, let url = URL(string: urlString) {
             KFImage(url)
-                .setProcessor(DownsamplingImageProcessor(size: homeImageDecodeSize(width: width, height: height)))
+                .setProcessor(DownsamplingImageProcessor(size: mediaImageDecodeSize(width: width, height: height)))
                 .placeholder {
                     specialPosterPlaceholder(fallbackText, width: width, height: height)
                 }
