@@ -898,7 +898,11 @@ final class ScheduleViewModel: ObservableObject {
         let verifiedEntries = await applyEpisodeLevelDubVerification(serverEntries, dayCount: dayCount)
         let entries = verifiedEntries.sorted { $0.airingAt < $1.airingAt }
         let successfulSourceNames = (original?.successfulSources ?? []).union(dubbed?.successfulSources ?? [])
-        let authoritativeSourceNames = (original?.authoritativeSources ?? []).union(dubbed?.authoritativeSources ?? [])
+        // A source is safe to replace in notification state only when both
+        // original-date and dub-date requests completed authoritatively.
+        // If either response is partial/missing, keep prior notifications.
+        let authoritativeSourceNames = (original?.authoritativeSources ?? [])
+            .intersection(dubbed?.authoritativeSources ?? [])
         func scheduleSources(_ names: Set<String>) -> Set<ScheduleSource> {
             Set(names.compactMap { name in
                 switch name {
