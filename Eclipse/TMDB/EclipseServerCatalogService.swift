@@ -168,6 +168,10 @@ actor EclipseServerCatalogService {
             }
             let statuses = root["providerStatus"] as? [String: [String: Any]] ?? [:]
             lastSearchSucceeded = statuses.values.contains { $0["ok"] as? Bool == true } || !rows.isEmpty
+            if root["partial"] as? Bool == true {
+                let warnings = (root["warnings"] as? [String] ?? []).joined(separator: ", ")
+                Logger.shared.log("Server browse returned partial catalogue data: \(warnings)", type: "Catalog")
+            }
             let hasMore = root["hasMore"] as? Bool ?? false
             let nextOffset = root["nextOffset"] as? Int
             let nextPage = root["nextPage"] as? Int
