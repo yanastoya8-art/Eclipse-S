@@ -900,8 +900,9 @@ final class ScheduleViewModel: ObservableObject {
         // actual episode-number records. Tsuzuki requires an exact, non-estimated
         // dub airing; SeaDub requires verified + confirmed per-episode data.
         // Provider-reported dubbed episode COUNTS are never used as proof.
-        let verifiedEntries = await applyEpisodeLevelDubVerification(serverEntries, dayCount: dayCount)
-        let entries = verifiedEntries.sorted { $0.airingAt < $1.airingAt }
+        // Exact per-episode dub evidence is enforced by the server before
+        // schedule pagination. The app accepts every returned schedule row.
+        let entries = serverEntries.sorted { $0.airingAt < $1.airingAt }
         let successfulSourceNames = (original?.successfulSources ?? []).union(dubbed?.successfulSources ?? [])
         // A source is safe to replace in notification state only when both
         // original-date and dub-date requests completed authoritatively.
