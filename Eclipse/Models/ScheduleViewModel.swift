@@ -897,13 +897,21 @@ final class ScheduleViewModel: ObservableObject {
         // Provider-reported dubbed episode COUNTS are never used as proof.
         let verifiedEntries = await applyEpisodeLevelDubVerification(serverEntries, dayCount: dayCount)
         let entries = verifiedEntries.sorted { $0.airingAt < $1.airingAt }
-        let successfulSources: Set<ScheduleSource> = Set(mediaTypes.compactMap { type in
-            type == "anime" ? .anime : (type == "movie" ? nil : .western)
-        })
+        let successfulSourceNames = (original?.successfulSources ?? []).union(dubbed?.successfulSources ?? [])
+        let authoritativeSourceNames = (original?.authoritativeSources ?? []).union(dubbed?.authoritativeSources ?? [])
+        func scheduleSources(_ names: Set<String>) -> Set<ScheduleSource> {
+            Set(names.compactMap { name in
+                switch name {
+                case "anime": return .anime
+                case "western": return .western
+                default: return nil
+                }
+            })
+        }
         return ScheduleLoadResult(
             entries: entries,
-            successfulSources: successfulSources,
-            authoritativeSources: successfulSources
+            successfulSources: scheduleSources(successfulSourceNames),
+            authoritativeSources: scheduleSources(authoritativeSourceNames)
         )
     }
 
