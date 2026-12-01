@@ -2759,30 +2759,21 @@ actor TaizenAnimeDubMetadataService {
 /// by at least one selected language's reported dub count. Missing metadata is
 /// deliberately fail-closed while a language filter is active.
 enum AnimeDubEpisodeVisibilityPolicy {
-    static func availableEpisodeLimit(
-        selectedLanguages: Set<String>,
-        dubCountsByLanguage: [String: Int]
-    ) -> Int? {
-        guard !selectedLanguages.isEmpty else { return nil }
-        let selectedCodes = selectedLanguages.flatMap { rawValue in
-            MyDubListLanguage(rawValue: rawValue)?.episodeMetadataLanguageCodes ?? []
-        }
-        return selectedCodes.compactMap { dubCountsByLanguage[$0] }.max() ?? 0
-    }
-
+    /// The detail page may hide an episode only from exact episode numbers
+    /// returned by the server. Dubbed-episode counts are never proof.
     static func includes(
         episodeNumber: Int,
         selectedLanguages: Set<String>,
-        dubCountsByLanguage: [String: Int]
+        verifiedEpisodesByLanguage: [String: Set<Int>]
     ) -> Bool {
         guard episodeNumber > 0 else { return false }
-        guard let limit = availableEpisodeLimit(
-            selectedLanguages: selectedLanguages,
-            dubCountsByLanguage: dubCountsByLanguage
-        ) else {
-            return selectedLanguages.isEmpty
+        guard !selectedLanguages.isEmpty else { return true }
+        let selectedCodes = selectedLanguages.flatMap { rawValue in
+            MyDubListLanguage(rawValue: rawValue)?.episodeMetadataLanguageCodes ?? []
         }
-        return episodeNumber <= limit
+        return selectedCodes.contains { code in
+            verifiedEpisodesByLanguage[code]?.contains(episodeNumber) == true
+        }
     }
 }
 
