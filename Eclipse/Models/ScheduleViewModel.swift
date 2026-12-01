@@ -457,10 +457,6 @@ struct ScheduleEntry: Identifiable, Sendable {
         let audio = row["audio"] as? [[String: Any]] ?? []
         let sourceRows = row["sources"] as? [[String: Any]] ?? []
         let source = sourceRows.first ?? [:]
-        let sourceID = [
-            source["id"] as? String ?? "",
-            selectedAudio?["source"] as? String ?? ""
-        ].joined(separator: " ").lowercased()
         let mediaType = (row["mediaType"] as? String ?? "series").lowercased()
         let dateText = display["date"] as? String ?? release["date"] as? String ?? ""
         let iso = ISO8601DateFormatter()
@@ -482,6 +478,10 @@ struct ScheduleEntry: Identifiable, Sendable {
         } ?? audio.first { option in
             (option["kind"] as? String) == (dateKind == "dub" ? "dub" : "native")
         }
+        let sourceID = [
+            source["id"] as? String ?? "",
+            selectedAudio?["source"] as? String ?? ""
+        ].joined(separator: " ").lowercased()
         let audioLanguage = selectedAudio?["language"] as? String
         let anilist = ids["anilist"] as? Int
         let mal = ids["mal"] as? Int
