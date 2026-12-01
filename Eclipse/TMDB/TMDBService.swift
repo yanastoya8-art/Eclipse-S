@@ -3591,29 +3591,19 @@ actor TitlelessHeroArtworkService {
     }
 
     private func fanartBackgroundURL(isMovie: Bool, imdbID: String?, tvdbID: Int?) async -> String? {
-        guard let key = Bundle.main.object(forInfoDictionaryKey: "FanartTVAPIKey") as? String,
-              !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
-
-        let endpoint: String
+        let identifier: String
         if isMovie {
             guard let imdbID, imdbID.range(of: #"^tt[0-9]{7,12}$"#, options: .regularExpression) != nil else { return nil }
-            endpoint = "https://webservice.fanart.tv/v3.2/movies/\(imdbID)"
+            identifier = imdbID
         } else {
             guard let tvdbID, tvdbID > 0 else { return nil }
-            endpoint = "https://webservice.fanart.tv/v3.2/tv/\(tvdbID)"
+            identifier = String(tvdbID)
         }
-        guard var components = URLComponents(string: endpoint) else { return nil }
-        components.queryItems = [URLQueryItem(name: "api_key", value: key)]
-        guard let url = components.url else { return nil }
-
-        var request = URLRequest(url: url)
-        request.timeoutInterval = 8
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
         do {
-            let (data, response) = try await URLSession.shared.boundedData(for: request, maximumResponseBytes: 2 * 1_024 * 1_024)
-            guard let http = response as? HTTPURLResponse,
-                  http.statusCode == 200,
-                  http.url?.host?.lowercased() == "webservice.fanart.tv" else { return nil }
+            let data = try await EclipseServerCatalogService.shared.fetchFanartProvider(
+                mediaType: isMovie ? "movie" : "tv",
+                id: identifier
+            )
             let candidates: [FanartImage]
             if isMovie {
                 let payload = try JSONDecoder().decode(FanartMovieResponse.self, from: data)
@@ -3801,32 +3791,15 @@ actor FanartTVLogoService {
         guard let tvdbID, tvdbID > 0 else { return nil }
         let cacheKey = "tvdb:\(tvdbID)"
         if attempted.contains(cacheKey) { return cache[cacheKey] }
-        guard let key = Bundle.main.object(forInfoDictionaryKey: "FanartTVAPIKey") as? String,
-              !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              let url = URL(string: "https://webservice.fanart.tv/v3/tv/\(tvdbID)") else { return nil }
-        var request = URLRequest(url: url)
-        request.timeoutInterval = 12
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
-        var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
-        components?.queryItems = [URLQueryItem(name: "api_key", value: key)]
-        guard let requestURL = components?.url else { return nil }
-        request.url = requestURL
         do {
-            let (data, response) = try await URLSession.shared.data(for: request)
-            guard let http = response as? HTTPURLResponse,
-                  http.url?.host?.lowercased() == "webservice.fanart.tv" else { return nil }
-            if http.statusCode == 404 {
-                attempted.insert(cacheKey)
-                return nil
-            }
-            guard http.statusCode == 200,
-                  data.count <= 2 * 1_024 * 1_024 else { return nil }
+            let data = try await EclipseServerCatalogService.shared.fetchFanartProvider(
+                mediaType: "tv",
+                id: String(tvdbID)
+            )
             let payload = try JSONDecoder().decode(TVResponse.self, from: data)
             let logos = (payload.hdtvlogo ?? []) + (payload.clearlogo ?? [])
             let eligibleLogos = logos.filter { logo in
-                guard let language = logo.lang?.lowercased(), !language.isEmpty, language != "00" else {
-                    return true
-                }
+                guard let language = logo.lang?.lowercased(), !language.isEmpty, language != "00" else { return true }
                 return language == "en" || language == "es"
             }
             let best = eligibleLogos.sorted { lhs, rhs in
@@ -3853,33 +3826,17 @@ actor FanartTVLogoService {
     }
 
     func logoURL(imdbID: String?) async -> String? {
-        guard let imdbID, imdbID.range(of: #"^tt[0-9]{7,12}$"#, options: .regularExpression) != nil,
-              let key = Bundle.main.object(forInfoDictionaryKey: "FanartTVAPIKey") as? String,
-              !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        guard let imdbID, imdbID.range(of: #"^tt[0-9]{7,12}$"#, options: .regularExpression) != nil else { return nil }
         if attempted.contains(imdbID) { return cache[imdbID] }
-        guard var components = URLComponents(string: "https://webservice.fanart.tv/v3/movies/\(imdbID)") else { return nil }
-        components.queryItems = [URLQueryItem(name: "api_key", value: key)]
-        guard let url = components.url else { return nil }
-        var request = URLRequest(url: url)
-        request.timeoutInterval = 12
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
         do {
-            let (data, response) = try await URLSession.shared.data(for: request)
-            guard let http = response as? HTTPURLResponse,
-                  let host = http.url?.host?.lowercased(),
-                  host == "webservice.fanart.tv" else { return nil }
-            if http.statusCode == 404 {
-                attempted.insert(imdbID)
-                return nil
-            }
-            guard http.statusCode == 200,
-                  data.count <= 2 * 1_024 * 1_024 else { return nil }
+            let data = try await EclipseServerCatalogService.shared.fetchFanartProvider(
+                mediaType: "movie",
+                id: imdbID
+            )
             let payload = try JSONDecoder().decode(MovieResponse.self, from: data)
             let logos = (payload.hdmovielogo ?? []) + (payload.movielogo ?? [])
             let eligibleLogos = logos.filter { logo in
-                guard let language = logo.lang?.lowercased(), !language.isEmpty, language != "00" else {
-                    return true
-                }
+                guard let language = logo.lang?.lowercased(), !language.isEmpty, language != "00" else { return true }
                 return language == "en" || language == "es"
             }
             let best = eligibleLogos.sorted { lhs, rhs in
