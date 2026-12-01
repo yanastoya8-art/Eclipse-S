@@ -1642,6 +1642,15 @@ private struct BrowseGenre: Identifiable, Hashable {
         self.keyword = nil
     }
 
+    init(animeGenre name: String) {
+        let key = name.lowercased().replacingOccurrences(of: " ", with: "-")
+            .replacingOccurrences(of: "'", with: "")
+        self.id = "anime-genre-\(key)"
+        self.name = name
+        self.tmdbGenreID = nil
+        self.keyword = nil
+    }
+
     init(keyword: String, name: String) {
         self.id = "keyword-\(keyword)"
         self.name = name
@@ -1690,37 +1699,33 @@ private struct BrowseGenre: Identifiable, Hashable {
         BrowseGenre(id: 37, name: "Western")
     ]
 
+    // Union of AniList genre taxonomy and MyAnimeList genre taxonomy.
+    // These are matched only against AniList/MAL anime metadata on the server.
     static let animeGenres: [BrowseGenre] = [
-        BrowseGenre(id: 10759, name: "Action & Adventure"),
-        BrowseGenre(id: 35, name: "Comedy"),
-        // Keep Documentary available for exclusion as well as inclusion:
-        // anime documentaries are valid catalogue entries, but users must be
-        // able to exclude them without switching to the general TV filter set.
-        BrowseGenre(id: 99, name: "Documentary"),
-        BrowseGenre(id: 18, name: "Drama"),
-        BrowseGenre(id: 10751, name: "Family"),
-        BrowseGenre(id: 10762, name: "Kids"),
-        BrowseGenre(id: 9648, name: "Mystery"),
-        BrowseGenre(id: 10765, name: "Sci-Fi & Fantasy"),
-        BrowseGenre(keyword: "isekai", name: "Isekai"),
-        BrowseGenre(keyword: "reincarnation", name: "Reincarnation"),
-        BrowseGenre(keyword: "slice of life", name: "Slice of Life"),
-        BrowseGenre(keyword: "romance", name: "Romance"),
-        BrowseGenre(keyword: "fantasy", name: "Fantasy"),
-        BrowseGenre(keyword: "supernatural", name: "Supernatural"),
-        BrowseGenre(keyword: "psychological", name: "Psychological"),
-        BrowseGenre(keyword: "mecha", name: "Mecha"),
-        BrowseGenre(keyword: "sports", name: "Sports"),
-        BrowseGenre(keyword: "school", name: "School"),
-        BrowseGenre(keyword: "historical", name: "Historical"),
-        BrowseGenre(keyword: "harem", name: "Harem"),
-        BrowseGenre(keyword: "magical girl", name: "Magical Girl"),
-        BrowseGenre(keyword: "music", name: "Music"),
-        BrowseGenre(keyword: "horror", name: "Horror"),
-        BrowseGenre(keyword: "samurai", name: "Samurai"),
-        BrowseGenre(keyword: "super power", name: "Super Power"),
-        BrowseGenre(keyword: "time travel", name: "Time Travel"),
-        BrowseGenre(keyword: "video game", name: "Video Game")
+        BrowseGenre(animeGenre: "Action"),
+        BrowseGenre(animeGenre: "Adventure"),
+        BrowseGenre(animeGenre: "Avant Garde"),
+        BrowseGenre(animeGenre: "Award Winning"),
+        BrowseGenre(animeGenre: "Boys' Love"),
+        BrowseGenre(animeGenre: "Comedy"),
+        BrowseGenre(animeGenre: "Drama"),
+        BrowseGenre(animeGenre: "Ecchi"),
+        BrowseGenre(animeGenre: "Fantasy"),
+        BrowseGenre(animeGenre: "Girls' Love"),
+        BrowseGenre(animeGenre: "Gourmet"),
+        BrowseGenre(animeGenre: "Horror"),
+        BrowseGenre(animeGenre: "Mahou Shoujo"),
+        BrowseGenre(animeGenre: "Mecha"),
+        BrowseGenre(animeGenre: "Music"),
+        BrowseGenre(animeGenre: "Mystery"),
+        BrowseGenre(animeGenre: "Psychological"),
+        BrowseGenre(animeGenre: "Romance"),
+        BrowseGenre(animeGenre: "Sci-Fi"),
+        BrowseGenre(animeGenre: "Slice of Life"),
+        BrowseGenre(animeGenre: "Sports"),
+        BrowseGenre(animeGenre: "Supernatural"),
+        BrowseGenre(animeGenre: "Suspense"),
+        BrowseGenre(animeGenre: "Thriller"),
     ]
 }
 
@@ -3141,11 +3146,7 @@ struct BrowseMediaView: View {
             ? ["fan film", "fan-made", "fan made", "fan fiction", "fanfiction", "unofficial"]
             : []
         let effectiveGenreIDs = Array(Set(genres.compactMap(\.tmdbGenreID))).sorted()
-        let selectedGenreIDs = Set(genres.compactMap(\.tmdbGenreID))
-        let requiresFantasyAndSciFi = mediaType == "tv"
-            && selectedGenreIDs.contains(14)
-            && selectedGenreIDs.contains(878)
-        let requiredGenreIDs = isAnime ? [16] : (requiresFantasyAndSciFi ? [14, 878] : [])
+        let requiredGenreIDs = isAnime ? [16] : []
         let excludedGenreIDs = Array(Set(excludedGenres.compactMap(\.tmdbGenreID))).sorted()
         let effectiveCountries = Array(Set(originCountries)).sorted()
         let requestedYears = years.filter { !excludedYears.contains($0) }
@@ -3158,6 +3159,7 @@ struct BrowseMediaView: View {
 
         var serverBrowseFilters: [String: Any] = [
             "genreIds": effectiveGenreIDs,
+            "genreMatch": "any",
             "requiredGenreIds": requiredGenreIDs,
             "excludedGenreIds": excludedGenreIDs,
             "keywordIds": [Int](),
