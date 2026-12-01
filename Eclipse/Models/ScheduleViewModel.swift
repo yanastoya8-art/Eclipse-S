@@ -2566,6 +2566,7 @@ private actor TVMazeService {
                     requiresEnglishLanguage: false,
                     isOptional: false,
                     isCanadianFeed: false,
+                    isKoreanFeed: false,
                     queryItems: [
                         URLQueryItem(name: "country", value: regionCode),
                         URLQueryItem(name: "date", value: dateString)
@@ -2590,8 +2591,23 @@ private actor TVMazeService {
                     requiresEnglishLanguage: true,
                     isOptional: true,
                     isCanadianFeed: true,
+                    isKoreanFeed: false,
                     queryItems: [
                         URLQueryItem(name: "country", value: "CA"),
+                        URLQueryItem(name: "date", value: dateString)
+                    ]
+                ),
+                // Korean broadcast dates are the source calendar for K-dramas;
+                // dubbed release research below adds only independently cited
+                // English/Spanish dates to the user's visible schedule.
+                (
+                    path: "schedule",
+                    requiresEnglishLanguage: false,
+                    isOptional: true,
+                    isCanadianFeed: false,
+                    isKoreanFeed: true,
+                    queryItems: [
+                        URLQueryItem(name: "country", value: "KR"),
                         URLQueryItem(name: "date", value: dateString)
                     ]
                 )
@@ -2615,6 +2631,9 @@ private actor TVMazeService {
                     if feed.isCanadianFeed {
                         guard episode.show.isEnglishLanguage,
                               episode.show.isCanadianNetwork else { continue }
+                    }
+                    if feed.isKoreanFeed {
+                        guard episode.show.isKoreanLanguage else { continue }
                     }
                     episodesById[episode.id] = episode
                 }
@@ -2725,8 +2744,10 @@ private actor TVMazeService {
         for episode in episodes {
             let isCanadianNativeEnglish = episode.show.isCanadianNetwork
                 && episode.show.isEnglishLanguage
+            let isKoreanDrama = episode.show.isKoreanLanguage
             guard episode.show.isWesternScheduleCandidate,
-                  (episode.show.isIncludedInFullSchedule(regionCode: regionCode) || isCanadianNativeEnglish),
+                  (episode.show.isIncludedInFullSchedule(regionCode: regionCode)
+                    || isCanadianNativeEnglish || isKoreanDrama),
                   let airing = episode.airing,
                   airing.date >= start,
                   airing.date < end else {
@@ -2947,6 +2968,10 @@ fileprivate struct TVMazeShow: Decodable {
     var isCanadianNetwork: Bool {
         network?.country?.code?.uppercased() == "CA"
             || webChannel?.country?.code?.uppercased() == "CA"
+    }
+
+    var isKoreanLanguage: Bool {
+        language?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "korean"
     }
 
     func isIncludedInFullSchedule(regionCode: String) -> Bool {
