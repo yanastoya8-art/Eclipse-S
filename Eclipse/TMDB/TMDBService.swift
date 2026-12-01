@@ -1313,6 +1313,28 @@ class TMDBService: ObservableObject {
         }
     }
 
+    /// Upcoming theatrical releases in Australia that are Australian-produced
+    /// and natively English. Region controls the Australian release date; origin
+    /// country and original language keep dubbed/imported titles out.
+    func getUpcomingAustralianNativeMovies(page: Int = 1) async throws -> [TMDBMovie] {
+        let today = fastAnimeDateString(Date())
+        let url = try tmdbURL(path: "/discover/movie", queryItems: [
+            URLQueryItem(name: "page", value: "\(page)"),
+            URLQueryItem(name: "sort_by", value: "release_date.asc"),
+            URLQueryItem(name: "release_date.gte", value: today),
+            URLQueryItem(name: "region", value: "AU"),
+            URLQueryItem(name: "with_origin_country", value: "AU"),
+            URLQueryItem(name: "with_original_language", value: "en"),
+            URLQueryItem(name: "include_adult", value: "false")
+        ])
+        do {
+            let (data, _) = try await throttledData(from: url)
+            return try decodeTMDBListResponse(TMDBMovieSearchResponse.self, from: data, endpoint: url.path).results
+        } catch {
+            throw TMDBError.wrapping(error)
+        }
+    }
+
     func getUpcomingMovies(page: Int = 1) async throws -> [TMDBMovie] {
         let urlString = "\(baseURL)/movie/upcoming?api_key=\(apiKey)&language=\(currentLanguage)&page=\(page)&include_adult=false"
 
