@@ -3336,9 +3336,8 @@ actor TaizenAnimeAgeRatingService {
     func ratings(anilistIDs: [Int]) async throws -> [Int: MaturityRating] {
         let identifiers = Array(Set(anilistIDs.filter { (1...1_000_000_000).contains($0) })).sorted()
         guard !identifiers.isEmpty else { return [:] }
-
-        var resolved: [Int: MaturityRating] = [:]
         let now = Date()
+        var resolved: [Int: MaturityRating] = [:]
         let missing = identifiers.filter { id in
             guard let cached = cache[id] else { return true }
             return now.timeIntervalSince(cached.fetchedAt) < 0
@@ -3347,36 +3346,21 @@ actor TaizenAnimeAgeRatingService {
         for id in identifiers where !missing.contains(id) {
             resolved[id] = cache[id]?.rating
         }
-
-        for offset in stride(from: 0, to: missing.count, by: 20) {
-            let batch = Array(missing[offset..<min(offset + 20, missing.count)])
-            let fields = batch.enumerated().map { index, id in
-                "a\(index): anime(id: \(id)) { id ageRating { rating certifications { region rating } } }"
-            }.joined(separator: " ")
-            let query = "{ \(fields) }"
-            guard var components = URLComponents(string: "https://taizen.moe/api/graphql") else {
-                throw TaizenAnimeAgeRatingError.invalidURL
+        let fetched = await withTaskGroup(of: (Int, MaturityRating?).self) { group in
+            for id in missing {
+                group.addTask {
+                    (id, await EclipseServerCatalogService.shared.fetchAnimeAgeRating(anilistID: id, malID: nil))
+                }
             }
-            components.queryItems = [URLQueryItem(name: "query", value: query)]
-            guard let url = components.url else { throw TaizenAnimeAgeRatingError.invalidURL }
-
-            var request = URLRequest(url: url)
-            request.timeoutInterval = 20
-            request.setValue("application/json", forHTTPHeaderField: "Accept")
-            let (data, response) = try await URLSession.shared.data(for: request)
-            try Task.checkCancellation()
-            guard data.count <= maximumResponseBytes,
-                  let http = response as? HTTPURLResponse else {
-                throw TaizenAnimeAgeRatingError.invalidResponse
+            var values: [Int: MaturityRating] = [:]
+            for await (id, rating) in group {
+                if let rating { values[id] = rating }
             }
-            guard http.statusCode == 200 else {
-                throw TaizenAnimeAgeRatingError.http(http.statusCode)
-            }
-            let parsedRatings = try Self.parseRatings(from: data, identifiers: batch)
-            for (id, rating) in parsedRatings {
-                cache[id] = CachedRating(fetchedAt: now, rating: rating)
-                resolved[id] = rating
-            }
+            return values
+        }
+        for (id, rating) in fetched {
+            cache[id] = CachedRating(fetchedAt: now, rating: rating)
+            resolved[id] = rating
         }
         return resolved
     }
@@ -3465,42 +3449,16 @@ actor JikanAnimeAgeRatingService {
 
     func rating(malID: Int) async throws -> MaturityRating {
         guard (1...1_000_000_000).contains(malID) else { return .unknown }
-        if let cached = cache[malID] {
-            let lifetime = cached.rating == .unknown ? unknownCacheLifetime : cacheLifetime
-            if Date().timeIntervalSince(cached.fetchedAt) < lifetime {
-                return cached.rating
-            }
+        if let cached = cache[malID],
+           Date().timeIntervalSince(cached.fetchedAt) < cacheLifetime {
+            return cached.rating
         }
-
-        let now = Date()
-        let scheduled = max(now, nextRequestAt)
-        nextRequestAt = scheduled.addingTimeInterval(0.4)
-        if scheduled > now {
-            try await Task.sleep(nanoseconds: UInt64(scheduled.timeIntervalSince(now) * 1_000_000_000))
-        }
-        try Task.checkCancellation()
-
-        guard let url = URL(string: "https://api.jikan.moe/v4/anime/\(malID)") else {
-            return .unknown
-        }
-        var request = URLRequest(url: url)
-        request.timeoutInterval = 12
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
-        let (data, response) = try await URLSession.shared.data(for: request)
-        try Task.checkCancellation()
-        guard data.count <= 512 * 1_024,
-              let http = response as? HTTPURLResponse,
-              http.statusCode == 200 else {
-            return .unknown
-        }
-        let resolved = Self.parseRating(from: data)
-        let studios = Self.parseStudioNames(from: data)
-        cache[malID] = CachedRating(
-            fetchedAt: Date(),
-            rating: resolved,
-            studioNames: studios
-        )
-        return resolved
+        let rating = await EclipseServerCatalogService.shared.fetchAnimeAgeRating(
+            anilistID: nil,
+            malID: malID
+        ) ?? .unknown
+        cache[malID] = CachedRating(fetchedAt: Date(), rating: rating, studioNames: nil)
+        return rating
     }
 }
 
