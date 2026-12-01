@@ -16,6 +16,7 @@ enum MediaStateKind: String, Codable, CaseIterable, Sendable {
     case hiddenUpNext
     case rating
     case setting
+    // Legacy Home catalogue-order records remain decodable but are no longer emitted or applied.
     case catalogOrder
     case skyStreamMetadata
     case profile
@@ -1282,14 +1283,6 @@ enum MediaStateLibraryRestorePolicy {
         in records: [MediaStateEnvelope]
     ) -> Bool {
         records.contains { $0.kind == .libraryCollection }
-    }
-}
-
-enum MediaStateCatalogRestorePolicy {
-    static func hasCatalogOrderHistory(
-        in records: [MediaStateEnvelope]
-    ) -> Bool {
-        records.contains { $0.kind == .catalogOrder }
     }
 }
 
