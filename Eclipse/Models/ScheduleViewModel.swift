@@ -468,8 +468,15 @@ struct ScheduleEntry: Identifiable, Sendable {
         dayFormatter.timeZone = TimeZone(secondsFromGMT: 0)
         dayFormatter.dateFormat = "yyyy-MM-dd"
         let originalInstant = release["instant"] as? String
-        if dateKind == "original", let originalInstant, let instantDate = iso.date(from: originalInstant) {
-            airingAt = instantDate
+        let displayInstant = display["instant"] as? String
+        let selectedInstant = dateKind == "original" ? (displayInstant ?? originalInstant) : displayInstant
+        let preciseISO = ISO8601DateFormatter()
+        preciseISO.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let parsedInstant = selectedInstant.flatMap {
+            preciseISO.date(from: $0) ?? iso.date(from: $0)
+        }
+        if let parsedInstant {
+            airingAt = parsedInstant
         } else {
             airingAt = dayFormatter.date(from: dateText) ?? Date()
         }
@@ -516,7 +523,7 @@ struct ScheduleEntry: Identifiable, Sendable {
         verifiedDubbedEpisodes = verifiedEpisodeNumbers.isEmpty ? nil : Set(verifiedEpisodeNumbers)
         overview = nil
         metadataTags = (row["genres"] as? [String] ?? []) + (row["tvMazeGenres"] as? [String] ?? [])
-        hasKnownAiringTime = dateKind == "original" && originalInstant != nil
+        hasKnownAiringTime = parsedInstant != nil
         isStreamingRelease = false
         tmdbId = ids["tmdb"] as? Int
         originalLanguage = row["originalLanguage"] as? String
