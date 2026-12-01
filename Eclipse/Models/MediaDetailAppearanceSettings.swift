@@ -117,3 +117,12 @@ enum MediaDetailRatingNotesPositionSettings {
     static let supportedRange: ClosedRange<Double> = -100...100
     static let step = 5.0
 }
+
+enum PerformanceModeSettings {
+    static let isEnabled = true
+    static let skipsAniListTraversalForAnimeDetails = false
+
+    static func detailCacheKey(for stableIdentity: String) -> String {
+        "\(stableIdentity):performanceMode"
+    }
+}
