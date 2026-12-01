@@ -3748,7 +3748,7 @@ actor TitlelessHeroArtworkService {
             request.timeoutInterval = 7
             request.setValue("image/*", forHTTPHeaderField: "Accept")
             do {
-                let (data, response) = try await URLSession.shared.boundedData(for: request, maximumResponseBytes: 6 * 1_024 * 1_024)
+                let (data, response) = try await URLSession.shared.boundedData(for: request, maximumResponseBytes: 16 * 1_024 * 1_024)
                 guard let http = response as? HTTPURLResponse,
                       http.statusCode == 200,
                       http.url?.scheme?.lowercased() == "https",
