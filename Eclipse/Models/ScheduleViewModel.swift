@@ -943,10 +943,10 @@ final class ScheduleViewModel: ObservableObject {
             ? (try? await SeaDubAnimeDubScheduleService.shared.fetchSchedule(daysAhead: dayCount))
             : nil
         let (tsuzuki, seaDub) = await (tsuzukiResult, seaDubResult)
-        if needsTsuzuki && tsuzuki == nil {
+        if needsTsuzuki, case nil = tsuzuki {
             Logger.shared.log("Tsuzuki episode-level dub verification unavailable; preserving its server rows without count-based filtering.", type: "Anime")
         }
-        if needsSeaDub && seaDub == nil {
+        if needsSeaDub, case nil = seaDub {
             Logger.shared.log("SeaDub episode-level dub verification unavailable; preserving its server rows without count-based filtering.", type: "Anime")
         }
         let tsuzukiEntries = tsuzuki?.entries.map(ScheduleEntry.init(animeEntry:)) ?? []
