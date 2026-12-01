@@ -918,78 +918,44 @@ final class ScheduleViewModel: ObservableObject {
         dayCount: Int,
         forceRefresh: Bool
     ) async throws -> ScheduleLoadResult {
+        let mediaTypes: [String]
         switch mode {
-        case .anime:
-            let result = try await animeEntries(dayCount: dayCount, forceRefresh: forceRefresh)
-            return ScheduleLoadResult(
-                entries: result.entries,
-                successfulSources: [.anime],
-                authoritativeSources: result.isAuthoritativeForNotifications ? [.anime] : []
-            )
-        case .western:
-            return ScheduleLoadResult(
-                entries: try await westernEntries(dayCount: dayCount, forceRefresh: forceRefresh),
-                successfulSources: [.western],
-                authoritativeSources: [.western]
-            )
-        case .movies:
-            return ScheduleLoadResult(
-                entries: try await movieEntries(dayCount: dayCount, forceRefresh: forceRefresh),
-                successfulSources: [],
-                authoritativeSources: []
-            )
-        case .combined:
-            async let animeResult = scheduleSourceResult {
-                try await self.animeEntries(dayCount: dayCount, forceRefresh: forceRefresh)
-            }
-            async let westernResult = scheduleSourceResult {
-                try await self.westernEntries(dayCount: dayCount, forceRefresh: forceRefresh)
-            }
-
-            let sourceResults = await (animeResult, westernResult)
-            var combinedEntries: [ScheduleEntry] = []
-            var firstError: Error?
-            var successfulSources = Set<ScheduleSource>()
-            var authoritativeSources = Set<ScheduleSource>()
-            var loadedAnySource = false
-
-            switch sourceResults.0 {
-            case .success(let result):
-                combinedEntries += result.entries
-                loadedAnySource = true
-                successfulSources.insert(.anime)
-                if result.isAuthoritativeForNotifications {
-                    authoritativeSources.insert(.anime)
-                }
-            case .failure(let error):
-                if Self.isIntentionalCancellation(error) {
-                    throw CancellationError()
-                }
-                firstError = error
-            }
-
-            switch sourceResults.1 {
-            case .success(let entries):
-                combinedEntries += entries
-                loadedAnySource = true
-                successfulSources.insert(.western)
-                authoritativeSources.insert(.western)
-            case .failure(let error):
-                if Self.isIntentionalCancellation(error) {
-                    throw CancellationError()
-                }
-                firstError = firstError ?? error
-            }
-
-            if !loadedAnySource, let firstError {
-                throw firstError
-            }
-            return ScheduleLoadResult(
-                entries: combinedEntries,
-                successfulSources: successfulSources,
-                authoritativeSources: authoritativeSources
-            )
+        case .anime: mediaTypes = ["anime"]
+        case .western: mediaTypes = ["series"]
+        case .movies: mediaTypes = ["movie"]
+        case .combined: mediaTypes = ["anime", "series"]
         }
+        let timezone = TimeZone.current.identifier
+        async let originalRows = EclipseServerCatalogService.shared.schedule(
+            mediaTypes: mediaTypes,
+            dayCount: dayCount,
+            timezone: timezone,
+            dateKind: "original"
+        )
+        async let dubRows = EclipseServerCatalogService.shared.schedule(
+            mediaTypes: mediaTypes,
+            dayCount: dayCount,
+            timezone: timezone,
+            dateKind: "dub"
+        )
+        let (original, dubbed) = await (originalRows, dubRows)
+        guard let original, let dubbed else {
+            throw URLError(.badServerResponse)
+        }
+        // Server filtering has already applied the requested languages, date
+        // window, year floor, genres and provider eligibility. Do not run any
+        // app-side schedule eligibility predicates over these returned rows.
+        let entries = (original.map { ScheduleEntry(serverRow: $0, dateKind: "original") }
+            + dubbed.map { ScheduleEntry(serverRow: $0, dateKind: "dub") })
+            .sorted { $0.airingAt < $1.airingAt }
+        let successfulSources: Set<ScheduleSource> = Set(mediaTypes.compactMap { type in
+            type == "anime" ? .anime : (type == "movie" ? nil : .western)
+        })
+        return ScheduleLoadResult(
+            entries: entries,
+            successfulSources: successfulSources,
+            authoritativeSources: successfulSources
+        )
     }
 
     @MainActor
