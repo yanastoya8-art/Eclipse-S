@@ -38,7 +38,6 @@ struct ScheduleView: View {
     }
     @StateObject private var glassAppearance = LiquidGlassAppearanceSettings.shared
 
-    @ObservedObject private var contentFilter = TMDBContentFilter.shared
 #if !os(tvOS)
     @StateObject private var notificationManager = LocalNotificationManager.shared
     @Environment(\.eclipseWindowSceneSessionIdentifier) private var windowSceneSessionIdentifier
@@ -51,13 +50,6 @@ struct ScheduleView: View {
     @State private var noTMDBAlertTitle = ""
     @State private var loadingItemId: String?
 
-    @State private var kidsBlockedScheduleIds: Set<KidsScheduleKey> = []
-    @State private var ageBlockedScheduleEntryIDs: Set<String> = []
-    @State private var scheduleAgeFilterGeneration = 0
-
-    @State private var resolvedKidsScheduleIds: Set<KidsScheduleKey> = []
-
-    @State private var kidsScheduleFilterGeneration = 0
     @State private var scheduleNeedsFilterRefresh = false
 
     private var scheduleCardTint: Color {
@@ -72,32 +64,6 @@ struct ScheduleView: View {
 #endif
     }
 
-    private func refreshScheduleAgeFilter(_ entries: [ScheduleEntry]) {
-        scheduleAgeFilterGeneration &+= 1
-        let generation = scheduleAgeFilterGeneration
-        let filter = TMDBContentFilter.shared
-
-        // Apply already-cached ratings immediately. Minimum-age filters fail
-        // closed for unresolved entries, so a newly loaded schedule cannot
-        // briefly display titles that will be removed after metadata resolves.
-        ageBlockedScheduleEntryIDs = Set(
-            entries
-                .filter { filter.scheduleEntryIsBlockedByConfiguredAgeFilter($0) }
-                .map(\.id)
-        )
-
-        Task { @MainActor in
-            await filter.prepareScheduleAgeRatings(for: entries)
-
-            guard generation == scheduleAgeFilterGeneration else { return }
-            ageBlockedScheduleEntryIDs = Set(
-                entries
-                    .filter { filter.scheduleEntryIsBlockedByConfiguredAgeFilter($0) }
-                    .map(\.id)
-            )
-        }
-    }
-
     private func visibleToProfile(_ entries: [ScheduleEntry]) -> [ScheduleEntry] {
         // Schedule eligibility is decided by the server catalogue. The view
         // must not apply a second age, unofficial-content, anime, or Kids-mode
@@ -105,53 +71,6 @@ struct ScheduleView: View {
         entries
     }
 
-    private func refreshKidsScheduleFilter(_ entries: [ScheduleEntry]) {
-        kidsScheduleFilterGeneration &+= 1
-        let generation = kidsScheduleFilterGeneration
-        guard ProfileManager.shared.isKidsModeActive else {
-            kidsBlockedScheduleIds = []
-            resolvedKidsScheduleIds = []
-            return
-        }
-
-        let titlesByKey: [KidsScheduleKey: String] = entries.reduce(into: [:]) { titles, entry in
-            guard let tmdbId = entry.tmdbId else { return }
-            let key = KidsScheduleKey(entry: entry, tmdbId: tmdbId)
-            let variants = [entry.title, entry.englishTitle, entry.romajiTitle, entry.nativeTitle]
-                .compactMap { $0 }
-                .joined(separator: " ")
-            titles[key, default: ""] += variants + " "
-        }
-        let keys = Set(titlesByKey.keys)
-        Task { @MainActor in
-            await TMDBMaturityRatingStore.shared.resolve(
-                keys.map { (isMovie: $0.isMovie, id: $0.id) }
-            )
-
-            guard generation == kidsScheduleFilterGeneration else { return }
-            kidsBlockedScheduleIds = Set(
-                keys.filter { key in
-                    guard TMDBMaturityRatingStore.shared.isAllowedForKids(
-                        isMovie: key.isMovie,
-                        id: key.id
-                    ) else {
-                        return true
-                    }
-                    guard TMDBContentFilter.kidsTextHeuristicsAllow(
-                        title: titlesByKey[key] ?? ""
-                    ) else {
-                        return true
-                    }
-
-                    return TMDBMaturityRatingStore.shared.kidsDetailPolicyAllows(
-                        isMovie: key.isMovie,
-                        id: key.id
-                    ) != true
-                }
-            )
-            resolvedKidsScheduleIds = keys
-        }
-    }
     @State private var selectedScheduleDate: Date?
     @State private var selectedScheduleMode: ScheduleMode
 #if !os(tvOS)
@@ -218,29 +137,6 @@ struct ScheduleView: View {
         .refreshable {
             await viewModel.loadSchedule(mode: selectedScheduleMode, localTimeZone: showLocalScheduleTime, forceRefresh: true)
         }
-        .onChangeComp(of: viewModel.scheduleEntriesRevision) { _, _ in
-            refreshScheduleAgeFilter(viewModel.scheduleEntries)
-            refreshKidsScheduleFilter(viewModel.scheduleEntries)
-        }
-        .onReceive(NotificationCenter.default.publisher(for: MyDubListDubFilter.didRefreshNotification)) { _ in
-            guard isActive else { return }
-            Task {
-                await viewModel.loadSchedule(
-                    mode: selectedScheduleMode,
-                    localTimeZone: showLocalScheduleTime,
-                    forceRefresh: true
-                )
-            }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: AnimeScheduleService.credentialsDidChangeNotification)) { _ in
-            Task {
-                await viewModel.loadSchedule(
-                    mode: selectedScheduleMode,
-                    localTimeZone: showLocalScheduleTime,
-                    forceRefresh: true
-                )
-            }
-        }
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name("scheduleContentFiltersDidChange"))) { _ in
             guard isActive else {
                 scheduleNeedsFilterRefresh = true
@@ -255,25 +151,6 @@ struct ScheduleView: View {
             }
         }
 
-        .onAppear {
-            refreshScheduleAgeFilter(viewModel.scheduleEntries)
-            refreshKidsScheduleFilter(viewModel.scheduleEntries)
-        }
-        .onReceive(NotificationCenter.default.publisher(for: TMDBContentFilter.catalogFiltersDidChangeNotification)) { _ in
-            guard isActive else { return }
-            refreshScheduleAgeFilter(viewModel.scheduleEntries)
-        }
-        .onChangeComp(of: contentFilter.isKidsProfileActive) { _, _ in
-            refreshKidsScheduleFilter(viewModel.scheduleEntries)
-        }
-        .onChangeComp(of: contentFilter.maturityRatingRevision) { _, _ in
-            refreshScheduleAgeFilter(viewModel.scheduleEntries)
-            refreshKidsScheduleFilter(viewModel.scheduleEntries)
-        }
-
-        .onReceive(NotificationCenter.default.publisher(for: .activeProfileDidChange)) { _ in
-            refreshKidsScheduleFilter(viewModel.scheduleEntries)
-        }
         .onChangeComp(of: selectedScheduleMode) { _, _ in
 #if !os(tvOS)
             guard !isApplyingNotificationNavigation else { return }
