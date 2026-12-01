@@ -71,6 +71,16 @@ private extension View {
     }
 }
 
+private struct ScrollClipModifier: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 17.0, tvOS 17.0, macOS 14.0, *) {
+            content.scrollClipDisabled()
+        } else {
+            content
+        }
+    }
+}
+
 struct MediaDetailInitialNotificationSelection: Equatable {
     enum Kind: Equatable {
         case episode
