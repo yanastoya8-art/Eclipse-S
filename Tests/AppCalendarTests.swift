@@ -15,15 +15,15 @@ final class AppCalendarTests: XCTestCase {
             var calendar = Calendar(identifier: identifier)
             calendar.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
             let years = AppCalendar.mediaYearRange(now: now, calendar: calendar)
-            XCTAssertEqual(years, 1950...2026, "\(identifier)")
+            XCTAssertEqual(years, 1994...2026, "\(identifier)")
             XCTAssertEqual(Array(years.reversed()).first, 2026)
-            XCTAssertEqual(Array(years.reversed()).last, 1950)
+            XCTAssertEqual(Array(years.reversed()).last, 1994)
         }
     }
 
     func testMediaYearRangeRemainsValidWithAnEarlyDeviceDate() throws {
         let now = try XCTUnwrap(ISO8601DateFormatter().date(from: "1900-01-01T12:00:00Z"))
-        XCTAssertEqual(AppCalendar.mediaYearRange(now: now), 1950...1950)
+        XCTAssertEqual(AppCalendar.mediaYearRange(now: now), 1994...1994)
     }
 
     func testGregorianCalendarPreservesRegionalWeekAndTimeZonePreferences() throws {
