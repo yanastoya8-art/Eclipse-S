@@ -1651,6 +1651,16 @@ private struct BrowseGenre: Identifiable, Hashable {
         self.keyword = nil
     }
 
+    // TMDB groups TV fantasy and science-fiction under genre 10765.
+    // Keep the choices independently selectable in the Browse UI.
+    init(tvGenre name: String) {
+        let key = name.lowercased().replacingOccurrences(of: " ", with: "-")
+        self.id = "tv-genre-\(key)"
+        self.name = name
+        self.tmdbGenreID = 10765
+        self.keyword = nil
+    }
+
     init(keyword: String, name: String) {
         self.id = "keyword-\(keyword)"
         self.name = name
@@ -1692,7 +1702,8 @@ private struct BrowseGenre: Identifiable, Hashable {
         BrowseGenre(id: 9648, name: "Mystery"),
         BrowseGenre(id: 10763, name: "News"),
         BrowseGenre(id: 10764, name: "Reality"),
-        BrowseGenre(id: 10765, name: "Sci-Fi & Fantasy"),
+        BrowseGenre(tvGenre: "Fantasy"),
+        BrowseGenre(tvGenre: "Sci-Fi"),
         BrowseGenre(id: 10766, name: "Soap"),
         BrowseGenre(id: 10767, name: "Talk"),
         BrowseGenre(id: 10768, name: "War & Politics"),
