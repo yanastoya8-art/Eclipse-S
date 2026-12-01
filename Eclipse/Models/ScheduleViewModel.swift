@@ -544,14 +544,6 @@ struct ScheduleEntry: Identifiable, Sendable {
     }
 }
 
-enum ScheduleEpisodeDubVerificationPolicy {
-    /// A count is never proof for a particular episode. Only an explicit
-    /// verified episode-number set can exclude an episode.
-    static func shouldInclude(episode: Int, verifiedEpisodes: Set<Int>?) -> Bool {
-        guard let verifiedEpisodes else { return true }
-        return episode > 0 && verifiedEpisodes.contains(episode)
-    }
-}
 
 enum ScheduleEntryMergePolicy {
     static func earliestByEpisode(_ entries: [ScheduleEntry]) -> [ScheduleEntry] {
@@ -925,27 +917,6 @@ final class ScheduleViewModel: ObservableObject {
         )
     }
 
-    @MainActor
-    private func applyEpisodeLevelDubVerification(
-        _ entries: [ScheduleEntry],
-        dayCount: Int
-    ) async -> [ScheduleEntry] {
-        // The server supplies exact verified episode numbers. Never fetch a
-        // provider feed from the device and never infer episode availability
-        // from a dubbed-episode count. Missing evidence is non-destructive.
-        return entries.filter { entry in
-            guard entry.source == .anime,
-                  entry.isDubbedRelease,
-                  entry.episode > 0,
-                  let verifiedEpisodes = entry.verifiedDubbedEpisodes else {
-                return true
-            }
-            return ScheduleEpisodeDubVerificationPolicy.shouldInclude(
-                episode: entry.episode,
-                verifiedEpisodes: verifiedEpisodes
-            )
-        }
-    }
 
     private func startPosterHydrationIfNeeded(for entries: [ScheduleEntry], loadID: UUID) {
         let tvEntries = entries.filter {
