@@ -9,6 +9,21 @@ struct EclipseServerScheduleResponse {
     let pagesFetched: Int
 }
 
+struct EclipseServerSearchResponse {
+    let results: [TMDBSearchResult]
+    let succeeded: Bool
+    let isPartial: Bool
+    let warnings: [String]
+    let failedMediaTypes: [String]
+}
+
+struct EclipseServerBrowseResponse {
+    let results: [TMDBSearchResult]
+    let hasMore: Bool
+    let isPartial: Bool
+    let warnings: [String]
+}
+
 actor EclipseServerCatalogService {
     static let shared = EclipseServerCatalogService()
 
@@ -34,11 +49,11 @@ actor EclipseServerCatalogService {
 
     var lastRequestSucceeded: Bool { lastSearchSucceeded }
     var serverOwnsCatalogues: Bool { manifest?.serverOwnedCatalogues != false }
-    func search(query: String, mediaTypes: [String]) async -> [TMDBSearchResult] {
+    func search(query: String, mediaTypes: [String]) async -> EclipseServerSearchResponse {
         lastSearchSucceeded = false
         guard !mediaTypes.isEmpty else {
             lastSearchSucceeded = true
-            return []
+            return EclipseServerSearchResponse(results: [], succeeded: true, isPartial: false, warnings: [], failedMediaTypes: [])
         }
         await refreshManifestIfNeeded()
 
@@ -46,10 +61,10 @@ actor EclipseServerCatalogService {
         let uniqueTypes = Array(Set(mediaTypes)).filter { ["movie", "series", "anime"].contains($0) }
         guard !uniqueTypes.isEmpty else {
             lastSearchSucceeded = true
-            return []
+            return EclipseServerSearchResponse(results: [], succeeded: true, isPartial: false, warnings: [], failedMediaTypes: [])
         }
 
-        let responses = await withTaskGroup(of: (Bool, [TMDBSearchResult]).self) { group in
+        let responses = await withTaskGroup(of: (Bool, [TMDBSearchResult], Bool, [String]).self) { group in
             for mediaType in uniqueTypes {
                 group.addTask { [baseURL] in
                     do {
@@ -82,21 +97,24 @@ actor EclipseServerCatalogService {
                         }
                         return (hasHealthyProvider || !rows.isEmpty, Self.mapResults(rows, requestedMediaType: mediaType))
                     } catch {
-                        return (false, [])
+                        return (false, [], true, ["request_failed"])
                     }
                 }
             }
-            var output: [(Bool, [TMDBSearchResult])] = []
+            var output: [(Bool, [TMDBSearchResult], Bool, [String])] = []
             for await result in group { output.append(result) }
             return output
         }
 
         // Search is multi-type: one provider family (for example Anime)
         // may be temporarily unavailable while Movies/TV still return valid
-        // results. Treat any healthy type as a usable partial response.
-        lastSearchSucceeded = responses.contains { $0.0 }
+        // results. Preserve partial/error diagnostics with the merged results.
+        let succeeded = responses.contains { $0.0 }
+        let failedMediaTypes = zip(uniqueTypes, responses).compactMap { $0.1.0 ? nil : $0.0 }.sorted()
+        let warnings = Array(Set(responses.flatMap { $0.3 })).sorted()
+        let isPartial = responses.contains { $0.2 } || !failedMediaTypes.isEmpty
         var merged: [String: TMDBSearchResult] = [:]
-        for (_, rows) in responses {
+        for (_, rows, _, _) in responses {
             for row in rows {
                 let key = row.stableIdentity
                 if let existing = merged[key] {
@@ -132,10 +150,16 @@ actor EclipseServerCatalogService {
                 }
             }
         }
-        return merged.values.sorted { $0.popularity > $1.popularity }
+        return EclipseServerSearchResponse(
+            results: merged.values.sorted { $0.popularity > $1.popularity },
+            succeeded: succeeded,
+            isPartial: isPartial,
+            warnings: warnings,
+            failedMediaTypes: failedMediaTypes
+        )
     }
 
-    func browse(mediaType: String, page: Int, filters: [String: Any]) async -> (results: [TMDBSearchResult], hasMore: Bool)? {
+    func browse(mediaType: String, page: Int, filters: [String: Any]) async -> EclipseServerBrowseResponse? {
         await refreshManifestIfNeeded()
         if page <= 1 {
             providerCursorsByMediaType[mediaType] = [:]
@@ -198,9 +222,11 @@ actor EclipseServerCatalogService {
                     return nil
                 }
             }
-            return (
-                Self.mapResults(rows, requestedMediaType: mediaType),
-                hasMore
+            return EclipseServerBrowseResponse(
+                results: Self.mapResults(rows, requestedMediaType: mediaType),
+                hasMore: hasMore,
+                isPartial: isPartial,
+                warnings: Array(Set(warnings)).sorted()
             )
         } catch {
             lastSearchSucceeded = false
