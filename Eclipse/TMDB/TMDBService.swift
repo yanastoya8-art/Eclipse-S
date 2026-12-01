@@ -499,7 +499,7 @@ class TMDBService: ObservableObject {
         if let httpResponse = result.1 as? HTTPURLResponse,
            !(200..<300).contains(httpResponse.statusCode) {
             let message = Self.errorMessage(from: responseData)
-            Logger.shared.log("TMDB server proxy: HTTP \\(httpResponse.statusCode) path=\\(url.path) message=\\(message ?? "nil")", type: "Error")
+            Logger.shared.log("TMDB server proxy: HTTP \(httpResponse.statusCode) path=\(url.path) message=\(message ?? "nil")", type: "Error")
             throw TMDBError.httpError(statusCode: httpResponse.statusCode, path: url.path, message: message)
         }
         return (responseData, result.1)
