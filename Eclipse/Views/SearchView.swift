@@ -1653,11 +1653,11 @@ private struct BrowseGenre: Identifiable, Hashable {
 
     // TMDB groups TV fantasy and science-fiction under genre 10765.
     // Keep the choices independently selectable in the Browse UI.
-    init(tvGenre name: String) {
+    init(tvGenre name: String, tmdbGenreID: Int? = 10765) {
         let key = name.lowercased().replacingOccurrences(of: " ", with: "-")
         self.id = "tv-genre-\(key)"
         self.name = name
-        self.tmdbGenreID = 10765
+        self.tmdbGenreID = tmdbGenreID
         self.keyword = nil
     }
 
@@ -1691,7 +1691,8 @@ private struct BrowseGenre: Identifiable, Hashable {
     ]
 
     static let tvGenres: [BrowseGenre] = [
-        BrowseGenre(id: 10759, name: "Action & Adventure"),
+        BrowseGenre(tvGenre: "Action", tmdbGenreID: nil),
+        BrowseGenre(tvGenre: "Adventure", tmdbGenreID: nil),
         BrowseGenre(id: 16, name: "Animation"),
         BrowseGenre(id: 35, name: "Comedy"),
         BrowseGenre(id: 80, name: "Crime"),
@@ -1707,6 +1708,8 @@ private struct BrowseGenre: Identifiable, Hashable {
         BrowseGenre(id: 10766, name: "Soap"),
         BrowseGenre(id: 10767, name: "Talk"),
         BrowseGenre(id: 10768, name: "War & Politics"),
+        BrowseGenre(tvGenre: "History", tmdbGenreID: nil),
+        BrowseGenre(tvGenre: "Romance", tmdbGenreID: nil),
         BrowseGenre(id: 37, name: "Western")
     ]
 
@@ -1725,7 +1728,10 @@ private struct BrowseGenre: Identifiable, Hashable {
         BrowseGenre(animeGenre: "Girls' Love"),
         BrowseGenre(animeGenre: "Gourmet"),
         BrowseGenre(animeGenre: "Horror"),
+        BrowseGenre(animeGenre: "Historical"),
+        BrowseGenre(animeGenre: "Josei"),
         BrowseGenre(animeGenre: "Mahou Shoujo"),
+        BrowseGenre(animeGenre: "Mythology"),
         BrowseGenre(animeGenre: "Mecha"),
         BrowseGenre(animeGenre: "Music"),
         BrowseGenre(animeGenre: "Mystery"),
@@ -1735,6 +1741,11 @@ private struct BrowseGenre: Identifiable, Hashable {
         BrowseGenre(animeGenre: "Slice of Life"),
         BrowseGenre(animeGenre: "Sports"),
         BrowseGenre(animeGenre: "Supernatural"),
+        BrowseGenre(animeGenre: "Super Power"),
+        BrowseGenre(animeGenre: "Shounen"),
+        BrowseGenre(animeGenre: "School"),
+        BrowseGenre(animeGenre: "Vampire"),
+        BrowseGenre(animeGenre: "Anime Movies"),
         BrowseGenre(animeGenre: "Suspense"),
         BrowseGenre(animeGenre: "Thriller"),
     ]
