@@ -15140,7 +15140,7 @@ private struct ScopedSettingsDefaults {
 
         if appliesTopLevelPerProfileData && appliesTopLevelCatalogs, backup.catalogs.isEmpty {
             performOnMainThread {
-                CatalogManager.shared.replaceCatalogsForMediaState([])
+                CatalogManager.shared.replaceCatalogsFromBackup([])
             }
         } else if appliesTopLevelPerProfileData && appliesTopLevelCatalogs {
             var merged = backup.catalogs
@@ -15682,7 +15682,7 @@ private struct ScopedSettingsDefaults {
             }
             if !preservingCanonicalMediaState,
                snapshot.catalogsWereCaptured {
-                CatalogManager.shared.replaceCatalogsForMediaState(snapshot.catalogs, forProfile: id)
+                CatalogManager.shared.replaceCatalogsFromBackup(snapshot.catalogs, forProfile: id)
             }
             if snapshot.trackerStateWasCaptured,
                (!isUnrosteredCanonicalProfile
