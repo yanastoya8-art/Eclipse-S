@@ -3854,44 +3854,22 @@ actor VerifiedDubCatalogueService {
     }
 
     private func aniDubCatalogueURL(language: String, page: Int, sort: String, backend: Bool) -> URL? {
-        var components: URLComponents?
-        if backend {
-            let rawBase = UserDefaults.standard.string(forKey: "eclipseShareAPIBaseURL")
-                ?? "https://eclipse-spanish-dub-research.vercel.app"
-            guard var base = URLComponents(string: rawBase.trimmingCharacters(in: .whitespacesAndNewlines)),
-                  base.scheme?.lowercased() == "https",
-                  base.host != nil,
-                  base.user == nil,
-                  base.password == nil else { return nil }
-            base.path = "/api/anime/anidub"
-            base.queryItems = [
-                URLQueryItem(name: "language", value: language),
-                URLQueryItem(name: "page", value: String(max(1, page))),
-                URLQueryItem(name: "limit", value: "24"),
-                URLQueryItem(name: "adult", value: "hide"),
-                URLQueryItem(name: "dubStatus", value: "dubbed"),
-                URLQueryItem(name: "dubbed", value: "any"),
-                URLQueryItem(name: "sort", value: sort)
-            ]
-            components = base
-        } else {
-            var direct = URLComponents(string: "https://api.anidub.moe/v1/anime/browse")
-            direct?.queryItems = [
-                URLQueryItem(name: "language", value: language),
-                URLQueryItem(name: "page", value: String(max(1, page))),
-                URLQueryItem(name: "limit", value: "24"),
-                URLQueryItem(name: "adult", value: "hide"),
-                URLQueryItem(name: "dubStatus", value: "dubbed"),
-                URLQueryItem(name: "dubbed", value: "any"),
-                URLQueryItem(name: "sort", value: sort)
-            ]
-            components = direct
-        }
-        return components?.url
+        guard backend, var components = URLComponents(string: "https://eclipse-catalogue-api-production.up.railway.app") else { return nil }
+        components.path = "/api/v1/catalog/anidub"
+        components.queryItems = [
+            URLQueryItem(name: "language", value: language),
+            URLQueryItem(name: "page", value: String(max(1, page))),
+            URLQueryItem(name: "limit", value: "24"),
+            URLQueryItem(name: "adult", value: "hide"),
+            URLQueryItem(name: "dubStatus", value: "dubbed"),
+            URLQueryItem(name: "dubbed", value: "any"),
+            URLQueryItem(name: "sort", value: sort)
+        ]
+        return components.url
     }
 
     private func fetchAniDubRecords(language: String, page: Int, sort: String) async -> (records: [AniDubCatalogueRecord], hasMore: Bool) {
-        for useBackend in [true, false] {
+        for useBackend in [true] {
             guard let url = aniDubCatalogueURL(language: language, page: page, sort: sort, backend: useBackend) else {
                 continue
             }
@@ -4839,14 +4817,13 @@ actor MDBListCatalogService {
         cursor: String?,
         tmdbService: TMDBService
     ) async -> CachedPage? {
-        let configuredBase = UserDefaults.standard.string(forKey: "eclipseShareAPIBaseURL")
-            ?? "https://eclipse-spanish-dub-research.vercel.app"
+        let configuredBase = "https://eclipse-catalogue-api-production.up.railway.app"
         guard var components = URLComponents(string: configuredBase.trimmingCharacters(in: .whitespacesAndNewlines)),
               components.scheme?.lowercased() == "https",
               components.host != nil,
               components.user == nil,
               components.password == nil else { return nil }
-        components.path = "/api/catalog/mdblist"
+        components.path = "/api/v1/catalog/mdblist"
         var queryItems = [
             URLQueryItem(name: "type", value: "show"),
             URLQueryItem(name: "language", value: "en"),
