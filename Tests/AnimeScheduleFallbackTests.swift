@@ -1583,3 +1583,43 @@ final class AnimeScheduleCatalogScanPolicyTests: XCTestCase {
     }
 }
 
+final class ScheduleEpisodeDubVerificationTests: XCTestCase {
+    func testDubVerificationUsesExplicitEpisodeNumbersAndNeverTheProviderCount() {
+        let verified: Set<Int> = [1, 3, 5]
+        XCTAssertTrue(ScheduleEpisodeDubVerificationPolicy.shouldInclude(episode: 1, verifiedEpisodes: verified))
+        XCTAssertFalse(ScheduleEpisodeDubVerificationPolicy.shouldInclude(episode: 2, verifiedEpisodes: verified))
+        XCTAssertFalse(ScheduleEpisodeDubVerificationPolicy.shouldInclude(episode: 4, verifiedEpisodes: verified))
+        XCTAssertTrue(ScheduleEpisodeDubVerificationPolicy.shouldInclude(episode: 2, verifiedEpisodes: nil),
+                      "A count or missing list must not be interpreted as proof that an episode is dubbed")
+    }
+
+    func testScheduleEntryMapsVerifiedEpisodeListSeparatelyFromDubbedCount() {
+        let row: [String: Any] = [
+            "mediaType": "anime",
+            "key": "anime:anilist:123#ep2",
+            "ids": ["anilist": 123],
+            "title": "Example Anime",
+            "episode": 2,
+            "displayDate": ["date": "2026-12-05"],
+            "originalRelease": ["date": "2026-12-05"],
+            "audio": [[
+                "language": "es",
+                "kind": "dub",
+                "variant": "es-419",
+                "releaseDate": "2026-12-05",
+                "releaseDateKnown": true,
+                "dubbedEpisodes": 12,
+                "verifiedEpisodes": [1, 3, 5],
+                "source": "Anime DBS verified episode labels"
+            ]],
+            "sources": [["id": "animedbs", "url": "https://animedbs.com/"]]
+        ]
+        let entry = ScheduleEntry(serverRow: row, dateKind: "dub")
+        XCTAssertEqual(entry.dubbedEpisodes, 12)
+        XCTAssertEqual(entry.verifiedDubbedEpisodes, Set([1, 3, 5]))
+        XCTAssertFalse(ScheduleEpisodeDubVerificationPolicy.shouldInclude(
+            episode: entry.episode,
+            verifiedEpisodes: entry.verifiedDubbedEpisodes
+        ))
+    }
+}
