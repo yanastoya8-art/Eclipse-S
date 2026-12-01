@@ -1117,8 +1117,10 @@ actor SpanishDubAIResearchService {
             }
         }
 
+        var didAttemptProvider = false
         for provider in SpanishDubAIProvider.allCases {
             guard Self.apiKey(for: provider) != nil else { continue }
+            didAttemptProvider = true
             let unresolved = candidates.filter { entry in
                 languagesForEntry(entry).contains { language in
                     let key = Self.westernCacheKey(for: entry, language: language)
