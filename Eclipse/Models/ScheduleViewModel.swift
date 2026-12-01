@@ -2573,6 +2573,7 @@ private actor TVMazeService {
                     requiresEnglishLanguage: false,
                     isOptional: false,
                     isCanadianFeed: false,
+                    isAustralianFeed: false,
                     isKoreanFeed: false,
                     queryItems: [
                         URLQueryItem(name: "country", value: regionCode),
@@ -2584,6 +2585,7 @@ private actor TVMazeService {
                     requiresEnglishLanguage: true,
                     isOptional: true,
                     isCanadianFeed: false,
+                    isAustralianFeed: false,
                     isKoreanFeed: false,
                     queryItems: [
                         URLQueryItem(name: "country", value: ""),
@@ -2599,9 +2601,27 @@ private actor TVMazeService {
                     requiresEnglishLanguage: true,
                     isOptional: true,
                     isCanadianFeed: true,
+                    isAustralianFeed: false,
                     isKoreanFeed: false,
                     queryItems: [
                         URLQueryItem(name: "country", value: "CA"),
+                        URLQueryItem(name: "date", value: dateString)
+                    ]
+                ),
+                // Australian broadcast networks provide an additional English-native
+                // schedule feed regardless of the user's selected region. TMDB
+                // country/language verification below prevents imported titles
+                // merely airing in Australia from being treated as Australian
+                // native productions.
+                (
+                    path: "schedule",
+                    requiresEnglishLanguage: true,
+                    isOptional: true,
+                    isCanadianFeed: false,
+                    isAustralianFeed: true,
+                    isKoreanFeed: false,
+                    queryItems: [
+                        URLQueryItem(name: "country", value: "AU"),
                         URLQueryItem(name: "date", value: dateString)
                     ]
                 ),
@@ -2613,6 +2633,7 @@ private actor TVMazeService {
                     requiresEnglishLanguage: false,
                     isOptional: true,
                     isCanadianFeed: false,
+                    isAustralianFeed: false,
                     isKoreanFeed: true,
                     queryItems: [
                         URLQueryItem(name: "country", value: "KR"),
@@ -2640,6 +2661,10 @@ private actor TVMazeService {
                         guard episode.show.isEnglishLanguage,
                               episode.show.isCanadianNetwork else { continue }
                     }
+                    if feed.isAustralianFeed {
+                        guard episode.show.isEnglishLanguage,
+                              episode.show.isAustralianNetwork else { continue }
+                    }
                     if feed.isKoreanFeed {
                         guard episode.show.isKoreanLanguage else { continue }
                     }
@@ -2658,6 +2683,10 @@ private actor TVMazeService {
     ) async -> [ScheduleEntry] {
         let canadianShowIDs = Set(episodesByID.values.compactMap { episode -> Int? in
             guard episode.show.isCanadianNetwork, episode.show.isEnglishLanguage else { return nil }
+            return episode.show.id
+        })
+        let australianShowIDs = Set(episodesByID.values.compactMap { episode -> Int? in
+            guard episode.show.isAustralianNetwork, episode.show.isEnglishLanguage else { return nil }
             return episode.show.id
         })
         // Resolve TVMaze shows to TMDB IDs so the schedule can share verified
@@ -2682,8 +2711,11 @@ private actor TVMazeService {
                     $0.lowercased().filter { $0.isLetter || $0.isNumber } == normalizedTitle
                 }
                 let isCanadianProduction = canadianShowIDs.contains(entry.sourceMediaId)
-                let countryVerified = !isCanadianProduction || row.originCountry?.contains("CA") == true
-                let englishVerified = !isCanadianProduction || row.originalLanguage?.lowercased() == "en"
+                let isAustralianProduction = australianShowIDs.contains(entry.sourceMediaId)
+                let countryVerified = (!isCanadianProduction || row.originCountry?.contains("CA") == true)
+                    && (!isAustralianProduction || row.originCountry?.contains("AU") == true)
+                let englishVerified = (!isCanadianProduction && !isAustralianProduction)
+                    || row.originalLanguage?.lowercased() == "en"
                 let languageCompatible = entry.originalLanguage == nil
                     || row.originalLanguage?.lowercased() == entry.originalLanguage?.lowercased()
                 let yearCompatible: Bool = {
@@ -2718,10 +2750,16 @@ private actor TVMazeService {
         }
 
         return entries.map { entry in
-            guard let match = resolved[entry.sourceMediaId] else { return entry }
+            guard let match = resolved[entry.sourceMediaId] else {
+                return australianShowIDs.contains(entry.sourceMediaId) ? nil : entry
+            }
             if canadianShowIDs.contains(entry.sourceMediaId),
                (match.originCountry?.contains("CA") != true || match.originalLanguage?.lowercased() != "en") {
                 return entry
+            }
+            if australianShowIDs.contains(entry.sourceMediaId),
+               (match.originCountry?.contains("AU") != true || match.originalLanguage?.lowercased() != "en") {
+                return nil
             }
             var updated = entry
             updated.tmdbId = match.id
@@ -2731,6 +2769,11 @@ private actor TVMazeService {
                match.originCountry?.contains("CA") == true,
                match.originalLanguage?.lowercased() == "en" {
                 updated.metadataTags = Array(Set(updated.metadataTags + ["Canada", "Native English"]))
+            }
+            if australianShowIDs.contains(entry.sourceMediaId),
+               match.originCountry?.contains("AU") == true,
+               match.originalLanguage?.lowercased() == "en" {
+                updated.metadataTags = Array(Set(updated.metadataTags + ["Australia", "Native English"]))
             }
             return updated
         }
@@ -2755,10 +2798,12 @@ private actor TVMazeService {
         for episode in episodes {
             let isCanadianNativeEnglish = episode.show.isCanadianNetwork
                 && episode.show.isEnglishLanguage
+            let isAustralianNativeEnglish = episode.show.isAustralianNetwork
+                && episode.show.isEnglishLanguage
             let isKoreanDrama = episode.show.isKoreanLanguage
             guard episode.show.isWesternScheduleCandidate,
                   (episode.show.isIncludedInFullSchedule(regionCode: regionCode)
-                    || isCanadianNativeEnglish || isKoreanDrama),
+                    || isCanadianNativeEnglish || isAustralianNativeEnglish || isKoreanDrama),
                   let airing = episode.airing,
                   airing.date >= start,
                   airing.date < end else {
@@ -2979,6 +3024,11 @@ fileprivate struct TVMazeShow: Decodable {
     var isCanadianNetwork: Bool {
         network?.country?.code?.uppercased() == "CA"
             || webChannel?.country?.code?.uppercased() == "CA"
+    }
+
+    var isAustralianNetwork: Bool {
+        network?.country?.code?.uppercased() == "AU"
+            || webChannel?.country?.code?.uppercased() == "AU"
     }
 
     var isKoreanLanguage: Bool {
