@@ -1461,7 +1461,10 @@ struct ScheduleView: View {
     private func formatTypeBadge(for item: ScheduleEntry) -> some View {
         if item.isDubbedRelease {
             EclipseStatusBadge(
-                text: item.dubLanguage == "es" ? "Spanish dub" : "English dub",
+                text: {
+                    let language = item.dubLanguage == "es" ? "Spanish" : "English"
+                    return item.dubReleaseStatus == "estimated" ? "Estimated \(language) dub" : "\(language) dub"
+                }(),
                 tint: item.dubLanguage == "es"
                     ? Color(red: 0.72, green: 0.42, blue: 0.82)
                     : Color(red: 0.25, green: 0.62, blue: 0.82)
