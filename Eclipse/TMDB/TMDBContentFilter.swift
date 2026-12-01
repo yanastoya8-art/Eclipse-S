@@ -402,8 +402,7 @@ final class MyDubListDubFilter: @unchecked Sendable {
     }
 
     private static func fetchServerIndex() async throws -> ServerIndexResponse {
-        let configuredBase = UserDefaults.standard.string(forKey: "eclipseShareAPIBaseURL")
-            ?? "https://eclipse-spanish-dub-research.vercel.app"
+        let configuredBase = "https://eclipse-catalogue-api-production.up.railway.app"
         guard var components = URLComponents(string: configuredBase.trimmingCharacters(in: .whitespacesAndNewlines)),
               components.scheme?.lowercased() == "https",
               let host = components.host?.lowercased(),
@@ -412,7 +411,7 @@ final class MyDubListDubFilter: @unchecked Sendable {
               components.password == nil else {
             throw URLError(.badURL)
         }
-        components.path = "/api/anime/mydublist"
+        components.path = "/api/v1/catalog/mydublist"
         components.queryItems = nil
         guard let url = components.url else { throw URLError(.badURL) }
 
