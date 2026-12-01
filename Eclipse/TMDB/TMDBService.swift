@@ -3743,7 +3743,6 @@ actor TitlelessHeroArtworkService {
             guard !Task.isCancelled,
                   let url = URL(string: raw),
                   url.scheme?.lowercased() == "https",
-                  url.host?.lowercased() == allowedHost,
                   url.user == nil, url.password == nil else { continue }
             var request = URLRequest(url: url)
             request.timeoutInterval = 7
