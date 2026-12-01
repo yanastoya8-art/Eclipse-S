@@ -2749,7 +2749,7 @@ private actor TVMazeService {
             }
         }
 
-        return entries.map { entry in
+        return entries.compactMap { entry in
             guard let match = resolved[entry.sourceMediaId] else {
                 return australianShowIDs.contains(entry.sourceMediaId) ? nil : entry
             }
