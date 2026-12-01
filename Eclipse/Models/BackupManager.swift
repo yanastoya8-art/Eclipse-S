@@ -15078,11 +15078,6 @@ private struct ScopedSettingsDefaults {
         userDefaults.set(backup.kanzenRecentSourceSearches, forKey: "kanzenRecentSourceSearches")
 
         if appliesTopLevelPerProfileData,
-           backup.topLevelSettingIsAuthoritative(
-           ) {
-        }
-
-        if appliesTopLevelPerProfileData,
            backup.searchHistory.wasCaptured || !backup.searchHistory.queries.isEmpty,
            let searchHistoryData = try? JSONEncoder().encode(backup.searchHistory.queries) {
             userDefaults.set(searchHistoryData, forKey: "searchHistory")
