@@ -6,9 +6,6 @@ actor EclipseServerCatalogService {
     static let shared = EclipseServerCatalogService()
 
     private struct Manifest: Decodable {
-        let catalogueVersion: String?
-        let serverOwnedCatalogues: Bool?
-        let clientCatalogueFallback: Bool?
         let refresh: Refresh?
         struct Refresh: Decodable { let intervalSeconds: Int? }
     }
