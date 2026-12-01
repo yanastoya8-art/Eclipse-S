@@ -3046,7 +3046,11 @@ struct BrowseMediaView: View {
                     batchNewVisibleCount = candidateVisibleResults.reduce(into: 0) { count, result in
                         if !previouslyVisibleIDs.contains(result.stableIdentity) { count += 1 }
                     }
-                    filterDataUnavailable = serverOwnsCatalogueResponse ? false : await MainActor.run { errorMessage != nil }
+                    if serverOwnsCatalogueResponse {
+                        filterDataUnavailable = false
+                    } else {
+                        filterDataUnavailable = await MainActor.run { errorMessage != nil }
+                    }
 
                     if filterDataUnavailable
                         || batchNewVisibleCount >= targetNewVisibleItems
