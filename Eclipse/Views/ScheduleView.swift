@@ -966,7 +966,7 @@ struct ScheduleView: View {
     }
 
     private func tvScheduleArtwork(item: ScheduleEntry) -> some View {
-        let timeIcon = item.isStreamingRelease ? "play.circle.fill" : "clock.fill"
+        let timeIcon = item.hasKnownAiringTime ? "clock.fill" : "calendar"
         let timeLabel = formattedTime(for: item)
 
         return ZStack(alignment: .bottomLeading) {
@@ -1315,7 +1315,7 @@ struct ScheduleView: View {
 
             VStack(alignment: .trailing, spacing: 4) {
                 HStack(spacing: 4) {
-                    Image(systemName: item.isStreamingRelease ? "play.circle.fill" : "clock")
+                    Image(systemName: item.hasKnownAiringTime ? "clock" : "calendar")
                         .font(.system(size: 11, weight: .semibold))
                     Text(formattedTime(for: item))
                         .font(.caption.weight(.semibold))
@@ -1557,15 +1557,16 @@ struct ScheduleView: View {
     }
 
     private func formattedTime(for item: ScheduleEntry) -> String {
-        if item.isMovie {
-            return item.isStreamingRelease ? "Streaming" : "Release date"
-        }
+        // Streaming providers frequently supply a date without an exact time.
+        // Keep that estimated release/air date visible instead of replacing it
+        // with the generic "Streaming" label.
         if item.hasKnownAiringTime {
             return formattedTime(item.airingAt)
         }
-        if item.isStreamingRelease {
-            return "Streaming"
-        }
-        return "Time TBA"
+
+        let formatter = AppCalendar.dateFormatter()
+        formatter.dateFormat = "MMM d, yyyy"
+        formatter.timeZone = showLocalScheduleTime ? .current : TimeZone(secondsFromGMT: 0)
+        return formatter.string(from: item.airingAt)
     }
 }
