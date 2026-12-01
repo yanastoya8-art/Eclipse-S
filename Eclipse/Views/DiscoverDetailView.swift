@@ -246,10 +246,9 @@ struct DiscoverDetailView: View {
             }
         }
         .onChangeComp(of: initialItems.map(\.stableIdentity)) { _, _ in
-            // Home may refresh its first-page catalog snapshot after asynchronous
-            // maturity metadata resolves. Replace only that first page and keep
-            // already-loaded pages/currentPage so the visible grid does not jump
-            // back to the top while the user is browsing.
+            // The first-page snapshot may refresh after asynchronous maturity
+            // metadata resolves. Replace only that page and keep already-loaded
+            // pages/currentPage so the visible grid does not jump while browsing.
             let existingTail = initialPageItemCount < items.count
                 ? Array(items.dropFirst(initialPageItemCount))
                 : []
