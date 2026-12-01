@@ -3499,7 +3499,7 @@ enum RatingTitleLookupPolicy {
 actor TitlelessHeroArtworkService {
     static let shared = TitlelessHeroArtworkService()
     private var resolvedURLs: [String: String] = [:]
-    private let persistedCachePrefix = "Eclipse.TitlelessHeroBackdrop.v2."
+    private let persistedCachePrefix = "Eclipse.TitlelessHeroBackdrop.v3."
 
     private struct ExternalIdentity: Sendable {
         let imdbID: String?
@@ -3768,7 +3768,7 @@ actor TitlelessHeroArtworkService {
                 if TMDBService.alternatePosterContainsText(in: data) == true {
                     continue
                 }
-                return (http.url ?? url).absoluteString
+                return url.absoluteString
             } catch {
                 continue
             }
