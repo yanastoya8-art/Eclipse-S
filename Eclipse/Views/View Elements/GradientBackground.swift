@@ -71,31 +71,6 @@ enum ExperimentalHeroBleedLevel: String, CaseIterable, Identifiable {
     }
 }
 
-enum ExperimentalHomeCardShape: String, CaseIterable, Identifiable {
-    static let storageKey = "experimentalHomeCardShape"
-
-    case automatic
-    case landscape
-    case poster
-
-    var id: String { rawValue }
-
-    var displayName: String {
-        switch self {
-        case .automatic: return "Automatic"
-        case .landscape: return "Landscape"
-        case .poster: return "Poster"
-        }
-    }
-
-    static var defaultValue: ExperimentalHomeCardShape { .automatic }
-
-    static var current: ExperimentalHomeCardShape {
-        let rawValue = ProfileSettingsStore.active.string(forKey: storageKey)
-        return ExperimentalHomeCardShape(rawValue: rawValue ?? "") ?? defaultValue
-    }
-}
-
 enum ExperimentalMultiGradientPalette: String, CaseIterable, Identifiable {
     static let storageKey = "experimentalMultiGradientPalette"
 
@@ -251,27 +226,16 @@ private extension UserDefaults {
 struct ExperimentalMediaDesignMetrics {
     let preset: ExperimentalMediaDesignPreset
     let heroBleedLevel: ExperimentalHeroBleedLevel
-    let cardShape: ExperimentalHomeCardShape
     let tuning: ExperimentalVisualTuning
 
     init(
         preset: ExperimentalMediaDesignPreset,
         heroBleedLevel: ExperimentalHeroBleedLevel,
-        cardShape: ExperimentalHomeCardShape,
         tuning: ExperimentalVisualTuning = .current
     ) {
         self.preset = preset
         self.heroBleedLevel = heroBleedLevel
-        self.cardShape = cardShape
         self.tuning = tuning
-    }
-
-    var homeHeroHeightRatio: CGFloat {
-        switch preset {
-        case .cinematic: return 0.86
-        case .balanced: return 0.78
-        case .compact: return 0.68
-        }
     }
 
     var detailHeroHeightRatio: CGFloat {
@@ -360,21 +324,6 @@ struct ExperimentalMediaDesignMetrics {
         }
     }
 
-    func homeHeroHeight(screenHeight: CGFloat, isIPad: Bool) -> CGFloat {
-        if isIPad {
-            let base: CGFloat
-            switch preset {
-            case .cinematic: base = 780
-            case .balanced: base = 720
-            case .compact: base = 640
-            }
-            return base * CGFloat(tuning.heroHeightScale)
-        }
-        let minimum: CGFloat = preset == .compact ? 560 : 640
-        let maximum: CGFloat = preset == .cinematic ? 820 : 760
-        return min(max(screenHeight * homeHeroHeightRatio * CGFloat(tuning.heroHeightScale), minimum), maximum)
-    }
-
     func detailHeroHeight(screenHeight: CGFloat, isIPad: Bool) -> CGFloat {
         if isIPad {
             let base: CGFloat
@@ -433,7 +382,6 @@ struct ExperimentalMediaDesignMetrics {
         ExperimentalMediaDesignMetrics(
             preset: ExperimentalMediaDesignPreset.current,
             heroBleedLevel: ExperimentalHeroBleedLevel.current,
-            cardShape: ExperimentalHomeCardShape.current,
             tuning: .current
         )
     }
@@ -443,7 +391,7 @@ struct SettingsGradientBackground: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @ObservedObject private var theme = EclipseTheme.shared
-    @AppStorage(HomeAnimatedBackgroundSettings.enabledKey, store: ProfileSettingsStore.active) private var animatedBackgroundEnabled = HomeAnimatedBackgroundSettings.defaultEnabled
+    @AppStorage(AmbientBackgroundSettings.enabledKey, store: ProfileSettingsStore.active) private var animatedBackgroundEnabled = AmbientBackgroundSettings.defaultEnabled
     var allowsAnimatedBackground: Bool = true
 
     @ViewBuilder
@@ -509,7 +457,7 @@ struct EclipseScrollTracker: View {
     }
 }
 
-enum HomeAnimatedBackgroundParticleColor: String, CaseIterable, Identifiable {
+enum AmbientBackgroundParticleColor: String, CaseIterable, Identifiable {
     case accent
     case purple
     case blue
@@ -521,7 +469,7 @@ enum HomeAnimatedBackgroundParticleColor: String, CaseIterable, Identifiable {
 
     static let storageKey = "homeAnimatedBackgroundParticleColor"
     static let customColorDataKey = "homeAnimatedBackgroundCustomParticleColorData"
-    static let defaultValue: HomeAnimatedBackgroundParticleColor = .accent
+    static let defaultValue: AmbientBackgroundParticleColor = .accent
 
     var id: String { rawValue }
     var displayName: String {
@@ -550,7 +498,7 @@ enum HomeAnimatedBackgroundParticleColor: String, CaseIterable, Identifiable {
         }
     }
 
-    static func resolved(_ rawValue: String?) -> HomeAnimatedBackgroundParticleColor {
+    static func resolved(_ rawValue: String?) -> AmbientBackgroundParticleColor {
         guard let rawValue, let value = Self(rawValue: rawValue) else { return defaultValue }
         return value
     }
@@ -568,7 +516,7 @@ enum HomeAnimatedBackgroundParticleColor: String, CaseIterable, Identifiable {
     }
 }
 
-enum HomeAnimatedBackgroundSettings {
+enum AmbientBackgroundSettings {
     static let enabledKey = "homeAnimatedBackgroundEnabled"
     static let detailBackgroundKey = "detailAnimatedBackgroundEnabled"
     static let downloadsBackgroundKey = "downloadsAnimatedBackgroundEnabled"
@@ -579,7 +527,7 @@ enum HomeAnimatedBackgroundSettings {
     }
 }
 
-enum HomeAnimatedBackgroundQuality: String, CaseIterable, Identifiable {
+enum AmbientBackgroundQuality: String, CaseIterable, Identifiable {
     static let storageKey = "homeAnimatedBackgroundQuality"
 
     case low
@@ -604,22 +552,22 @@ enum HomeAnimatedBackgroundQuality: String, CaseIterable, Identifiable {
         }
     }
 
-    static var defaultValue: HomeAnimatedBackgroundQuality { .high }
+    static var defaultValue: AmbientBackgroundQuality { .high }
 
-    static func resolved(_ rawValue: String?) -> HomeAnimatedBackgroundQuality {
+    static func resolved(_ rawValue: String?) -> AmbientBackgroundQuality {
         guard let rawValue,
-              let quality = HomeAnimatedBackgroundQuality(rawValue: rawValue) else {
+              let quality = AmbientBackgroundQuality(rawValue: rawValue) else {
             return defaultValue
         }
         return quality
     }
 
-    static func current(defaults: UserDefaults = ProfileSettingsStore.active) -> HomeAnimatedBackgroundQuality {
+    static func current(defaults: UserDefaults = ProfileSettingsStore.active) -> AmbientBackgroundQuality {
         resolved(defaults.string(forKey: storageKey))
     }
 }
 
-enum HomeAnimatedBackgroundFrameRate: String, CaseIterable, Identifiable {
+enum AmbientBackgroundFrameRate: String, CaseIterable, Identifiable {
     static let storageKey = "homeAnimatedBackgroundFrameRate"
 
     case fps20
@@ -639,12 +587,12 @@ enum HomeAnimatedBackgroundFrameRate: String, CaseIterable, Identifiable {
     var displayName: String { "\(framesPerSecond) FPS" }
     var frameInterval: Double { 1.0 / Double(framesPerSecond) }
 
-    static var defaultValue: HomeAnimatedBackgroundFrameRate { .fps20 }
+    static var defaultValue: AmbientBackgroundFrameRate { .fps20 }
 
-    static func resolved(_ rawValue: String?) -> HomeAnimatedBackgroundFrameRate {
+    static func resolved(_ rawValue: String?) -> AmbientBackgroundFrameRate {
 
         if rawValue == "fps15" { return .fps20 }
-        guard let rawValue, let value = HomeAnimatedBackgroundFrameRate(rawValue: rawValue) else {
+        guard let rawValue, let value = AmbientBackgroundFrameRate(rawValue: rawValue) else {
             return defaultValue
         }
         return value
@@ -772,10 +720,10 @@ struct EclipseAmbientMotionBackground: View {
     let accentColor: Color
     let motionEnabled: Bool
     @ObservedObject private var theme = EclipseTheme.shared
-    @AppStorage(HomeAnimatedBackgroundQuality.storageKey, store: ProfileSettingsStore.active) private var qualityRawValue = HomeAnimatedBackgroundQuality.defaultValue.rawValue
-    @AppStorage(HomeAnimatedBackgroundFrameRate.storageKey, store: ProfileSettingsStore.active) private var frameRateRawValue = HomeAnimatedBackgroundFrameRate.defaultValue.rawValue
-    @AppStorage(HomeAnimatedBackgroundParticleColor.storageKey, store: ProfileSettingsStore.active) private var particleColorRawValue = HomeAnimatedBackgroundParticleColor.defaultValue.rawValue
-    @AppStorage(HomeAnimatedBackgroundParticleColor.customColorDataKey, store: ProfileSettingsStore.active) private var customParticleColorData = Data()
+    @AppStorage(AmbientBackgroundQuality.storageKey, store: ProfileSettingsStore.active) private var qualityRawValue = AmbientBackgroundQuality.defaultValue.rawValue
+    @AppStorage(AmbientBackgroundFrameRate.storageKey, store: ProfileSettingsStore.active) private var frameRateRawValue = AmbientBackgroundFrameRate.defaultValue.rawValue
+    @AppStorage(AmbientBackgroundParticleColor.storageKey, store: ProfileSettingsStore.active) private var particleColorRawValue = AmbientBackgroundParticleColor.defaultValue.rawValue
+    @AppStorage(AmbientBackgroundParticleColor.customColorDataKey, store: ProfileSettingsStore.active) private var customParticleColorData = Data()
 
     private let particles: [(x: CGFloat, y: CGFloat, size: CGFloat, drift: CGFloat, opacity: Double)] = [
         (0.25, 0.24, 2.8, 15, 0.34),
@@ -793,14 +741,14 @@ struct EclipseAmbientMotionBackground: View {
     // Decode the archived custom colour only when the setting changes.
     // Canvas redraws on every animation frame, so decoding here repeatedly
     // needlessly performed secure archive work at the animation frame rate.
-    @State private var resolvedCustomParticleColor: Color = HomeAnimatedBackgroundParticleColor.storedCustomColor()
+    @State private var resolvedCustomParticleColor: Color = AmbientBackgroundParticleColor.storedCustomColor()
 
     private var customParticleColor: Color {
         resolvedCustomParticleColor
     }
 
     private var usesExactCustomParticleColor: Bool {
-        HomeAnimatedBackgroundParticleColor.resolved(particleColorRawValue) == .custom
+        AmbientBackgroundParticleColor.resolved(particleColorRawValue) == .custom
     }
 
     /// Custom means one exact, opaque RGB value for every moving layer.
@@ -834,16 +782,16 @@ struct EclipseAmbientMotionBackground: View {
         // as sections are presented. Use the accent colour snapshot supplied
         // by the app-level background instead of querying the theme singleton
         // here, so the persistent animation keeps the same tint while navigating.
-        return HomeAnimatedBackgroundParticleColor.resolved(particleColorRawValue)
+        return AmbientBackgroundParticleColor.resolved(particleColorRawValue)
             .color(accent: accentColor, custom: customParticleColor)
     }
 
-    private var quality: HomeAnimatedBackgroundQuality {
-        HomeAnimatedBackgroundQuality.resolved(qualityRawValue)
+    private var quality: AmbientBackgroundQuality {
+        AmbientBackgroundQuality.resolved(qualityRawValue)
     }
 
     private var frameInterval: Double {
-        HomeAnimatedBackgroundFrameRate.resolved(frameRateRawValue).frameInterval
+        AmbientBackgroundFrameRate.resolved(frameRateRawValue).frameInterval
     }
 
     var body: some View {
@@ -930,7 +878,7 @@ struct EclipseAmbientMotionBackground: View {
         size: CGSize,
         date: Date,
         motionEnabled: Bool,
-        quality: HomeAnimatedBackgroundQuality
+        quality: AmbientBackgroundQuality
     ) {
         let width = max(size.width, 1)
         let height = max(size.height, 1)
@@ -1531,7 +1479,7 @@ struct EclipseAmbientMotionBackground: View {
 
     private func celestialPalette() -> CelestialPalette {
         let base = primaryColor
-        if HomeAnimatedBackgroundParticleColor.resolved(particleColorRawValue) == .custom {
+        if AmbientBackgroundParticleColor.resolved(particleColorRawValue) == .custom {
             // A custom selection is a literal animation colour, not a seed hue
             // from which the high-quality layers can generate theme-dependent
             // warm/cool variants. Keep every moving layer on the chosen colour.
@@ -1648,7 +1596,7 @@ struct GlobalGradientBackground: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @ObservedObject private var theme = EclipseTheme.shared
-    @AppStorage(HomeAnimatedBackgroundSettings.enabledKey, store: ProfileSettingsStore.active) private var animatedBackgroundEnabled = HomeAnimatedBackgroundSettings.defaultEnabled
+    @AppStorage(AmbientBackgroundSettings.enabledKey, store: ProfileSettingsStore.active) private var animatedBackgroundEnabled = AmbientBackgroundSettings.defaultEnabled
     @State private var isVisible = false
     var overrideColor: Color? = nil
     var scrollOffset: CGFloat = 0
