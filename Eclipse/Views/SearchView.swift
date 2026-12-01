@@ -1793,7 +1793,7 @@ struct BrowseMediaView: View {
     @State private var failedBrowseLoad: (page: Int, replacing: Bool)?
     @State private var browseQueryGeneration = UUID()
     @State private var lastBrowseCatalogSettingsSignature = ""
-    @State private var serverOwnsBrowseResults = false
+    @State private var serverOwnsBrowseResults = true
 
     @State private var filterOwner: UUID
 
