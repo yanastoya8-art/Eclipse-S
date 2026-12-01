@@ -9343,12 +9343,9 @@ final class AniListService {
             }
             if !malGenres.isEmpty {
                 resolvedGenreLabels = malGenres
-            } else if let anikotoMetadata = await VerifiedDubCatalogueService.shared.fetchFallbackMetadata(
-                title: title,
-                source: .aniKoto
-            ), !anikotoMetadata.genres.isEmpty {
-                resolvedGenreLabels = anikotoMetadata.genres
             } else {
+                // Anime genre metadata is restricted to AniList/MAL and both
+                // providers are queried through the Eclipse server.
                 resolvedGenreLabels = []
             }
         }
