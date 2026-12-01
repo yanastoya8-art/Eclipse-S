@@ -26,6 +26,21 @@ enum HomeCatalogFilterPolicy {
     }
 }
 
+enum HomeCatalogRefreshMergePolicy {
+    /// Replace only catalogues that returned a valid server response. Missing
+    /// keys represent failed requests and must retain the previous good snapshot.
+    static func merge<Item>(
+        existing: [String: [Item]],
+        refreshed: [String: [Item]]
+    ) -> [String: [Item]] {
+        var merged = existing
+        for (catalogID, results) in refreshed {
+            merged[catalogID] = results
+        }
+        return merged
+    }
+}
+
 enum HomeCatalogLoadPolicy {
     static func requiresTrendingSeed(enabledCatalogIDs: Set<String>) -> Bool {
         enabledCatalogIDs.contains("trending") || enabledCatalogIDs.contains("forYou")
@@ -239,13 +254,14 @@ enum HomeCatalogFailureSummary {
     private static func priority(for message: String) -> Int {
         let normalized = message.lowercased()
         if normalized.contains("api key is missing") { return 0 }
-        if normalized.contains("rejected the api key") { return 1 }
-        if normalized.contains("internet connection") || normalized.contains("could not reach tmdb") {
-            return 2
-        }
+        if normalized.contains("rejected the api key")
+            || normalized.contains("rejected the server credentials") { return 1 }
+        if normalized.contains("internet connection")
+            || normalized.contains("could not reach tmdb")
+            || normalized.contains("could not reach the catalogue api") { return 2 }
         if normalized.contains("rate-limited") { return 3 }
         if normalized.contains("temporarily unavailable") { return 4 }
-        if normalized.contains("could not read") { return 5 }
+        if normalized.contains("could not read") || normalized.contains("unreadable") { return 5 }
         return 6
     }
 }
@@ -489,15 +505,23 @@ final class HomeViewModel: ObservableObject {
                 }
                 return ids
             }
-            let serverCatalogs = await EclipseServerCatalogService.shared.discoverHomeCatalogs(catalogIDs: enabledIDs)
+            let serverDiscovery = await EclipseServerCatalogService.shared.discoverHomeCatalogsWithDiagnostics(
+                catalogIDs: enabledIDs
+            )
             guard !Task.isCancelled, self.catalogFilterGeneration == filterGeneration,
                   self.loadGeneration == loadGenerationSnapshot else { return }
+            let serverCatalogs = serverDiscovery.catalogs
             await contentFilter.prepareMaturityRatings(for: Array(serverCatalogs.values.joined()))
             guard !Task.isCancelled, self.catalogFilterGeneration == filterGeneration,
                   self.loadGeneration == loadGenerationSnapshot else { return }
-            for catalogID in enabledIDs {
-                let raw = serverCatalogs[catalogID] ?? []
-                self.unfilteredCatalogResults[catalogID] = raw
+
+            self.unfilteredCatalogResults = HomeCatalogRefreshMergePolicy.merge(
+                existing: self.unfilteredCatalogResults,
+                refreshed: serverCatalogs
+            )
+            // Update only successful responses. A failed request must not replace
+            // a previously visible shelf with an empty array.
+            for (catalogID, raw) in serverCatalogs {
                 self.catalogResults[catalogID] = HomeCatalogFilterPolicy.usesAnimeFiltering(catalogID: catalogID)
                     ? contentFilter.filterFastAnimeSearchResults(raw)
                     : contentFilter.filterSearchResults(raw, allowUpcomingContent: HomeCatalogFilterPolicy.allowsUpcomingContent(catalogID: catalogID))
@@ -599,10 +623,14 @@ final class HomeViewModel: ObservableObject {
                     || ProfileSettingsStore.active.string(forKey: "heroBannerCatalogId") == "trending" {
                     requestedCatalogIDs.insert("trending")
                 }
-                let serverCatalogs = await EclipseServerCatalogService.shared.discoverHomeCatalogs(
+                let serverDiscovery = await EclipseServerCatalogService.shared.discoverHomeCatalogsWithDiagnostics(
                     catalogIDs: requestedCatalogIDs
                 )
                 guard !Task.isCancelled else { return }
+                let serverCatalogs = serverDiscovery.catalogs
+                for (catalogID, message) in serverDiscovery.failures {
+                    await catalogFailureRecorder.record(catalogID: catalogID, message: message)
+                }
                 rawAnimeByCatalogID = serverCatalogs.filter { HomeCatalogFilterPolicy.usesAnimeFiltering(catalogID: $0.key) }
                 await contentFilter.prepareMaturityRatings(for: Array(serverCatalogs.values.joined()))
                 let filteredCatalogs = serverCatalogs.map { catalogID, results in
