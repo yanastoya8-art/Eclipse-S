@@ -4759,11 +4759,9 @@ actor MDBListCatalogService {
               components.password == nil else { return nil }
         components.path = "/api/v1/catalog/mdblist"
         var queryItems = [
-            URLQueryItem(name: "type", value: "show"),
+            URLQueryItem(name: "mediaType", value: "series"),
             URLQueryItem(name: "language", value: "en"),
-            URLQueryItem(name: "limit", value: "24"),
-            URLQueryItem(name: "sort", value: sort),
-            URLQueryItem(name: "sort_order", value: "desc")
+            URLQueryItem(name: "limit", value: "24")
         ]
         if let cursor, !cursor.isEmpty {
             queryItems.append(URLQueryItem(name: "cursor", value: cursor))
