@@ -1656,20 +1656,12 @@ class TMDBContentFilter: ObservableObject {
         allowUpcomingContent: Bool = false,
         allowUnresolvedOptionalMetadata: Bool = false
     ) -> Bool {
+        // A server-catalogue row has already passed the active profile's full
+        // eligibility policy (audio, age, runtime, year, genres, origin,
+        // unofficial-production and provider exemptions) before pagination.
+        // Do not let legacy client predicates silently remove it afterwards.
+        if result.isServerCatalogueVerified { return true }
         guard result.catalogSource != .soloLatino else { return false }
-        // Server verification confirms that the server processed the request,
-        // but keep a final local safety check for explicit fan-made markers in
-        // the title/overview. Older cached server responses may predate the
-        // enriched production-company/studio classifier.
-        if result.isServerCatalogueVerified {
-            if ProfileSettingsStore.active.bool(forKey: "catalogHideUnofficialContent") {
-                guard !Self.isUnofficialCreatorContent(
-                        title: result.displayTitle,
-                        overview: result.overview
-                      ) else { return false }
-            }
-            return true
-        }
         guard !shouldExcludeAnimeSpecialOrOVA(result) else { return false }
         // Anikoto is itself the verified English anime catalogue, so it
         // does not need a second language gate.
@@ -1855,7 +1847,7 @@ class TMDBContentFilter: ObservableObject {
     }
 
     private func shouldIncludeFastAnimeResult(_ result: TMDBSearchResult) -> Bool {
-        !Self.hasExplicitAnimeMetadata(result)
+        result.isServerCatalogueVerified || !Self.hasExplicitAnimeMetadata(result)
     }
 
     static func hasExplicitAnimeMetadata(_ result: TMDBSearchResult) -> Bool {
