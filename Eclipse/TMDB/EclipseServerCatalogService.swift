@@ -324,7 +324,7 @@ actor EclipseServerCatalogService {
                 for byte in value.utf8 {
                     hash = (hash ^ UInt64(byte)) &* 1099511628211
                 }
-                let identifier = Int(hash & UInt64(Int.max))
+                let identifier = Int(hash & 0x001F_FFFF_FFFF_FFFF)
                 return identifier > 0 ? identifier : 1
             }
             let providerIdentifier = string("providerURL", "provider_url", "flixLatamURL", "flixlatamURL")
