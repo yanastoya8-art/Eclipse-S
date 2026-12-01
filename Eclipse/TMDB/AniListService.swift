@@ -5809,84 +5809,11 @@ final class AniListService {
             let malID = entry.malID ?? (entry.mediaId < 0 ? -entry.mediaId : nil)
             return MyDubListDubFilter.shared.shouldIncludeEnglishSchedule(anilistID: anilistID, malID: malID)
         }
-        let artworkByID = await TaizenAnimeArtworkService.shared.artworks(
-            forAniListIDs: filteredEntries.compactMap { $0.mediaId > 0 ? $0.mediaId : nil }
-        )
-        let posterEnrichedEntries = filteredEntries.map { entry in
-            guard entry.mediaId > 0,
-                  let posterURL = artworkByID[entry.mediaId]?.posterURL else {
-                return entry
-            }
-            return AniListAiringScheduleEntry(
-                id: entry.id,
-                mediaId: entry.mediaId,
-                title: entry.title,
-                airingAt: entry.airingAt,
-                episode: entry.episode,
-                coverImage: posterURL,
-                englishTitle: entry.englishTitle,
-                romajiTitle: entry.romajiTitle,
-                nativeTitle: entry.nativeTitle,
-                format: entry.format,
-                hasKnownAiringTime: entry.hasKnownAiringTime,
-                scheduleProvider: entry.scheduleProvider,
-                malID: entry.malID,
-                airingTimeWithdrawn: entry.airingTimeWithdrawn,
-                tags: entry.tags,
-                releaseYear: entry.releaseYear,
-                runtimeMinutes: entry.runtimeMinutes,
-                originalLanguage: entry.originalLanguage
-            )
-        }
         return AnimeAiringScheduleResult(
-            entries: posterEnrichedEntries,
+            entries: filteredEntries,
             isAuthoritativeForNotifications: result.isAuthoritativeForNotifications,
-            notice: AnimeScheduleLanguageNoticePolicy.notice(
-                selectedLanguages: selectedLanguages,
-                providerNotice: result.notice
-            )
+            notice: result.notice
         )
-    }
-
-    // Keep AniList's original airing identities available to independent
-    // language-verification providers even when the visible calendar is
-    // restricted to selected dubbed/native audio languages.
-    // Do not route this through fetchAiringScheduleResult(), which deliberately
-    // returns only dub-provider entries while the strict dub filter is enabled.
-    func fetchNativeAiringScheduleForDubResearch(
-        daysAhead: Int = 7,
-        perPage: Int = 50
-    ) async throws -> [AniListAiringScheduleEntry] {
-        try await fetchAiringScheduleFromAniList(daysAhead: daysAhead, perPage: perPage).entries
-    }
-
-    private func fetchAiringScheduleFromAniList(
-        daysAhead: Int = 7,
-        perPage: Int = 50
-    ) async throws -> AnimeAiringScheduleResult {
-        let window = ScheduleDateWindow.envelope(dayCount: daysAhead)
-        let lowerBound = Int(window.start.timeIntervalSince1970)
-        let upperBound = Int(window.end.timeIntervalSince1970)
-
-        struct Response: Codable {
-            let data: DataWrapper
-            struct DataWrapper: Codable {
-                let Page: PageData
-            }
-            struct PageData: Codable {
-                let pageInfo: PageInfo
-                let airingSchedules: [AiringSchedule]
-            }
-            struct PageInfo: Codable {
-                let hasNextPage: Bool
-            }
-            struct AiringSchedule: Codable {
-                let id: Int
-                let airingAt: Int
-                let episode: Int
-                let media: AniListAnime
-            }
-        }
 
         var allSchedules: [Response.AiringSchedule] = []
         var currentPage = 1
@@ -14107,11 +14034,6 @@ final class MALMetadataService {
     @TaskLocal static var isLiveRegressionValidation = false
 #endif
 
-    private struct MALHTTPPayload: @unchecked Sendable {
-        let data: Data
-        let response: URLResponse
-    }
-
     private struct MALDetailBatchResult {
         let detailsByID: [Int: MALAnimeDetails]
         let failedIDs: Set<Int>
@@ -14141,11 +14063,6 @@ final class MALMetadataService {
         ProfileSettingsStore.active.string(forKey: "tmdbLanguage") ?? "en-US"
     }
 
-    private var clientID: String {
-        let raw = Bundle.main.object(forInfoDictionaryKey: "MALClientID") as? String ?? ""
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.contains("$(") ? "" : trimmed
-    }
 
     var isConfigured: Bool { true }
 
@@ -15985,7 +15902,7 @@ final class MALMetadataService {
         let status = (response as? HTTPURLResponse)?.statusCode ?? -1
         guard status == 200 else {
             throw NSError(domain: "MALMetadata", code: status,
-                          userInfo: [NSLocalizedDescriptionKey: "MAL server metadata request failed (HTTP \\(status))."])
+                          userInfo: [NSLocalizedDescriptionKey: "MAL server metadata request failed (HTTP \(status))."])
         }
         return try JSONDecoder().decode(T.self, from: data)
     }
