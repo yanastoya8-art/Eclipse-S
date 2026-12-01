@@ -245,28 +245,17 @@ jobs:
 
       - name: Create local build config
         env:
-          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
-          FANART_TV_API_KEY: ${{ secrets.FANART_TV_API_KEY }}
-          ANIMESCHEDULE_API_TOKEN: ${{ secrets.ANIMESCHEDULE_API_TOKEN }}
-          DUBSONLY_API_KEY: ${{ secrets.DUBSONLY_API_KEY }}
           ANILIST_CLIENT_ID: ${{ secrets.ANILIST_CLIENT_ID }}
           ANILIST_CLIENT_SECRET: ${{ secrets.ANILIST_CLIENT_SECRET }}
           TRAKT_CLIENT_ID: ${{ secrets.TRAKT_CLIENT_ID }}
           TRAKT_CLIENT_SECRET: ${{ secrets.TRAKT_CLIENT_SECRET }}
-          MAL_CLIENT_ID: ${{ secrets.MAL_CLIENT_ID }}
-          MAL_CLIENT_SECRET: ${{ secrets.MAL_CLIENT_SECRET }}
           SIMKL_CLIENT_ID: ${{ secrets.SIMKL_CLIENT_ID }}
         run: |
           set -euo pipefail
 
-          if [ -z "${TMDB_API_KEY:-}" ]; then
-            echo "::error::TMDB_API_KEY is required. Add it under Repository Settings > Secrets and variables > Actions, then rerun the IPA workflow. Refusing to package an app that cannot load TMDB catalogs."
-            exit 1
-          fi
-
-          for name in FANART_TV_API_KEY ANIMESCHEDULE_API_TOKEN DUBSONLY_API_KEY ANILIST_CLIENT_ID ANILIST_CLIENT_SECRET TRAKT_CLIENT_ID TRAKT_CLIENT_SECRET MAL_CLIENT_ID MAL_CLIENT_SECRET SIMKL_CLIENT_ID; do
+          for name in ANILIST_CLIENT_ID ANILIST_CLIENT_SECRET TRAKT_CLIENT_ID TRAKT_CLIENT_SECRET SIMKL_CLIENT_ID; do
             if [ -z "${!name:-}" ]; then
-              echo "::warning::$name is not configured in GitHub Actions secrets; related optional features may be unavailable"
+              echo "::warning::$name is not configured in GitHub Actions secrets; related optional account features may be unavailable"
             fi
           done
 
@@ -279,20 +268,13 @@ jobs:
             fi
             printf '%s\n' 'CODE_SIGN_ENTITLEMENTS ='
             printf '%s\n' 'ICLOUD_CONTAINER_ID ='
-            printf 'TMDB_API_KEY = %s\n' "${TMDB_API_KEY:-}"
-            printf 'FANART_TV_API_KEY = %s\n' "${FANART_TV_API_KEY:-}"
-            printf 'ANIMESCHEDULE_API_TOKEN = %s\n' "${ANIMESCHEDULE_API_TOKEN:-}"
-            printf 'DUBSONLY_API_KEY = %s\n' "${DUBSONLY_API_KEY:-}"
             printf 'ANILIST_CLIENT_ID = %s\n' "${ANILIST_CLIENT_ID:-}"
             printf 'ANILIST_CLIENT_SECRET = %s\n' "${ANILIST_CLIENT_SECRET:-}"
             printf '%s\n' 'ANILIST_REDIRECT_URI = luna:/$()/anilist-callback'
             printf 'TRAKT_CLIENT_ID = %s\n' "${TRAKT_CLIENT_ID:-}"
             printf 'TRAKT_CLIENT_SECRET = %s\n' "${TRAKT_CLIENT_SECRET:-}"
             printf '%s\n' 'TRAKT_REDIRECT_URI = luna:/$()/trakt-callback'
-            printf 'MAL_CLIENT_ID = %s\n' "${MAL_CLIENT_ID:-}"
-            printf 'MAL_CLIENT_SECRET = %s\n' "${MAL_CLIENT_SECRET:-}"
             printf 'SIMKL_CLIENT_ID = %s\n' "${SIMKL_CLIENT_ID:-}"
-            printf '%s\n' 'MAL_REDIRECT_URI = luna:/$()/mal-callback'
           } > Build.local.xcconfig
 
       - name: Cache Swift package repositories and binary artifacts

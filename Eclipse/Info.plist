@@ -77,10 +77,6 @@
 	<string>$(TRAKT_CLIENT_SECRET)</string>
 	<key>TraktRedirectUri</key>
 	<string>$(TRAKT_REDIRECT_URI)</string>
-	<key>MALClientID</key>
-	<string>$(MAL_CLIENT_ID)</string>
-	<key>MALClientSecret</key>
-	<string>$(MAL_CLIENT_SECRET)</string>
 	<key>MALRedirectUri</key>
 	<string>$(MAL_REDIRECT_URI)</string>
 	<key>SimklClientID</key>

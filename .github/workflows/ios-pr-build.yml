@@ -90,36 +90,18 @@ jobs:
           fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
-      - name: Create local build config from repository secrets
+      - name: Create local build config from account authentication secrets
         env:
-          ANIMESCHEDULE_API_TOKEN: ${{ secrets.ANIMESCHEDULE_API_TOKEN }}
-          DUBSONLY_API_KEY: ${{ secrets.DUBSONLY_API_KEY }}
           ANILIST_CLIENT_ID: ${{ secrets.ANILIST_CLIENT_ID }}
           ANILIST_CLIENT_SECRET: ${{ secrets.ANILIST_CLIENT_SECRET }}
           ANILIST_REDIRECT_URI: ${{ secrets.ANILIST_REDIRECT_URI }}
-          MAL_CLIENT_ID: ${{ secrets.MAL_CLIENT_ID }}
-          MAL_CLIENT_SECRET: ${{ secrets.MAL_CLIENT_SECRET }}
-          MAL_REDIRECT_URI: ${{ secrets.MAL_REDIRECT_URI }}
-          SPANISH_DUB_RESEARCH_PROXY_URL: ${{ vars.SPANISH_DUB_RESEARCH_PROXY_URL || 'https://eclipse-spanish-dub-research.vercel.app' }}
         run: |
           set -euo pipefail
           {
-            printf 'ANIMESCHEDULE_API_TOKEN = %s\n' "${ANIMESCHEDULE_API_TOKEN:-}"
-            printf 'DUBSONLY_API_KEY = %s\n' "${DUBSONLY_API_KEY:-}"
             printf 'ANILIST_CLIENT_ID = %s\n' "${ANILIST_CLIENT_ID:-}"
             printf 'ANILIST_CLIENT_SECRET = %s\n' "${ANILIST_CLIENT_SECRET:-}"
             printf 'ANILIST_REDIRECT_URI = %s\n' "${ANILIST_REDIRECT_URI:-}"
-            printf 'MAL_CLIENT_ID = %s\n' "${MAL_CLIENT_ID:-}"
-            printf 'MAL_CLIENT_SECRET = %s\n' "${MAL_CLIENT_SECRET:-}"
-            printf 'MAL_REDIRECT_URI = %s\n' "${MAL_REDIRECT_URI:-}"
           } > Build.local.xcconfig
-          # Xcode .xcconfig treats // as a comment. Insert an empty build
-          # variable after the scheme so the final Info.plist receives https://.
-          python3 - <<'PY' >> Build.local.xcconfig
-          import os
-          proxy_url = os.environ.get("SPANISH_DUB_RESEARCH_PROXY_URL", "").strip()
-          print("SPANISH_DUB_RESEARCH_PROXY_URL = " + proxy_url.replace("://", ":/$()/"))
-          PY
 
       - name: Parse all iOS app and test Swift sources
         run: |
@@ -409,7 +391,7 @@ jobs:
               if not device or not simulator:
                   failures.append(f"{name}: missing iOS arm64 device/simulator slices; libraries={libraries}")
           if failures:
-              raise SystemExit("\\n".join(failures))
+              raise SystemExit("\n".join(failures))
           print(f"Validated {len(required)} iOS device + Apple-silicon simulator XCFrameworks in {root}")
           PY
 
@@ -456,7 +438,7 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             ENABLE_USER_SCRIPT_SANDBOXING=NO
 
-      - name: Verify server-only metadata provider configuration
+      - name: Verify metadata provider credentials are not bundled in the app
         run: |
           set -euo pipefail
           APP_INFO_PLIST="$(find "$RUNNER_TEMP/DerivedData/Build/Products" -path '*/Eclipse.app/Info.plist' -type f -print -quit)"
@@ -469,19 +451,17 @@ jobs:
           import sys
           from pathlib import Path
 
-          info_path = Path(sys.argv[1])
-          with info_path.open("rb") as stream:
+          with Path(sys.argv[1]).open("rb") as stream:
               info = plistlib.load(stream)
-          embedded_provider_keys = [
-              key for key in ("TMDBAPIKey", "FanartTVAPIKey")
-              if key in info
-          ]
-          if embedded_provider_keys:
-              raise SystemExit(
-                  "::error::Provider credentials must not be embedded in the iOS app: "
-                  + ", ".join(embedded_provider_keys)
-              )
-          print("Verified TMDB and Fanart credentials are server-only and absent from the simulator app.")
+          forbidden = (
+              "TMDBAPIKey", "FanartTVAPIKey", "AnimeScheduleAPIToken",
+              "DubsOnlyAPIKey", "SpanishDubResearchProxyURL",
+              "MALClientID", "MALClientSecret",
+          )
+          present = [key for key in forbidden if key in info and str(info[key]).strip()]
+          if present:
+              raise SystemExit("::error::Metadata provider credentials/configuration must remain server-side: " + ", ".join(present))
+          print("Verified metadata provider credentials are not embedded in the app.")
           PY
 
       - name: Run iOS unit tests
