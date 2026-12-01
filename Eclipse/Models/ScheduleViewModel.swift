@@ -2678,9 +2678,11 @@ private actor TVMazeService {
         }
 
         return entries.map { entry in
-            guard let match = resolved[entry.sourceMediaId],
-                  match.originCountry?.contains("CA") == true,
-                  match.originalLanguage?.lowercased() == "en" else { return entry }
+            guard let match = resolved[entry.sourceMediaId] else { return entry }
+            if canadianShowIDs.contains(entry.sourceMediaId),
+               (match.originCountry?.contains("CA") != true || match.originalLanguage?.lowercased() != "en") {
+                return entry
+            }
             var updated = entry
             updated.tmdbId = match.id
             updated.originalLanguage = match.originalLanguage?.lowercased() ?? updated.originalLanguage
