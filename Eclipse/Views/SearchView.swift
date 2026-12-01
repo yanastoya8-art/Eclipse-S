@@ -3156,10 +3156,12 @@ struct BrowseMediaView: View {
         let unofficialKeywordNames = ProfileSettingsStore.active.bool(forKey: "catalogHideUnofficialContent")
             ? ["fan film", "fan-made", "fan made", "fan fiction", "fanfiction", "unofficial"]
             : []
-        let usesTVMazeGenreSplit = mediaType == "tv" && genres.contains { ["Fantasy", "Sci-Fi"].contains($0.name) }
+        let includesTVMazeSplitGenre = mediaType == "tv" && genres.contains { ["Fantasy", "Sci-Fi"].contains($0.name) }
+        let excludesTVMazeSplitGenre = mediaType == "tv" && excludedGenres.contains { ["Fantasy", "Sci-Fi"].contains($0.name) }
         let effectiveGenreIDs = Array(Set(genres.compactMap(\.tmdbGenreID))).sorted()
         let requiredGenreIDs = isAnime ? [16] : []
-        let excludedGenreIDs = Array(Set(excludedGenres.compactMap(\.tmdbGenreID))).sorted()
+        let excludedGenreIDs = Array(Set(excludedGenres.compactMap(\.tmdbGenreID)))
+            .filter { !(excludesTVMazeSplitGenre && $0 == 10765) }.sorted()
         let effectiveCountries = Array(Set(originCountries)).sorted()
         let requestedYears = years.filter { !excludedYears.contains($0) }
         let tmdbSortValue = sort.tmdbValue(for: mediaType == "tv" ? .tv : .movie)
@@ -3173,7 +3175,7 @@ struct BrowseMediaView: View {
             // TVmaze distinguishes Fantasy from Science-Fiction. When either
             // is included, let the server evaluate all selected genres together
             // against TMDB + TVmaze metadata so OR semantics remain correct.
-            "genreIds": usesTVMazeGenreSplit ? [Int]() : effectiveGenreIDs,
+            "genreIds": includesTVMazeSplitGenre ? [Int]() : effectiveGenreIDs,
             "genreMatch": "any",
             "includedGenreNames": mediaType == "tv" ? genres.map(\.name) : [String](),
             "excludedGenreNames": mediaType == "tv" ? excludedGenres.map(\.name) : [String](),
