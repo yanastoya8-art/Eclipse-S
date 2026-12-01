@@ -14871,11 +14871,6 @@ private struct ScopedSettingsDefaults {
         userDefaults.set(backup.mediaDetailAlternatePosterEnabled, forKey: MediaDetailAlternatePosterSettings.enabledKey)
         userDefaults.set(backup.mediaDetailSimilarTitlesEnabled, forKey: MediaDetailSimilarTitlesSettings.enabledKey)
         userDefaults.set(backup.useClassicScheduleUI, forKey: "useClassicScheduleUI")
-        } else {
-        }
-
-        if appliesTopLevelPerProfileData {
-        }
         if let homeAnimatedBackgroundEnabled = backup.homeAnimatedBackgroundEnabled {
             userDefaults.set(homeAnimatedBackgroundEnabled, forKey: AmbientBackgroundSettings.enabledKey)
         }
