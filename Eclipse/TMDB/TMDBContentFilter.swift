@@ -402,8 +402,7 @@ final class MyDubListDubFilter: @unchecked Sendable {
     }
 
     private static func fetchServerIndex() async throws -> ServerIndexResponse {
-        let configuredBase = UserDefaults.standard.string(forKey: "eclipseShareAPIBaseURL")
-            ?? "https://eclipse-spanish-dub-research.vercel.app"
+        let configuredBase = "https://eclipse-catalogue-api-production.up.railway.app"
         guard var components = URLComponents(string: configuredBase.trimmingCharacters(in: .whitespacesAndNewlines)),
               components.scheme?.lowercased() == "https",
               let host = components.host?.lowercased(),
@@ -412,7 +411,7 @@ final class MyDubListDubFilter: @unchecked Sendable {
               components.password == nil else {
             throw URLError(.badURL)
         }
-        components.path = "/api/anime/mydublist"
+        components.path = "/api/v1/catalog/mydublist"
         components.queryItems = nil
         guard let url = components.url else { throw URLError(.badURL) }
 
@@ -789,627 +788,35 @@ class TMDBContentFilter: ObservableObject {
     private var kidsModeEnabled: Bool { ProfileManager.shared.isKidsModeActive }
 
     func prepareMaturityRatings(for results: [TMDBSearchResult]) async {
-        let clientResults = results.filter { !$0.isServerCatalogueVerified }
-        guard !clientResults.isEmpty else { return }
-        let defaults = ProfileSettingsStore.active
-        if defaults.bool(forKey: "catalogHideUnder20MinuteContent") {
-            Task(priority: .utility) { await self.resolveRuntimeMetadata(for: clientResults) }
-        }
-        let needsTMDBRatings = kidsModeEnabled
-            || Self.ageFilterEnabled("catalogHideBelowPG13Movies", defaults: defaults)
-            || Self.ageFilterEnabled("catalogHideBelowTV14Shows", defaults: defaults)
-            || defaults.bool(forKey: "catalogHideAllAgesMovies")
-            || defaults.bool(forKey: "catalogHideAllAgesSeries")
-        if needsTMDBRatings {
-            // Anime maturity is sourced from anime-specific providers only.
-            let ratingResults = clientResults.filter { !Self.isAnimeResult($0) }
-            let ratingLookups = ratingResults.map { (isMovie: $0.isMovie, id: $0.id) }
-            if kidsModeEnabled {
-                await TMDBMaturityRatingStore.shared.resolve(ratingLookups)
-            } else {
-                let revisionBeforeLookup = await MainActor.run { TMDBMaturityRatingStore.shared.revision }
-                Task(priority: .utility) {
-                    await TMDBMaturityRatingStore.shared.resolve(ratingLookups)
-                    let didResolveNewRatings = await MainActor.run {
-                        TMDBMaturityRatingStore.shared.revision != revisionBeforeLookup
-                    }
-                    if didResolveNewRatings {
-                        await MainActor.run {
-                            NotificationCenter.default.post(
-                                name: TMDBContentFilter.catalogFiltersDidChangeNotification,
-                                object: nil
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        let hideBelowAnime = defaults.bool(forKey: "catalogHideBelowPG13Anime")
-        let hideAllAgesAnime = defaults.bool(forKey: "catalogHideAllAgesAnime")
-        let requireVerifiedAudio = DubLanguageSelectionPolicy.requiresEnglishSpanishAudio
-        if requireVerifiedAudio {
-            scheduleCatalogAudioAvailabilityResolutionIfNeeded(for: clientResults)
-        }
-        let shouldResolveAnimeAgeRatings = kidsModeEnabled || hideBelowAnime || hideAllAgesAnime
-        guard shouldResolveAnimeAgeRatings || requireVerifiedAudio else { return }
-
-        var uniqueAnime: [Int: TMDBSearchResult] = [:]
-        for result in clientResults where Self.isAnimeResult(result) {
-            guard let id = result.animeIdentitySeed?.anilistId, id > 0 else { continue }
-            uniqueAnime[id] = result
-        }
-        let animeResults = Array(uniqueAnime.values)
-
-        if shouldResolveAnimeAgeRatings {
-            let identifiers = Array(uniqueAnime.keys)
-            if kidsModeEnabled {
-                await resolveAnimeAgeRatings(for: animeResults)
-            } else {
-                Task(priority: .utility) {
-                    await TMDBContentFilter.shared.resolveAnimeAgeRatings(for: animeResults)
-                }
-            }
-        }
-
-        guard requireVerifiedAudio, !animeResults.isEmpty else { return }
-        scheduleAnimeAudioMetadataResolutionIfNeeded(for: animeResults)
+        // Metadata resolution and catalogue eligibility are server-owned.
+        // The client only decodes, caches and presents returned metadata.
     }
 
-    func prepareScheduleAgeRatings(for entries: [ScheduleEntry]) async {
-        let defaults = ProfileSettingsStore.active
-        let hideBelowAnime = defaults.bool(forKey: "catalogHideBelowPG13Anime")
-        let hideAllAgesAnime = defaults.bool(forKey: "catalogHideAllAgesAnime")
-        let animeEntries = (hideBelowAnime || hideAllAgesAnime)
-            ? entries.filter { $0.source == .anime }
-            : []
-        if !animeEntries.isEmpty {
-            await resolveAnimeAgeRatings(
-                identities: animeEntries.map { ($0.sourceMediaId, $0.animeMALID) }
-            )
-
-            let malOnlyEntries = animeEntries.compactMap { entry -> (String, Int)? in
-                guard entry.sourceMediaId <= 0 else { return nil }
-                let malID = entry.animeMALID ?? (entry.sourceMediaId < 0 ? -entry.sourceMediaId : nil)
-                guard let malID, malID > 0 else { return nil }
-                return (entry.id, malID)
-            }
-            if MALMetadataService.shared.isConfigured, !malOnlyEntries.isEmpty {
-                await withTaskGroup(of: (String, MaturityRating?).self) { group in
-                    for (entryID, malID) in malOnlyEntries {
-                        group.addTask {
-                            (entryID, await MALMetadataService.shared.fetchMaturityRating(malID: malID))
-                        }
-                    }
-                    for await (entryID, rating) in group {
-                        animeEligibilityLock.lock()
-                        if let rating, rating != .unknown {
-                            scheduleAnimeAgeRatingsByEntryID[entryID] = rating
-                        } else {
-                            scheduleAnimeAgeRatingsByEntryID.removeValue(forKey: entryID)
-                        }
-                        animeEligibilityLock.unlock()
-                    }
-                }
-            }
-        }
-
-        let tmdbEntries = entries.compactMap { entry -> (isMovie: Bool, id: Int)? in
-            guard let id = entry.tmdbId, id > 0 else { return nil }
-            let minimumAgeEnabled = Self.ageFilterEnabled(
-                entry.isMovie ? "catalogHideBelowPG13Movies" : "catalogHideBelowTV14Shows",
-                defaults: defaults
-            )
-            let allAgesEnabled = defaults.bool(
-                forKey: entry.isMovie ? "catalogHideAllAgesMovies" : "catalogHideAllAgesSeries"
-            )
-            return minimumAgeEnabled || allAgesEnabled ? (entry.isMovie, id) : nil
-        }
-        if !tmdbEntries.isEmpty {
-            await TMDBMaturityRatingStore.shared.resolve(tmdbEntries)
-        }
-
-        let seriesWithoutTMDBIDs = entries.filter {
-            $0.source == .western && !$0.isMovie && $0.tmdbId == nil
-                && (
-                    Self.ageFilterEnabled("catalogHideBelowTV14Shows", defaults: defaults)
-                        || defaults.bool(forKey: "catalogHideAllAgesSeries")
-                )
-        }
-        if !seriesWithoutTMDBIDs.isEmpty {
-            var uniqueShows: [String: ScheduleEntry] = [:]
-            for entry in seriesWithoutTMDBIDs {
-                let key = Self.normalizedScheduleTitle(entry.title)
-                guard !key.isEmpty, uniqueShows[key] == nil else { continue }
-                uniqueShows[key] = entry
-            }
-
-            animeEligibilityLock.lock()
-            let cachedMatches = uniqueShows.keys.compactMap { key -> (String, Int)? in
-                guard let id = scheduleSeriesTMDBIDsByTitle[key] else { return nil }
-                return (key, id)
-            }
-            animeEligibilityLock.unlock()
-            var matches = Dictionary(uniqueKeysWithValues: cachedMatches)
-
-            let unresolvedShows = uniqueShows.filter { matches[$0.key] == nil }
-            let newlyFound = await withTaskGroup(of: (String, Int?).self) { group in
-                for (titleKey, entry) in unresolvedShows {
-                    group.addTask {
-                        guard !Task.isCancelled,
-                              let candidates = try? await TMDBService.shared.searchTVShows(query: entry.title) else {
-                            return (titleKey, nil)
-                        }
-                        let exactMatches = candidates.filter {
-                            Self.normalizedScheduleTitle($0.name) == titleKey
-                        }
-                        guard !exactMatches.isEmpty else { return (titleKey, nil) }
-                        let year = entry.releaseYear
-                        let selected = exactMatches.first { candidate in
-                            guard let year, let firstAirDate = candidate.firstAirDate,
-                                  firstAirDate.count >= 4 else { return false }
-                            return Int(firstAirDate.prefix(4)) == year
-                        } ?? exactMatches.first
-                        return (titleKey, selected?.id)
-                    }
-                }
-
-                var values: [String: Int] = [:]
-                for await (titleKey, tmdbID) in group {
-                    if let tmdbID, tmdbID > 0 { values[titleKey] = tmdbID }
-                }
-                return values
-            }
-            matches.merge(newlyFound) { _, new in new }
-            animeEligibilityLock.lock()
-            for (titleKey, tmdbID) in newlyFound {
-                scheduleSeriesTMDBIDsByTitle[titleKey] = tmdbID
-            }
-            animeEligibilityLock.unlock()
-
-            let resolvedIDs = Array(Set(matches.values))
-            if !resolvedIDs.isEmpty {
-                await TMDBMaturityRatingStore.shared.resolve(
-                    resolvedIDs.map { (isMovie: false, id: $0) }
-                )
-            }
-
-            animeEligibilityLock.lock()
-            for entry in seriesWithoutTMDBIDs {
-                let key = Self.normalizedScheduleTitle(entry.title)
-                guard let tmdbID = matches[key],
-                      let rating = TMDBMaturityRatingStore.shared.rating(isMovie: false, id: tmdbID),
-                      rating != .unknown else {
-                    scheduleSeriesAgeRatingsByEntryID.removeValue(forKey: entry.id)
-                    continue
-                }
-                scheduleSeriesAgeRatingsByEntryID[entry.id] = rating
-            }
-            animeEligibilityLock.unlock()
-        }
-    }
-
-    private static func normalizedScheduleTitle(_ title: String) -> String {
-        title.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
-            .components(separatedBy: CharacterSet.alphanumerics.inverted)
-            .filter { !$0.isEmpty }
-            .joined(separator: " ")
-    }
-
-    func scheduleEntryIsAllAges(_ entry: ScheduleEntry) -> Bool {
-        let defaults = ProfileSettingsStore.active
-        if entry.source == .anime {
-            guard defaults.bool(forKey: "catalogHideAllAgesAnime") else { return false }
-            let id = entry.sourceMediaId
-            animeEligibilityLock.lock()
-            let rating = scheduleAnimeAgeRatingsByEntryID[entry.id]
-                ?? (id > 0 ? animeAgeRatingsByID[id] : nil)
-            animeEligibilityLock.unlock()
-            return ScheduleAllAgesPolicy.shouldExclude(rating: rating, enabled: true)
-        }
-
-        let key = entry.isMovie ? "catalogHideAllAgesMovies" : "catalogHideAllAgesSeries"
-        guard defaults.bool(forKey: key) else { return false }
-        if let id = entry.tmdbId, id > 0 {
-            return ScheduleAllAgesPolicy.shouldExclude(
-                rating: TMDBMaturityRatingStore.shared.rating(isMovie: entry.isMovie, id: id),
-                enabled: true
-            )
-        }
-        animeEligibilityLock.lock()
-        let rating = scheduleSeriesAgeRatingsByEntryID[entry.id]
-        animeEligibilityLock.unlock()
-        return ScheduleAllAgesPolicy.shouldExclude(rating: rating, enabled: true)
-    }
-
-    func scheduleEntryIsBlockedByConfiguredAgeFilter(_ entry: ScheduleEntry) -> Bool {
-        let defaults = ProfileSettingsStore.active
-        if entry.source == .anime {
-            let hideBelowMinimum = defaults.bool(forKey: "catalogHideBelowPG13Anime")
-            let hideAllAges = defaults.bool(forKey: "catalogHideAllAgesAnime")
-            guard hideBelowMinimum || hideAllAges else { return false }
-            let id = entry.sourceMediaId
-            animeEligibilityLock.lock()
-            let rating = scheduleAnimeAgeRatingsByEntryID[entry.id]
-                ?? (id > 0 ? animeAgeRatingsByID[id] : nil)
-            animeEligibilityLock.unlock()
-            return ScheduleAllAgesPolicy.shouldExclude(
-                rating: rating,
-                minimum: hideBelowMinimum ? .teen : nil,
-                hideAllAges: hideAllAges
-            )
-        }
-
-        let hideBelowMinimum = Self.ageFilterEnabled(
-            entry.isMovie ? "catalogHideBelowPG13Movies" : "catalogHideBelowTV14Shows",
-            defaults: defaults
-        )
-        let hideAllAges = defaults.bool(
-            forKey: entry.isMovie ? "catalogHideAllAgesMovies" : "catalogHideAllAgesSeries"
-        )
-        guard hideBelowMinimum || hideAllAges else { return false }
-
-        let rating: MaturityRating?
-        if let id = entry.tmdbId, id > 0 {
-            rating = TMDBMaturityRatingStore.shared.rating(isMovie: entry.isMovie, id: id)
-        } else if !entry.isMovie {
-            animeEligibilityLock.lock()
-            rating = scheduleSeriesAgeRatingsByEntryID[entry.id]
-            animeEligibilityLock.unlock()
-        } else {
-            rating = nil
-        }
-        let minimum = hideBelowMinimum ? (entry.isMovie ? MaturityRating.teen : .age14) : nil
-        return ScheduleAllAgesPolicy.shouldExclude(
-            rating: rating,
-            minimum: minimum,
-            hideAllAges: hideAllAges
-        )
-    }
-
-    func resolveAnimeAgeRatings(for results: [TMDBSearchResult]) async {
-        let identities = results.compactMap { result -> (Int, Int?)? in
-            guard let id = result.animeIdentitySeed?.anilistId, id > 0 else { return nil }
-            return (id, result.animeIdentitySeed?.malId)
-        }
-        await resolveAnimeAgeRatings(identities: identities)
-    }
-
-    /// Browse must finish the metadata required by active filters before it
-    /// publishes a page. The general catalogue path intentionally resolves some
-    /// metadata in the background; doing that here caused a filtered Anime grid
-    /// to publish as empty before its ratings/runtime/production data arrived.
     func resolveBrowseFilterMetadata(
         for results: [TMDBSearchResult],
         requiresAnimeAgeRating: Bool = false
     ) async {
-        let defaults = ProfileSettingsStore.active
-        let animeResults = results.filter { Self.isAnimeResult($0) }
-        let nonAnimeResults = results.filter { !Self.isAnimeResult($0) }
-        let dubFilter = MyDubListDubFilter.shared
-        let selectedLanguages = dubFilter.selectedLanguagesIncludingCatalogAudioRequirement
-        let animeResultsNeedingDubVerification = animeResults.filter { result in
-            // Server-verified rows already passed the mandatory English OR
-            // Spanish audio test. Do not demand a second local cache match.
-            guard !result.isServerCatalogueVerified else { return false }
-            if result.catalogSource == .aniKoto,
-               selectedLanguages.contains(MyDubListLanguage.english.rawValue) { return false }
-            if result.catalogSource == .aniDubEnglish,
-               selectedLanguages.contains(MyDubListLanguage.english.rawValue) { return false }
-            if result.catalogSource == .aniDubSpanish,
-               selectedLanguages.contains(MyDubListLanguage.spanish.rawValue) { return false }
-            if result.catalogSource == .aniDubBoth,
-               !selectedLanguages.isEmpty { return false }
-            return true
-        }
-        let nonAnimeResultsNeedingAudioVerification = nonAnimeResults.filter { !$0.isServerCatalogueVerified }
-        let resultsNeedingProducerVerification = results.filter {
-            !$0.isServerCatalogueVerified && !$0.bypassesUnofficialProducerFilter
-        }
-        // Server-verified rows already passed the global age filter. Only
-        // locally sourced rows need the device-side global check; an explicit
-        // Browse age menu or Kids Mode still needs local age metadata.
-        let needsAnimeAge = requiresAnimeAgeRating
-            || (animeResults.contains(where: { !$0.isServerCatalogueVerified })
-                && (defaults.bool(forKey: "catalogHideBelowPG13Anime")
-                    || defaults.bool(forKey: "catalogHideAllAgesAnime")))
-            || kidsModeEnabled
-        let animeResultsForAgeLookup = animeResults.filter {
-            !$0.isServerCatalogueVerified || requiresAnimeAgeRating || kidsModeEnabled
-        }
-        let tmdbRatingResults = nonAnimeResults.filter { result in
-            guard !result.isServerCatalogueVerified || kidsModeEnabled else { return false }
-            let minimumEnabled = result.isMovie
-                ? Self.ageFilterEnabled("catalogHideBelowPG13Movies", defaults: defaults)
-                : Self.ageFilterEnabled("catalogHideBelowTV14Shows", defaults: defaults)
-            let allAgesEnabled = defaults.bool(
-                forKey: result.isMovie ? "catalogHideAllAgesMovies" : "catalogHideAllAgesSeries"
-            )
-            return minimumEnabled || allAgesEnabled || kidsModeEnabled
-        }
-
-        // Browse must not filter against an uninitialised dub snapshot. In
-        // particular, an English-only selection used to reject every Japanese
-        // anime card before the language index had finished loading.
-        if !selectedLanguages.isEmpty,
-           (!animeResultsNeedingDubVerification.isEmpty || !nonAnimeResultsNeedingAudioVerification.isEmpty),
-           !dubFilter.prepareCachedSnapshot() {
-            // Verified per-title audio lookups can proceed while the shared index
-            // refreshes. The catalogue observes the refresh notification and
-            // re-filters retained results when the index becomes available.
-            Task(priority: .utility) {
-                _ = await dubFilter.refresh()
-            }
-        }
-
-        if !selectedLanguages.isEmpty, !animeResultsNeedingDubVerification.isEmpty {
-            prepareAnimeAudioEligibilitySelection(selectedLanguages)
-        }
-
-        // Resolve only the metadata requested by active filters, concurrently.
-        // Awaiting this bounded batch before filtering prevents an entire page
-        // from being discarded as "empty" while production/runtime/dub lookups
-        // are still running in the background.
-        await withTaskGroup(of: Void.self) { group in
-            if defaults.bool(forKey: "catalogHideUnder20MinuteContent") {
-                group.addTask { await self.resolveRuntimeMetadata(for: results.filter { !$0.isServerCatalogueVerified }) }
-            }
-            if defaults.bool(forKey: "catalogHideUnofficialContent") {
-                group.addTask { await self.resolveProductionMetadata(for: resultsNeedingProducerVerification) }
-            }
-            if needsAnimeAge, !animeResults.isEmpty {
-                group.addTask { await self.resolveAnimeAgeRatings(for: animeResultsForAgeLookup) }
-            }
-            if !selectedLanguages.isEmpty, !animeResultsNeedingDubVerification.isEmpty {
-                group.addTask {
-                    await self.resolveAnimeAudioMetadata(
-                        for: animeResultsNeedingDubVerification,
-                        selectedLanguages: selectedLanguages
-                    )
-                }
-            }
-            if !selectedLanguages.isEmpty,
-               !nonAnimeResultsNeedingAudioVerification.isEmpty {
-                group.addTask {
-                    await self.resolveCatalogAudioAvailability(for: nonAnimeResultsNeedingAudioVerification)
-                }
-            }
-            if !tmdbRatingResults.isEmpty {
-                group.addTask {
-                    await TMDBMaturityRatingStore.shared.resolve(
-                        tmdbRatingResults.map { (isMovie: $0.isMovie, id: $0.id) }
-                    )
-                }
-            }
-        }
-    }
-
-    private func resolveAnimeAgeRatings(identities: [(Int, Int?)]) async {
-        var malIDsByAnimeID: [Int: Int] = [:]
-        var uniqueIDs = Set<Int>()
-        for (id, malID) in identities where id > 0 {
-            uniqueIDs.insert(id)
-            if let malID, malID > 0, malIDsByAnimeID[id] == nil {
-                malIDsByAnimeID[id] = malID
-            }
-        }
-        let unresolvedIDs = uniqueIDs.filter { id in
-            animeEligibilityLock.lock()
-            defer { animeEligibilityLock.unlock() }
-            guard !animeAgeCheckedIDs.contains(id),
-                  !animeAgeLoadingIDs.contains(id),
-                  Date() >= (animeAgeRetryAfterByID[id] ?? .distantPast) else { return false }
-            animeAgeLoadingIDs.insert(id)
-            return true
-        }
-        guard !unresolvedIDs.isEmpty else { return }
-
-        var ratings = (try? await TaizenAnimeAgeRatingService.shared.ratings(anilistIDs: Array(unresolvedIDs))) ?? [:]
-        let missingIDs = unresolvedIDs.filter { ratings[$0] == nil || ratings[$0] == .unknown }
-        if MALMetadataService.shared.isConfigured, !missingIDs.isEmpty {
-            await withTaskGroup(of: (Int, MaturityRating?).self) { group in
-                for id in missingIDs {
-                    guard let malID = malIDsByAnimeID[id], malID > 0 else { continue }
-                    group.addTask {
-                        (id, await MALMetadataService.shared.fetchMaturityRating(malID: malID))
-                    }
-                }
-                while let (id, rating) = await group.next() {
-                    if let rating, rating != .unknown { ratings[id] = rating }
-                }
-            }
-        }
-
-        // Jikan exposes MyAnimeList's official age classification without
-        // requiring a user-supplied MAL client ID. Resolve missing titles as a
-        // rate-limited concurrent batch instead of serial network round-trips.
-        let jikanIDs = missingIDs.compactMap { id -> (animeID: Int, malID: Int)? in
-            guard (ratings[id] == nil || ratings[id] == .unknown),
-                  let malID = malIDsByAnimeID[id], malID > 0 else { return nil }
-            return (id, malID)
-        }
-        let jikanRatings = await JikanAnimeAgeRatingService.shared.ratings(
-            malIDs: Array(Set(jikanIDs.map(\.malID)))
-        )
-        for entry in jikanIDs {
-            if let rating = jikanRatings[entry.malID], rating != .unknown {
-                ratings[entry.animeID] = rating
-            }
-        }
-
-        var didResolveAny = false
-        for id in unresolvedIDs {
-            if let rating = ratings[id], rating != .unknown {
-                storeAnimeAgeRating(rating, for: id)
-                didResolveAny = true
-            } else {
-                animeEligibilityLock.lock()
-                animeAgeLoadingIDs.remove(id)
-                animeAgeRetryAfterByID[id] = Date().addingTimeInterval(15 * 60)
-                animeEligibilityLock.unlock()
-            }
-        }
-        if didResolveAny {
-            NotificationCenter.default.post(
-                name: TMDBContentFilter.catalogFiltersDidChangeNotification,
-                object: nil
-            )
-        }
-    }
-
-    private static func resolveAnimeDubEligibility(
-        anilistID: Int,
-        malID: Int?,
-        selectedLanguages: Set<String>
-    ) async -> Bool? {
-        var counts = (try? await TaizenAnimeDubMetadataService.shared.episodeDubCounts(
-            anilistID: anilistID,
-            malID: malID
-        )) ?? [:]
-
-        // Taizen's positive "es" count already confirms Spanish audio for the
-        // app's combined Latino/Castellano filter. Query Anidub only when that
-        // confirmation is missing, avoiding one anonymous API request per title
-        // when Taizen has already supplied the needed language metadata.
-        if AnimeDubMetadataFallbackPolicy.shouldQueryAnidub(
-            taizenCounts: counts,
-            selectedLanguages: selectedLanguages
-        ) {
-            if let anidubCounts = try? await AnidubAnimeDubMetadataService.shared.episodeDubCounts(anilistID: anilistID) {
-                for (language, count) in anidubCounts {
-                    counts[language] = max(counts[language] ?? 0, count)
-                }
-            }
-        }
-
-        guard !counts.isEmpty else { return nil }
-        return AnimeDubAudioSelectionPolicy.hasSelectedAudio(
-            selectedLanguages: selectedLanguages,
-            dubCountsByLanguage: counts
-        )
-    }
-
-    private func resolveAnimeAudioMetadata(
-        for results: [TMDBSearchResult],
-        selectedLanguages: Set<String>
-    ) async {
-        let candidates = results.filter { result in
-            guard !MyDubListDubFilter.shared.shouldInclude(result) else { return false }
-            guard CatalogNativeAudioPolicy.requiresDubVerification(
-                originalLanguage: result.originalLanguage,
-                selectedLanguages: selectedLanguages
-            ) else { return false }
-            guard let id = result.animeIdentitySeed?.anilistId, id > 0 else { return false }
-            animeEligibilityLock.lock()
-            defer { animeEligibilityLock.unlock() }
-            guard !animeAudioCheckedIDs.contains(id),
-                  !animeAudioLoadingIDs.contains(id),
-                  Date() >= (animeAudioRetryAfterByID[id] ?? .distantPast) else { return false }
-            animeAudioLoadingIDs.insert(id)
-            return true
-        }
-        guard !candidates.isEmpty else { return }
-
-        await withTaskGroup(of: (Int, Bool?).self) { group in
-            var iterator = candidates.makeIterator()
-            let concurrencyLimit = 6
-            for _ in 0..<min(concurrencyLimit, candidates.count) {
-                guard let result = iterator.next(),
-                      let id = result.animeIdentitySeed?.anilistId else { continue }
-                group.addTask {
-                    let eligible = await Self.resolveAnimeDubEligibility(
-                        anilistID: id,
-                        malID: result.animeIdentitySeed?.malId,
-                        selectedLanguages: selectedLanguages
-                    )
-                    return (id, eligible)
-                }
-            }
-
-            while let (id, eligible) = await group.next() {
-                if let eligible {
-                    storeAnimeAudioEligibility(eligible, for: id, selectedLanguages: selectedLanguages)
-                    // Publish each completed lookup: a slow title must not hold
-                    // already-verified rows behind the whole six-title batch.
-                    await MainActor.run {
-                        NotificationCenter.default.post(
-                            name: TMDBContentFilter.catalogFiltersDidChangeNotification,
-                            object: nil
-                        )
-                    }
-                } else {
-                    animeEligibilityLock.lock()
-                    if animeAudioEligibilityLanguages == selectedLanguages {
-                        animeAudioLoadingIDs.remove(id)
-                        // Missing provider data is not evidence of a dub. Keep the
-                        // result excluded, but retry later so temporary API outages
-                        // do not permanently poison the in-memory eligibility cache.
-                        animeAudioRetryAfterByID[id] = Date().addingTimeInterval(10 * 60)
-                    }
-                    animeEligibilityLock.unlock()
-                    // Finish the transient verification state even when a
-                    // provider lookup fails, so Search can render a final
-                    // empty state rather than a permanent spinner.
-                    await MainActor.run {
-                        NotificationCenter.default.post(
-                            name: TMDBContentFilter.catalogFiltersDidChangeNotification,
-                            object: nil
-                        )
-                    }
-                }
-
-                if let result = iterator.next(),
-                   let nextID = result.animeIdentitySeed?.anilistId {
-                    group.addTask {
-                        let eligible = await Self.resolveAnimeDubEligibility(
-                            anilistID: nextID,
-                            malID: result.animeIdentitySeed?.malId,
-                            selectedLanguages: selectedLanguages
-                        )
-                        return (nextID, eligible)
-                    }
-                }
-            }
-        }
+        // Browse rows are already metadata-enriched and eligibility-filtered by
+        // Eclipse Server Catalogue. The app must not re-resolve or reject them.
     }
 
     func filterSearchResultsResolvingRatings(
         _ results: [TMDBSearchResult],
         allowUpcomingContent: Bool = false
     ) async -> [TMDBSearchResult] {
-        // prepareMaturityRatings starts background audio verification. Return
-        // cached/native matches immediately; notification observers re-filter
-        // the retained snapshot as each unknown title becomes verified.
-        await prepareMaturityRatings(for: results)
-        return filterSearchResults(results, allowUpcomingContent: allowUpcomingContent)
+        results
     }
 
     func filterFastAnimeSearchResultsResolvingRatings(_ results: [TMDBSearchResult]) async -> [TMDBSearchResult] {
-        let animeResults = results.map { $0.withAnimeHint(true) }
-        await prepareMaturityRatings(for: animeResults)
-        return filterFastAnimeSearchResults(animeResults)
+        results
     }
 
     func filterContinueWatchingResolvingRatings(
         _ items: [ContinueWatchingItem]
     ) async -> [ContinueWatchingItem] {
-        guard ProfileManager.shared.isKidsModeActive else { return items }
-        await TMDBMaturityRatingStore.shared.resolve(
-            items.map { (isMovie: $0.isMovie, id: $0.tmdbId) }
-        )
-        return items.filter { item in
-            guard TMDBMaturityRatingStore.shared.isAllowedForKids(isMovie: item.isMovie, id: item.tmdbId) else {
-                return false
-            }
-            guard TMDBMaturityRatingStore.shared.kidsDetailPolicyAllows(
-                isMovie: item.isMovie,
-                id: item.tmdbId
-            ) == true else {
-                return false
-            }
-
-            return Self.kidsTextHeuristicsAllow(title: item.title)
-        }
+        // Local watch-state rows are not a catalogue source. Do not run a
+        // second local age/Kids heuristic against metadata supplied by server.
+        items
     }
 
     func filterSearchResults(
@@ -1418,192 +825,23 @@ class TMDBContentFilter: ObservableObject {
         resolveMetadataInBackground: Bool = true,
         allowUnresolvedOptionalMetadata: Bool = false
     ) -> [TMDBSearchResult] {
-        // Browse explicitly awaits resolveBrowseFilterMetadata before applying
-        // its predicate. Scheduling the same runtime, production and audio
-        // lookups again here created duplicate per-page work and amplified
-        // latency while users paged or changed filters.
-        let clientResults = results.filter { !$0.isServerCatalogueVerified }
-        if resolveMetadataInBackground && !clientResults.isEmpty {
-            if ProfileSettingsStore.active.bool(forKey: "catalogHideUnder20MinuteContent") {
-                Task(priority: .utility) { await self.resolveRuntimeMetadata(for: clientResults) }
-            }
-            if ProfileSettingsStore.active.bool(forKey: "catalogHideUnofficialContent") {
-                Task(priority: .utility) { await self.resolveProductionMetadata(for: clientResults) }
-            }
-            scheduleAnimeAudioMetadataResolutionIfNeeded(for: clientResults)
-            scheduleCatalogAudioAvailabilityResolutionIfNeeded(for: clientResults)
-        } else if allowUnresolvedOptionalMetadata && !clientResults.isEmpty {
-            // Search keeps titles visible while canonical audio metadata is
-            // resolved, then applies the strict language gate on refresh.
-            scheduleAnimeAudioMetadataResolutionIfNeeded(for: clientResults)
-            scheduleCatalogAudioAvailabilityResolutionIfNeeded(for: clientResults)
-        }
-        return results.filter { result in
-            shouldIncludeCatalogResult(
-                result,
-                allowUpcomingContent: allowUpcomingContent,
-                allowUnresolvedOptionalMetadata: allowUnresolvedOptionalMetadata
-            )
-        }
+        // Search/Browse eligibility is authoritative on the server.
+        results
     }
 
     func filterFastAnimeSearchResults(_ results: [TMDBSearchResult]) -> [TMDBSearchResult] {
-        let animeResults = results.map { $0.withAnimeHint(true) }
-        let clientAnimeResults = animeResults.filter { !$0.isServerCatalogueVerified }
-        if ProfileSettingsStore.active.bool(forKey: "catalogHideUnder20MinuteContent"), !clientAnimeResults.isEmpty {
-            Task(priority: .utility) { await self.resolveRuntimeMetadata(for: clientAnimeResults) }
-        }
-        if ProfileSettingsStore.active.bool(forKey: "catalogHideUnofficialContent"), !clientAnimeResults.isEmpty {
-            Task(priority: .utility) { await self.resolveProductionMetadata(for: clientAnimeResults) }
-        }
-        scheduleAnimeAudioMetadataResolutionIfNeeded(for: clientAnimeResults)
-        return animeResults.filter { result in
-            shouldIncludeCatalogResult(result) && shouldIncludeFastAnimeResult(result)
-        }
-    }
-
-    private func scheduleAnimeAudioMetadataResolutionIfNeeded(for results: [TMDBSearchResult]) {
-        let selectedLanguages = MyDubListDubFilter.shared.selectedLanguagesIncludingCatalogAudioRequirement
-        guard !selectedLanguages.isEmpty else { return }
-        let animeResults = results.filter { Self.isAnimeResult($0) }
-        guard !animeResults.isEmpty else { return }
-        // Selected-language filtering is also used outside the global
-        // English/Spanish requirement toggle. Always run the verified Taizen /
-        // Anidub fallback for those explicit selections, rather than relying
-        // only on titles already present in the MyDubList index.
-        prepareAnimeAudioEligibilitySelection(selectedLanguages)
-        Task(priority: .utility) {
-            await self.resolveAnimeAudioMetadata(for: animeResults, selectedLanguages: selectedLanguages)
-        }
-    }
-
-    private func prepareAnimeAudioEligibilitySelection(_ selectedLanguages: Set<String>) {
-        animeEligibilityLock.lock()
-        defer { animeEligibilityLock.unlock() }
-        guard animeAudioEligibilityLanguages != selectedLanguages else { return }
-        animeAudioEligibilityLanguages = selectedLanguages
-        animeAudioEligibleIDs.removeAll()
-        animeAudioCheckedIDs.removeAll()
-        animeAudioLoadingIDs.removeAll()
-        animeAudioRetryAfterByID.removeAll()
+        // No local media classification or post-filtering of server results.
+        results
     }
 
     func filterMovies(_ movies: [TMDBMovie]) -> [TMDBMovie] {
-        let searchResults = movies.map(\.asSearchResult)
-        Task(priority: .utility) { await self.prepareMaturityRatings(for: searchResults) }
-        if ProfileSettingsStore.active.bool(forKey: "catalogHideUnofficialContent") {
-            Task(priority: .utility) { await self.resolveProductionMetadata(for: searchResults) }
-        }
-        if DubLanguageSelectionPolicy.requiresEnglishSpanishAudio {
-            scheduleAnimeAudioMetadataResolutionIfNeeded(for: movies.map(\.asSearchResult))
-        }
-        return movies.filter { movie in
-            guard shouldIncludeUnofficialProduction(
-                title: movie.title,
-                overview: movie.overview,
-                result: movie.asSearchResult
-            ) else { return false }
-            guard movie.adult != true else { return false }
-            guard shouldIncludeCatalogTitle(movie.title) else { return false }
-            let movieResult = movie.asSearchResult
-            let movieAnime = Self.isAnimeResult(movieResult)
-            guard !shouldExcludeAnimeSpecialOrOVA(movieResult) else { return false }
-            if movieAnime, !shouldIncludeAnimeCategoryFilters(movie.asSearchResult) { return false }
-            if ProfileSettingsStore.active.bool(forKey: "catalogHideUnder20MinuteContent") {
-                guard CatalogRuntimeFilterPolicy.shouldInclude(
-                    runtimeMinutes: cachedRuntimeMinutes(for: "movie-\(movie.id)")
-                ) else { return false }
-            }
-            guard !Self.shouldHideForReleaseDate(
-                rawDate: movie.releaseDate,
-                isAnime: false,
-                isMovie: true,
-                defaults: ProfileSettingsStore.active
-            ) else { return false }
-            if DubLanguageSelectionPolicy.requiresEnglishSpanishAudio {
-                // Native audio only qualifies when it matches the user's selected
-                // language(s); English must not satisfy a Spanish-only selection.
-                guard shouldIncludeForConfiguredAgeAndAudio(movieResult) else { return false }
-            }
-            if movieAnime {
-                guard shouldIncludeAnimeAgeRating(movie.asSearchResult) else { return false }
-            } else {
-                guard shouldIncludeTMDBAgeRating(
-                    isMovie: true,
-                    id: movie.id,
-                    enabled: Self.ageFilterEnabled("catalogHideBelowPG13Movies")
-                ) else { return false }
-            }
-            guard shouldIncludeForKids(
-                title: movie.title,
-                overview: movie.overview,
-                isMovie: true,
-                tmdbID: movie.id,
-                animeResult: movieResult
-            ) else { return false }
-            return shouldIncludeContent(genreIds: movie.genreIds)
-        }
+        // All movie eligibility is decided by Eclipse Server Catalogue.
+        movies
     }
 
     func filterTVShows(_ tvShows: [TMDBTVShow]) -> [TMDBTVShow] {
-        let searchResults = tvShows.map(\.asSearchResult)
-        Task(priority: .utility) { await self.prepareMaturityRatings(for: searchResults) }
-        if ProfileSettingsStore.active.bool(forKey: "catalogHideUnofficialContent") {
-            Task(priority: .utility) { await self.resolveProductionMetadata(for: searchResults) }
-        }
-        if DubLanguageSelectionPolicy.requiresEnglishSpanishAudio {
-            scheduleAnimeAudioMetadataResolutionIfNeeded(for: tvShows.map(\.asSearchResult))
-        }
-        return tvShows.filter { tvShow in
-            guard shouldIncludeUnofficialProduction(
-                title: tvShow.name,
-                overview: tvShow.overview,
-                result: tvShow.asSearchResult
-            ) else { return false }
-            guard tvShow.adult != true else { return false }
-            guard shouldIncludeCatalogTitle(tvShow.name) else { return false }
-            let tvResult = tvShow.asSearchResult
-            guard !shouldExcludeAnimeSpecialOrOVA(tvResult) else { return false }
-            let animeCountries: Set<String> = ["JP", "CN", "KR", "TW"]
-            let animeLanguages: Set<String> = ["ja", "zh", "ko"]
-            let isAnime = tvShow.genreIds?.contains(16) == true
-                && (animeLanguages.contains(tvShow.originalLanguage?.lowercased() ?? "")
-                    || tvShow.originCountry?.contains(where: { animeCountries.contains($0) }) == true)
-            if isAnime, !shouldIncludeAnimeCategoryFilters(tvShow.asSearchResult) { return false }
-            if ProfileSettingsStore.active.bool(forKey: "catalogHideUnder20MinuteContent") {
-                guard CatalogRuntimeFilterPolicy.shouldInclude(
-                    runtimeMinutes: cachedRuntimeMinutes(for: "tv-\(tvShow.id)")
-                ) else { return false }
-            }
-            guard !Self.shouldHideForReleaseDate(
-                rawDate: tvShow.firstAirDate,
-                isAnime: isAnime,
-                isMovie: false,
-                defaults: ProfileSettingsStore.active
-            ) else { return false }
-            if DubLanguageSelectionPolicy.requiresEnglishSpanishAudio {
-                // Apply the same selected-language check to native-language
-                // titles and titles that need verified dub metadata.
-                guard shouldIncludeForConfiguredAgeAndAudio(tvResult) else { return false }
-            }
-            if isAnime {
-                guard shouldIncludeAnimeAgeRating(tvShow.asSearchResult) else { return false }
-            } else {
-                guard shouldIncludeTMDBAgeRating(
-                    isMovie: false,
-                    id: tvShow.id,
-                    enabled: Self.ageFilterEnabled("catalogHideBelowTV14Shows")
-                ) else { return false }
-            }
-            guard shouldIncludeForKids(
-                title: tvShow.name,
-                overview: tvShow.overview,
-                isMovie: false,
-                tmdbID: tvShow.id,
-                animeResult: tvResult
-            ) else { return false }
-            return shouldIncludeContent(genreIds: tvShow.genreIds)
-        }
+        // All TV eligibility is decided by Eclipse Server Catalogue.
+        tvShows
     }
 
     private func shouldExcludeAnimeSpecialOrOVA(
@@ -1656,20 +894,12 @@ class TMDBContentFilter: ObservableObject {
         allowUpcomingContent: Bool = false,
         allowUnresolvedOptionalMetadata: Bool = false
     ) -> Bool {
+        // A server-catalogue row has already passed the active profile's full
+        // eligibility policy (audio, age, runtime, year, genres, origin,
+        // unofficial-production and provider exemptions) before pagination.
+        // Do not let legacy client predicates silently remove it afterwards.
+        if result.isServerCatalogueVerified { return true }
         guard result.catalogSource != .soloLatino else { return false }
-        // Server verification confirms that the server processed the request,
-        // but keep a final local safety check for explicit fan-made markers in
-        // the title/overview. Older cached server responses may predate the
-        // enriched production-company/studio classifier.
-        if result.isServerCatalogueVerified {
-            if ProfileSettingsStore.active.bool(forKey: "catalogHideUnofficialContent") {
-                guard !Self.isUnofficialCreatorContent(
-                        title: result.displayTitle,
-                        overview: result.overview
-                      ) else { return false }
-            }
-            return true
-        }
         guard !shouldExcludeAnimeSpecialOrOVA(result) else { return false }
         // Anikoto is itself the verified English anime catalogue, so it
         // does not need a second language gate.
@@ -1855,7 +1085,7 @@ class TMDBContentFilter: ObservableObject {
     }
 
     private func shouldIncludeFastAnimeResult(_ result: TMDBSearchResult) -> Bool {
-        !Self.hasExplicitAnimeMetadata(result)
+        result.isServerCatalogueVerified || !Self.hasExplicitAnimeMetadata(result)
     }
 
     static func hasExplicitAnimeMetadata(_ result: TMDBSearchResult) -> Bool {
@@ -2612,652 +1842,24 @@ extension TMDBContentFilter {
 }
 
 
-enum TaizenDubMetadataError: Error, LocalizedError {
-    case missingIdentifier
-    case invalidURL
-    case invalidResponse
-    case http(Int)
-
-    var errorDescription: String? {
-        switch self {
-        case .missingIdentifier: return "No AniList or MyAnimeList identifier is available for this anime season."
-        case .invalidURL: return "The Taizen metadata URL is invalid."
-        case .invalidResponse: return "Taizen returned invalid episode dub metadata."
-        case .http(let status): return "Taizen metadata request failed (HTTP \(status))."
-        }
-    }
-}
-
-/// Fetches episode-level dub counts for the exact AniList/MAL season identity.
-/// Results are cached because Taizen refreshes its catalogue at most hourly.
-/// TMDB-ID based movie artwork lookup. Missing artwork never blocks TMDB posters.
-struct FanartTVMoviePosterRequest: Sendable {
-    let id: Int
-}
-
-actor FanartTVMovieArtworkService {
-    static let shared = FanartTVMovieArtworkService()
-
-    private struct Response: Decodable {
-        let movieposter: [Artwork]?
-    }
-
-    private struct Artwork: Decodable {
-        let url: String
-        let lang: String?
-        let likes: String?
-    }
-
-    private struct CachedPoster {
-        let fetchedAt: Date
-        let url: String?
-    }
-
-    private var cache: [Int: CachedPoster] = [:]
-    private let positiveCacheLifetime: TimeInterval = 24 * 60 * 60
-    private let negativeCacheLifetime: TimeInterval = 2 * 60 * 60
-    private let maximumResponseBytes = 2 * 1_024 * 1_024
-    private let maximumBatchSize = 30
-
-    private var apiKey: String {
-        let raw = Bundle.main.object(forInfoDictionaryKey: "FanartTVAPIKey") as? String ?? ""
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.contains("$(") ? "" : trimmed
-    }
-
-    func posters(for requests: [FanartTVMoviePosterRequest]) async -> [Int: String] {
-        let key = apiKey
-        guard !key.isEmpty else { return [:] }
-        let ids = Array(Set(requests.map(\.id).filter { (1...1_000_000_000).contains($0) }))
-            .sorted()
-            .prefix(maximumBatchSize)
-        guard !ids.isEmpty else { return [:] }
-
-        return await withTaskGroup(of: (Int, String?).self) { group in
-            var iterator = ids.makeIterator()
-            let concurrencyLimit = 4
-            for _ in 0..<min(concurrencyLimit, ids.count) {
-                guard let id = iterator.next() else { continue }
-                group.addTask { (id, await self.posterURL(for: id, apiKey: key)) }
-            }
-
-            var output: [Int: String] = [:]
-            while let (id, url) = await group.next() {
-                if let url { output[id] = url }
-                if let nextID = iterator.next() {
-                    group.addTask { (nextID, await self.posterURL(for: nextID, apiKey: key)) }
-                }
-            }
-            return output
-        }
-    }
-
-    private func posterURL(for id: Int, apiKey: String) async -> String? {
-        if let cached = cache[id] {
-            let lifetime = cached.url == nil ? negativeCacheLifetime : positiveCacheLifetime
-            if Date().timeIntervalSince(cached.fetchedAt) < lifetime {
-                return cached.url
-            }
-        }
-
-        guard var components = URLComponents(string: "https://webservice.fanart.tv/v3.2/movies/\(id)") else {
-            return nil
-        }
-        components.queryItems = [URLQueryItem(name: "api_key", value: apiKey)]
-        guard let url = components.url else { return nil }
-
-        var request = URLRequest(url: url)
-        request.httpMethod = "GET"
-        request.timeoutInterval = 12
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
-
-        do {
-            let (data, response) = try await URLSession.shared.data(for: request)
-            try Task.checkCancellation()
-            guard data.count <= maximumResponseBytes,
-                  let http = response as? HTTPURLResponse else { return nil }
-
-            if http.statusCode == 404 {
-                cache[id] = CachedPoster(fetchedAt: Date(), url: nil)
-                return nil
-            }
-            guard http.statusCode == 200,
-                  let payload = try? JSONDecoder().decode(Response.self, from: data) else {
-                return nil
-            }
-
-            let poster = (payload.movieposter ?? [])
-                .compactMap { item -> (String, Int, Int)? in
-                    guard let safeURL = Self.trustedPosterURL(item.url) else { return nil }
-                    let language = (item.lang ?? "").lowercased()
-                    let languageRank: Int
-                    switch language {
-                    case "en": languageRank = 0
-                    case "00": languageRank = 1
-                    case "es": languageRank = 2
-                    default: languageRank = 3
-                    }
-                    return (safeURL, languageRank, Int(item.likes ?? "") ?? 0)
-                }
-                .sorted {
-                    if $0.1 != $1.1 { return $0.1 < $1.1 }
-                    return $0.2 > $1.2
-                }
-                .first?.0
-
-            cache[id] = CachedPoster(fetchedAt: Date(), url: poster)
-            return poster
-        } catch {
-            return nil
-        }
-    }
-
-    private static func trustedPosterURL(_ rawValue: String) -> String? {
-        guard rawValue.utf8.count <= 2_048,
-              let components = URLComponents(string: rawValue),
-              components.scheme?.lowercased() == "https",
-              components.host?.lowercased() == "assets.fanart.tv",
-              components.port == nil || components.port == 443,
-              components.user == nil, components.password == nil,
-              components.fragment == nil else { return nil }
-        return components.url?.absoluteString
-    }
-}
-
-struct TVMazePosterRequest: Sendable {
-    let id: Int
-    let title: String
-    let year: Int?
-}
-
-actor TVMazeArtworkPosterService {
-    static let shared = TVMazeArtworkPosterService()
-
-    private struct SearchResult: Decodable {
-        let score: Double
-        let show: Show
-    }
-
-    private struct Show: Decodable {
-        let name: String
-        let premiered: String?
-        let image: Image?
-    }
-
-    private struct Image: Decodable {
-        let medium: String?
-        let original: String?
-    }
-
-    private struct CachedPoster {
-        let fetchedAt: Date
-        let url: String?
-    }
-
-    private var cache: [String: CachedPoster] = [:]
-    private let cacheLifetime: TimeInterval = 6 * 60 * 60
-    private let maximumResponseBytes = 1_500_000
-    private var nextRequestAt = Date.distantPast
-    private let requestSpacing: TimeInterval = 0.55
-
-    func posters(for requests: [TVMazePosterRequest]) async -> [Int: String] {
-        let candidates = Array(requests.filter {
-            (1...1_000_000_000).contains($0.id)
-                && !$0.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                && $0.title.utf8.count <= 200
-        }.prefix(12))
-        guard !candidates.isEmpty else { return [:] }
-
-        return await withTaskGroup(of: (Int, String?).self) { group in
-            var iterator = candidates.makeIterator()
-            let concurrencyLimit = 5
-            for _ in 0..<min(concurrencyLimit, candidates.count) {
-                guard let item = iterator.next() else { continue }
-                group.addTask { (item.id, await self.posterURL(for: item.title, year: item.year)) }
-            }
-
-            var output: [Int: String] = [:]
-            while let (id, url) = await group.next() {
-                if let url { output[id] = url }
-                if let item = iterator.next() {
-                    group.addTask { (item.id, await self.posterURL(for: item.title, year: item.year)) }
-                }
-            }
-            return output
-        }
-    }
-
-    private func posterURL(for title: String, year: Int?) async -> String? {
-        let normalizedTitle = Self.normalized(title)
-        guard !normalizedTitle.isEmpty else { return nil }
-        let cacheKey = "\(normalizedTitle):\(year ?? 0)"
-        if let cached = cache[cacheKey],
-           Date().timeIntervalSince(cached.fetchedAt) < cacheLifetime {
-            return cached.url
-        }
-
-        let wait = nextRequestAt.timeIntervalSinceNow
-        if wait > 0 {
-            try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
-        }
-        guard !Task.isCancelled else { return nil }
-        nextRequestAt = Date().addingTimeInterval(requestSpacing)
-
-        guard var components = URLComponents(string: "https://api.tvmaze.com/search/shows") else { return nil }
-        components.queryItems = [URLQueryItem(name: "q", value: title)]
-        guard let url = components.url else { return nil }
-        var request = URLRequest(url: url)
-        request.httpMethod = "GET"
-        request.timeoutInterval = 12
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
-
-        do {
-            let (data, response) = try await URLSession.shared.data(for: request)
-            try Task.checkCancellation()
-            guard data.count <= maximumResponseBytes,
-                  let http = response as? HTTPURLResponse,
-                  http.statusCode == 200,
-                  let results = try? JSONDecoder().decode([SearchResult].self, from: data) else {
-                return nil
-            }
-
-            let exactMatches = results.filter { Self.normalized($0.show.name) == normalizedTitle }
-            let pool: [SearchResult]
-            if let year, !exactMatches.isEmpty {
-                let matchingYear = exactMatches.filter { candidate in
-                    guard let premiered = candidate.show.premiered,
-                          let premieredYear = Int(premiered.prefix(4)) else { return false }
-                    return premieredYear == year
-                }
-                guard !matchingYear.isEmpty else {
-                    cache[cacheKey] = CachedPoster(fetchedAt: Date(), url: nil)
-                    return nil
-                }
-                pool = matchingYear
-            } else {
-                pool = exactMatches
-            }
-            let best = pool.max { $0.score < $1.score }
-                ?? results.filter { $0.score >= 0.82 }.max { $0.score < $1.score }
-            let poster = Self.trustedPosterURL(best?.show.image?.original)
-                ?? Self.trustedPosterURL(best?.show.image?.medium)
-            cache[cacheKey] = CachedPoster(fetchedAt: Date(), url: poster)
-            return poster
-        } catch {
-            if Task.isCancelled { return nil }
-            return nil
-        }
-    }
-
-    private static func normalized(_ value: String) -> String {
-        value.lowercased()
-            .components(separatedBy: CharacterSet.alphanumerics.inverted)
-            .filter { !$0.isEmpty }
-            .joined(separator: " ")
-    }
-
-    private static func trustedPosterURL(_ rawValue: String?) -> String? {
-        guard let rawValue, rawValue.utf8.count <= 2_048,
-              let components = URLComponents(string: rawValue),
-              components.scheme?.lowercased() == "https",
-              components.host?.lowercased() == "static.tvmaze.com",
-              components.user == nil, components.password == nil else { return nil }
-        return components.url?.absoluteString
-    }
-}
-
-struct TaizenAnimeArtwork: Sendable {
-    let posterURL: String?
-    let logoURL: String?
-}
-
-/// Batch artwork lookup for anime. Taizen mirrors fanart.tv TVPOSTER and
-/// clear-logo artwork and falls back to its curated AniList cover when a
-/// community poster is not available.
-actor TaizenAnimeArtworkService {
-    static let shared = TaizenAnimeArtworkService()
-
-    private struct CachedArtwork {
-        let fetchedAt: Date
-        let artwork: TaizenAnimeArtwork
-    }
-
-    private var cache: [Int: CachedArtwork] = [:]
-    private let cacheLifetime: TimeInterval = 60 * 60
-    private let maximumResponseBytes = 3 * 1_024 * 1_024
-
-    func artworks(forAniListIDs rawIDs: [Int]) async -> [Int: TaizenAnimeArtwork] {
-        let ids = Array(Set(rawIDs.filter { (1...1_000_000_000).contains($0) })).sorted()
-        guard !ids.isEmpty else { return [:] }
-
-        let now = Date()
-        let missing = ids.filter {
-            guard let cached = cache[$0] else { return true }
-            return now.timeIntervalSince(cached.fetchedAt) >= cacheLifetime
-        }
-
-        for start in stride(from: 0, to: missing.count, by: 40) {
-            let batch = Array(missing[start..<min(start + 40, missing.count)])
-            let idList = batch.map(String.init).joined(separator: ",")
-            let query = "{ animePage(filter: { ids: [\(idList)] }, perPage: 40) { items { id logo coverImage { large } artwork(type: TVPOSTER, limit: 1) { url } } } }"
-            guard var components = URLComponents(string: "https://taizen.moe/api/graphql") else { continue }
-            components.queryItems = [URLQueryItem(name: "query", value: query)]
-            guard let url = components.url else { continue }
-
-            var request = URLRequest(url: url)
-            request.httpMethod = "GET"
-            request.timeoutInterval = 18
-            request.setValue("application/json", forHTTPHeaderField: "Accept")
-
-            do {
-                let (data, response) = try await URLSession.shared.data(for: request)
-                try Task.checkCancellation()
-                guard data.count <= maximumResponseBytes,
-                      let http = response as? HTTPURLResponse,
-                      http.statusCode == 200,
-                      let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                      (root["errors"] as? [Any])?.isEmpty != false,
-                      let payload = root["data"] as? [String: Any],
-                      let page = payload["animePage"] as? [String: Any],
-                      let items = page["items"] as? [[String: Any]] else {
-                    continue
-                }
-
-                let returnedIDs = Set(items.compactMap { ($0["id"] as? NSNumber)?.intValue })
-                for item in items {
-                    guard let id = (item["id"] as? NSNumber)?.intValue,
-                          (1...1_000_000_000).contains(id) else { continue }
-                    let fanartPoster = (item["artwork"] as? [[String: Any]])?.first?["url"] as? String
-                    let coverImage = (item["coverImage"] as? [String: Any])?["large"] as? String
-                    let poster = Self.trustedArtworkURL(fanartPoster) ?? Self.trustedArtworkURL(coverImage)
-                    let logo = Self.trustedArtworkURL(item["logo"] as? String)
-                    cache[id] = CachedArtwork(
-                        fetchedAt: Date(),
-                        artwork: TaizenAnimeArtwork(posterURL: poster, logoURL: logo)
-                    )
-                }
-
-                // A successful response with no item is a real negative result;
-                // cache it briefly so a missing mapping does not cause repeat calls.
-                for id in batch where !returnedIDs.contains(id) {
-                    cache[id] = CachedArtwork(
-                        fetchedAt: Date(),
-                        artwork: TaizenAnimeArtwork(posterURL: nil, logoURL: nil)
-                    )
-                }
-            } catch {
-                if Task.isCancelled { return cachedArtwork(for: ids) }
-            }
-        }
-        return cachedArtwork(for: ids)
-    }
-
-    private func cachedArtwork(for ids: [Int]) -> [Int: TaizenAnimeArtwork] {
-        Dictionary(uniqueKeysWithValues: ids.compactMap { id in
-            cache[id].map { (id, $0.artwork) }
-        })
-    }
-
-    private static func trustedArtworkURL(_ rawValue: String?) -> String? {
-        guard let rawValue, rawValue.utf8.count <= 2_048 else { return nil }
-        let candidate = rawValue.hasPrefix("/")
-            ? "https://taizen.moe" + rawValue
-            : rawValue
-        guard let components = URLComponents(string: candidate),
-              components.scheme?.lowercased() == "https",
-              let host = components.host?.lowercased(),
-              host == "taizen.moe" || host.hasSuffix(".taizen.moe")
-                || host == "anilist.co" || host.hasSuffix(".anilist.co"),
-              components.user == nil, components.password == nil else {
-            return nil
-        }
-        return components.url?.absoluteString
-    }
-}
-
-actor TaizenAnimeDubMetadataService {
-    static let shared = TaizenAnimeDubMetadataService()
-
-    private struct CachedCounts {
-        let fetchedAt: Date
-        let counts: [String: Int]
-    }
-
-    private var cache: [String: CachedCounts] = [:]
-    private let cacheLifetime: TimeInterval = 60 * 60
-    private let maximumResponseBytes = 2 * 1_024 * 1_024
-
-    func episodeDubCounts(anilistID: Int?, malID: Int?) async throws -> [String: Int] {
-        let identity: String
-        let lookup: String
-        if let anilistID, (1...1_000_000_000).contains(anilistID) {
-            identity = "anilist-\(anilistID)"
-            lookup = "id: \(anilistID)"
-        } else if let malID, (1...1_000_000_000).contains(malID) {
-            identity = "mal-\(malID)"
-            lookup = "idMal: \(malID)"
-        } else {
-            throw TaizenDubMetadataError.missingIdentifier
-        }
-
-        if let cached = cache[identity],
-           Date().timeIntervalSince(cached.fetchedAt) < cacheLifetime {
-            return cached.counts
-        }
-
-        let query = "{ anime(\(lookup)) { episodes episodeLanguages { lang dubEpisodes dubSource } } }"
-        guard var components = URLComponents(string: "https://taizen.moe/api/graphql") else {
-            throw TaizenDubMetadataError.invalidURL
-        }
-        components.queryItems = [URLQueryItem(name: "query", value: query)]
-        guard let url = components.url else { throw TaizenDubMetadataError.invalidURL }
-
-        var request = URLRequest(url: url)
-        request.httpMethod = "GET"
-        request.timeoutInterval = 20
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
-        let (data, response) = try await URLSession.shared.data(for: request)
-        try Task.checkCancellation()
-
-        guard data.count <= maximumResponseBytes,
-              let http = response as? HTTPURLResponse else {
-            throw TaizenDubMetadataError.invalidResponse
-        }
-        guard http.statusCode == 200 else {
-            throw TaizenDubMetadataError.http(http.statusCode)
-        }
-        guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-              (root["errors"] as? [Any])?.isEmpty != false,
-              let payload = root["data"] as? [String: Any],
-              let anime = payload["anime"] as? [String: Any],
-              let rows = anime["episodeLanguages"] as? [[String: Any]] else {
-            throw TaizenDubMetadataError.invalidResponse
-        }
-
-        let totalEpisodes = (anime["episodes"] as? NSNumber)?.intValue
-        var counts: [String: Int] = [:]
-        for row in rows {
-            guard let language = row["lang"] as? String,
-                  language.count <= 16,
-                  let rawCount = row["dubEpisodes"] as? NSNumber else { continue }
-            let count = rawCount.intValue
-            guard count >= 0, count <= 20_000 else { continue }
-            let boundedCount = min(count, totalEpisodes ?? count)
-            counts[language.lowercased()] = boundedCount
-        }
-
-        cache[identity] = CachedCounts(fetchedAt: Date(), counts: counts)
-        return counts
-    }
-}
-
-/// OR-based episode filtering: an episode is visible when its number is covered
-/// by at least one selected language's reported dub count. Missing metadata is
-/// deliberately fail-closed while a language filter is active.
+/// The detail page may hide an episode only from exact episode numbers
+/// returned by the server. Dubbed-episode counts are never proof.
 enum AnimeDubEpisodeVisibilityPolicy {
-    static func availableEpisodeLimit(
-        selectedLanguages: Set<String>,
-        dubCountsByLanguage: [String: Int]
-    ) -> Int? {
-        guard !selectedLanguages.isEmpty else { return nil }
-        let selectedCodes = selectedLanguages.flatMap { rawValue in
-            MyDubListLanguage(rawValue: rawValue)?.episodeMetadataLanguageCodes ?? []
-        }
-        return selectedCodes.compactMap { dubCountsByLanguage[$0] }.max() ?? 0
-    }
-
     static func includes(
         episodeNumber: Int,
         selectedLanguages: Set<String>,
-        dubCountsByLanguage: [String: Int]
+        verifiedEpisodesByLanguage: [String: Set<Int>]
     ) -> Bool {
         guard episodeNumber > 0 else { return false }
-        guard let limit = availableEpisodeLimit(
-            selectedLanguages: selectedLanguages,
-            dubCountsByLanguage: dubCountsByLanguage
-        ) else {
-            return selectedLanguages.isEmpty
+        guard !selectedLanguages.isEmpty else { return true }
+        let selectedCodes = selectedLanguages.flatMap { rawValue in
+            MyDubListLanguage(rawValue: rawValue)?.episodeMetadataLanguageCodes ?? []
         }
-        return episodeNumber <= limit
-    }
-}
-
-
-enum AnimeDubMetadataFallbackPolicy {
-    static func shouldQueryAnidub(
-        taizenCounts: [String: Int],
-        selectedLanguages: Set<String> = [
-            MyDubListLanguage.english.rawValue,
-            MyDubListLanguage.spanish.rawValue
-        ]
-    ) -> Bool {
-        guard !selectedLanguages.isEmpty else { return false }
-        return !AnimeDubAudioSelectionPolicy.hasSelectedAudio(
-            selectedLanguages: selectedLanguages,
-            dubCountsByLanguage: taizenCounts
-        )
-    }
-}
-
-enum AnidubAnimeDubMetadataError: Error, LocalizedError {
-    case invalidURL
-    case invalidResponse
-    case http(Int)
-
-    var errorDescription: String? {
-        switch self {
-        case .invalidURL: return "The anidub metadata URL is invalid."
-        case .invalidResponse: return "anidub returned invalid dub metadata."
-        case .http(let status): return "anidub metadata request failed (HTTP \(status))."
+        return selectedCodes.contains { code in
+            verifiedEpisodesByLanguage[code]?.contains(episodeNumber) == true
         }
     }
 }
-
-/// Regional Spanish dub counts from anidub. Its API returns every language
-/// known for a title in one request, including locale-tagged Spanish records.
-actor AnidubAnimeDubMetadataService {
-    static let shared = AnidubAnimeDubMetadataService()
-
-    private struct CachedCounts: Codable {
-        let fetchedAt: Date
-        let counts: [String: Int]
-    }
-
-    private var cache: [Int: CachedCounts] = [:]
-    private let cacheLifetime: TimeInterval = 6 * 60 * 60
-    private let maximumResponseBytes = 1 * 1_024 * 1_024
-    private let cacheKeyPrefix = "anidubEpisodeDubCountsV1."
-
-    func episodeDubCounts(anilistID: Int) async throws -> [String: Int] {
-        guard (1...1_000_000_000).contains(anilistID) else {
-            throw AnidubAnimeDubMetadataError.invalidResponse
-        }
-        if let cached = cachedCounts(for: anilistID) {
-            return cached
-        }
-
-        guard let url = URL(string: "https://api.anidub.moe/v1/anime/\(anilistID)") else {
-            throw AnidubAnimeDubMetadataError.invalidURL
-        }
-        var request = URLRequest(url: url)
-        request.httpMethod = "GET"
-        request.timeoutInterval = 15
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
-        request.setValue("Eclipse", forHTTPHeaderField: "User-Agent")
-
-        let (data, response) = try await URLSession.shared.data(for: request)
-        try Task.checkCancellation()
-        guard data.count <= maximumResponseBytes,
-              let http = response as? HTTPURLResponse else {
-            throw AnidubAnimeDubMetadataError.invalidResponse
-        }
-        if http.statusCode == 404 {
-            // anidub imports new titles over time; cache "not indexed yet"
-            // briefly so repeatedly opening the same season does not burn
-            // the anonymous daily request allowance.
-            let empty = CachedCounts(fetchedAt: Date(), counts: [:])
-            cache[anilistID] = empty
-            if let encoded = try? JSONEncoder().encode(empty) {
-                UserDefaults.standard.set(encoded, forKey: cacheKeyPrefix + String(anilistID))
-            }
-            return [:]
-        }
-        guard http.statusCode == 200 else {
-            throw AnidubAnimeDubMetadataError.http(http.statusCode)
-        }
-
-        let counts = try Self.parseEpisodeDubCounts(from: data, anilistID: anilistID)
-        let cached = CachedCounts(fetchedAt: Date(), counts: counts)
-        cache[anilistID] = cached
-        if let encoded = try? JSONEncoder().encode(cached) {
-            UserDefaults.standard.set(encoded, forKey: cacheKeyPrefix + String(anilistID))
-        }
-        return counts
-    }
-
-    private func cachedCounts(for anilistID: Int) -> [String: Int]? {
-        if let cached = cache[anilistID],
-           Date().timeIntervalSince(cached.fetchedAt) < cacheLifetime {
-            return cached.counts
-        }
-        guard let data = UserDefaults.standard.data(forKey: cacheKeyPrefix + String(anilistID)),
-              let cached = try? JSONDecoder().decode(CachedCounts.self, from: data),
-              Date().timeIntervalSince(cached.fetchedAt) >= 0,
-              Date().timeIntervalSince(cached.fetchedAt) < cacheLifetime else {
-            return nil
-        }
-        cache[anilistID] = cached
-        return cached.counts
-    }
-
-    static func parseEpisodeDubCounts(from data: Data, anilistID: Int) throws -> [String: Int] {
-        guard data.count <= 1 * 1_024 * 1_024,
-              let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let responseID = root["anilistId"] as? NSNumber,
-              responseID.intValue == anilistID,
-              let rows = root["dubs"] as? [[String: Any]] else {
-            throw AnidubAnimeDubMetadataError.invalidResponse
-        }
-
-        var counts: [String: Int] = [:]
-        for row in rows {
-            guard row["stale"] as? Bool == false,
-                  let rawLanguage = row["language"] as? String,
-                  rawLanguage.utf8.count <= 32,
-                  let rawStatus = row["status"] as? String,
-                  rawStatus == "dubbed",
-                  let rawCount = row["dubbedEpisodes"] as? NSNumber else { continue }
-            let count = rawCount.intValue
-            guard count > 0, count <= 20_000 else { continue }
-            let language = rawLanguage.lowercased()
-            guard language == "en" || language == "es"
-                    || language == "es-419" || language == "es-es" else { continue }
-            counts[language] = max(counts[language] ?? 0, count)
-        }
-        return counts
-    }
-}
-
 
 enum TaizenAnimeAgeRatingError: Error, LocalizedError {
     case invalidURL
@@ -3344,9 +1946,8 @@ actor TaizenAnimeAgeRatingService {
     func ratings(anilistIDs: [Int]) async throws -> [Int: MaturityRating] {
         let identifiers = Array(Set(anilistIDs.filter { (1...1_000_000_000).contains($0) })).sorted()
         guard !identifiers.isEmpty else { return [:] }
-
-        var resolved: [Int: MaturityRating] = [:]
         let now = Date()
+        var resolved: [Int: MaturityRating] = [:]
         let missing = identifiers.filter { id in
             guard let cached = cache[id] else { return true }
             return now.timeIntervalSince(cached.fetchedAt) < 0
@@ -3355,36 +1956,21 @@ actor TaizenAnimeAgeRatingService {
         for id in identifiers where !missing.contains(id) {
             resolved[id] = cache[id]?.rating
         }
-
-        for offset in stride(from: 0, to: missing.count, by: 20) {
-            let batch = Array(missing[offset..<min(offset + 20, missing.count)])
-            let fields = batch.enumerated().map { index, id in
-                "a\(index): anime(id: \(id)) { id ageRating { rating certifications { region rating } } }"
-            }.joined(separator: " ")
-            let query = "{ \(fields) }"
-            guard var components = URLComponents(string: "https://taizen.moe/api/graphql") else {
-                throw TaizenAnimeAgeRatingError.invalidURL
+        let fetched = await withTaskGroup(of: (Int, MaturityRating?).self) { group in
+            for id in missing {
+                group.addTask {
+                    (id, await EclipseServerCatalogService.shared.fetchAnimeAgeRating(anilistID: id, malID: nil))
+                }
             }
-            components.queryItems = [URLQueryItem(name: "query", value: query)]
-            guard let url = components.url else { throw TaizenAnimeAgeRatingError.invalidURL }
-
-            var request = URLRequest(url: url)
-            request.timeoutInterval = 20
-            request.setValue("application/json", forHTTPHeaderField: "Accept")
-            let (data, response) = try await URLSession.shared.data(for: request)
-            try Task.checkCancellation()
-            guard data.count <= maximumResponseBytes,
-                  let http = response as? HTTPURLResponse else {
-                throw TaizenAnimeAgeRatingError.invalidResponse
+            var values: [Int: MaturityRating] = [:]
+            for await (id, rating) in group {
+                if let rating { values[id] = rating }
             }
-            guard http.statusCode == 200 else {
-                throw TaizenAnimeAgeRatingError.http(http.statusCode)
-            }
-            let parsedRatings = try Self.parseRatings(from: data, identifiers: batch)
-            for (id, rating) in parsedRatings {
-                cache[id] = CachedRating(fetchedAt: now, rating: rating)
-                resolved[id] = rating
-            }
+            return values
+        }
+        for (id, rating) in fetched {
+            cache[id] = CachedRating(fetchedAt: now, rating: rating)
+            resolved[id] = rating
         }
         return resolved
     }
@@ -3473,42 +2059,16 @@ actor JikanAnimeAgeRatingService {
 
     func rating(malID: Int) async throws -> MaturityRating {
         guard (1...1_000_000_000).contains(malID) else { return .unknown }
-        if let cached = cache[malID] {
-            let lifetime = cached.rating == .unknown ? unknownCacheLifetime : cacheLifetime
-            if Date().timeIntervalSince(cached.fetchedAt) < lifetime {
-                return cached.rating
-            }
+        if let cached = cache[malID],
+           Date().timeIntervalSince(cached.fetchedAt) < cacheLifetime {
+            return cached.rating
         }
-
-        let now = Date()
-        let scheduled = max(now, nextRequestAt)
-        nextRequestAt = scheduled.addingTimeInterval(0.4)
-        if scheduled > now {
-            try await Task.sleep(nanoseconds: UInt64(scheduled.timeIntervalSince(now) * 1_000_000_000))
-        }
-        try Task.checkCancellation()
-
-        guard let url = URL(string: "https://api.jikan.moe/v4/anime/\(malID)") else {
-            return .unknown
-        }
-        var request = URLRequest(url: url)
-        request.timeoutInterval = 12
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
-        let (data, response) = try await URLSession.shared.data(for: request)
-        try Task.checkCancellation()
-        guard data.count <= 512 * 1_024,
-              let http = response as? HTTPURLResponse,
-              http.statusCode == 200 else {
-            return .unknown
-        }
-        let resolved = Self.parseRating(from: data)
-        let studios = Self.parseStudioNames(from: data)
-        cache[malID] = CachedRating(
-            fetchedAt: Date(),
-            rating: resolved,
-            studioNames: studios
-        )
-        return resolved
+        let rating = await EclipseServerCatalogService.shared.fetchAnimeAgeRating(
+            anilistID: nil,
+            malID: malID
+        ) ?? .unknown
+        cache[malID] = CachedRating(fetchedAt: Date(), rating: rating, studioNames: nil)
+        return rating
     }
 }
 

@@ -2,6 +2,30 @@ import Foundation
 
 /// The app talks to one stable catalogue API. Provider discovery, filtering and
 /// provider selection live on the server so catalogue edits do not require an IPA.
+struct EclipseServerScheduleResponse {
+    let rows: [[String: Any]]
+    let isPartial: Bool
+    let warnings: [String]
+    let pagesFetched: Int
+    let successfulSources: Set<String>
+    let authoritativeSources: Set<String>
+}
+
+struct EclipseServerSearchResponse {
+    let results: [TMDBSearchResult]
+    let succeeded: Bool
+    let isPartial: Bool
+    let warnings: [String]
+    let failedMediaTypes: [String]
+}
+
+struct EclipseServerBrowseResponse {
+    let results: [TMDBSearchResult]
+    let hasMore: Bool
+    let isPartial: Bool
+    let warnings: [String]
+}
+
 actor EclipseServerCatalogService {
     static let shared = EclipseServerCatalogService()
 
@@ -11,121 +35,27 @@ actor EclipseServerCatalogService {
         struct Refresh: Decodable { let intervalSeconds: Int? }
     }
 
-    nonisolated static let providerBaseURL = URL(string: "https://eclipse-catalogue-api-production.up.railway.app")!
-    private let baseURL = EclipseServerCatalogService.providerBaseURL
+    private let baseURL = URL(string: "https://eclipse-catalogue-api-production.up.railway.app")!
     private var manifest: Manifest?
     private var manifestFetchedAt: Date?
     private var lastSearchSucceeded = false
-    private var providerCursorsByMediaType: [String: [String: String]] = [:]
+    private var providerCursorsByRequest: [String: [String: String]] = [:]
+    // A discover response can have more than 100 already-filtered rows from
+    // the current provider batch as well as a continuation cursor for the next
+    // provider batch. Drain the current response by offset before advancing
+    // provider page/cursors.
+    private var providerPageByRequest: [String: Int] = [:]
+    private var providerOffsetByRequest: [String: Int] = [:]
 
     private init() {}
 
     var lastRequestSucceeded: Bool { lastSearchSucceeded }
-
-    func fetchFanartProvider(mediaType: String, id: String) async throws -> Data {
-        var request = URLRequest(url: baseURL.appendingPathComponent("/api/v1/provider/fanart"))
-        request.httpMethod = "POST"
-        request.timeoutInterval = 14
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
-        request.httpBody = try JSONSerialization.data(withJSONObject: ["mediaType": mediaType, "id": id])
-        let (data, response) = try await URLSession.shared.data(for: request)
-        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-            throw NSError(domain: "EclipseServerDetail", code: (response as? HTTPURLResponse)?.statusCode ?? -1)
-        }
-        return data
-    }
-
-
-    func fetchTVMazeProvider(imdbID: String?, tvdbID: Int?) async throws -> Data {
-        var request = URLRequest(url: baseURL.appendingPathComponent("/api/v1/provider/tvmaze"))
-        request.httpMethod = "POST"
-        request.timeoutInterval = 14
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
-        var body: [String: Any] = [:]
-        if let imdbID, !imdbID.isEmpty { body["imdbID"] = imdbID }
-        if let tvdbID, tvdbID > 0 { body["tvdbID"] = tvdbID }
-        request.httpBody = try JSONSerialization.data(withJSONObject: body)
-        let (data, response) = try await URLSession.shared.data(for: request)
-        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-            throw NSError(domain: "EclipseServerDetail", code: (response as? HTTPURLResponse)?.statusCode ?? -1)
-        }
-        return data
-    }
-
-    func fetchAnimeAgeRating(anilistID: Int?, malID: Int?) async -> String? {
-        var request = URLRequest(url: baseURL.appendingPathComponent("/api/v1/provider/anime-age"))
-        request.httpMethod = "POST"
-        request.timeoutInterval = 18
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
-        var body: [String: Int] = [:]
-        if let anilistID, anilistID > 0 { body["anilistID"] = anilistID }
-        if let malID, malID > 0 { body["malID"] = malID }
-        guard !body.isEmpty, let data = try? JSONSerialization.data(withJSONObject: body) else {
-            return nil
-        }
-        request.httpBody = data
-        do {
-            let (responseData, response) = try await URLSession.shared.data(for: request)
-            guard let http = response as? HTTPURLResponse,
-                  (200..<300).contains(http.statusCode),
-                  let root = try JSONSerialization.jsonObject(with: responseData) as? [String: Any] else {
-                return nil
-            }
-            return root["ageRating"] as? String
-        } catch {
-            return nil
-        }
-    }
-
-
-    /// Fetches TMDB metadata through the server-owned provider adapter. The
-    /// API key is held only by the server; the app sends a bounded path/parameter request.
-    func fetchTMDBProvider(path: String, parameters: [String: [String]]) async throws -> Data {
-        var request = URLRequest(url: baseURL.appendingPathComponent("/api/v1/provider/tmdb"))
-        request.httpMethod = "POST"
-        request.timeoutInterval = 18
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
-        request.httpBody = try JSONSerialization.data(withJSONObject: [
-            "path": path,
-            "parameters": parameters
-        ], options: [.sortedKeys])
-        let (data, response) = try await URLSession.shared.data(for: request)
-        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-            throw NSError(domain: "EclipseServerDetail", code: (response as? HTTPURLResponse)?.statusCode ?? -1,
-                          userInfo: [NSLocalizedDescriptionKey: "The server could not load title metadata."])
-        }
-        return data
-    }
-
-    /// Sends read-only AniList GraphQL documents to the server. Mutations are
-    /// never issued by the detail metadata client.
-    func fetchAniListProvider(query: String, variables: [String: String]?) async throws -> Data {
-        var request = URLRequest(url: baseURL.appendingPathComponent("/api/v1/provider/anilist"))
-        request.httpMethod = "POST"
-        request.timeoutInterval = 18
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
-        var body: [String: Any] = ["query": query]
-        if let variables { body["variables"] = variables }
-        request.httpBody = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
-        let (data, response) = try await URLSession.shared.data(for: request)
-        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-            throw NSError(domain: "EclipseServerDetail", code: (response as? HTTPURLResponse)?.statusCode ?? -1,
-                          userInfo: [NSLocalizedDescriptionKey: "The server could not load anime metadata."])
-        }
-        return data
-    }
-
     var serverOwnsCatalogues: Bool { manifest?.serverOwnedCatalogues != false }
-    func search(query: String, mediaTypes: [String]) async -> [TMDBSearchResult] {
+    func search(query: String, mediaTypes: [String]) async -> EclipseServerSearchResponse {
         lastSearchSucceeded = false
         guard !mediaTypes.isEmpty else {
             lastSearchSucceeded = true
-            return []
+            return EclipseServerSearchResponse(results: [], succeeded: true, isPartial: false, warnings: [], failedMediaTypes: [])
         }
         await refreshManifestIfNeeded()
 
@@ -133,10 +63,10 @@ actor EclipseServerCatalogService {
         let uniqueTypes = Array(Set(mediaTypes)).filter { ["movie", "series", "anime"].contains($0) }
         guard !uniqueTypes.isEmpty else {
             lastSearchSucceeded = true
-            return []
+            return EclipseServerSearchResponse(results: [], succeeded: true, isPartial: false, warnings: [], failedMediaTypes: [])
         }
 
-        let responses = await withTaskGroup(of: (Bool, [TMDBSearchResult]).self) { group in
+        let responses = await withTaskGroup(of: (String, Bool, [TMDBSearchResult], Bool, [String]).self) { group in
             for mediaType in uniqueTypes {
                 group.addTask { [baseURL] in
                     do {
@@ -158,28 +88,46 @@ actor EclipseServerCatalogService {
                         let (data, response) = try await URLSession.shared.data(for: request)
                         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
                               let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                              root["mediaType"] as? String == mediaType,
+                              (root["page"] as? Int) == 1,
+                              (root["pageSize"] as? Int) == 100,
+                              (root["offset"] as? Int) == 0,
                               let rows = root["results"] as? [[String: Any]] else {
-                            return (false, [])
+                            return (mediaType, false, [], true, ["invalid_response"])
                         }
                         let statuses = root["providerStatus"] as? [String: [String: Any]] ?? [:]
                         let hasHealthyProvider = statuses.values.contains { $0["ok"] as? Bool == true }
-                        return (hasHealthyProvider, Self.mapResults(rows, requestedMediaType: mediaType))
+                        let failedProviders = statuses.filter { $0.value["ok"] as? Bool != true }.map(\.key).sorted()
+                        let warnings = (root["warnings"] as? [String] ?? [])
+                            + failedProviders.map { "provider_failed:\($0)" }
+                        let partial = root["partial"] as? Bool == true || !failedProviders.isEmpty
+                        return (
+                            mediaType,
+                            hasHealthyProvider || !rows.isEmpty || statuses.isEmpty,
+                            Self.mapResults(rows, requestedMediaType: mediaType),
+                            partial,
+                            warnings
+                        )
                     } catch {
-                        return (false, [])
+                        return (mediaType, false, [], true, ["request_failed"])
                     }
                 }
             }
-            var output: [(Bool, [TMDBSearchResult])] = []
+            var output: [(String, Bool, [TMDBSearchResult], Bool, [String])] = []
             for await result in group { output.append(result) }
             return output
         }
 
         // Search is multi-type: one provider family (for example Anime)
         // may be temporarily unavailable while Movies/TV still return valid
-        // results. Treat any healthy type as a usable partial response.
-        lastSearchSucceeded = responses.contains { $0.0 }
+        // results. Preserve partial/error diagnostics with the merged results.
+        let succeeded = responses.contains { $0.1 }
+        let failedMediaTypes = responses.filter { !$0.1 }.map { $0.0 }.sorted()
+        let warnings = Array(Set(responses.flatMap { $0.4 })).sorted()
+        let isPartial = responses.contains { $0.3 } || !failedMediaTypes.isEmpty
+        lastSearchSucceeded = succeeded
         var merged: [String: TMDBSearchResult] = [:]
-        for (_, rows) in responses {
+        for (_, _, rows, _, _) in responses {
             for row in rows {
                 let key = row.stableIdentity
                 if let existing = merged[key] {
@@ -215,13 +163,39 @@ actor EclipseServerCatalogService {
                 }
             }
         }
-        return merged.values.sorted { $0.popularity > $1.popularity }
+        return EclipseServerSearchResponse(
+            results: merged.values.sorted { $0.popularity > $1.popularity },
+            succeeded: succeeded,
+            isPartial: isPartial,
+            warnings: warnings,
+            failedMediaTypes: failedMediaTypes
+        )
     }
 
-    func browse(mediaType: String, page: Int, filters: [String: Any]) async -> (results: [TMDBSearchResult], hasMore: Bool)? {
+    func browse(mediaType: String, page: Int, filters: [String: Any]) async -> EclipseServerBrowseResponse? {
         await refreshManifestIfNeeded()
-        if page <= 1 { providerCursorsByMediaType[mediaType] = [:] }
         let preferences = await Self.currentPreferences()
+        let profileScope = await MainActor.run {
+            ProfileManager.shared.activeProfileID.uuidString.lowercased()
+        }
+        // Cursor state is isolated by profile and full request policy. A
+        // profile/filter change cannot continue another request's cursor.
+        let requestSignature: String = {
+            let payload: [String: Any] = ["preferences": preferences, "filters": filters]
+            guard JSONSerialization.isValidJSONObject(payload),
+                  let data = try? JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys]) else {
+                return profileScope + "|" + mediaType
+            }
+            return profileScope + "|" + mediaType + "|" + data.base64EncodedString()
+        }()
+        let cursorKey = requestSignature
+        if page <= 1 {
+            providerCursorsByRequest[cursorKey] = [:]
+            providerPageByRequest[cursorKey] = 1
+            providerOffsetByRequest[cursorKey] = 0
+        }
+        let serverPage = providerPageByRequest[cursorKey] ?? max(1, page)
+        let serverOffset = providerOffsetByRequest[cursorKey] ?? 0
         do {
             var request = URLRequest(url: baseURL.appendingPathComponent("/api/v1/catalog/discover"))
             request.httpMethod = "POST"
@@ -231,35 +205,175 @@ actor EclipseServerCatalogService {
             let body: [String: Any] = [
                 "mediaType": mediaType,
                 "query": "",
-                "page": max(1, page),
+                "page": serverPage,
                 "pageSize": 100,
-                "offset": 0,
+                "offset": serverOffset,
                 "preferenceVersion": "ios-settings",
                 "preferences": preferences,
-                "providerCursors": providerCursorsByMediaType[mediaType] ?? [:],
+                "providerCursors": providerCursorsByRequest[cursorKey] ?? [:],
                 "browseFilters": filters
             ]
             request.httpBody = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
             let (data, response) = try await URLSession.shared.data(for: request)
             guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
                   let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  root["mediaType"] as? String == mediaType,
+                  (root["page"] as? Int) == serverPage,
+                  (root["pageSize"] as? Int) == 100,
+                  (root["offset"] as? Int) == serverOffset,
                   let rows = root["results"] as? [[String: Any]] else {
                 lastSearchSucceeded = false
                 return nil
             }
             let statuses = root["providerStatus"] as? [String: [String: Any]] ?? [:]
-            lastSearchSucceeded = statuses.values.contains { $0["ok"] as? Bool == true }
-            if let cursors = root["nextProviderCursors"] as? [String: String] {
-                providerCursorsByMediaType[mediaType] = cursors
+            let failedProviders = statuses.filter { $0.value["ok"] as? Bool != true }.map(\.key)
+            lastSearchSucceeded = statuses.values.contains { $0["ok"] as? Bool == true } || !rows.isEmpty || statuses.isEmpty
+            let warnings = Array(Set(
+                (root["warnings"] as? [String] ?? []) + failedProviders.map { "provider_failed:\($0)" }
+            )).sorted()
+            let isPartial = root["partial"] as? Bool == true || !failedProviders.isEmpty
+            if isPartial {
+                Logger.shared.log("Server browse returned partial catalogue data: \(warnings.joined(separator: ", "))", type: "Catalog")
             }
-            return (
-                Self.mapResults(rows, requestedMediaType: mediaType),
-                root["hasMore"] as? Bool ?? false
+            let hasMore = root["hasMore"] as? Bool ?? false
+            let nextOffset = root["nextOffset"] as? Int
+            let nextPage = root["nextPage"] as? Int
+            let nextCursors = root["nextProviderCursors"] as? [String: String] ?? [:]
+            if let nextOffset {
+                // More results remain in the current provider batch. Continue
+                // with the same provider page/cursors and advance only offset.
+                providerOffsetByRequest[cursorKey] = nextOffset
+            } else if let nextPage, nextPage > serverPage {
+                // The current filtered batch is drained; now advance the
+                // provider cursors/page and restart the local offset at zero.
+                providerPageByRequest[cursorKey] = nextPage
+                providerOffsetByRequest[cursorKey] = 0
+                providerCursorsByRequest[cursorKey] = nextCursors
+            } else {
+                providerOffsetByRequest[cursorKey] = 0
+                providerCursorsByRequest[cursorKey] = [:]
+                if hasMore {
+                    lastSearchSucceeded = false
+                    return nil
+                }
+            }
+            return EclipseServerBrowseResponse(
+                results: Self.mapResults(rows, requestedMediaType: mediaType),
+                hasMore: hasMore,
+                isPartial: isPartial,
+                warnings: warnings
             )
         } catch {
             lastSearchSucceeded = false
             return nil
         }
+    }
+
+    /// Fetches the server-owned schedule. All provider aggregation and
+    /// eligibility filtering happen before these rows reach the iOS client.
+    func schedule(
+        mediaTypes: [String],
+        dayCount: Int,
+        timezone: String,
+        dateKind: String
+    ) async -> EclipseServerScheduleResponse? {
+        await refreshManifestIfNeeded()
+        guard !mediaTypes.isEmpty else {
+            return EclipseServerScheduleResponse(rows: [], isPartial: false, warnings: [], pagesFetched: 0, successfulSources: [], authoritativeSources: [])
+        }
+        let preferences = await Self.currentPreferences()
+        let preferencesData = try? JSONSerialization.data(withJSONObject: preferences, options: [.sortedKeys])
+        let preferencesJSON = preferencesData.flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        let scheduleTimeZone = TimeZone(identifier: timezone) ?? .current
+        formatter.timeZone = scheduleTimeZone
+        formatter.dateFormat = "yyyy-MM-dd"
+        let today = formatter.string(from: Date())
+        var scheduleCalendar = Calendar(identifier: .gregorian)
+        scheduleCalendar.timeZone = scheduleTimeZone
+        let end = scheduleCalendar.date(byAdding: .day, value: max(1, min(dayCount, 62)) - 1, to: formatter.date(from: today) ?? Date()) ?? Date()
+        let to = formatter.string(from: end)
+        var page = 1
+        var output: [[String: Any]] = []
+        var isPartial = false
+        var warnings = Set<String>()
+        var pagesFetched = 0
+        var successfulSourceNames = Set<String>()
+        var authoritativeSourceNames = Set<String>()
+        repeat {
+            var components = URLComponents(url: baseURL.appendingPathComponent("/api/v1/catalog/schedule"), resolvingAgainstBaseURL: false)
+            components?.queryItems = [
+                URLQueryItem(name: "from", value: today),
+                URLQueryItem(name: "to", value: to),
+                URLQueryItem(name: "timezone", value: timezone),
+                URLQueryItem(name: "mediaType", value: mediaTypes.joined(separator: ",")),
+                URLQueryItem(name: "languages", value: "en,es"),
+                URLQueryItem(name: "dateKind", value: dateKind),
+                URLQueryItem(name: "minYear", value: "1994"),
+                URLQueryItem(name: "preferences", value: preferencesJSON),
+                URLQueryItem(name: "page", value: String(page)),
+                URLQueryItem(name: "pageSize", value: "100")
+            ]
+            guard let url = components?.url else {
+                if page == 1 { return nil }
+                isPartial = true
+                warnings.insert("pagination_incomplete")
+                break
+            }
+            do {
+                var request = URLRequest(url: url)
+                request.httpMethod = "GET"
+                request.timeoutInterval = 45
+                request.setValue("application/json", forHTTPHeaderField: "Accept")
+                let (data, response) = try await URLSession.shared.data(for: request)
+                guard let http = response as? HTTPURLResponse,
+                      (200..<300).contains(http.statusCode),
+                      let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      let rows = root["results"] as? [[String: Any]],
+                      let pagination = root["pagination"] as? [String: Any],
+                      (pagination["page"] as? Int) == page,
+                      (pagination["pageSize"] as? Int) == 100 else {
+                    if page == 1 { return nil }
+                    isPartial = true
+                    warnings.insert("pagination_incomplete")
+                    break
+                }
+                pagesFetched += 1
+                output.append(contentsOf: rows)
+                successfulSourceNames.formUnion(root["successfulSources"] as? [String] ?? [])
+                authoritativeSourceNames.formUnion(root["authoritativeSources"] as? [String] ?? [])
+                if root["partial"] as? Bool == true { isPartial = true }
+                for warning in (root["warnings"] as? [String] ?? []) { warnings.insert(warning) }
+                guard pagination["hasMore"] as? Bool == true else { break }
+                guard page < 100, !rows.isEmpty else {
+                    isPartial = true
+                    warnings.insert("pagination_incomplete")
+                    break
+                }
+                let nextPage = pagination["nextPage"] as? Int ?? (page + 1)
+                guard nextPage > page, nextPage <= 100 else {
+                    isPartial = true
+                    warnings.insert("pagination_incomplete")
+                    break
+                }
+                page = nextPage
+            } catch {
+                if page == 1 { return nil }
+                isPartial = true
+                warnings.insert("pagination_incomplete")
+                break
+            }
+        } while true
+        return EclipseServerScheduleResponse(
+            rows: output,
+            isPartial: isPartial,
+            warnings: warnings.sorted(),
+            pagesFetched: pagesFetched,
+            successfulSources: successfulSourceNames,
+            authoritativeSources: authoritativeSourceNames
+        )
     }
 
     /// Fetches the supplementary MyAnimeList genre labels for one anime.
@@ -285,6 +399,68 @@ actor EclipseServerCatalogService {
         } catch {
             return []
         }
+    }
+
+    /// Resolves anime age certification through the server-owned provider chain.
+    func fetchAnimeAgeRating(anilistID: Int?, malID: Int?) async -> MaturityRating? {
+        guard (anilistID ?? 0) > 0 || (malID ?? 0) > 0 else { return nil }
+        do {
+            var request = URLRequest(url: baseURL.appendingPathComponent("/api/v1/provider/anime-age"))
+            request.httpMethod = "POST"
+            request.timeoutInterval = 12
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.setValue("application/json", forHTTPHeaderField: "Accept")
+            var body: [String: Any] = [:]
+            if let anilistID, anilistID > 0 { body["anilistID"] = anilistID }
+            if let malID, malID > 0 { body["malID"] = malID }
+            request.httpBody = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse,
+                  (200..<300).contains(http.statusCode),
+                  let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let certification = root["ageRating"] as? String,
+                  !certification.isEmpty else { return nil }
+            return MaturityRating.ratingForFiltering(certification: certification)
+        } catch {
+            Logger.shared.log("Server anime age metadata unavailable: \(error.localizedDescription)", type: "Anime")
+            return nil
+        }
+    }
+
+    func fetchFanartProvider(mediaType: String, id: String) async -> Data? {
+        guard mediaType == "movie" || mediaType == "tv",
+              !id.isEmpty, id.utf8.count <= 32 else { return nil }
+        do {
+            var request = URLRequest(url: baseURL.appendingPathComponent("/api/v1/provider/fanart"))
+            request.httpMethod = "POST"
+            request.timeoutInterval = 10
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.setValue("application/json", forHTTPHeaderField: "Accept")
+            request.httpBody = try JSONSerialization.data(withJSONObject: ["type": mediaType, "id": id])
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return nil }
+            return data
+        } catch { return nil }
+    }
+
+    func fetchTVMazeProvider(imdbID: String?, tvdbID: Int?) async -> Data? {
+        var body: [String: Any] = [:]
+        if let imdbID, imdbID.range(of: #"^tt[0-9]{7,12}$"#, options: .regularExpression) != nil {
+            body["imdbID"] = imdbID
+        } else if let tvdbID, tvdbID > 0 {
+            body["tvdbID"] = tvdbID
+        } else { return nil }
+        do {
+            var request = URLRequest(url: baseURL.appendingPathComponent("/api/v1/provider/tvmaze"))
+            request.httpMethod = "POST"
+            request.timeoutInterval = 12
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.setValue("application/json", forHTTPHeaderField: "Accept")
+            request.httpBody = try JSONSerialization.data(withJSONObject: body)
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return nil }
+            return data
+        } catch { return nil }
     }
 
     /// Loads a paginated browse page for one server-owned catalogue.
@@ -327,6 +503,7 @@ actor EclipseServerCatalogService {
     private static func currentPreferences() async -> [String: Any] {
         await MainActor.run {
             let defaults = ProfileSettingsStore.active
+            let kidsMode = ProfileManager.shared.isKidsModeActive
             // Catalogue eligibility always requires verified English OR Spanish
             // audio. Country browsing selections are sent separately as originCountries
             // and can never disable or replace this language gate.
@@ -343,13 +520,23 @@ actor EclipseServerCatalogService {
             if defaults.bool(forKey: "catalogHideBelowPG13Anime") || defaults.bool(forKey: "catalogHideAllAgesAnime") {
                 ageRatings["anime"] = "PG-13"
             }
+            if kidsMode {
+                ageRatings["movie"] = "PG-13"
+                ageRatings["series"] = "PG-13"
+                ageRatings["anime"] = "PG-13"
+            }
 
             var excluded: [String] = []
             if defaults.bool(forKey: "catalogHideHentai") { excluded.append("hentai") }
             if defaults.bool(forKey: "catalogHideYuri") { excluded.append("yuri") }
             if defaults.bool(forKey: "catalogHideYaoi") { excluded.append("yaoi") }
+            if TMDBContentFilter.shared.filterHorror { excluded.append("horror") }
+            if kidsMode {
+                excluded.append(contentsOf: ["horror", "thriller", "crime", "war", "mystery", "war politics"])
+            }
 
             var preferences: [String: Any] = [
+                "kidsMode": kidsMode,
                 "audioLanguages": audioLanguages,
                 "animeDubLanguages": selectedAudioLanguages,
                 "minimumAgeRatingByMediaType": ageRatings,
@@ -371,12 +558,9 @@ actor EclipseServerCatalogService {
                 "movie": 1994,
                 "series": 1994
             ]
-            var originalLanguages: [String: [String]] = [:]
-            for (mediaType, key) in [("movie", "catalogOriginalLanguagesMovies"), ("series", "catalogOriginalLanguagesTVShows"), ("anime", "catalogOriginalLanguagesAnime")] {
-                let values = (defaults.array(forKey: key) as? [String] ?? []).map { $0.lowercased() }.filter { $0.range(of: "^[a-z]{2,3}$", options: .regularExpression) != nil }
-                if !values.isEmpty { originalLanguages[mediaType] = values }
-            }
-            if !originalLanguages.isEmpty { preferences["originalLanguagesByMediaType"] = originalLanguages }
+            // Do not serialize legacy original-language preferences. The fixed
+            // English/Spanish audio eligibility is independent from browse
+            // origin-country selection, which is sent as originCountries.
             if defaults.bool(forKey: "catalogHideUnder20MinuteContent") {
                 // Apply the same minimum episode/movie duration to each catalogue type.
                 // The server uses "series" for TV shows.

@@ -18,30 +18,14 @@ ICLOUD_CONTAINER_ID = iCloud.Eclipse.Soupy
 // Development for local/dev signing; the TestFlight workflow overrides this to Production.
 ICLOUD_CONTAINER_ENVIRONMENT = Development
 CODE_SIGN_ENTITLEMENTS = Eclipse/Eclipse.entitlements
-TMDB_API_KEY =
-FANART_TV_API_KEY =
 ANILIST_CLIENT_ID =
 ANILIST_CLIENT_SECRET =
 ANILIST_REDIRECT_URI = luna:/$()/anilist-callback
-ANIMESCHEDULE_API_TOKEN =
-DUBSONLY_API_KEY =
-SPANISH_DUB_RESEARCH_PROXY_URL = https:/$()/eclipse-spanish-dub-research.vercel.app
 
-// Expose repository/local secrets through generated Info.plist so
-// Bundle.main.object(forInfoDictionaryKey:) can resolve them at runtime.
-INFOPLIST_KEY_TMDBAPIKey = $(TMDB_API_KEY)
-INFOPLIST_KEY_FanartTVAPIKey = $(FANART_TV_API_KEY)
-INFOPLIST_KEY_AnimeScheduleAPIToken = $(ANIMESCHEDULE_API_TOKEN)
-INFOPLIST_KEY_DubsOnlyAPIKey = $(DUBSONLY_API_KEY)
-INFOPLIST_KEY_SpanishDubResearchProxyURL = $(SPANISH_DUB_RESEARCH_PROXY_URL)
 TRAKT_CLIENT_ID =
 TRAKT_CLIENT_SECRET =
 TRAKT_REDIRECT_URI = luna:/$()/trakt-callback
-MAL_CLIENT_ID =
-MAL_CLIENT_SECRET =
 SIMKL_CLIENT_ID =
-// In Build.local.xcconfig, write URL values as luna:/$()/mal-callback so // is not parsed as a comment.
-MAL_REDIRECT_URI = luna:/$()/mal-callback
 
 // Optional local overrides (ignored in Git)
 #include? "Build.local.xcconfig"
