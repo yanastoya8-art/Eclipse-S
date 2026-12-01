@@ -558,6 +558,7 @@ final class ScheduleViewModel: ObservableObject {
     private var animeScheduleLoadPolicyKey: String?
     private var animeScheduleLastFailurePolicyKey: String?
     private var westernScheduleEntries: [ScheduleEntry]?
+    private var westernScheduleResearchCandidates: [ScheduleEntry]?
     private var westernScheduleFetchedAt: Date?
     private var westernScheduleDayCount = 0
     private var westernScheduleLastAttemptAt: Date?
@@ -566,6 +567,7 @@ final class ScheduleViewModel: ObservableObject {
     private var westernDubResearchTask: Task<Void, Never>?
     private var westernScheduleLoadID: UUID?
     private var movieScheduleEntries: [ScheduleEntry]?
+    private var movieScheduleResearchCandidates: [ScheduleEntry]?
     private var movieScheduleFetchedAt: Date?
     private var movieScheduleDayCount = 0
     private var movieScheduleLastFailureAt: Date?
@@ -1474,7 +1476,7 @@ final class ScheduleViewModel: ObservableObject {
            ),
            let cached = cachedWesternEntries(for: dayCount) {
             if let fetchedAt = westernScheduleFetchedAt {
-                startWesternAndMovieDubResearch(entries: cached, isMovieSchedule: false, fetchedAt: fetchedAt, dayCount: dayCount)
+                startWesternAndMovieDubResearch(entries: westernScheduleResearchCandidates ?? cached, isMovieSchedule: false, fetchedAt: fetchedAt, dayCount: dayCount)
             }
             return cached
         }
@@ -1504,6 +1506,7 @@ final class ScheduleViewModel: ObservableObject {
                 // TVMaze is the primary Series calendar. It provides episode
                 // air dates without requiring a Trakt client ID or OAuth setup.
                 let rawEntries = try await TVMazeService.shared.fetchSchedule(dayCount: dayCount)
+                self.westernScheduleResearchCandidates = rawEntries
                 try Task.checkCancellation()
                 let languageFiltered = ScheduleAudioLanguagePolicy.filter(
                     entries: rawEntries,
@@ -1558,7 +1561,7 @@ final class ScheduleViewModel: ObservableObject {
            let cached = movieScheduleEntries {
             let visible = cached.filter { $0.airingAt >= window.start && $0.airingAt < window.end }
             if let fetchedAt = movieScheduleFetchedAt {
-                startWesternAndMovieDubResearch(entries: visible, isMovieSchedule: true, fetchedAt: fetchedAt, dayCount: dayCount)
+                startWesternAndMovieDubResearch(entries: movieScheduleResearchCandidates ?? visible, isMovieSchedule: true, fetchedAt: fetchedAt, dayCount: dayCount)
             }
             return visible
         }
@@ -1569,6 +1572,7 @@ final class ScheduleViewModel: ObservableObject {
             // TMDB is the primary movie calendar provider. It requires no Trakt
             // client ID and is available with the app's existing TMDB configuration.
             let rawEntries = try await tmdbUpcomingMovieEntries(in: window)
+            movieScheduleResearchCandidates = rawEntries
             try Task.checkCancellation()
             let languageFiltered = ScheduleAudioLanguagePolicy.filter(
                 entries: rawEntries,
@@ -1581,7 +1585,7 @@ final class ScheduleViewModel: ObservableObject {
             movieScheduleFetchedAt = Date()
             movieScheduleLastFailureAt = nil
             startWesternAndMovieDubResearch(
-                entries: filteredEntries,
+                entries: movieScheduleResearchCandidates ?? filteredEntries,
                 isMovieSchedule: true,
                 fetchedAt: movieScheduleFetchedAt ?? Date(),
                 dayCount: dayCount
