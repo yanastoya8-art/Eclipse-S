@@ -2615,7 +2615,7 @@ private actor TVMazeService {
         return await enrichScheduleTMDBMetadata(entries, episodesByID: episodesById)
     }
 
-    private func enrichCanadianNativeEnglishMetadata(
+    private func enrichScheduleTMDBMetadata(
         _ entries: [ScheduleEntry],
         episodesByID: [Int: TVMazeScheduleEpisode]
     ) async -> [ScheduleEntry] {
@@ -2725,7 +2725,7 @@ private actor TVMazeService {
             episodesById[episode.id] = episode
         }
 
-        let extendedEntries = await enrichCanadianNativeEnglishMetadata(
+        let extendedEntries = await enrichScheduleTMDBMetadata(
             scheduleEntries(from: episodesById),
             episodesByID: episodesById
         ).sorted { $0.airingAt < $1.airingAt }
