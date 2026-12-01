@@ -2233,42 +2233,19 @@ class TMDBService: ObservableObject {
     /// It is looked up by the IMDb ID returned by TMDB, never by a fuzzy title search.
     func getTVMazePosterURL(imdbID: String) async -> String? {
         let normalizedID = imdbID.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard normalizedID.range(of: #"^tt[0-9]{7,10}$"#, options: .regularExpression) != nil else { return nil }
+        guard normalizedID.range(of: #"^tt[0-9]{7,12}$"#, options: .regularExpression) != nil else { return nil }
         let cacheKey = "tvmaze-poster-\(normalizedID)"
         if let cached: String = detailCache.get(key: cacheKey) {
             return cached == "-" ? nil : cached
         }
-        guard var components = URLComponents(string: "https://api.tvmaze.com/lookup/shows") else { return nil }
-        components.queryItems = [URLQueryItem(name: "imdb", value: normalizedID)]
-        guard let url = components.url else { return nil }
-        var request = URLRequest(url: url)
-        request.timeoutInterval = 8
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
         do {
-            let (lookupData, lookupResponse) = try await URLSession.shared.boundedData(for: request, maximumResponseBytes: 512 * 1024)
-            guard let lookupHTTP = lookupResponse as? HTTPURLResponse else {
-                detailCache.set(key: cacheKey, value: "-")
-                return nil
-            }
-            var showData = lookupData
-            if let finalURL = lookupResponse.url,
-               finalURL.host?.lowercased() == "www.tvmaze.com",
-               finalURL.pathComponents.count >= 3,
-               finalURL.pathComponents[1] == "shows",
-               let showID = Int(finalURL.pathComponents[2]), showID > 0 {
-                // TVmaze's documented lookup endpoint redirects to the public
-                // show page. Resolve that ID through the JSON show endpoint.
-                guard let showAPIURL = URL(string: "https://api.tvmaze.com/shows/\(showID)") else { return nil }
-                var showRequest = URLRequest(url: showAPIURL)
-                showRequest.timeoutInterval = 8
-                showRequest.setValue("application/json", forHTTPHeaderField: "Accept")
-                let (resolvedData, resolvedResponse) = try await URLSession.shared.boundedData(for: showRequest, maximumResponseBytes: 512 * 1024)
-                guard let resolvedHTTP = resolvedResponse as? HTTPURLResponse, resolvedHTTP.statusCode == 200 else {
-                    detailCache.set(key: cacheKey, value: "-")
-                    return nil
-                }
-                showData = resolvedData
-            } else if lookupHTTP.statusCode != 200 {
+            let data = try await EclipseServerCatalogService.shared.fetchTVMazeProvider(
+                imdbID: normalizedID,
+                tvdbID: nil
+            )
+            guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let show = root["show"] as? [String: Any],
+                  let showData = try? JSONSerialization.data(withJSONObject: show) else {
                 detailCache.set(key: cacheKey, value: "-")
                 return nil
             }
@@ -3626,39 +3603,23 @@ actor TitlelessHeroArtworkService {
     }
 
     private func tvMazeBackgroundURL(imdbID: String?, tvdbID: Int?) async -> String? {
-        guard let identityURL = { () -> URL? in
-            var components = URLComponents(string: "https://api.tvmaze.com/lookup/shows")
-            if let imdbID, imdbID.range(of: #"^tt[0-9]{7,12}$"#, options: .regularExpression) != nil {
-                components?.queryItems = [URLQueryItem(name: "imdb", value: imdbID)]
-            } else if let tvdbID, tvdbID > 0 {
-                components?.queryItems = [URLQueryItem(name: "thetvdb", value: String(tvdbID))]
-            } else { return nil }
-            return components?.url
-        }() else { return nil }
-
+        guard (imdbID?.range(of: #"^tt[0-9]{7,12}$"#, options: .regularExpression) != nil)
+                || (tvdbID.map { $0 > 0 } == true) else { return nil }
         do {
-            var lookupRequest = URLRequest(url: identityURL)
-            lookupRequest.timeoutInterval = 6
-            lookupRequest.setValue("application/json", forHTTPHeaderField: "Accept")
-            let (lookupData, lookupResponse) = try await URLSession.shared.boundedData(for: lookupRequest, maximumResponseBytes: 512 * 1_024)
-            guard let lookupHTTP = lookupResponse as? HTTPURLResponse,
-                  lookupHTTP.statusCode == 200,
-                  lookupHTTP.url?.host?.lowercased() == "api.tvmaze.com" else { return nil }
-            let show = try JSONDecoder().decode(TVMazeShowIdentity.self, from: lookupData)
-            guard show.id > 0, let imagesURL = URL(string: "https://api.tvmaze.com/shows/\(show.id)/images") else { return nil }
-
-            var imagesRequest = URLRequest(url: imagesURL)
-            imagesRequest.timeoutInterval = 7
-            imagesRequest.setValue("application/json", forHTTPHeaderField: "Accept")
-            let (imagesData, imagesResponse) = try await URLSession.shared.boundedData(for: imagesRequest, maximumResponseBytes: 2 * 1_024 * 1_024)
-            guard let imagesHTTP = imagesResponse as? HTTPURLResponse,
-                  imagesHTTP.statusCode == 200,
-                  imagesHTTP.url?.host?.lowercased() == "api.tvmaze.com" else { return nil }
+            let data = try await EclipseServerCatalogService.shared.fetchTVMazeProvider(
+                imdbID: imdbID,
+                tvdbID: tvdbID
+            )
+            guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let rawImages = root["images"] as? [[String: Any]],
+                  let imagesData = try? JSONSerialization.data(withJSONObject: rawImages) else { return nil }
             let images = try JSONDecoder().decode([TVMazeImage].self, from: imagesData)
             let backgrounds = images.filter { $0.type?.lowercased() == "background" }
                 .compactMap { $0.resolutions?["original"]?.url }
             return await firstValidated(backgrounds)
-        } catch { return nil }
+        } catch {
+            return nil
+        }
     }
 
     private static func isLandscapeImage(_ data: Data) -> Bool {
