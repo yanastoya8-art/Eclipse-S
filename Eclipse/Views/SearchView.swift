@@ -783,98 +783,6 @@ struct SearchView: View {
         }
     }
 
-    private func resolveSearchAnimeIdentities(_ results: [TMDBSearchResult]) async -> [TMDBSearchResult] {
-        let defaults = ProfileSettingsStore.active
-        let requiresAnimeIdentityMetadata = defaults.bool(forKey: "catalogHideBelowPG13Anime")
-            || defaults.bool(forKey: "catalogHideAllAgesAnime")
-            || defaults.bool(forKey: "catalogHideAnimeSpecialsAndOVAs")
-        let candidates = results.enumerated().filter { _, result in
-            guard result.animeIdentitySeed == nil else { return false }
-            if result.bypassesUnofficialProducerFilter && !requiresAnimeIdentityMetadata {
-                return false
-            }
-            // TMDB's country/original-language fields are incomplete on some
-            // localized TV search payloads. Animation genre is therefore the
-            // candidate signal; AniList's exact-title matcher below is the
-            // authority that decides whether the result is actually anime.
-            return result.isAnimeHint == true || result.genreIds?.contains(16) == true
-        }
-        guard !candidates.isEmpty else { return results }
-
-        // Avoid downloading the full AniMap index during an interactive
-        // search. Resolve only the few likely anime candidates directly by
-        // title against AniList; this keeps search latency bounded and avoids
-        // blocking every query on a global mapping refresh.
-        return await withTaskGroup(of: (Int, TMDBSearchResult).self) { group in
-            for (index, result) in candidates {
-                group.addTask {
-                    // Prefer the authoritative TMDB→AniList crosswalk. A title
-                    // search alone can miss localized/alternate names even when
-                    // TMDB already has a stable mapping for this exact show.
-                    let mappings = await AniMapMappingService.shared.mappings(forTMDBShowId: result.id)
-                    let mapping = mappings
-                        .filter { $0.mediaType?.lowercased() != "movie" }
-                        .first { $0.anilistId != nil }
-                        ?? mappings.first { $0.anilistId != nil }
-                    var identity: AnimeMediaIdentitySeed?
-                    if let anilistID = mapping?.anilistId, anilistID > 0 {
-                        identity = AnimeMediaIdentitySeed(
-                            anilistId: anilistID,
-                            malId: mapping?.malId,
-                            kitsuId: mapping?.kitsuId,
-                            format: mapping?.mediaType
-                        ).sanitizedForPersistence
-                    }
-                    if identity == nil {
-                        identity = await AniListService.shared.searchAnimeIdentity(title: result.displayTitle)
-                    }
-                    if identity == nil,
-                       let originalName = result.originalName,
-                       originalName.caseInsensitiveCompare(result.displayTitle) != .orderedSame {
-                        identity = await AniListService.shared.searchAnimeIdentity(title: originalName)
-                    }
-                    guard let identity = identity?.sanitizedForPersistence else {
-                        return (index, result)
-                    }
-                    let enriched = TMDBSearchResult(
-                        id: result.id,
-                        mediaType: result.mediaType,
-                        title: result.title,
-                        name: result.name,
-                        originalName: result.originalName,
-                        overview: result.overview,
-                        posterPath: result.posterPath,
-                        backdropPath: result.backdropPath,
-                        releaseDate: result.releaseDate,
-                        firstAirDate: result.firstAirDate,
-                        voteAverage: result.voteAverage,
-                        popularity: result.popularity,
-                        adult: result.adult,
-                        genreIds: result.genreIds,
-                        originalLanguage: result.originalLanguage,
-                        originCountry: result.originCountry,
-                        voteCount: result.voteCount,
-                        isAnimeHint: true,
-                        animeIdentitySeed: identity,
-                        animeArtworkURL: result.animeArtworkURL,
-                        animeLogoURL: result.animeLogoURL,
-                        tvMazePosterURL: result.tvMazePosterURL,
-                        fanartTVPosterURL: result.fanartTVPosterURL,
-                        catalogSource: result.catalogSource,
-                        serverCatalogueVerified: result.isServerCatalogueVerified
-                    )
-                    return (index, enriched)
-                }
-            }
-
-            var resolved = results
-            for await (index, result) in group {
-                resolved[index] = result
-            }
-            return resolved
-        }
-    }
-
     private func performSearch(force: Bool = false) {
         pendingSearchTask?.cancel()
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -916,21 +824,12 @@ struct SearchView: View {
                     : "The catalogue server is temporarily unavailable. Try again shortly."
                 self.isLoading = false
                 self.activeSearchTask = nil
-                if succeeded && !results.isEmpty { self.addToSearchHistory(query) }
+                if response.succeeded && !response.results.isEmpty { self.addToSearchHistory(query) }
             }
         }
     }
 
 #if os(tvOS)
-    private func filteredResultsForCurrentFilter(_ results: [TMDBSearchResult]) -> [TMDBSearchResult] {
-        switch searchFilter {
-        case .all: return results
-        case .movies: return results.filter(\.isMovie)
-        case .tvShows: return results.filter { $0.isTVShow && !isAnimeResult($0) }
-        case .anime: return results.filter { isAnimeResult($0) }
-        }
-    }
-
     private func restoredTVResultFocus(
         previousID: String?,
         previousResults: [TMDBSearchResult],
