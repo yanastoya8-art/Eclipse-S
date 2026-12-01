@@ -87,6 +87,9 @@ actor EclipseServerCatalogService {
                         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
                               let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                               root["mediaType"] as? String == mediaType,
+                              (root["page"] as? Int) == 1,
+                              (root["pageSize"] as? Int) == 100,
+                              (root["offset"] as? Int) == 0,
                               let rows = root["results"] as? [[String: Any]] else {
                             return (mediaType, false, [], true, ["invalid_response"])
                         }
@@ -199,16 +202,22 @@ actor EclipseServerCatalogService {
             guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
                   let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                   root["mediaType"] as? String == mediaType,
-                  (root["page"] as? Int ?? serverPage) == serverPage,
+                  (root["page"] as? Int) == serverPage,
+                  (root["pageSize"] as? Int) == 100,
+                  (root["offset"] as? Int) == serverOffset,
                   let rows = root["results"] as? [[String: Any]] else {
                 lastSearchSucceeded = false
                 return nil
             }
             let statuses = root["providerStatus"] as? [String: [String: Any]] ?? [:]
+            let failedProviders = statuses.filter { $0.value["ok"] as? Bool != true }.map(\.key)
             lastSearchSucceeded = statuses.values.contains { $0["ok"] as? Bool == true } || !rows.isEmpty || statuses.isEmpty
-            if root["partial"] as? Bool == true {
-                let warnings = (root["warnings"] as? [String] ?? []).joined(separator: ", ")
-                Logger.shared.log("Server browse returned partial catalogue data: \(warnings)", type: "Catalog")
+            let warnings = Array(Set(
+                (root["warnings"] as? [String] ?? []) + failedProviders.map { "provider_failed:\($0)" }
+            )).sorted()
+            let isPartial = root["partial"] as? Bool == true || !failedProviders.isEmpty
+            if isPartial {
+                Logger.shared.log("Server browse returned partial catalogue data: \(warnings.joined(separator: ", "))", type: "Catalog")
             }
             let hasMore = root["hasMore"] as? Bool ?? false
             let nextOffset = root["nextOffset"] as? Int
@@ -236,7 +245,7 @@ actor EclipseServerCatalogService {
                 results: Self.mapResults(rows, requestedMediaType: mediaType),
                 hasMore: hasMore,
                 isPartial: isPartial,
-                warnings: Array(Set(warnings)).sorted()
+                warnings: warnings
             )
         } catch {
             lastSearchSucceeded = false
