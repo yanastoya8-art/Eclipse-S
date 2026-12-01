@@ -2551,45 +2551,44 @@ private actor TVMazeService {
         guard !uniqueCandidates.isEmpty else { return entries }
 
         var resolved: [Int: TMDBTVShow] = [:]
-        await withTaskGroup(of: (Int, TMDBTVShow?).self) { group in
-            func addCandidate(_ entry: ScheduleEntry) {
-                group.addTask {
-                    guard let rows = try? await TMDBService.shared.searchTVShows(
-                        query: entry.title,
-                        languageOverride: "en-US",
-                        maxPages: 1
-                    ) else { return (entry.sourceMediaId, nil) }
+        let lookup: @Sendable (ScheduleEntry) async -> (Int, TMDBTVShow?) = { entry in
+            guard let rows = try? await TMDBService.shared.searchTVShows(
+                query: entry.title,
+                languageOverride: "en-US",
+                maxPages: 1
+            ) else { return (entry.sourceMediaId, nil) }
 
-                    let normalizedTitle = entry.title.lowercased().filter { $0.isLetter || $0.isNumber }
-                    let match = rows.first { row in
-                        let names = [row.name, row.originalName ?? ""]
-                        let exact = names.contains {
-                            $0.lowercased().filter { $0.isLetter || $0.isNumber } == normalizedTitle
-                        }
-                        let countryVerified = row.originCountry?.contains("CA") == true
-                        let englishVerified = row.originalLanguage?.lowercased() == "en"
-                        let yearCompatible: Bool = {
-                            guard let year = entry.releaseYear,
-                                  let date = row.firstAirDate,
-                                  let foundYear = Int(date.prefix(4)) else { return true }
-                            return abs(year - foundYear) <= 2
-                        }()
-                        return exact && countryVerified && englishVerified && yearCompatible
-                    }
-                    return (entry.sourceMediaId, match)
+            let normalizedTitle = entry.title.lowercased().filter { $0.isLetter || $0.isNumber }
+            let match = rows.first { row in
+                let names = [row.name, row.originalName ?? ""]
+                let exact = names.contains {
+                    $0.lowercased().filter { $0.isLetter || $0.isNumber } == normalizedTitle
                 }
+                let countryVerified = row.originCountry?.contains("CA") == true
+                let englishVerified = row.originalLanguage?.lowercased() == "en"
+                let yearCompatible: Bool = {
+                    guard let year = entry.releaseYear,
+                          let date = row.firstAirDate,
+                          let foundYear = Int(date.prefix(4)) else { return true }
+                    return abs(year - foundYear) <= 2
+                }()
+                return exact && countryVerified && englishVerified && yearCompatible
             }
-
+            return (entry.sourceMediaId, match)
+        }
+        await withTaskGroup(of: (Int, TMDBTVShow?).self) { group in
             var nextIndex = 0
             let initialCount = min(4, uniqueCandidates.count)
             while nextIndex < initialCount {
-                addCandidate(uniqueCandidates[nextIndex])
+                let entry = uniqueCandidates[nextIndex]
+                group.addTask { await lookup(entry) }
                 nextIndex += 1
             }
             while let (showID, match) = await group.next() {
                 if let match { resolved[showID] = match }
                 if nextIndex < uniqueCandidates.count {
-                    addCandidate(uniqueCandidates[nextIndex])
+                    let entry = uniqueCandidates[nextIndex]
+                    group.addTask { await lookup(entry) }
                     nextIndex += 1
                 }
             }
