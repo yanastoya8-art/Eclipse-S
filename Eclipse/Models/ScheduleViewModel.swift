@@ -262,6 +262,8 @@ struct ScheduleEntry: Identifiable, Sendable {
     var isDubbedRelease = false
     var dubLanguage: String? = nil
     var dubReleaseStatus: String? = nil
+    /// Provider-confirmed number of dubbed episodes, when the schedule source reports it.
+    var dubbedEpisodes: Int? = nil
     let overview: String?
     var metadataTags: [String]
     var hasKnownAiringTime: Bool
@@ -494,6 +496,7 @@ struct ScheduleEntry: Identifiable, Sendable {
         isDubbedRelease = dateKind == "dub"
         dubLanguage = audioLanguage
         dubReleaseStatus = selectedAudio?["releaseDateKnown"] as? Bool == true ? "confirmed" : nil
+        dubbedEpisodes = selectedAudio?["dubbedEpisodes"] as? Int
         overview = nil
         metadataTags = (row["genres"] as? [String] ?? []) + (row["tvMazeGenres"] as? [String] ?? [])
         hasKnownAiringTime = release["instant"] is String
@@ -896,9 +899,19 @@ final class ScheduleViewModel: ObservableObject {
         // Server filtering has already applied the requested languages, date
         // window, year floor, genres and provider eligibility. Do not run any
         // app-side schedule eligibility predicates over these returned rows.
-        let entries = (original.map { ScheduleEntry(serverRow: $0, dateKind: "original") }
-            + dubbed.map { ScheduleEntry(serverRow: $0, dateKind: "dub") })
-            .sorted { $0.airingAt < $1.airingAt }
+        let serverEntries = original.map { ScheduleEntry(serverRow: $0, dateKind: "original") }
+            + dubbed.map { ScheduleEntry(serverRow: $0, dateKind: "dub") }
+        // Keep the explicitly permitted client-side check narrowly scoped to
+        // individual anime episodes. If a provider reports the number of
+        // dubbed episodes, an episode beyond that verified count is excluded;
+        // all title-level language, age, runtime, genre and country decisions
+        // have already been made by the server.
+        let entries = serverEntries.filter { entry in
+            guard entry.source == .anime, entry.isDubbedRelease,
+                  let verifiedCount = entry.dubbedEpisodes,
+                  entry.episode > 0 else { return true }
+            return entry.episode <= verifiedCount
+        }.sorted { $0.airingAt < $1.airingAt }
         let successfulSources: Set<ScheduleSource> = Set(mediaTypes.compactMap { type in
             type == "anime" ? .anime : (type == "movie" ? nil : .western)
         })
