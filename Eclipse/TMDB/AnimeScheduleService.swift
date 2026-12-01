@@ -986,6 +986,7 @@ actor SpanishDubAIResearchService {
         let date: Date
         let sourceURL: String
         let provider: SpanishDubAIProvider
+        var status: String? = nil
     }
 
     private var cache: [String: CachedDate] = [:]
@@ -1149,7 +1150,13 @@ actor SpanishDubAIResearchService {
                         continue
                     }
                     let key = Self.westernCacheKey(for: entry, language: result.language)
-                    let record = CachedDate(fetchedAt: now, date: date, sourceURL: source, provider: provider)
+                    let record = CachedDate(
+                        fetchedAt: now,
+                        date: date,
+                        sourceURL: source,
+                        provider: provider,
+                        status: result.status.lowercased()
+                    )
                     cache[key] = record
                     resolved[key] = record
                 }
