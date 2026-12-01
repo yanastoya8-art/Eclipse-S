@@ -2531,6 +2531,12 @@ private enum TraktScheduleError: LocalizedError {
 }
 
 private actor TVMazeService {
+    private struct MatchedTMDBShow: Sendable {
+        let id: Int
+        let originalLanguage: String?
+        let originCountry: [String]?
+    }
+
     static let shared = TVMazeService()
 
     private let baseURL = URL(string: "https://api.tvmaze.com")!
@@ -2660,8 +2666,8 @@ private actor TVMazeService {
         }, by: \.sourceMediaId).compactMap { $0.value.first }.prefix(40))
         guard !uniqueCandidates.isEmpty else { return entries }
 
-        var resolved: [Int: TMDBTVShow] = [:]
-        let lookup: @Sendable (ScheduleEntry) async -> (Int, TMDBTVShow?) = { entry in
+        var resolved: [Int: MatchedTMDBShow] = [:]
+        let lookup: @Sendable (ScheduleEntry) async -> (Int, MatchedTMDBShow?) = { entry in
             guard let rows = try? await TMDBService.shared.searchTVShows(
                 query: entry.title,
                 languageOverride: "en-US",
@@ -2687,9 +2693,12 @@ private actor TVMazeService {
                 }()
                 return exact && countryVerified && englishVerified && languageCompatible && yearCompatible
             }
-            return (entry.sourceMediaId, match)
+            let metadata = match.map {
+                MatchedTMDBShow(id: $0.id, originalLanguage: $0.originalLanguage, originCountry: $0.originCountry)
+            }
+            return (entry.sourceMediaId, metadata)
         }
-        await withTaskGroup(of: (Int, TMDBTVShow?).self) { group in
+        await withTaskGroup(of: (Int, MatchedTMDBShow?).self) { group in
             var nextIndex = 0
             let initialCount = min(4, uniqueCandidates.count)
             while nextIndex < initialCount {
