@@ -151,6 +151,20 @@ struct ScheduleView: View {
             }
         }
 
+        .onReceive(NotificationCenter.default.publisher(for: .activeProfileDidChange)) { _ in
+            // Schedule snapshots are profile-policy dependent. Never keep a
+            // previous profile's server-filtered rows visible after switching.
+            scheduleNeedsFilterRefresh = !isActive
+            guard isActive else { return }
+            Task {
+                await viewModel.loadSchedule(
+                    mode: selectedScheduleMode,
+                    localTimeZone: showLocalScheduleTime,
+                    forceRefresh: true
+                )
+            }
+        }
+
         .onChangeComp(of: selectedScheduleMode) { _, _ in
 #if !os(tvOS)
             guard !isApplyingNotificationNavigation else { return }
