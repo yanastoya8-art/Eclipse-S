@@ -903,338 +903,45 @@ struct SearchView: View {
 
     private func performSearch(force: Bool = false) {
         pendingSearchTask?.cancel()
-
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else { return }
-
-        if !force && query.caseInsensitiveCompare(lastSubmittedSearchQuery) == .orderedSame {
-            return
-        }
+        if !force && query.caseInsensitiveCompare(lastSubmittedSearchQuery) == .orderedSame { return }
 
         searchRequestSerial += 1
         let serial = searchRequestSerial
-#if os(tvOS)
-        let presentationGeneration = tvSearchPresentationGeneration
-#endif
         lastSubmittedSearchQuery = query
+        let mediaTypes: [String]
+        switch searchFilter {
+        case .all: mediaTypes = ["anime", "movie", "series"]
+        case .movies: mediaTypes = ["movie"]
+        case .tvShows: mediaTypes = ["series"]
+        case .anime: mediaTypes = ["anime"]
+        }
         isLoading = true
         errorMessage = nil
-
         activeSearchTask?.cancel()
         activeSearchTask = Task {
-            do {
-                let selectedDubLanguages = MyDubListDubFilter.shared.selectedLanguages
-                let englishDubSelected = selectedDubLanguages.contains(MyDubListLanguage.english.rawValue)
-                let shouldSearchTMDB = searchFilter != .anime
-                // Search localized and English TMDB indexes concurrently.
-                // Structured child tasks are cancelled with this query when the
-                // user changes text, and five pages keep the result window broad
-                // without the old four ten-page serial wait.
-                let shouldSearchTVEndpoint = shouldSearchTMDB && searchFilter != .movies
-                let shouldSearchEnglish = selectedLanguage.caseInsensitiveCompare("en-US") != .orderedSame
-                let wantsMovies = searchFilter == .all || searchFilter == .movies
-                let wantsSeries = searchFilter == .all || searchFilter == .tvShows
-                let wantsAnime = searchFilter == .all || searchFilter == .anime
-
-                // Ask the verified server catalogue first. It applies the
-                // active profile filters before returning candidates.
-                var serverMediaTypes: [String] = []
-                if wantsAnime { serverMediaTypes.append("anime") }
-                if wantsMovies { serverMediaTypes.append("movie") }
-                if wantsSeries { serverMediaTypes.append("series") }
-                let serverResults = await EclipseServerCatalogService.shared.search(
-                    query: query,
-                    mediaTypes: serverMediaTypes
-                )
-                try Task.checkCancellation()
-                let serverRequestSucceeded = await EclipseServerCatalogService.shared.lastRequestSucceeded
-                let serverOwnsCatalogues = await EclipseServerCatalogService.shared.serverOwnsCatalogues
-                if serverRequestSucceeded || serverOwnsCatalogues {
-                    try Task.checkCancellation()
-                    await MainActor.run {
-                        guard serial == searchRequestSerial else { return }
-                        self.searchResults = serverResults
-                        self.errorMessage = serverResults.isEmpty && !serverRequestSucceeded
-                            ? "The catalogue server is temporarily unavailable. Try again shortly."
-                            : nil
-                        // Treat the server response as authoritative. Preserve
-                        // every returned catalogue row; only the UI's media-type
-                        // tabs may group the already-returned results.
-                        self.cachedCatalogResults = serverResults
-                        self.isLoading = false
-                        self.activeSearchTask = nil
-                        if !serverResults.isEmpty {
-                            self.addToSearchHistory(query)
-                        }
-                    }
-                    return
-                }
-
-                // Start the remaining selected anime source together with
-                // TMDB and AniList.
-                async let anikotoAnime: [TMDBSearchResult] = englishDubSelected && wantsAnime
-                    ? await VerifiedDubCatalogueService.shared.fetchAnikotoEnglishAnime(
-                        page: 1, query: query, tmdbService: tmdbService
-                    ) : []
-                // Start AniList in parallel with TMDB and the dub catalogues.
-                // Mixed Search includes anime too, so its fallback must not wait
-                // for the movie/TV requests to finish first.
-                async let aniListAnimeResults: [TMDBSearchResult] =
-                    (searchFilter == .anime || searchFilter == .all)
-                    ? await AniListService.shared.searchAnimeResultsWithMAL(query: query, tmdbService: tmdbService)
-                    : []
-                async let localizedMultiResult: [TMDBSearchResult]? = shouldSearchTMDB
-                    ? (try? await tmdbService.searchMulti(query: query, maxPages: 3))
-                    : []
-                async let englishMultiResult: [TMDBSearchResult]? = shouldSearchTMDB && shouldSearchEnglish
-                    ? (try? await tmdbService.searchMulti(
-                        query: query,
-                        languageOverride: "en-US",
-                        maxPages: 3
-                    ))
-                    : nil
-                async let localizedTVResult: [TMDBTVShow]? = shouldSearchTVEndpoint
-                    ? (try? await tmdbService.searchTVShows(query: query, maxPages: 3))
-                    : nil
-                async let englishTVResult: [TMDBTVShow]? = shouldSearchTVEndpoint && shouldSearchEnglish
-                    ? (try? await tmdbService.searchTVShows(
-                        query: query,
-                        languageOverride: "en-US",
-                        maxPages: 3
-                    ))
-                    : nil
-
-                let (localizedMulti, englishMulti, localizedTV, englishTV) = await (
-                    localizedMultiResult,
-                    englishMultiResult,
-                    localizedTVResult,
-                    englishTVResult
-                )
-                var results = localizedMulti ?? []
-                try Task.checkCancellation()
-                if let englishMulti {
-                    var seen = Set(results.map(\.stableIdentity))
-                    results.append(contentsOf: englishMulti.filter {
-                        seen.insert($0.stableIdentity).inserted
-                    })
-                }
-                let requiresGlobalAnimeAgeRating = ProfileSettingsStore.active.bool(forKey: "catalogHideBelowPG13Anime")
-                    || ProfileSettingsStore.active.bool(forKey: "catalogHideAllAgesAnime")
-                if shouldSearchTVEndpoint {
-                    var seen = Set(results.map(\.stableIdentity))
-                    if let localizedTV {
-                        try Task.checkCancellation()
-                        results.append(contentsOf: localizedTV.map(\.asSearchResult)
-                            .filter { seen.insert($0.stableIdentity).inserted })
-                    }
-                    if let englishTV {
-                        try Task.checkCancellation()
-                        results.append(contentsOf: englishTV.map(\.asSearchResult)
-                            .filter { seen.insert($0.stableIdentity).inserted })
-                    }
-
-                    // If the full phrase is absent from both TV indexes, try
-                    // a few meaningful title words independently. Keep only
-                    // candidates whose title/original title contains every
-                    // meaningful query token, so broad token searches cannot
-                    // add unrelated shows to Search.
-                    let foldedQuery = query.folding(
-                        options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive],
-                        locale: Locale(identifier: "en_US_POSIX")
-                    ).lowercased()
-                    let ignoredTitleWords: Set<String> = ["a", "an", "and", "of", "or", "the", "to", "in", "on", "no"]
-                    let meaningfulQueryTokens = foldedQuery
-                        .components(separatedBy: CharacterSet.alphanumerics.inverted)
-                        .filter { $0.count >= 2 && !ignoredTitleWords.contains($0) }
-                    let requiredTitleTokens = Set(meaningfulQueryTokens)
-                    let hasStrongTVMatch = results.contains { result in
-                        guard result.mediaType == "tv" else { return false }
-                        let titleTokens = Set(
-                            ([result.displayTitle, result.originalName ?? ""])
-                                .joined(separator: " ")
-                                .folding(
-                                    options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive],
-                                    locale: Locale(identifier: "en_US_POSIX")
-                                )
-                                .lowercased()
-                                .components(separatedBy: CharacterSet.alphanumerics.inverted)
-                                .filter { !$0.isEmpty }
-                        )
-                        return !requiredTitleTokens.isEmpty
-                            && requiredTitleTokens.isSubset(of: titleTokens)
-                    }
-                    if !hasStrongTVMatch, !requiredTitleTokens.isEmpty {
-                        for token in meaningfulQueryTokens.filter({ $0.count >= 3 }).prefix(3) {
-                            try Task.checkCancellation()
-                            guard let tokenResults = try? await tmdbService.searchTVShows(
-                                query: token,
-                                maxPages: 1
-                            ) else { continue }
-                            for show in tokenResults {
-                                let candidate = show.asSearchResult
-                                let titleTokens = Set(
-                                    ([candidate.displayTitle, candidate.originalName ?? ""])
-                                        .joined(separator: " ")
-                                        .folding(
-                                            options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive],
-                                            locale: Locale(identifier: "en_US_POSIX")
-                                        )
-                                        .lowercased()
-                                        .components(separatedBy: CharacterSet.alphanumerics.inverted)
-                                        .filter { !$0.isEmpty }
-                                )
-                                guard requiredTitleTokens.isSubset(of: titleTokens),
-                                      seen.insert(candidate.stableIdentity).inserted else { continue }
-                                results.append(candidate)
-                            }
-                        }
-                    }
-                }
-
-                let englishAnime = await anikotoAnime
-                results.append(contentsOf: englishAnime)
-                var deduplicatedSearchResults: [TMDBSearchResult] = []
-                var searchResultIndexes: [String: Int] = [:]
-                for result in results {
-                    if let existingIndex = searchResultIndexes[result.stableIdentity] {
-                        // Prefer verified catalogue provenance, but retain an
-                        // AniList identity seed from a duplicate so anime age
-                        // filters can still resolve their authoritative rating.
-                        let existing = deduplicatedSearchResults[existingIndex]
-                        var merged = existing.catalogSource == nil && result.catalogSource != nil
-                            ? result
-                            : existing
-                        if existing.isAnimeHint == true || result.isAnimeHint == true {
-                            merged = merged.withAnimeHint(true)
-                        }
-                        merged = merged.withAnimeIdentitySeed(
-                            existing.animeIdentitySeed?.merging(result.animeIdentitySeed) ?? result.animeIdentitySeed
-                        )
-                        deduplicatedSearchResults[existingIndex] = merged
-                    } else {
-                        searchResultIndexes[result.stableIdentity] = deduplicatedSearchResults.count
-                        deduplicatedSearchResults.append(result)
-                    }
-                }
-                results = deduplicatedSearchResults
-                if searchFilter == .all {
-                    // Anime is sourced from AniList/MAL and the selected
-                    // language catalogues, not from TMDB's generic animation
-                    // index. Keep TMDB here for movie/TV results only.
-                    results.removeAll { result in
-                        // Remove generic TMDB anime so AniList/MAL remains
-                        // the dedicated anime catalogue when Search is set to All.
-                        result.catalogSource == nil && (
-                            result.animeIdentitySeed != nil
-                                || result.isAnimeHint == true
-                                || (result.genreIds?.contains(16) == true
-                                    && (["ja", "zh", "ko"].contains(result.originalLanguage?.lowercased() ?? "")
-                                        || result.originCountry?.contains(where: { ["JP", "CN", "KR", "TW"].contains($0) }) == true))
-                        )
-                    }
-                }
-
-                // TMDB's multi-search index can omit anime or index it under
-                // a translated title. Query AniList directly for the Anime
-                // filter (and as a last resort when TMDB returns nothing).
-                // Do not make every ordinary movie/TV query wait on AniList
-                // merely because the user has dub or age filters enabled:
-                // those filters are applied to anime candidates already found
-                // in TMDB results, while the dedicated Anime filter performs
-                // the broader AniList lookup.
-                let animeResults = await aniListAnimeResults
-                try Task.checkCancellation()
-                for animeResult in animeResults {
-                    if let existingIndex = results.firstIndex(where: {
-                        $0.stableIdentity == animeResult.stableIdentity
-                    }) {
-                        let existing = results[existingIndex]
-                        var merged = existing.catalogSource == nil && animeResult.catalogSource != nil
-                            ? animeResult
-                            : existing
-                        if existing.isAnimeHint == true || animeResult.isAnimeHint == true {
-                            merged = merged.withAnimeHint(true)
-                        }
-                        merged = merged.withAnimeIdentitySeed(
-                            existing.animeIdentitySeed?.merging(animeResult.animeIdentitySeed) ?? animeResult.animeIdentitySeed
-                        )
-                        results[existingIndex] = merged
-                    } else {
-                        results.append(animeResult)
-                    }
-                }
-                let needsAnimeIdentity = searchFilter == .anime
-                    || !selectedDubLanguages.isEmpty
-                    || requiresGlobalAnimeAgeRating
-                // Anime identity resolution is network-backed. For broad
-                // searches, resolve only likely anime candidates already
-                // marked by TMDB's genre/origin/language metadata (the helper
-                // performs that narrowing) and skip it for non-anime filters.
-                let identityResolvedResults = needsAnimeIdentity
-                    ? await resolveSearchAnimeIdentities(results)
-                    : results
-                try Task.checkCancellation()
-                // Do not refresh the remote MyDubList index on each
-                // keystroke. A missing cache is handled by the schedule/filter
-                // refresh path; search must remain responsive and cancellable.
-                try Task.checkCancellation()
-                // Search must obey the same complete filter policy as Browse.
-                // Resolve only metadata required by active filters before publishing
-                // results; never expose a temporary unfiltered snapshot.
-                await contentFilter.resolveBrowseFilterMetadata(
-                    for: identityResolvedResults,
-                    requiresAnimeAgeRating: requiresGlobalAnimeAgeRating
-                )
-                try Task.checkCancellation()
-
-                await MainActor.run {
-                    guard serial == searchRequestSerial,
-                          searchText.trimmingCharacters(in: .whitespacesAndNewlines).caseInsensitiveCompare(query) == .orderedSame else {
-                        return
-                    }
-                    let filteredResults = contentFilter.filterSearchResults(
-                        identityResolvedResults,
-                        resolveMetadataInBackground: false
-                    )
-#if os(tvOS)
-                    let restoredFocus = restoredTVResultFocus(
-                        previousID: tvFocusedResultID,
-                        previousResults: self.filteredResults,
-                        nextResults: filteredResultsForCurrentFilter(filteredResults)
-                    )
-#endif
-                    self.searchResults = identityResolvedResults
-                    self.cachedCatalogResults = filteredResults
-                    self.isLoading = false
-                    self.activeSearchTask = nil
-#if os(tvOS)
-                    if let restoredFocus {
-                        DispatchQueue.main.async {
-                            guard tvSearchIsVisible,
-                                  tvSearchPresentationGeneration == presentationGeneration else { return }
-                            tvFocusedResultID = restoredFocus
-                        }
-                    }
-#endif
-                    if !filteredResults.isEmpty {
-                        self.addToSearchHistory(query)
-                    }
-                }
-            } catch {
-                await MainActor.run {
-                    guard serial == searchRequestSerial,
-                          searchText.trimmingCharacters(in: .whitespacesAndNewlines).caseInsensitiveCompare(query) == .orderedSame else {
-                        return
-                    }
-                    self.activeSearchTask = nil
-                    self.errorMessage = error.localizedDescription
-                    self.isLoading = false
-                }
+            let results = await EclipseServerCatalogService.shared.search(
+                query: query,
+                mediaTypes: mediaTypes
+            )
+            let succeeded = await EclipseServerCatalogService.shared.lastRequestSucceeded
+            await MainActor.run {
+                guard serial == searchRequestSerial else { return }
+                // The server is the sole source of search eligibility and
+                // filtering. Never fall back to local TMDB/AniList filtering
+                // or post-filter the catalogue response in the app.
+                self.searchResults = results
+                self.cachedCatalogResults = results
+                self.errorMessage = succeeded ? nil
+                    : "The catalogue server is temporarily unavailable. Try again shortly."
+                self.isLoading = false
+                self.activeSearchTask = nil
+                if succeeded && !results.isEmpty { self.addToSearchHistory(query) }
             }
         }
     }
 
-#if os(tvOS)
     private func filteredResultsForCurrentFilter(_ results: [TMDBSearchResult]) -> [TMDBSearchResult] {
         switch searchFilter {
         case .all: return results
