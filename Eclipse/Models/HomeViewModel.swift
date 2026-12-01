@@ -239,13 +239,14 @@ enum HomeCatalogFailureSummary {
     private static func priority(for message: String) -> Int {
         let normalized = message.lowercased()
         if normalized.contains("api key is missing") { return 0 }
-        if normalized.contains("rejected the api key") { return 1 }
-        if normalized.contains("internet connection") || normalized.contains("could not reach tmdb") {
-            return 2
-        }
+        if normalized.contains("rejected the api key")
+            || normalized.contains("rejected the server credentials") { return 1 }
+        if normalized.contains("internet connection")
+            || normalized.contains("could not reach tmdb")
+            || normalized.contains("could not reach the catalogue api") { return 2 }
         if normalized.contains("rate-limited") { return 3 }
         if normalized.contains("temporarily unavailable") { return 4 }
-        if normalized.contains("could not read") { return 5 }
+        if normalized.contains("could not read") || normalized.contains("unreadable") { return 5 }
         return 6
     }
 }
@@ -599,9 +600,13 @@ final class HomeViewModel: ObservableObject {
                     || ProfileSettingsStore.active.string(forKey: "heroBannerCatalogId") == "trending" {
                     requestedCatalogIDs.insert("trending")
                 }
-                let serverCatalogs = await EclipseServerCatalogService.shared.discoverHomeCatalogs(
+                let serverDiscovery = await EclipseServerCatalogService.shared.discoverHomeCatalogsWithDiagnostics(
                     catalogIDs: requestedCatalogIDs
                 )
+                let serverCatalogs = serverDiscovery.catalogs
+                for (catalogID, message) in serverDiscovery.failures {
+                    await catalogFailureRecorder.record(catalogID: catalogID, message: message)
+                }
                 guard !Task.isCancelled else { return }
                 rawAnimeByCatalogID = serverCatalogs.filter { HomeCatalogFilterPolicy.usesAnimeFiltering(catalogID: $0.key) }
                 await contentFilter.prepareMaturityRatings(for: Array(serverCatalogs.values.joined()))
