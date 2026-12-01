@@ -469,6 +469,10 @@ struct ScheduleEntry: Identifiable, Sendable {
         airingAt = iso.date(from: dateText) ?? dayFormatter.date(from: dateText) ?? Date()
         let selectedAudio = audio.first { option in
             (option["kind"] as? String) == (dateKind == "dub" ? "dub" : "native")
+                && ((option["releaseDate"] as? String) == (display["date"] as? String)
+                    || (option["releaseDate"] as? String) == (release["date"] as? String))
+        } ?? audio.first { option in
+            (option["kind"] as? String) == (dateKind == "dub" ? "dub" : "native")
         }
         let audioLanguage = selectedAudio?["language"] as? String
         let anilist = ids["anilist"] as? Int
@@ -506,8 +510,8 @@ struct ScheduleEntry: Identifiable, Sendable {
         originCountryCodes = row["originCountries"] as? [String] ?? []
         scheduleSourceURL = source["url"] as? String
         releaseYear = row["releaseYear"] as? Int
-        runtimeMinutes = nil
-        productionCompanyNames = []
+        runtimeMinutes = row["runtimeMinutes"] as? Int
+        productionCompanyNames = row["productionCompanyNames"] as? [String] ?? []
         productionMetadataChecked = true
         animeMALID = mal
         airingTimeWithdrawn = false
