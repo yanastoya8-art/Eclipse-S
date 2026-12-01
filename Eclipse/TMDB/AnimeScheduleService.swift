@@ -1499,7 +1499,7 @@ actor SpanishDubAIResearchService {
               url.scheme?.lowercased() == "https",
               let host = url.host?.lowercased(), !host.isEmpty,
               url.user == nil, url.password == nil else { return false }
-        let trusted = ["crunchyroll.com", "netflix.com", "hidive.com", "hulu.com", "disneyplus.com", "primevideo.com", "amazon.com", "aniplexusa.com", "aniplex.co.jp", "toei-animation.com", "viz.com", "selecta-vision.com", "animebox.net", "atresplayer.com", "pluto.tv", "movistarplus.es", "max.com", "animenewsnetwork.com", "animecorner.me", "comicbook.com", "ign.com", "variety.com", "deadline.com", "guianime.com", "doblaje.fandom.com", "doblaje-espana.fandom.com"]
+        let trusted = ["crunchyroll.com", "netflix.com", "hidive.com", "hulu.com", "disneyplus.com", "primevideo.com", "amazon.com", "aniplexusa.com", "aniplex.co.jp", "toei-animation.com", "viz.com", "selecta-vision.com", "animebox.net", "atresplayer.com", "pluto.tv", "movistarplus.es", "max.com", "animenewsnetwork.com", "animecorner.me", "comicbook.com", "ign.com", "variety.com", "deadline.com", "guianime.com", "doblaje.fandom.com", "doblaje-espana.fandom.com", "flixlatam.com", "latam-stream.onrender.com"]
         return trusted.contains(where: { host == $0 || host.hasSuffix("." + $0) })
     }
 
