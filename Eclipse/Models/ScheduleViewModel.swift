@@ -246,7 +246,7 @@ private enum ScheduleSourceLoadError: LocalizedError {
 }
 
 struct ScheduleEntry: Identifiable, Sendable {
-    let id: String
+    var id: String
     let source: ScheduleSource
     var provider: ScheduleProvider
     let sourceMediaId: Int
