@@ -1214,7 +1214,7 @@ private final class ScheduleArtworkService {
                           let posterPath = movie.posterPath, !posterPath.isEmpty else {
                         return (id, nil)
                     }
-                    return (id, "https://image.tmdb.org/t/p/w500\\(posterPath)")
+                    return (id, "https://image.tmdb.org/t/p/w500\(posterPath)")
                 }
             }
             var posters: [Int: String] = [:]
@@ -1227,7 +1227,7 @@ private final class ScheduleArtworkService {
 
     func fetchTMDBDetails(for entries: [ScheduleEntry]) async -> [Int: TMDBTVShowDetail] {
         var seen = Set<Int>()
-        let ids = entries.compactMap(\\.tmdbId).filter { seen.insert($0).inserted }
+        let ids = entries.compactMap(\.tmdbId).filter { seen.insert($0).inserted }
         return await withTaskGroup(of: (Int, TMDBTVShowDetail?).self) { group in
             for id in ids.prefix(80) {
                 group.addTask { (id, try? await TMDBService.shared.getTVShowDetails(id: id)) }
