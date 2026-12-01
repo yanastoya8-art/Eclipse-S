@@ -1440,7 +1440,8 @@ final class ScheduleViewModel: ObservableObject {
         _ additions: [ScheduleEntry],
         into existing: [ScheduleEntry]
     ) -> [ScheduleEntry] {
-        var byID = Dictionary(uniqueKeysWithValues: existing.map { ($0.id, $0) })
+        var byID: [String: ScheduleEntry] = [:]
+        for entry in existing { byID[entry.id] = entry }
         for entry in additions { byID[entry.id] = entry }
         return byID.values.sorted { $0.airingAt < $1.airingAt }
     }
@@ -1488,6 +1489,9 @@ final class ScheduleViewModel: ObservableObject {
                     cachedDayCount: westernScheduleDayCount,
                     requiredDayCount: dayCount
                ) {
+                if let fetchedAt = westernScheduleFetchedAt {
+                    startWesternAndMovieDubResearch(entries: westernScheduleResearchCandidates ?? cached, isMovieSchedule: false, fetchedAt: fetchedAt, dayCount: dayCount)
+                }
                 return cached
             }
             return try await westernEntries(dayCount: dayCount, forceRefresh: forceRefresh)
@@ -1542,7 +1546,7 @@ final class ScheduleViewModel: ObservableObject {
                 requiredDayCount: dayCount
            ) {
             if let fetchedAt = westernScheduleFetchedAt {
-                startWesternAndMovieDubResearch(entries: cached, isMovieSchedule: false, fetchedAt: fetchedAt, dayCount: dayCount)
+                startWesternAndMovieDubResearch(entries: westernScheduleResearchCandidates ?? cached, isMovieSchedule: false, fetchedAt: fetchedAt, dayCount: dayCount)
             }
             return cached
         }
