@@ -2876,21 +2876,15 @@ struct BrowseMediaView: View {
         let task = Task {
             do {
                 var accumulatedPageResults: [TMDBSearchResult] = []
-                var accumulatedBrowseTypeResults: [TMDBSearchResult] = []
                 var lastSuccessfulPage = page - 1
                 var nextPage = page
                 var hasMoreAfterBatch = true
                 var pagesScanned = 0
                 var failedPage: Int?
-                var filterDataUnavailable = false
                 var batchNewVisibleCount = 0
-                var serverOwnsCatalogueResponse = false
                 let previouslyVisibleIDs = existingVisibleIDs
 
-                // One scroll/pagination trigger should be enough to fill the
-                // next grid batch. Strict dub, age and genre filters can reject
-                // most rows on a provider page, so scan a bounded number of
-                // consecutive pages before returning control to the UI.
+                // Fill each scroll batch from the server-filtered page stream.
                 let targetNewVisibleItems = 12
                 let maximumPagesPerTrigger = 6
 
@@ -2920,57 +2914,22 @@ struct BrowseMediaView: View {
                         break
                     }
 
-                    serverOwnsCatalogueResponse = await EclipseServerCatalogService.shared.serverOwnsCatalogues
                     pagesScanned += 1
                     lastSuccessfulPage = nextPage
                     accumulatedPageResults.append(contentsOf: pageResult.results)
 
-                    // Resolve only the newly fetched page. Previously loaded
-                    // pages already have their identity seeds and metadata.
-                    let filteredPage = await filterResultsForBrowseType(
-                        pageResult.results,
-                        mediaType: browseMediaType,
-                        ageRating: ageRating
-                    )
-                    accumulatedBrowseTypeResults.append(contentsOf: filteredPage)
                     // The website can return valid catalogue cards that
                     // fail TMDB identity matching. Trust its source-page
                     // continuation signal even when this mapped page is empty.
                     hasMoreAfterBatch = pageResult.hasMore
 
-                    let candidateRawResults = sortedDeduplicatedResults(
-                        existingRawResults + accumulatedBrowseTypeResults,
-                        by: sort
+                    let candidateVisibleResults = deduplicatedServerResults(
+                        existingRawResults + accumulatedPageResults
                     )
-                    let candidateVisibleResults: [TMDBSearchResult]
-                    if serverOwnsCatalogueResponse {
-                        candidateVisibleResults = candidateRawResults
-                    } else {
-                        let candidateContentResults = contentFilter.filterSearchResults(
-                            filterExcludedResults(
-                                candidateRawResults,
-                                excludedGenreIds: excludedGenres.compactMap(\.tmdbGenreID),
-                                excludedYears: excludedYears
-                            ),
-                            allowUpcomingContent: upcomingOnly,
-                            resolveMetadataInBackground: false
-                        )
-                        candidateVisibleResults = regionGuardedResults(
-                            candidateContentResults,
-                            countries: Set(countries)
-                        )
-                    }
                     batchNewVisibleCount = candidateVisibleResults.reduce(into: 0) { count, result in
                         if !previouslyVisibleIDs.contains(result.stableIdentity) { count += 1 }
                     }
-                    if serverOwnsCatalogueResponse {
-                        filterDataUnavailable = false
-                    } else {
-                        filterDataUnavailable = await MainActor.run { errorMessage != nil }
-                    }
-
-                    if filterDataUnavailable
-                        || batchNewVisibleCount >= targetNewVisibleItems
+                    if batchNewVisibleCount >= targetNewVisibleItems
                         || !hasMoreAfterBatch {
                         break
                     }
@@ -2978,47 +2937,23 @@ struct BrowseMediaView: View {
                 }
 
                 try Task.checkCancellation()
-                let browseTypeFiltered = sortedDeduplicatedResults(
-                    existingRawResults + accumulatedBrowseTypeResults,
-                    by: sort
-                )
-                let filtered: [TMDBSearchResult]
-                if serverOwnsCatalogueResponse {
-                    filtered = browseTypeFiltered
-                } else {
-                    let contentFiltered = contentFilter.filterSearchResults(
-                        filterExcludedResults(
-                            browseTypeFiltered,
-                            excludedGenreIds: excludedGenres.compactMap(\.tmdbGenreID),
-                            excludedYears: excludedYears
-                        ),
-                        allowUpcomingContent: upcomingOnly,
-                        resolveMetadataInBackground: false
-                    )
-                    filtered = regionGuardedResults(
-                        contentFiltered,
-                        countries: Set(countries)
-                    )
-                }
+                let serverResults = deduplicatedServerResults(existingRawResults + accumulatedPageResults)
 
                 await MainActor.run {
                     guard serial == requestSerial else { return }
                     loadTask = nil
                     activeBrowseLoadPage = nil
 
-                    serverOwnsBrowseResults = serverOwnsCatalogueResponse
-                    unfilteredResults = sortedDeduplicatedResults(browseTypeFiltered, by: sort)
-                    results = sortedDeduplicatedResults(filtered, by: sort)
+                    unfilteredResults = serverResults
+                    results = serverResults
 
                     Task(priority: .utility) {
                         await SearchResultTitleLogoCache.shared.prefetch(results: accumulatedPageResults)
                     }
 
                     currentPage = lastSuccessfulPage
-                    // A metadata-filter failure can pause automatic fill, but
-                    // it must not mark the provider catalogue as exhausted.
-                    // Keep the source cursor available for continued paging
-                    // or retry once metadata lookups recover.
+                    // Keep the server continuation cursor available for retry
+                    // whenever another page exists.
                     hasMorePages = hasMoreAfterBatch
                     if let failedPage {
                         failedBrowseLoad = (page: failedPage, replacing: false)
@@ -3030,22 +2965,12 @@ struct BrowseMediaView: View {
                     saveBrowseSession(for: browseMediaType)
                     isLoading = false
 
-                    if filterRefreshPending && !filterDataUnavailable {
-                        filterRefreshPending = false
-                        if !serverOwnsCatalogueResponse {
-                            reapplyCurrentFiltersToRetainedResults()
-                        }
-                    }
-
                     if failedPage == nil,
-                       !filterDataUnavailable,
                        hasMorePages,
                        results.count < 12 {
                         if batchNewVisibleCount == 0 {
-                            // Strict language/age filters can reject many source
-                            // pages. Keep looking for a short bounded window,
-                            // but never leave the screen spinning indefinitely
-                            // when the catalogue has no qualifying anime.
+                            // Continue within the bounded page-fill budget if
+                            // the server reports more data but the page is duplicate-only.
                             if emptyAutoFillBatches < 2 {
                                 emptyAutoFillBatches += 1
                                 loadPage(currentPage + 1, replacing: false)
@@ -3063,7 +2988,7 @@ struct BrowseMediaView: View {
                     if browseMediaType.isAnime {
                         Task {
                             let enriched = await resolveAnimeBrowseIdentities(
-                                accumulatedBrowseTypeResults,
+                                accumulatedPageResults,
                                 resolveArtwork: true
                             )
                             guard queryGeneration == browseQueryGeneration,
