@@ -967,7 +967,7 @@ final class AnimeDubEpisodeVisibilityTests: XCTestCase {
     }
 
     func testSpanishUsesServerNormalizedLanguageCode() {
-        XCTAssertEqual(MyDubListLanguage.spanish.episodeMetadataLanguageCodes, ["es"])
+        XCTAssertEqual(MyDubListLanguage.spanish.episodeMetadataLanguageCodes, ["es-419", "es-es", "es"])
         XCTAssertTrue(AnimeDubEpisodeVisibilityPolicy.includes(
             episodeNumber: 5,
             selectedLanguages: [MyDubListLanguage.spanish.rawValue],
