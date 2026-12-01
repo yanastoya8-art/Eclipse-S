@@ -681,9 +681,6 @@ final class ScheduleViewModel: ObservableObject {
             requiredSources: requiredSources,
             forceRefreshSources: requiredSources
         )
-        if mode == .movies {
-            _ = try? await movieEntries(dayCount: ScheduleWindow.current.rawValue, forceRefresh: true)
-        }
         await loadSchedule(
             mode: mode,
             localTimeZone: currentLocalTimeZone,
