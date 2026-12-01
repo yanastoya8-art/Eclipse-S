@@ -662,13 +662,12 @@ struct SearchView: View {
         randomErrorMessage = nil
 
         Task {
-            let catalogueResults = await EclipseServerCatalogService.shared.search(
+            let catalogueResponse = await EclipseServerCatalogService.shared.search(
                 query: "",
                 mediaTypes: ["movie", "series"]
             )
-            let succeeded = await EclipseServerCatalogService.shared.lastRequestSucceeded
             await MainActor.run {
-                if succeeded, let randomResult = catalogueResults.randomElement() {
+                if catalogueResponse.succeeded, let randomResult = catalogueResponse.results.randomElement() {
                     self.randomResult = randomResult
                 } else {
                     self.randomErrorMessage = "The server catalogue could not provide a random title right now."
@@ -896,19 +895,24 @@ struct SearchView: View {
         errorMessage = nil
         activeSearchTask?.cancel()
         activeSearchTask = Task {
-            let results = await EclipseServerCatalogService.shared.search(
+            let response = await EclipseServerCatalogService.shared.search(
                 query: query,
                 mediaTypes: mediaTypes
             )
-            let succeeded = await EclipseServerCatalogService.shared.lastRequestSucceeded
             await MainActor.run {
                 guard serial == searchRequestSerial else { return }
                 // The server is the sole source of search eligibility and
                 // filtering. Never fall back to local TMDB/AniList filtering
                 // or post-filter the catalogue response in the app.
-                self.searchResults = results
-                self.cachedCatalogResults = results
-                self.errorMessage = succeeded ? nil
+                self.searchResults = response.results
+                self.cachedCatalogResults = response.results
+                if response.isPartial {
+                    Logger.shared.log(
+                        "Search returned partial server catalogue data: \(response.warnings.joined(separator: ", "))",
+                        type: "Catalog"
+                    )
+                }
+                self.errorMessage = response.succeeded ? nil
                     : "The catalogue server is temporarily unavailable. Try again shortly."
                 self.isLoading = false
                 self.activeSearchTask = nil
