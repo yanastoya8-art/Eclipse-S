@@ -1,12 +1,5 @@
 import Foundation
 
-enum HomeHeroTitleLogoPositionSettings {
-    static let verticalPositionKey = "homeHeroTitleLogoVerticalPosition"
-    static let defaultVerticalPosition = 0.50
-    static let supportedRange: ClosedRange<Double> = 0.15...0.85
-    static let step = 0.05
-}
-
 // Retained for backup/profile decoding compatibility. These legacy settings are no longer
 // exposed in the UI, but existing backups still encode/decode their stored values.
 enum MediaDetailTitleArtworkSettings {
