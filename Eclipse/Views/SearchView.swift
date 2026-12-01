@@ -937,6 +937,7 @@ struct SearchView: View {
         }
     }
 
+#if os(tvOS)
     private func filteredResultsForCurrentFilter(_ results: [TMDBSearchResult]) -> [TMDBSearchResult] {
         switch searchFilter {
         case .all: return results
