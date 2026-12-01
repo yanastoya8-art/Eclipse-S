@@ -3099,7 +3099,7 @@ struct MediaDetailContentView: View {
             tvdbID = ""
         }
         let anilistID = searchResult.animeIdentitySeed.map { String($0.anilistId) } ?? ""
-        let malID = searchResult.animeIdentitySeed.map { String($0.malId) } ?? ""
+        let malID = searchResult.animeIdentitySeed.map { $0.malId.map { String($0) } ?? "" } ?? ""
         let mediaKind = isAnimeShow ? "anime" : "regular"
 
         var components: [String] = []
@@ -3128,7 +3128,7 @@ struct MediaDetailContentView: View {
         // so metadata retries do not reuse the initial empty lookup result.
         let animeIdentity = searchResult.animeIdentitySeed
         let anilistID = animeIdentity.map { String($0.anilistId) } ?? ""
-        let malID = animeIdentity.map { String($0.malId) } ?? ""
+        let malID = animeIdentity.map { $0.malId.map { String($0) } ?? "" } ?? ""
         let resolvedIMDbID = imdbID ?? ""
         let resolvedTVDBID: String
         if let value = tvdbID {
