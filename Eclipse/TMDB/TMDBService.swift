@@ -3739,39 +3739,49 @@ actor TitlelessHeroArtworkService {
     }
 
     private func firstValidated(_ urls: [String]) async -> String? {
-        for raw in urls {
-            guard !Task.isCancelled,
-                  let url = URL(string: raw),
-                  url.scheme?.lowercased() == "https",
-                  url.user == nil, url.password == nil else { continue }
-            var request = URLRequest(url: url)
-            request.timeoutInterval = 7
-            request.setValue("image/*", forHTTPHeaderField: "Accept")
-            do {
-                let (data, response) = try await URLSession.shared.boundedData(for: request, maximumResponseBytes: 16 * 1_024 * 1_024)
-                guard let http = response as? HTTPURLResponse,
-                      http.statusCode == 200,
-                      http.url?.scheme?.lowercased() == "https",
-                      http.url?.host?.isEmpty == false,
-                      http.url?.user == nil,
-                      http.url?.password == nil,
-                      Self.isLandscapeImage(data) else { continue }
-
-                // OCR is a title-removal check, not an artwork-availability
-                // gate. Vision can return nil when a language model is missing,
-                // image decoding is limited, or recognition fails on a device.
-                // Reject only a positively identified text-bearing image; an
-                // otherwise valid provider background must not be discarded
-                // simply because OCR could not make a determination.
-                if TMDBService.alternatePosterContainsText(in: data) == true {
-                    continue
+        // Do not let one slow or broken image block every later artwork from
+        // the same provider. Probe all candidates concurrently, just like the
+        // provider-level race in firstTitlelessURL, and accept the first
+        // decoded landscape image that is not positively identified as text.
+        await withTaskGroup(of: String?.self, returning: String?.self) { group in
+            for raw in urls {
+                guard let url = URL(string: raw),
+                      url.scheme?.lowercased() == "https",
+                      url.user == nil, url.password == nil else { continue }
+                group.addTask {
+                    guard !Task.isCancelled else { return nil }
+                    var request = URLRequest(url: url)
+                    request.timeoutInterval = 7
+                    request.setValue("image/*", forHTTPHeaderField: "Accept")
+                    do {
+                        let (data, response) = try await URLSession.shared.boundedData(
+                            for: request,
+                            maximumResponseBytes: 16 * 1_024 * 1_024
+                        )
+                        guard let http = response as? HTTPURLResponse,
+                              http.statusCode == 200,
+                              http.url?.scheme?.lowercased() == "https",
+                              http.url?.host?.isEmpty == false,
+                              http.url?.user == nil,
+                              http.url?.password == nil,
+                              Self.isLandscapeImage(data),
+                              TMDBService.alternatePosterContainsText(in: data) != true else {
+                            return nil
+                        }
+                        return url.absoluteString
+                    } catch {
+                        return nil
+                    }
                 }
-                return url.absoluteString
-            } catch {
-                continue
             }
+            for await candidate in group {
+                if let candidate {
+                    group.cancelAll()
+                    return candidate
+                }
+            }
+            return nil
         }
-        return nil
     }
 }
 
