@@ -907,12 +907,12 @@ final class ScheduleViewModel: ObservableObject {
         // app-side schedule eligibility predicates over these returned rows.
         let serverEntries = (original?.rows ?? []).map { ScheduleEntry(serverRow: $0, dateKind: "original") }
             + (dubbed?.rows ?? []).map { ScheduleEntry(serverRow: $0, dateKind: "dub") }
-        // A provider-reported dubbed-episode COUNT is not episode-level
-        // verification: it does not prove which episode numbers are dubbed.
-        // Keep the count as informational metadata, but never use it to remove
-        // individual schedule rows. A future verifier must return explicit
-        // verified episode numbers before this client-side check is enabled.
-        let entries = serverEntries.sorted { $0.airingAt < $1.airingAt }
+        // Verify rows attributed to the exact-feed providers against their
+        // actual episode-number records. Tsuzuki requires an exact, non-estimated
+        // dub airing; SeaDub requires verified + confirmed per-episode data.
+        // Provider-reported dubbed episode COUNTS are never used as proof.
+        let verifiedEntries = await applyEpisodeLevelDubVerification(serverEntries, dayCount: dayCount)
+        let entries = verifiedEntries.sorted { $0.airingAt < $1.airingAt }
         let successfulSources: Set<ScheduleSource> = Set(mediaTypes.compactMap { type in
             type == "anime" ? .anime : (type == "movie" ? nil : .western)
         })
@@ -921,6 +921,49 @@ final class ScheduleViewModel: ObservableObject {
             successfulSources: successfulSources,
             authoritativeSources: successfulSources
         )
+    }
+
+    @MainActor
+    private func applyEpisodeLevelDubVerification(
+        _ entries: [ScheduleEntry],
+        dayCount: Int
+    ) async -> [ScheduleEntry] {
+        let needsTsuzuki = entries.contains {
+            $0.source == .anime && $0.isDubbedRelease && $0.provider == .tsuzuki
+        }
+        let needsSeaDub = entries.contains {
+            $0.source == .anime && $0.isDubbedRelease && $0.provider == .seaDub
+        }
+        guard needsTsuzuki || needsSeaDub else { return entries }
+
+        async let tsuzukiResult: AnimeAiringScheduleResult? = needsTsuzuki
+            ? (try? await TsuzukiAnimeDubScheduleService.shared.fetchSchedule(daysAhead: dayCount))
+            : nil
+        async let seaDubResult: AnimeAiringScheduleResult? = needsSeaDub
+            ? (try? await SeaDubAnimeDubScheduleService.shared.fetchSchedule(daysAhead: dayCount))
+            : nil
+        let (tsuzuki, seaDub) = await (tsuzukiResult, seaDubResult)
+        if needsTsuzuki && tsuzuki == nil {
+            Logger.shared.log("Tsuzuki episode-level dub verification unavailable; preserving its server rows without count-based filtering.", type: "Anime")
+        }
+        if needsSeaDub && seaDub == nil {
+            Logger.shared.log("SeaDub episode-level dub verification unavailable; preserving its server rows without count-based filtering.", type: "Anime")
+        }
+        let tsuzukiEntries = tsuzuki?.entries.map(ScheduleEntry.init(animeEntry:)) ?? []
+        let seaDubEntries = seaDub?.entries.map(ScheduleEntry.init(animeEntry:)) ?? []
+        return entries.filter { entry in
+            guard entry.source == .anime, entry.isDubbedRelease else { return true }
+            switch entry.provider {
+            case .tsuzuki:
+                guard let tsuzuki else { return true }
+                return tsuzukiEntries.contains { entry.isSameEpisode(as: $0) }
+            case .seaDub:
+                guard let seaDub else { return true }
+                return seaDubEntries.contains { entry.isSameEpisode(as: $0) }
+            default:
+                return true
+            }
+        }
     }
 
     @MainActor
