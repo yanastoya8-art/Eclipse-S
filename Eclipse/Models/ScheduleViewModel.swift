@@ -2624,8 +2624,10 @@ private actor TVMazeService {
         var episodesById: [Int: TVMazeScheduleEpisode] = [:]
 
         for episode in episodes {
+            let isCanadianNativeEnglish = episode.show.isCanadianNetwork
+                && episode.show.isEnglishLanguage
             guard episode.show.isWesternScheduleCandidate,
-                  episode.show.isIncludedInFullSchedule(regionCode: regionCode),
+                  (episode.show.isIncludedInFullSchedule(regionCode: regionCode) || isCanadianNativeEnglish),
                   let airing = episode.airing,
                   airing.date >= start,
                   airing.date < end else {
@@ -2634,8 +2636,10 @@ private actor TVMazeService {
             episodesById[episode.id] = episode
         }
 
-        let extendedEntries = scheduleEntries(from: episodesById)
-            .sorted { $0.airingAt < $1.airingAt }
+        let extendedEntries = await enrichCanadianNativeEnglishMetadata(
+            scheduleEntries(from: episodesById),
+            episodesByID: episodesById
+        ).sorted { $0.airingAt < $1.airingAt }
         extendedScheduleCache = (Date(), extendedEntries)
         return entries(extendedEntries, within: dayCount)
     }
