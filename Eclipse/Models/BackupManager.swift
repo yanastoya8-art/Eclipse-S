@@ -597,17 +597,13 @@ struct BackupData: Codable {
     var mediaDetailAlternatePosterEnabled: Bool = MediaDetailAlternatePosterSettings.defaultEnabled
     var mediaDetailSimilarTitlesEnabled: Bool = MediaDetailSimilarTitlesSettings.defaultEnabled
     var useClassicScheduleUI: Bool = false
-    var heroBannerCatalogId: String = "trending"
-    var heroBannerBehavior: String = HeroBannerBehavior.defaultValue.rawValue
 
-    var homeCatalogLayoutOverrides: String = ""
     var homeAnimatedBackgroundEnabled: Bool?
-    var homeAnimatedBackgroundQuality: String = HomeAnimatedBackgroundQuality.defaultValue.rawValue
-    var homeAnimatedBackgroundFrameRate: String = HomeAnimatedBackgroundFrameRate.defaultValue.rawValue
+    var homeAnimatedBackgroundQuality: String = AmbientBackgroundQuality.defaultValue.rawValue
+    var homeAnimatedBackgroundFrameRate: String = AmbientBackgroundFrameRate.defaultValue.rawValue
     var appPerformanceOverlayEnabled: Bool = AppPerformanceOverlaySettings.defaultEnabled
     var experimentalMediaDesignPreset: String = ExperimentalMediaDesignPreset.defaultValue.rawValue
     var experimentalHeroBleedLevel: String = ExperimentalHeroBleedLevel.defaultValue.rawValue
-    var experimentalHomeCardShape: String = ExperimentalHomeCardShape.defaultValue.rawValue
     var experimentalMultiGradientPalette: String = ExperimentalMultiGradientPalette.defaultValue.rawValue
     var experimentalHeroHeightScale: Double = ExperimentalVisualTuning.defaultHeroHeightScale
     var experimentalHeroBleedStrength: Double = ExperimentalVisualTuning.defaultHeroBleedStrength
@@ -709,9 +705,6 @@ struct BackupData: Codable {
     var githubReleaseLastPromptedVersion: String = ""
     var filterHorrorContent: Bool = false
     var selectedSimilarityAlgorithm: String = SimilarityAlgorithm.hybrid.rawValue
-    var performanceModeEnabled: Bool = PerformanceModeSettings.defaultEnabled
-    var performanceModeSkipAniListTraversalForAnimeDetails: Bool = false
-    var performanceModeFastAnimeCatalogOverrides: [String: Bool] = [:]
 
     var kanzenHomeSelectedSourceID: String = ""
     var kanzenRecentSourceSearches: [String] = []
@@ -1327,10 +1320,10 @@ struct BackupData: Codable {
         case defaultPlaybackSpeed, holdSpeedPlayer, externalPlayer, preferDownloadedMedia, alwaysLandscape, playerPlaybackLockEnabled, aniSkipEnabled, introDBEnabled, introDBAppEnabled, aniSkipAutoSkip, skip85sEnabled, skip85sAlwaysVisible, showNextEpisodeButton, showEpisodeBrowserButton, showVLCEpisodeBrowserButton, showPlayerServicesButton, showNextEpisodePosterButton, nextEpisodeThreshold, nextEpisodeSkipFillerEnabled, vlcHeaderProxyEnabled
         case playerBrightnessGestureEnabled, playerVolumeGestureEnabled, vlcBrightnessGestureEnabled, vlcVolumeGestureEnabled, playerTwoFingerTapPlayPauseEnabled, playerCenterTapPlayPauseEnabled, playerDoubleTapSeekEnabled, vlcDoubleTapSeekEnabled, playerDoubleTapSeekSeconds, vlcDoubleTapSeekSeconds, playerOpenSubtitlesEnabled, vlcOpenSubtitlesEnabled, playerOpenSubtitlesAutoFallbackEnabled, vlcOpenSubtitlesAutoFallbackEnabled, playerPerformanceOverlayEnabled, mpvForegroundFPS, mpvRenderBackend, mpvMetalQualityProfile, mpvUpscalingMode, mpvNeuralUpscaler, mpvNeuralUpscalerTV, mpvPlayerSkin, mpvPlayerSkinCustomPrimaryColor, mpvPlayerSkinCustomSecondaryColor, mpvPlayerSkinAnimationsEnabled, mpvPlayerSkinTintControlsOnly, mpvPictureInPictureEnabled, mpvAppExitPictureInPictureEnabled, mpvHDRMode, mpvSurroundSoundEnabled, mpvDolbyAtmosEnabled, mpvDolbyVisionEnabled, smartInAppPlayerChoosingEnabled, experimentalFeaturesEnabled, experimentalFeaturesLastChangedAt, experimentalMPVPreloadEnabled, experimentalMPVSmoothTransitionEnabled, experimentalMPVPreloadCellularEnabled, experimentalMPVPreloadWifiLimitMB, experimentalMPVPreloadCellularLimitMB, experimentalMPVShowRemainingTime, experimentalMPVPreciseProgress, experimentalMPVIgnoreSpecialSubtitleStyles, experimentalMPVPreloadAutoClear, experimentalICloudSyncEnabled
         case subtitleForegroundColor, subtitleStrokeColor, subtitleStrokeWidth, subtitleFontSize, subtitleVerticalOffset, subtitlesVisible
-        case showKanzen, hideSplashScreen, modeSwitchAnimationEnabled, kanzenAutoUpdateModules, seasonMenu, horizontalEpisodeList, mediaDetailTitleArtworkEnabled, mediaDetailAlternatePosterEnabled, mediaDetailSimilarTitlesEnabled, useClassicScheduleUI, heroBannerCatalogId, heroBannerBehavior, homeCatalogLayoutOverrides, homeAnimatedBackgroundEnabled, homeAnimatedBackgroundQuality, homeAnimatedBackgroundFrameRate, appPerformanceOverlayEnabled, experimentalMediaDesignPreset, experimentalHeroBleedLevel, experimentalHomeCardShape, experimentalMultiGradientPalette, experimentalHeroHeightScale, experimentalHeroBleedStrength, experimentalHeroFadeDistanceScale, experimentalSectionSpacingScale, experimentalCardRadiusScale, experimentalMediaCardScale, experimentalGlassStrength, experimentalGradientBaseDarkness, experimentalGradientAccentIntensity, experimentalGradientScrollMotion, experimentalGradientUseCustomColors, experimentalGradientColorA, experimentalGradientColorB, experimentalGradientColorC, atmosphereStyle, atmosphereSolidColorSource, atmosphereSolidColor, readerAtmosphereStyle, readerAtmosphereSolidColorSource, readerAtmosphereSolidColor, mediaDetailElementOrder, mediaDetailHiddenElements, readerDetailElementOrder, readerDetailHiddenElements, mediaColumnsPortrait, mediaColumnsLandscape
+        case showKanzen, hideSplashScreen, modeSwitchAnimationEnabled, kanzenAutoUpdateModules, seasonMenu, horizontalEpisodeList, mediaDetailTitleArtworkEnabled, mediaDetailAlternatePosterEnabled, mediaDetailSimilarTitlesEnabled, useClassicScheduleUI, homeAnimatedBackgroundEnabled, homeAnimatedBackgroundQuality, homeAnimatedBackgroundFrameRate, appPerformanceOverlayEnabled, experimentalMediaDesignPreset, experimentalHeroBleedLevel, experimentalMultiGradientPalette, experimentalHeroHeightScale, experimentalHeroBleedStrength, experimentalHeroFadeDistanceScale, experimentalSectionSpacingScale, experimentalCardRadiusScale, experimentalMediaCardScale, experimentalGlassStrength, experimentalGradientBaseDarkness, experimentalGradientAccentIntensity, experimentalGradientScrollMotion, experimentalGradientUseCustomColors, experimentalGradientColorA, experimentalGradientColorB, experimentalGradientColorC, atmosphereStyle, atmosphereSolidColorSource, atmosphereSolidColor, readerAtmosphereStyle, readerAtmosphereSolidColorSource, readerAtmosphereSolidColor, mediaDetailElementOrder, mediaDetailHiddenElements, readerDetailElementOrder, readerDetailHiddenElements, mediaColumnsPortrait, mediaColumnsLandscape
         case readingMode, kanzenReaderMode, kanzenReaderModeOverrides, readerDownsampleImages, readerCropBorders, readerDisableQuickActions, readerDisableDoubleTap, readerLiveText, readerHideBarsOnSwipe, readerBackgroundColor, readerOrientation, readerTapZones, readerInvertTapZones, readerAnimatePageTransitions, readerUpscaleImages, readerUpscaleMaxHeight, readerUpscaleModelName, readerPagesToPreload, readerPagedPageLayout, readerPagedPageOffset, readerPagedPageOffsetOverrides, readerSplitWideImages, readerReverseSplitOrder, readerVerticalInfiniteScroll, readerPillarbox, readerPillarboxAmount, readerPillarboxOrientation, readerOrientationLockEnabled, readerOrientationLockMask, readerReadThresholdPercent
         case readerFontSize, readerFontFamily, readerFontWeight, readerColorPreset, readerTextAlignment, readerLineSpacing, readerMargin
-        case autoClearCacheEnabled, autoClearCacheThresholdMB, highQualityThreshold, backgroundHLSPipelineEnabled, readerDownloadsBackgroundEnabled, readerDownloadsWifiOnly, readerDownloadsParallelLimit, autoUpdateServicesEnabled, servicesAutoModeEnabled, servicesAutoSelectEpisodesEnabled, servicesAutoModeErrorIntelligenceEnabled, servicesAutoModeSourceIds, servicesAutoModeSourceOrderIds, servicesAutoModeQualityPreference, servicesResultMinimumSimilarity, servicesDropMismatchedResults, servicesStremioStyleSheetEnabled, servicesIncludedStreamLanguages, servicesHiddenStreamLanguages, servicesHideStreamsWithoutLanguageData, servicesAssumeOriginalAudio, servicesTreatDubbedAnimeAsEnglish, servicesHiddenStreamQualities, servicesHideStreamsWithoutDetectedQuality, servicesExtraRulesSourceIds, githubReleaseAutoCheckEnabled, githubReleaseUpdateAvailable, githubReleaseLatestVersion, githubReleaseURL, githubReleaseShowAlertPending, githubReleaseLastPromptedVersion, filterHorrorContent = "filterHorror", selectedSimilarityAlgorithm, performanceModeEnabled, performanceModeSkipAniListTraversalForAnimeDetails, performanceModeFastAnimeCatalogOverrides
+        case autoClearCacheEnabled, autoClearCacheThresholdMB, highQualityThreshold, backgroundHLSPipelineEnabled, readerDownloadsBackgroundEnabled, readerDownloadsWifiOnly, readerDownloadsParallelLimit, autoUpdateServicesEnabled, servicesAutoModeEnabled, servicesAutoSelectEpisodesEnabled, servicesAutoModeErrorIntelligenceEnabled, servicesAutoModeSourceIds, servicesAutoModeSourceOrderIds, servicesAutoModeQualityPreference, servicesResultMinimumSimilarity, servicesDropMismatchedResults, servicesStremioStyleSheetEnabled, servicesIncludedStreamLanguages, servicesHiddenStreamLanguages, servicesHideStreamsWithoutLanguageData, servicesAssumeOriginalAudio, servicesTreatDubbedAnimeAsEnglish, servicesHiddenStreamQualities, servicesHideStreamsWithoutDetectedQuality, servicesExtraRulesSourceIds, githubReleaseAutoCheckEnabled, githubReleaseUpdateAvailable, githubReleaseLatestVersion, githubReleaseURL, githubReleaseShowAlertPending, githubReleaseLastPromptedVersion, filterHorrorContent = "filterHorror", selectedSimilarityAlgorithm
         case kanzenHomeSelectedSourceID, kanzenRecentSourceSearches
         case collections, progressData, trackerState, catalogs, services, stremioAddons, skyStream, nuvioPlugins
         case mangaCollections, mangaReadingProgress, mangaCatalogs, customCatalogs, kanzenModules
@@ -1692,16 +1685,12 @@ struct BackupData: Codable {
         mediaDetailAlternatePosterEnabled = try container.decodeIfPresent(Bool.self, forKey: .mediaDetailAlternatePosterEnabled) ?? MediaDetailAlternatePosterSettings.defaultEnabled
         mediaDetailSimilarTitlesEnabled = try container.decodeIfPresent(Bool.self, forKey: .mediaDetailSimilarTitlesEnabled) ?? MediaDetailSimilarTitlesSettings.defaultEnabled
         useClassicScheduleUI = try container.decodeIfPresent(Bool.self, forKey: .useClassicScheduleUI) ?? false
-        heroBannerCatalogId = Self.sanitizedNonEmptyString(try container.decodeIfPresent(String.self, forKey: .heroBannerCatalogId), defaultValue: "trending")
-        homeCatalogLayoutOverrides = try container.decodeIfPresent(String.self, forKey: .homeCatalogLayoutOverrides) ?? ""
         homeAnimatedBackgroundEnabled = try container.decodeIfPresent(Bool.self, forKey: .homeAnimatedBackgroundEnabled)
-        homeAnimatedBackgroundQuality = Self.sanitizedHomeAnimatedBackgroundQuality(try container.decodeIfPresent(String.self, forKey: .homeAnimatedBackgroundQuality))
-        homeAnimatedBackgroundFrameRate = Self.sanitizedHomeAnimatedBackgroundFrameRate(try container.decodeIfPresent(String.self, forKey: .homeAnimatedBackgroundFrameRate))
+        homeAnimatedBackgroundQuality = Self.sanitizedAmbientBackgroundQuality(try container.decodeIfPresent(String.self, forKey: .homeAnimatedBackgroundQuality))
+        homeAnimatedBackgroundFrameRate = Self.sanitizedAmbientBackgroundFrameRate(try container.decodeIfPresent(String.self, forKey: .homeAnimatedBackgroundFrameRate))
         appPerformanceOverlayEnabled = try container.decodeIfPresent(Bool.self, forKey: .appPerformanceOverlayEnabled) ?? AppPerformanceOverlaySettings.defaultEnabled
-        heroBannerBehavior = Self.sanitizedHeroBannerBehavior(try container.decodeIfPresent(String.self, forKey: .heroBannerBehavior))
         experimentalMediaDesignPreset = Self.sanitizedExperimentalMediaDesignPreset(try container.decodeIfPresent(String.self, forKey: .experimentalMediaDesignPreset))
         experimentalHeroBleedLevel = Self.sanitizedExperimentalHeroBleedLevel(try container.decodeIfPresent(String.self, forKey: .experimentalHeroBleedLevel))
-        experimentalHomeCardShape = Self.sanitizedExperimentalHomeCardShape(try container.decodeIfPresent(String.self, forKey: .experimentalHomeCardShape))
         experimentalMultiGradientPalette = Self.sanitizedExperimentalMultiGradientPalette(try container.decodeIfPresent(String.self, forKey: .experimentalMultiGradientPalette))
         experimentalHeroHeightScale = Self.sanitizedExperimentalHeroHeightScale(try container.decodeIfPresent(Double.self, forKey: .experimentalHeroHeightScale))
         experimentalHeroBleedStrength = Self.sanitizedExperimentalHeroBleedStrength(try container.decodeIfPresent(Double.self, forKey: .experimentalHeroBleedStrength))
@@ -1826,10 +1815,6 @@ struct BackupData: Codable {
         githubReleaseLastPromptedVersion = try container.decodeIfPresent(String.self, forKey: .githubReleaseLastPromptedVersion) ?? ""
         filterHorrorContent = try container.decodeIfPresent(Bool.self, forKey: .filterHorrorContent) ?? false
         selectedSimilarityAlgorithm = Self.sanitizedSimilarityAlgorithm(try container.decodeIfPresent(String.self, forKey: .selectedSimilarityAlgorithm))
-        performanceModeEnabled = true
-        performanceModeSkipAniListTraversalForAnimeDetails = false
-        let decodedPerformanceOverrides = try container.decodeIfPresent([String: Bool].self, forKey: .performanceModeFastAnimeCatalogOverrides) ?? [:]
-        performanceModeFastAnimeCatalogOverrides = decodedPerformanceOverrides.filter { PerformanceModeSettings.animeCatalogIds.contains($0.key) }
         kanzenHomeSelectedSourceID = try container.decodeIfPresent(String.self, forKey: .kanzenHomeSelectedSourceID) ?? ""
         kanzenRecentSourceSearches = try container.decodeIfPresent([String].self, forKey: .kanzenRecentSourceSearches) ?? []
 
@@ -2141,16 +2126,12 @@ struct BackupData: Codable {
         try container.encode(mediaDetailAlternatePosterEnabled, forKey: .mediaDetailAlternatePosterEnabled)
         try container.encode(mediaDetailSimilarTitlesEnabled, forKey: .mediaDetailSimilarTitlesEnabled)
         try container.encode(useClassicScheduleUI, forKey: .useClassicScheduleUI)
-        try container.encode(heroBannerCatalogId, forKey: .heroBannerCatalogId)
-        try container.encode(homeCatalogLayoutOverrides, forKey: .homeCatalogLayoutOverrides)
         try container.encodeIfPresent(homeAnimatedBackgroundEnabled, forKey: .homeAnimatedBackgroundEnabled)
-        try container.encode(Self.sanitizedHomeAnimatedBackgroundQuality(homeAnimatedBackgroundQuality), forKey: .homeAnimatedBackgroundQuality)
-        try container.encode(Self.sanitizedHomeAnimatedBackgroundFrameRate(homeAnimatedBackgroundFrameRate), forKey: .homeAnimatedBackgroundFrameRate)
+        try container.encode(Self.sanitizedAmbientBackgroundQuality(homeAnimatedBackgroundQuality), forKey: .homeAnimatedBackgroundQuality)
+        try container.encode(Self.sanitizedAmbientBackgroundFrameRate(homeAnimatedBackgroundFrameRate), forKey: .homeAnimatedBackgroundFrameRate)
         try container.encode(appPerformanceOverlayEnabled, forKey: .appPerformanceOverlayEnabled)
-        try container.encode(Self.sanitizedHeroBannerBehavior(heroBannerBehavior), forKey: .heroBannerBehavior)
         try container.encode(Self.sanitizedExperimentalMediaDesignPreset(experimentalMediaDesignPreset), forKey: .experimentalMediaDesignPreset)
         try container.encode(Self.sanitizedExperimentalHeroBleedLevel(experimentalHeroBleedLevel), forKey: .experimentalHeroBleedLevel)
-        try container.encode(Self.sanitizedExperimentalHomeCardShape(experimentalHomeCardShape), forKey: .experimentalHomeCardShape)
         try container.encode(Self.sanitizedExperimentalMultiGradientPalette(experimentalMultiGradientPalette), forKey: .experimentalMultiGradientPalette)
         try container.encode(Self.sanitizedExperimentalHeroHeightScale(experimentalHeroHeightScale), forKey: .experimentalHeroHeightScale)
         try container.encode(Self.sanitizedExperimentalHeroBleedStrength(experimentalHeroBleedStrength), forKey: .experimentalHeroBleedStrength)
@@ -2256,9 +2237,6 @@ struct BackupData: Codable {
         try container.encode(githubReleaseLastPromptedVersion, forKey: .githubReleaseLastPromptedVersion)
         try container.encode(filterHorrorContent, forKey: .filterHorrorContent)
         try container.encode(Self.sanitizedSimilarityAlgorithm(selectedSimilarityAlgorithm), forKey: .selectedSimilarityAlgorithm)
-        try container.encode(true, forKey: .performanceModeEnabled)
-        try container.encode(false, forKey: .performanceModeSkipAniListTraversalForAnimeDetails)
-        try container.encode(performanceModeFastAnimeCatalogOverrides.filter { PerformanceModeSettings.animeCatalogIds.contains($0.key) }, forKey: .performanceModeFastAnimeCatalogOverrides)
         try container.encode(kanzenHomeSelectedSourceID, forKey: .kanzenHomeSelectedSourceID)
         try container.encode(kanzenRecentSourceSearches, forKey: .kanzenRecentSourceSearches)
 
@@ -2429,16 +2407,12 @@ struct BackupData: Codable {
         mediaDetailAlternatePosterEnabled: Bool = MediaDetailAlternatePosterSettings.defaultEnabled,
         mediaDetailSimilarTitlesEnabled: Bool = MediaDetailSimilarTitlesSettings.defaultEnabled,
         useClassicScheduleUI: Bool = false,
-        heroBannerCatalogId: String = "trending",
-        heroBannerBehavior: String = HeroBannerBehavior.defaultValue.rawValue,
-        homeCatalogLayoutOverrides: String = "",
         homeAnimatedBackgroundEnabled: Bool? = nil,
-        homeAnimatedBackgroundQuality: String = HomeAnimatedBackgroundQuality.defaultValue.rawValue,
-        homeAnimatedBackgroundFrameRate: String = HomeAnimatedBackgroundFrameRate.defaultValue.rawValue,
+        homeAnimatedBackgroundQuality: String = AmbientBackgroundQuality.defaultValue.rawValue,
+        homeAnimatedBackgroundFrameRate: String = AmbientBackgroundFrameRate.defaultValue.rawValue,
         appPerformanceOverlayEnabled: Bool = AppPerformanceOverlaySettings.defaultEnabled,
         experimentalMediaDesignPreset: String = ExperimentalMediaDesignPreset.defaultValue.rawValue,
         experimentalHeroBleedLevel: String = ExperimentalHeroBleedLevel.defaultValue.rawValue,
-        experimentalHomeCardShape: String = ExperimentalHomeCardShape.defaultValue.rawValue,
         experimentalMultiGradientPalette: String = ExperimentalMultiGradientPalette.defaultValue.rawValue,
         experimentalHeroHeightScale: Double = ExperimentalVisualTuning.defaultHeroHeightScale,
         experimentalHeroBleedStrength: Double = ExperimentalVisualTuning.defaultHeroBleedStrength,
@@ -2539,9 +2513,6 @@ struct BackupData: Codable {
         githubReleaseLastPromptedVersion: String = "",
         filterHorrorContent: Bool = false,
         selectedSimilarityAlgorithm: String = SimilarityAlgorithm.hybrid.rawValue,
-        performanceModeEnabled: Bool = PerformanceModeSettings.defaultEnabled,
-        performanceModeSkipAniListTraversalForAnimeDetails: Bool = false,
-        performanceModeFastAnimeCatalogOverrides: [String: Bool] = [:],
         kanzenHomeSelectedSourceID: String = "",
         kanzenRecentSourceSearches: [String] = [],
 
@@ -2690,16 +2661,12 @@ struct BackupData: Codable {
         self.mediaDetailAlternatePosterEnabled = mediaDetailAlternatePosterEnabled
         self.mediaDetailSimilarTitlesEnabled = mediaDetailSimilarTitlesEnabled
         self.useClassicScheduleUI = useClassicScheduleUI
-        self.heroBannerCatalogId = Self.sanitizedNonEmptyString(heroBannerCatalogId, defaultValue: "trending")
-        self.heroBannerBehavior = Self.sanitizedHeroBannerBehavior(heroBannerBehavior)
-        self.homeCatalogLayoutOverrides = homeCatalogLayoutOverrides
         self.homeAnimatedBackgroundEnabled = homeAnimatedBackgroundEnabled
-        self.homeAnimatedBackgroundQuality = Self.sanitizedHomeAnimatedBackgroundQuality(homeAnimatedBackgroundQuality)
-        self.homeAnimatedBackgroundFrameRate = Self.sanitizedHomeAnimatedBackgroundFrameRate(homeAnimatedBackgroundFrameRate)
+        self.homeAnimatedBackgroundQuality = Self.sanitizedAmbientBackgroundQuality(homeAnimatedBackgroundQuality)
+        self.homeAnimatedBackgroundFrameRate = Self.sanitizedAmbientBackgroundFrameRate(homeAnimatedBackgroundFrameRate)
         self.appPerformanceOverlayEnabled = appPerformanceOverlayEnabled
         self.experimentalMediaDesignPreset = Self.sanitizedExperimentalMediaDesignPreset(experimentalMediaDesignPreset)
         self.experimentalHeroBleedLevel = Self.sanitizedExperimentalHeroBleedLevel(experimentalHeroBleedLevel)
-        self.experimentalHomeCardShape = Self.sanitizedExperimentalHomeCardShape(experimentalHomeCardShape)
         self.experimentalMultiGradientPalette = Self.sanitizedExperimentalMultiGradientPalette(experimentalMultiGradientPalette)
         self.experimentalHeroHeightScale = Self.sanitizedExperimentalHeroHeightScale(experimentalHeroHeightScale)
         self.experimentalHeroBleedStrength = Self.sanitizedExperimentalHeroBleedStrength(experimentalHeroBleedStrength)
@@ -2800,9 +2767,6 @@ struct BackupData: Codable {
         self.githubReleaseLastPromptedVersion = githubReleaseLastPromptedVersion
         self.filterHorrorContent = filterHorrorContent
         self.selectedSimilarityAlgorithm = Self.sanitizedSimilarityAlgorithm(selectedSimilarityAlgorithm)
-        self.performanceModeEnabled = true
-        self.performanceModeSkipAniListTraversalForAnimeDetails = false
-        self.performanceModeFastAnimeCatalogOverrides = performanceModeFastAnimeCatalogOverrides.filter { PerformanceModeSettings.animeCatalogIds.contains($0.key) }
         self.kanzenHomeSelectedSourceID = kanzenHomeSelectedSourceID
         self.kanzenRecentSourceSearches = Self.sanitizedStringList(kanzenRecentSourceSearches)
 
@@ -3425,20 +3389,12 @@ struct BackupData: Codable {
         return appearance.rawValue
     }
 
-    static func sanitizedHeroBannerBehavior(_ value: String?) -> String {
-        guard let value,
-              let behavior = HeroBannerBehavior(rawValue: value) else {
-            return HeroBannerBehavior.defaultValue.rawValue
-        }
-        return behavior.rawValue
+    static func sanitizedAmbientBackgroundQuality(_ value: String?) -> String {
+        AmbientBackgroundQuality.resolved(value).rawValue
     }
 
-    static func sanitizedHomeAnimatedBackgroundQuality(_ value: String?) -> String {
-        HomeAnimatedBackgroundQuality.resolved(value).rawValue
-    }
-
-    static func sanitizedHomeAnimatedBackgroundFrameRate(_ value: String?) -> String {
-        HomeAnimatedBackgroundFrameRate.resolved(value).rawValue
+    static func sanitizedAmbientBackgroundFrameRate(_ value: String?) -> String {
+        AmbientBackgroundFrameRate.resolved(value).rawValue
     }
 
     static func sanitizedExperimentalMediaDesignPreset(_ value: String?) -> String {
@@ -3455,14 +3411,6 @@ struct BackupData: Codable {
             return ExperimentalHeroBleedLevel.defaultValue.rawValue
         }
         return level.rawValue
-    }
-
-    static func sanitizedExperimentalHomeCardShape(_ value: String?) -> String {
-        guard let value,
-              let shape = ExperimentalHomeCardShape(rawValue: value) else {
-            return ExperimentalHomeCardShape.defaultValue.rawValue
-        }
-        return shape.rawValue
     }
 
     static func sanitizedExperimentalMultiGradientPalette(_ value: String?) -> String {
@@ -9237,7 +9185,6 @@ class BackupManager {
                 catalogManager.saveCatalogs()
             }
 
-            HomeCatalogLayoutStore.shared.reloadFromStorage()
             Task { @MainActor in
                 EclipseTheme.shared.reloadMediaAppearanceFromDefaults()
             }
@@ -11110,16 +11057,12 @@ private struct ScopedSettingsDefaults {
         let mediaDetailAlternatePosterEnabled = MediaDetailAlternatePosterSettings.isEnabled()
         let mediaDetailSimilarTitlesEnabled = MediaDetailSimilarTitlesSettings.isEnabled()
         let useClassicScheduleUI = userDefaults.bool(forKey: "useClassicScheduleUI")
-        let heroBannerCatalogId = BackupData.sanitizedNonEmptyString(userDefaults.string(forKey: "heroBannerCatalogId"), defaultValue: "trending")
-        let heroBannerBehavior = BackupData.sanitizedHeroBannerBehavior(userDefaults.string(forKey: "heroBannerBehavior"))
-        let homeCatalogLayoutOverrides = userDefaults.data(forKey: HomeCatalogLayoutStore.storageKey).flatMap { String(data: $0, encoding: .utf8) } ?? ""
-        let homeAnimatedBackgroundEnabled = HomeAnimatedBackgroundSettings.isEnabled()
-        let homeAnimatedBackgroundQuality = BackupData.sanitizedHomeAnimatedBackgroundQuality(userDefaults.string(forKey: HomeAnimatedBackgroundQuality.storageKey))
-        let homeAnimatedBackgroundFrameRate = BackupData.sanitizedHomeAnimatedBackgroundFrameRate(userDefaults.string(forKey: HomeAnimatedBackgroundFrameRate.storageKey))
+        let homeAnimatedBackgroundEnabled = AmbientBackgroundSettings.isEnabled()
+        let homeAnimatedBackgroundQuality = BackupData.sanitizedAmbientBackgroundQuality(userDefaults.string(forKey: AmbientBackgroundQuality.storageKey))
+        let homeAnimatedBackgroundFrameRate = BackupData.sanitizedAmbientBackgroundFrameRate(userDefaults.string(forKey: AmbientBackgroundFrameRate.storageKey))
         let appPerformanceOverlayEnabled = AppPerformanceOverlaySettings.isEnabled()
         let experimentalMediaDesignPreset = BackupData.sanitizedExperimentalMediaDesignPreset(userDefaults.string(forKey: ExperimentalMediaDesignPreset.storageKey))
         let experimentalHeroBleedLevel = BackupData.sanitizedExperimentalHeroBleedLevel(userDefaults.string(forKey: ExperimentalHeroBleedLevel.storageKey))
-        let experimentalHomeCardShape = BackupData.sanitizedExperimentalHomeCardShape(userDefaults.string(forKey: ExperimentalHomeCardShape.storageKey))
         let experimentalMultiGradientPalette = BackupData.sanitizedExperimentalMultiGradientPalette(userDefaults.string(forKey: ExperimentalMultiGradientPalette.storageKey))
         let experimentalHeroHeightScale = BackupData.sanitizedExperimentalHeroHeightScale(BackupData.optionalDouble(from: userDefaults.object(forKey: ExperimentalVisualTuning.heroHeightScaleKey), defaultValue: ExperimentalVisualTuning.defaultHeroHeightScale))
         let experimentalHeroBleedStrength = BackupData.sanitizedExperimentalHeroBleedStrength(BackupData.optionalDouble(from: userDefaults.object(forKey: ExperimentalVisualTuning.heroBleedStrengthKey), defaultValue: ExperimentalVisualTuning.defaultHeroBleedStrength))
@@ -11245,9 +11188,6 @@ private struct ScopedSettingsDefaults {
         let githubReleaseLastPromptedVersion = userDefaults.string(forKey: "githubReleaseLastPromptedVersion") ?? ""
         let filterHorrorContent = userDefaults.bool(forKey: "filterHorror")
         let selectedSimilarityAlgorithm = BackupData.sanitizedSimilarityAlgorithm(userDefaults.string(forKey: "selectedSimilarityAlgorithm"))
-        let performanceModeEnabled = PerformanceModeSettings.isEnabled
-        let performanceModeSkipAniListTraversalForAnimeDetails = PerformanceModeSettings.skipsAniListTraversalForAnimeDetails
-        let performanceModeFastAnimeCatalogOverrides = PerformanceModeSettings.fastAnimeCatalogOverrides
         let kanzenHomeSelectedSourceID = userDefaults.string(forKey: "kanzenHomeSelectedSourceID") ?? ""
         let kanzenRecentSourceSearches = BackupData.sanitizedStringList(userDefaults.stringArray(forKey: "kanzenRecentSourceSearches"))
 
@@ -11599,16 +11539,12 @@ private struct ScopedSettingsDefaults {
             mediaDetailAlternatePosterEnabled: mediaDetailAlternatePosterEnabled,
             mediaDetailSimilarTitlesEnabled: mediaDetailSimilarTitlesEnabled,
             useClassicScheduleUI: useClassicScheduleUI,
-            heroBannerCatalogId: heroBannerCatalogId,
-            heroBannerBehavior: heroBannerBehavior,
-            homeCatalogLayoutOverrides: homeCatalogLayoutOverrides,
             homeAnimatedBackgroundEnabled: homeAnimatedBackgroundEnabled,
             homeAnimatedBackgroundQuality: homeAnimatedBackgroundQuality,
             homeAnimatedBackgroundFrameRate: homeAnimatedBackgroundFrameRate,
             appPerformanceOverlayEnabled: appPerformanceOverlayEnabled,
             experimentalMediaDesignPreset: experimentalMediaDesignPreset,
             experimentalHeroBleedLevel: experimentalHeroBleedLevel,
-            experimentalHomeCardShape: experimentalHomeCardShape,
             experimentalMultiGradientPalette: experimentalMultiGradientPalette,
             experimentalHeroHeightScale: experimentalHeroHeightScale,
             experimentalHeroBleedStrength: experimentalHeroBleedStrength,
@@ -11709,9 +11645,6 @@ private struct ScopedSettingsDefaults {
             githubReleaseLastPromptedVersion: githubReleaseLastPromptedVersion,
             filterHorrorContent: filterHorrorContent,
             selectedSimilarityAlgorithm: selectedSimilarityAlgorithm,
-            performanceModeEnabled: performanceModeEnabled,
-            performanceModeSkipAniListTraversalForAnimeDetails: performanceModeSkipAniListTraversalForAnimeDetails,
-            performanceModeFastAnimeCatalogOverrides: performanceModeFastAnimeCatalogOverrides,
             kanzenHomeSelectedSourceID: kanzenHomeSelectedSourceID,
             kanzenRecentSourceSearches: kanzenRecentSourceSearches,
 
@@ -13435,16 +13368,12 @@ private struct ScopedSettingsDefaults {
         let mediaDetailAlternatePosterEnabled = json["mediaDetailAlternatePosterEnabled"] as? Bool ?? MediaDetailAlternatePosterSettings.defaultEnabled
         let mediaDetailSimilarTitlesEnabled = json["mediaDetailSimilarTitlesEnabled"] as? Bool ?? MediaDetailSimilarTitlesSettings.defaultEnabled
         let useClassicScheduleUI = json["useClassicScheduleUI"] as? Bool ?? false
-        let heroBannerCatalogId = BackupData.sanitizedNonEmptyString(json["heroBannerCatalogId"] as? String, defaultValue: "trending")
-        let heroBannerBehavior = BackupData.sanitizedHeroBannerBehavior(json["heroBannerBehavior"] as? String)
-        let homeCatalogLayoutOverrides = json["homeCatalogLayoutOverrides"] as? String ?? ""
         let homeAnimatedBackgroundEnabled = json["homeAnimatedBackgroundEnabled"] as? Bool
-        let homeAnimatedBackgroundQuality = BackupData.sanitizedHomeAnimatedBackgroundQuality(json["homeAnimatedBackgroundQuality"] as? String)
-        let homeAnimatedBackgroundFrameRate = BackupData.sanitizedHomeAnimatedBackgroundFrameRate(json["homeAnimatedBackgroundFrameRate"] as? String)
+        let homeAnimatedBackgroundQuality = BackupData.sanitizedAmbientBackgroundQuality(json["homeAnimatedBackgroundQuality"] as? String)
+        let homeAnimatedBackgroundFrameRate = BackupData.sanitizedAmbientBackgroundFrameRate(json["homeAnimatedBackgroundFrameRate"] as? String)
         let appPerformanceOverlayEnabled = json["appPerformanceOverlayEnabled"] as? Bool ?? AppPerformanceOverlaySettings.defaultEnabled
         let experimentalMediaDesignPreset = BackupData.sanitizedExperimentalMediaDesignPreset(json["experimentalMediaDesignPreset"] as? String)
         let experimentalHeroBleedLevel = BackupData.sanitizedExperimentalHeroBleedLevel(json["experimentalHeroBleedLevel"] as? String)
-        let experimentalHomeCardShape = BackupData.sanitizedExperimentalHomeCardShape(json["experimentalHomeCardShape"] as? String)
         let experimentalMultiGradientPalette = BackupData.sanitizedExperimentalMultiGradientPalette(json["experimentalMultiGradientPalette"] as? String)
         let experimentalHeroHeightScale = BackupData.sanitizedExperimentalHeroHeightScale(BackupData.optionalDouble(from: json["experimentalHeroHeightScale"], defaultValue: ExperimentalVisualTuning.defaultHeroHeightScale))
         let experimentalHeroBleedStrength = BackupData.sanitizedExperimentalHeroBleedStrength(BackupData.optionalDouble(from: json["experimentalHeroBleedStrength"], defaultValue: ExperimentalVisualTuning.defaultHeroBleedStrength))
@@ -13563,10 +13492,6 @@ private struct ScopedSettingsDefaults {
         let githubReleaseLastPromptedVersion = json["githubReleaseLastPromptedVersion"] as? String ?? ""
         let filterHorrorContent = json["filterHorror"] as? Bool ?? false
         let selectedSimilarityAlgorithm = BackupData.sanitizedSimilarityAlgorithm(json["selectedSimilarityAlgorithm"] as? String)
-        let performanceModeEnabled = true
-        let performanceModeSkipAniListTraversalForAnimeDetails = false
-        let rawPerformanceModeOverrides = json["performanceModeFastAnimeCatalogOverrides"] as? [String: Bool] ?? [:]
-        let performanceModeFastAnimeCatalogOverrides = rawPerformanceModeOverrides.filter { PerformanceModeSettings.animeCatalogIds.contains($0.key) }
         let kanzenHomeSelectedSourceID = json["kanzenHomeSelectedSourceID"] as? String ?? ""
         let kanzenRecentSourceSearches = BackupData.stringList(from: json["kanzenRecentSourceSearches"])
 
@@ -13816,16 +13741,12 @@ private struct ScopedSettingsDefaults {
             mediaDetailAlternatePosterEnabled: mediaDetailAlternatePosterEnabled,
             mediaDetailSimilarTitlesEnabled: mediaDetailSimilarTitlesEnabled,
             useClassicScheduleUI: useClassicScheduleUI,
-            heroBannerCatalogId: heroBannerCatalogId,
-            heroBannerBehavior: heroBannerBehavior,
-            homeCatalogLayoutOverrides: homeCatalogLayoutOverrides,
             homeAnimatedBackgroundEnabled: homeAnimatedBackgroundEnabled,
             homeAnimatedBackgroundQuality: homeAnimatedBackgroundQuality,
             homeAnimatedBackgroundFrameRate: homeAnimatedBackgroundFrameRate,
             appPerformanceOverlayEnabled: appPerformanceOverlayEnabled,
             experimentalMediaDesignPreset: experimentalMediaDesignPreset,
             experimentalHeroBleedLevel: experimentalHeroBleedLevel,
-            experimentalHomeCardShape: experimentalHomeCardShape,
             experimentalMultiGradientPalette: experimentalMultiGradientPalette,
             experimentalHeroHeightScale: experimentalHeroHeightScale,
             experimentalHeroBleedStrength: experimentalHeroBleedStrength,
@@ -13923,9 +13844,6 @@ private struct ScopedSettingsDefaults {
             githubReleaseLastPromptedVersion: githubReleaseLastPromptedVersion,
             filterHorrorContent: filterHorrorContent,
             selectedSimilarityAlgorithm: selectedSimilarityAlgorithm,
-            performanceModeEnabled: performanceModeEnabled,
-            performanceModeSkipAniListTraversalForAnimeDetails: performanceModeSkipAniListTraversalForAnimeDetails,
-            performanceModeFastAnimeCatalogOverrides: performanceModeFastAnimeCatalogOverrides,
             kanzenHomeSelectedSourceID: kanzenHomeSelectedSourceID,
             kanzenRecentSourceSearches: kanzenRecentSourceSearches,
             collections: collections,
@@ -14238,7 +14156,6 @@ private struct ScopedSettingsDefaults {
         }
         guard let application else { return nil }
         performOnMainThread {
-            HomeCatalogLayoutStore.shared.reloadFromStorage()
             EclipseTheme.shared.reloadForActiveProfile()
             AlgorithmManager.shared.reloadForActiveProfile()
             AccentColorManager.shared.reloadForActiveProfile()
@@ -14954,26 +14871,19 @@ private struct ScopedSettingsDefaults {
         userDefaults.set(backup.mediaDetailAlternatePosterEnabled, forKey: MediaDetailAlternatePosterSettings.enabledKey)
         userDefaults.set(backup.mediaDetailSimilarTitlesEnabled, forKey: MediaDetailSimilarTitlesSettings.enabledKey)
         userDefaults.set(backup.useClassicScheduleUI, forKey: "useClassicScheduleUI")
-        userDefaults.set(BackupData.sanitizedNonEmptyString(backup.heroBannerCatalogId, defaultValue: "trending"), forKey: "heroBannerCatalogId")
-        userDefaults.set(BackupData.sanitizedHeroBannerBehavior(backup.heroBannerBehavior), forKey: "heroBannerBehavior")
-        if let overridesData = backup.homeCatalogLayoutOverrides.data(using: .utf8), !backup.homeCatalogLayoutOverrides.isEmpty {
-            userDefaults.set(overridesData, forKey: HomeCatalogLayoutStore.storageKey)
         } else {
-            userDefaults.removeObject(forKey: HomeCatalogLayoutStore.storageKey)
         }
 
         if appliesTopLevelPerProfileData {
-            HomeCatalogLayoutStore.shared.reloadFromStorage()
         }
         if let homeAnimatedBackgroundEnabled = backup.homeAnimatedBackgroundEnabled {
-            userDefaults.set(homeAnimatedBackgroundEnabled, forKey: HomeAnimatedBackgroundSettings.enabledKey)
+            userDefaults.set(homeAnimatedBackgroundEnabled, forKey: AmbientBackgroundSettings.enabledKey)
         }
-        userDefaults.set(BackupData.sanitizedHomeAnimatedBackgroundQuality(backup.homeAnimatedBackgroundQuality), forKey: HomeAnimatedBackgroundQuality.storageKey)
-        userDefaults.set(BackupData.sanitizedHomeAnimatedBackgroundFrameRate(backup.homeAnimatedBackgroundFrameRate), forKey: HomeAnimatedBackgroundFrameRate.storageKey)
+        userDefaults.set(BackupData.sanitizedAmbientBackgroundQuality(backup.homeAnimatedBackgroundQuality), forKey: AmbientBackgroundQuality.storageKey)
+        userDefaults.set(BackupData.sanitizedAmbientBackgroundFrameRate(backup.homeAnimatedBackgroundFrameRate), forKey: AmbientBackgroundFrameRate.storageKey)
         userDefaults.set(backup.appPerformanceOverlayEnabled, forKey: AppPerformanceOverlaySettings.enabledKey)
         userDefaults.set(BackupData.sanitizedExperimentalMediaDesignPreset(backup.experimentalMediaDesignPreset), forKey: ExperimentalMediaDesignPreset.storageKey)
         userDefaults.set(BackupData.sanitizedExperimentalHeroBleedLevel(backup.experimentalHeroBleedLevel), forKey: ExperimentalHeroBleedLevel.storageKey)
-        userDefaults.set(BackupData.sanitizedExperimentalHomeCardShape(backup.experimentalHomeCardShape), forKey: ExperimentalHomeCardShape.storageKey)
         userDefaults.set(BackupData.sanitizedExperimentalMultiGradientPalette(backup.experimentalMultiGradientPalette), forKey: ExperimentalMultiGradientPalette.storageKey)
         userDefaults.set(BackupData.sanitizedExperimentalHeroHeightScale(backup.experimentalHeroHeightScale), forKey: ExperimentalVisualTuning.heroHeightScaleKey)
         userDefaults.set(BackupData.sanitizedExperimentalHeroBleedStrength(backup.experimentalHeroBleedStrength), forKey: ExperimentalVisualTuning.heroBleedStrengthKey)
@@ -15174,9 +15084,7 @@ private struct ScopedSettingsDefaults {
 
         if appliesTopLevelPerProfileData,
            backup.topLevelSettingIsAuthoritative(
-                storageKey: PerformanceModeSettings.fastAnimeCatalogOverridesKey
            ) {
-            PerformanceModeSettings.fastAnimeCatalogOverrides = backup.performanceModeFastAnimeCatalogOverrides
         }
 
         if appliesTopLevelPerProfileData,
