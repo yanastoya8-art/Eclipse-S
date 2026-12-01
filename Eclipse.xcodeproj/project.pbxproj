@@ -916,6 +916,7 @@
 		XCTESTFR0000000000000001 /* XCTest.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = XCTest.framework; path = System/Library/Frameworks/XCTest.framework; sourceTree = SDKROOT; };
 		13E1EDC32ED9E65F00087629 /* MainMenu.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = MainMenu.swift; sourceTree = "<group>"; };
 		A11F00000000000000000002 /* AppPerformanceOverlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppPerformanceOverlay.swift; sourceTree = "<group>"; };
+		ECA1B2C3D4E5F60718293103 /* MangaHomeViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MangaHomeViewModel.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -1149,6 +1150,7 @@
 				AE5DD9065EB258BF39197DA7 /* ReaderNovelNavigation.swift */,
 						13E1EDA22ED9E65F00087629 /* mangaData.swift */,
 				ECA1B2C3D4E5F60718293102 /* MangaCatalogManager.swift */,
+				ECA1B2C3D4E5F60718293103 /* MangaHomeViewModel.swift */,
 				RXAPPFR0000000000000001 /* ReaderExtensionAppBridge.swift */,
 				13E1EDA32ED9E65F00087629 /* readingMode.swift */,
 				13E1EDA42ED9E65F00087629 /* readerManager.swift */,
@@ -2007,6 +2009,7 @@
 				13E1EDD82ED9E65F00087629 /* Settings.swift in Sources */,
 				F1E000000000000000000001 /* mangaData.swift in Sources */,
 				ECA1B2C3D4E5F60718293002 /* MangaCatalogManager.swift in Sources */,
+				ECA1B2C3D4E5F60718293003 /* MangaHomeViewModel.swift in Sources */,
 				F1E000000000000000000004 /* KanzenCustomCatalog.swift in Sources */,
 				F1E000000000000000000005 /* KanzenAidokuMigration.swift in Sources */,
 				F1E000000000000000000006 /* KanzenCatalogPresets.swift in Sources */,
