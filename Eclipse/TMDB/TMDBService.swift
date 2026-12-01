@@ -3634,9 +3634,8 @@ actor TitlelessHeroArtworkService {
     }
 }
 
-/// Fanart.tv provides dedicated transparent movie-logo artwork. The key is
-/// injected through Build.xcconfig/Info.plist and is never persisted in app
-/// preferences or logged.
+/// Fanart.tv provides dedicated transparent movie-logo artwork. All provider
+/// requests and credentials are handled by Eclipse Server Catalogue.
 actor FanartTVLogoService {
     static let shared = FanartTVLogoService()
 
