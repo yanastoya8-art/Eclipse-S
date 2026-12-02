@@ -3418,6 +3418,9 @@ actor TitlelessHeroArtworkService {
             return await AniListService.shared.searchAnimeIdentity(title: title)?.anilistId
         }
         let externalIdentityTask = Task<ExternalIdentity, Never> {
+            // Anime IDs are AniList/MAL identifiers, never TMDB TV IDs.
+            // Do not query TMDB/Fanart/TVMaze with an anime catalogue ID.
+            if isAnime { return ExternalIdentity(imdbID: nil, tvdbID: nil) }
             if isMovie {
                 if let imdbID { return ExternalIdentity(imdbID: imdbID, tvdbID: nil) }
                 let detail = try? await TMDBService.shared.getMovieDetails(id: tmdbID)
@@ -3431,8 +3434,9 @@ actor TitlelessHeroArtworkService {
         }
 
         return await withTaskGroup(of: String?.self, returning: String?.self) { group in
-            group.addTask {
-                let images = isMovie
+            if !isAnime {
+                group.addTask {
+                    let images = isMovie
                     ? try? await TMDBService.shared.getMovieImages(id: tmdbID, preferredLanguage: "en")
                     : try? await TMDBService.shared.getTVShowImages(id: tmdbID, preferredLanguage: "en")
                 let candidates = (images?.backdrops ?? [])
@@ -3457,7 +3461,8 @@ actor TitlelessHeroArtworkService {
                           url.host?.lowercased() == "image.tmdb.org" else { return nil }
                     return url.absoluteString
                 }()
-                return await self.firstValidated(candidates + [suppliedBackdrop].compactMap { $0 })
+                    return await self.firstValidated(candidates + [suppliedBackdrop].compactMap { $0 })
+                }
             }
 
             group.addTask {
