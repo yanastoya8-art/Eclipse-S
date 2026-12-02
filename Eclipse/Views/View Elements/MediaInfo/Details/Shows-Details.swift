@@ -1397,22 +1397,39 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                 return matchesAniList || matchesMAL
             }
 
+            guard snapshot.successfulSources.contains(.anime) else {
+                animeDubEpisodeMetadataFailuresBySeason[seasonNumber] =
+                    "Dub availability could not be verified. Check your connection and retry."
+                return
+            }
+
             var verifiedByLanguage: [String: Set<Int>] = [:]
             for language in selectedLanguages {
-                let codes = Set((MyDubListLanguage(rawValue: language)?.episodeMetadataLanguageCodes ?? [language]).map { $0.lowercased() })
-                let exactEpisodes = matchingRows
-                    .filter { row in
-                        guard row.isDubbedRelease,
-                              let dubLanguage = row.dubLanguage?.lowercased() else { return false }
-                        return codes.contains(dubLanguage)
-                            || codes.contains(where: { dubLanguage.hasPrefix($0 + "-") })
-                    }
-                    .reduce(into: Set<Int>()) { result, row in
-                        if let numbers = row.verifiedDubbedEpisodes {
-                            result.formUnion(numbers.filter { $0 > 0 })
-                        }
-                    }
-                verifiedByLanguage[language] = exactEpisodes
+                let codes = AnimeDubEpisodeVisibilityPolicy.languageCodes(for: language)
+                let evidenceRows = matchingRows.filter { row in
+                    guard row.isDubbedRelease,
+                          let dubLanguage = row.dubLanguage?.lowercased() else { return false }
+                    return codes.contains(dubLanguage)
+                        || codes.contains(where: { dubLanguage.hasPrefix($0 + "-") })
+                }.filter { $0.verifiedDubbedEpisodes != nil }
+
+                // A missing episode list is not the same as an explicit empty list.
+                // Only publish a resolved language after the server supplied exact
+                // episode-level evidence for that language.
+                guard !evidenceRows.isEmpty else { continue }
+
+                let exactEpisodes = evidenceRows.reduce(into: Set<Int>()) { result, row in
+                    result.formUnion((row.verifiedDubbedEpisodes ?? []).filter { $0 > 0 })
+                }
+                for code in codes {
+                    verifiedByLanguage[code, default: []].formUnion(exactEpisodes)
+                }
+            }
+
+            guard !verifiedByLanguage.isEmpty else {
+                animeDubEpisodeMetadataFailuresBySeason[seasonNumber] =
+                    "Dub episode verification is not available yet. Retry when the catalogue server has refreshed."
+                return
             }
 
             animeDubEpisodeCountsBySeason[seasonNumber] = verifiedByLanguage
@@ -1424,8 +1441,17 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                 }
                 selectedEpisodePageStartByKey[episodePageKey(for: detail)] = 0
             }
+            let selectedLanguageCodes = selectedLanguages.reduce(into: Set<String>()) { result, language in
+                result.formUnion(AnimeDubEpisodeVisibilityPolicy.languageCodes(for: language))
+            }
             animeDubPremiereDatesBySeason[seasonNumber] = matchingRows
-                .filter { $0.isDubbedRelease && $0.airingAt > Date() }
+                .filter { row in
+                    guard row.isDubbedRelease,
+                          row.airingAt > Date(),
+                          let language = row.dubLanguage?.lowercased() else { return false }
+                    return selectedLanguageCodes.contains(language)
+                        || selectedLanguageCodes.contains(where: { language.hasPrefix($0 + "-") })
+                }
                 .map(\.airingAt)
                 .min()
         } catch is CancellationError {
