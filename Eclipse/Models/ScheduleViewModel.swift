@@ -503,23 +503,6 @@ enum ScheduleEntryMergePolicy {
     }
 }
 
-/// Detail-page episode visibility is based only on exact episode numbers supplied by the server.
-enum AnimeDubEpisodeVisibilityPolicy {
-    static func includes(
-        episodeNumber: Int,
-        selectedLanguages: Set<String>,
-        verifiedEpisodesByLanguage: [String: Set<Int>]
-    ) -> Bool {
-        guard episodeNumber > 0 else { return false }
-        guard !selectedLanguages.isEmpty else { return true }
-        // Missing server evidence is not proof that an episode is unavailable.
-        guard selectedLanguages.contains(where: { verifiedEpisodesByLanguage[$0] != nil }) else { return true }
-        return selectedLanguages.contains { language in
-            verifiedEpisodesByLanguage[language]?.contains(episodeNumber) == true
-        }
-    }
-}
-
 final class ScheduleViewModel: ObservableObject {
     static let shared = ScheduleViewModel()
 
