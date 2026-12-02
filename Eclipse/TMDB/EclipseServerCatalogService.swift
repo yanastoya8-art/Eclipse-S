@@ -216,14 +216,26 @@ actor EclipseServerCatalogService {
             ]
             request.httpBody = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
             let (data, response) = try await URLSession.shared.data(for: request)
-            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-                  let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+            guard let http = response as? HTTPURLResponse else {
+                lastSearchSucceeded = false
+                Logger.shared.log("Server browse returned a non-HTTP response for \(mediaType).", type: "Catalog")
+                return nil
+            }
+            guard (200..<300).contains(http.statusCode) else {
+                lastSearchSucceeded = false
+                let body = String(data: Data(data.prefix(900)), encoding: .utf8) ?? ""
+                Logger.shared.log("Server browse HTTP \(http.statusCode) for \(mediaType): \(body)", type: "Catalog")
+                return nil
+            }
+            guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                   root["mediaType"] as? String == mediaType,
-                  (root["page"] as? Int) == serverPage,
-                  (root["pageSize"] as? Int) == 100,
-                  (root["offset"] as? Int) == serverOffset,
+                  ((root["page"] as? Int).map { $0 == serverPage } ?? true),
+                  ((root["pageSize"] as? Int).map { (1...100).contains($0) } ?? true),
+                  ((root["offset"] as? Int).map { $0 == serverOffset } ?? true),
                   let rows = root["results"] as? [[String: Any]] else {
                 lastSearchSucceeded = false
+                let version = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["serverVersion"] as? String ?? "unknown"
+                Logger.shared.log("Server browse response contract mismatch for \(mediaType), page \(serverPage), offset \(serverOffset), version \(version).", type: "Catalog")
                 return nil
             }
             let statuses = root["providerStatus"] as? [String: [String: Any]] ?? [:]
@@ -254,8 +266,10 @@ actor EclipseServerCatalogService {
                 providerOffsetByRequest[cursorKey] = 0
                 providerCursorsByRequest[cursorKey] = [:]
                 if hasMore {
-                    lastSearchSucceeded = false
-                    return nil
+                    // Older server versions may omit nextPage while still
+                    // advertising hasMore. Continue sequentially rather than
+                    // discarding a valid page and leaving browse stuck.
+                    providerPageByRequest[cursorKey] = serverPage + 1
                 }
             }
             return EclipseServerBrowseResponse(
