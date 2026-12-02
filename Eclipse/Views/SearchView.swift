@@ -2454,7 +2454,6 @@ struct BrowseMediaView: View {
         let ageRating = self.ageRating
         let upcomingOnly = currentFilters.showsUpcomingOnly == true
         let existingRawResults = replacing ? [] : unfilteredResults
-        let existingVisibleIDs = Set((replacing ? [] : results).map(\.stableIdentity))
         activeBrowseLoadPage = page
         activeBrowseLoadReplacesResults = replacing
         failedBrowseLoad = nil
@@ -2474,8 +2473,6 @@ struct BrowseMediaView: View {
                 var hasMoreAfterBatch = true
                 var pagesScanned = 0
                 var failedPage: Int?
-                var batchNewVisibleCount = 0
-                let previouslyVisibleIDs = existingVisibleIDs
 
                 // Show the first server page as soon as it contains results.
                 // Waiting for twelve mapped cards before publishing made TV/anime
@@ -2518,12 +2515,6 @@ struct BrowseMediaView: View {
                     // continuation signal even when this mapped page is empty.
                     hasMoreAfterBatch = pageResult.hasMore
 
-                    let candidateVisibleResults = deduplicatedServerResults(
-                        existingRawResults + accumulatedPageResults
-                    )
-                    batchNewVisibleCount = candidateVisibleResults.reduce(into: 0) { count, result in
-                        if !previouslyVisibleIDs.contains(result.stableIdentity) { count += 1 }
-                    }
                     if !pageResult.results.isEmpty || !hasMoreAfterBatch {
                         break
                     }
@@ -2561,12 +2552,16 @@ struct BrowseMediaView: View {
 
                     if failedPage == nil,
                        hasMorePages,
-                       results.count < 12,
-                       batchNewVisibleCount == 0 {
-                        // Only auto-scan once when pages contain no new mapped
-                        // cards. If even one result exists, publish it and let
-                        // the normal scroll pagination fetch the next page.
-                        if emptyAutoFillBatches < 1 {
+                       results.count < 12 {
+                        // A small but non-empty page is not a usable TV/Anime
+                        // browse result set. Continue fetching bounded batches
+                        // until the grid has enough titles or the server says
+                        // there are no more pages. Previously this only ran
+                        // when a page added zero cards, leaving Browse stuck
+                        // with a single title and a manual "Search More Titles"
+                        // button even though more provider pages were available.
+                        let maximumSmallResultAutoFillBatches = 4
+                        if emptyAutoFillBatches < maximumSmallResultAutoFillBatches {
                             emptyAutoFillBatches += 1
                             loadPage(currentPage + 1, replacing: false)
                         } else {

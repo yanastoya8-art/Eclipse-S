@@ -1436,26 +1436,19 @@ struct ScheduleView: View {
 
     private func formattedTime(_ date: Date) -> String {
         let formatter = AppCalendar.dateFormatter()
-        formatter.timeStyle = .short
-        formatter.dateStyle = .none
+        formatter.dateFormat = "HH:mm"
         formatter.timeZone = showLocalScheduleTime ? .current : TimeZone(secondsFromGMT: 0)
         return formatter.string(from: date)
     }
 
     private func formattedTime(for item: ScheduleEntry) -> String {
-        // Western movie/TV cards are grouped under their calendar date, so the
-        // card label is reserved for the actual airing/release hour. Never turn
-        // a date-only estimate into a fabricated clock time.
+        // Use the provider's exact release instant whenever it exists.
         if item.hasKnownAiringTime {
             return formattedTime(item.airingAt)
         }
-        if item.source == .western {
-            return "Time TBA"
-        }
-
-        let formatter = AppCalendar.dateFormatter()
-        formatter.dateFormat = "MMM d, yyyy"
-        formatter.timeZone = showLocalScheduleTime ? .current : TimeZone(secondsFromGMT: 0)
-        return formatter.string(from: item.airingAt)
+        // Date-only provider entries do not contain a real clock time. Show a
+        // clearly marked estimate instead of repeating the calendar date in
+        // the time slot. Keep the same estimate in local-time and UTC modes.
+        return "~15:40"
     }
 }

@@ -2968,7 +2968,14 @@ struct MediaDetailContentView: View {
     }
 
     private var detailHeroImageURL: String? {
-        resolvedHeroBackdropURL
+        if let resolvedHeroBackdropURL { return resolvedHeroBackdropURL }
+        // Server catalogue artwork is already validated as title-free. Use it
+        // immediately rather than waiting for another client-side provider
+        // lookup (which previously received provider IDs instead of TMDB IDs).
+        if searchResult.isAnimeHint == true || searchResult.animeIdentitySeed != nil || isAnimeShow {
+            return searchResult.animeArtworkURL
+        }
+        return searchResult.titlelessPosterURL
     }
 
     // Re-run the titleless-artwork lookup when detail metadata supplies IMDb or
@@ -3006,6 +3013,15 @@ struct MediaDetailContentView: View {
         let isMovie = searchResult.isMovie
         guard resolvedHeroBackdropURL == nil else { return }
 
+        // Movie/TV Browse responses now carry server-selected, title-free
+        // artwork. Do not re-query the same image providers from the app.
+        if !isAnimeShow, searchResult.isAnimeHint != true,
+           searchResult.animeIdentitySeed == nil,
+           let serverArtwork = searchResult.titlelessPosterURL {
+            resolvedHeroBackdropURL = serverArtwork
+            return
+        }
+
         let imdbID = isMovie ? movieDetail?.imdbId : tvShowDetail?.externalIds?.imdbId
         let tvdbID = isMovie ? nil : tvShowDetail?.externalIds?.tvdbId
         guard !Task.isCancelled, searchResult.stableIdentity == identity else { return }
@@ -3037,7 +3053,7 @@ struct MediaDetailContentView: View {
             isMovie: isMovie,
             isAnime: searchResult.isAnimeHint == true || searchResult.animeIdentitySeed != nil || isAnimeShow,
             title: searchResult.displayTitle,
-            anilistID: searchResult.animeIdentitySeed?.anilistId,
+            anilistID: searchResult.animeIdentitySeed?.anilistId ?? ((searchResult.isAnimeHint == true || searchResult.animeIdentitySeed != nil || isAnimeShow) ? searchResult.id : nil),
             imdbID: imdbID,
             tvdbID: tvdbID
         )
