@@ -280,6 +280,7 @@ actor EclipseServerCatalogService {
             )
         } catch {
             lastSearchSucceeded = false
+            Logger.shared.log("Server browse request failed for \(mediaType): \(error.localizedDescription)", type: "Catalog")
             return nil
         }
     }
