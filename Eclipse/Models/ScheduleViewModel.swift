@@ -387,7 +387,7 @@ struct ScheduleEntry: Identifiable, Sendable {
         case "tvmaze": provider = .tvMaze
         case "trakt": provider = .trakt
         case "netflix-kdrama-spanish", "mydublist-spanish": provider = .aiSpanishDub
-        default: provider = selectedAudio?["kind"] as? String == "dub" ? .dubOnly : .aniList
+        default: provider = (selectedAudio?["kind"] as? String) == "dub" ? .dubOnly : .aniList
         }
         sourceMediaId = mediaType == "anime" ? (anilist ?? (mal.map { -$0 } ?? 0)) : (ids["tmdb"] as? Int ?? 0)
         title = row["title"] as? String ?? "Unknown"
