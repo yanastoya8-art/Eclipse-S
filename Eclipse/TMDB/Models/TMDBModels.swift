@@ -521,8 +521,9 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
     /// use the regular title-bearing TMDB poster; detail pages continue to use
     /// the separately validated titleless artwork pipeline.
     var cataloguePosterURL: String? {
-        let isAnime = animeIdentitySeed != nil || isAnimeHint == true
-        if isAnime { return fullPosterURL }
+        // Browse cards intentionally use the ordinary title-bearing TMDB
+        // poster for every media type, including anime. The titleless artwork
+        // pipeline is reserved for full detail-page hero backgrounds.
         if let posterPath, !posterPath.isEmpty {
             return TMDBImageRequestPolicy.urlString(for: posterPath, kind: .poster)
         }
