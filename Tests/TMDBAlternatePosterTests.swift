@@ -200,6 +200,54 @@ final class TMDBAlternatePosterTests: XCTestCase {
         XCTAssertNil(PosterArtworkURLResolver.bestPosterURL(for: show))
     }
 
+    func testServerVerifiedTitlelessTVPosterIsUsedWithoutLocalizedFallback() {
+        let cleanURL = "https://image.tmdb.org/t/p/w780/clean-show-poster.jpg"
+        let show = TMDBSearchResult(
+            id: 1399,
+            mediaType: "tv",
+            title: nil,
+            name: "Game of Thrones",
+            overview: nil,
+            posterPath: "/localized-title-bearing-poster.jpg",
+            backdropPath: nil,
+            releaseDate: nil,
+            firstAirDate: "2011-04-17",
+            voteAverage: 8.4,
+            popularity: 100,
+            adult: false,
+            genreIds: [18],
+            titlelessPosterURL: cleanURL,
+            serverCatalogueVerified: true
+        )
+
+        XCTAssertEqual(
+            show.fullPosterURL,
+            TMDBImageRequestPolicy.urlString(for: cleanURL, kind: .poster)
+        )
+        XCTAssertEqual(PosterArtworkURLResolver.bestPosterURL(for: show), show.fullPosterURL)
+        XCTAssertEqual(PosterArtworkURLResolver.libraryCandidates(for: show), [show.fullPosterURL!])
+        XCTAssertEqual(show.sanitizedForPersistence?.fullPosterURL, show.fullPosterURL)
+
+        let noCleanArtwork = TMDBSearchResult(
+            id: 1400,
+            mediaType: "tv",
+            title: nil,
+            name: "Example Series",
+            overview: nil,
+            posterPath: "/localized-title-bearing-poster.jpg",
+            backdropPath: nil,
+            releaseDate: nil,
+            firstAirDate: nil,
+            voteAverage: 7,
+            popularity: 10,
+            adult: false,
+            genreIds: [18],
+            serverCatalogueVerified: true
+        )
+        XCTAssertNil(noCleanArtwork.fullPosterURL)
+        XCTAssertTrue(PosterArtworkURLResolver.libraryCandidates(for: noCleanArtwork).isEmpty)
+    }
+
     func testRejectsDownvotedLanguageNeutralPoster() {
         let images = response([
             poster(path: "/downvoted.jpg", language: nil, average: 0.5, votes: 5)

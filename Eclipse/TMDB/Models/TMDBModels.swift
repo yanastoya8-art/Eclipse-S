@@ -322,6 +322,8 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
     let animeTags: [String]?
     let tvMazePosterURL: String?
     let fanartTVPosterURL: String?
+    /// Server-selected TMDB poster whose language metadata marks it as textless.
+    let titlelessPosterURL: String?
     /// Set only when a result was actually supplied by a verified dub catalogue.
     let catalogSource: VerifiedCatalogSource?
     let serverCatalogueVerified: Bool?
@@ -358,6 +360,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         case animeTags = "anime_tags"
         case tvMazePosterURL = "tvmaze_poster_url"
         case fanartTVPosterURL = "fanart_tv_poster_url"
+        case titlelessPosterURL = "titleless_poster_url"
         case catalogSource = "catalog_source"
         case serverCatalogueVerified = "server_catalogue_verified"
     }
@@ -387,6 +390,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         animeTags: [String]? = nil,
         tvMazePosterURL: String? = nil,
         fanartTVPosterURL: String? = nil,
+        titlelessPosterURL: String? = nil,
         catalogSource: VerifiedCatalogSource? = nil,
         serverCatalogueVerified: Bool? = nil
     ) {
@@ -414,6 +418,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         self.animeTags = Self.sanitizedAnimeTags(animeTags)
         self.tvMazePosterURL = Self.sanitizedTVMazePosterURL(tvMazePosterURL)
         self.fanartTVPosterURL = Self.sanitizedFanartTVPosterURL(fanartTVPosterURL)
+        self.titlelessPosterURL = Self.sanitizedTitlelessPosterURL(titlelessPosterURL)
         self.catalogSource = catalogSource
         self.serverCatalogueVerified = serverCatalogueVerified
     }
@@ -491,6 +496,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         animeTags = Self.sanitizedAnimeTags(try container.decodeIfPresent([String].self, forKey: .animeTags))
         tvMazePosterURL = Self.sanitizedTVMazePosterURL(try container.decodeIfPresent(String.self, forKey: .tvMazePosterURL))
         fanartTVPosterURL = Self.sanitizedFanartTVPosterURL(try container.decodeIfPresent(String.self, forKey: .fanartTVPosterURL))
+        titlelessPosterURL = Self.sanitizedTitlelessPosterURL(try container.decodeIfPresent(String.self, forKey: .titlelessPosterURL))
         catalogSource = try container.decodeIfPresent(VerifiedCatalogSource.self, forKey: .catalogSource)
         serverCatalogueVerified = try container.decodeIfPresent(Bool.self, forKey: .serverCatalogueVerified)
     }
@@ -538,6 +544,12 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
 
         if isMovie {
             return fanartTVPosterURL
+        }
+        if serverCatalogueVerified == true {
+            // Server catalogue TV results have already had title-bearing artwork
+            // stripped. Never fall back to a localized poster if no clean image
+            // was found; an empty poster is preferable to a title baked into it.
+            return titlelessPosterURL.map { TMDBImageRequestPolicy.urlString(for: $0, kind: .poster) } ?? nil
         }
         return tvMazePosterURL ?? fanartTVPosterURL
     }
@@ -596,6 +608,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             animeTags: animeTags,
             tvMazePosterURL: tvMazePosterURL,
             fanartTVPosterURL: fanartTVPosterURL,
+            titlelessPosterURL: titlelessPosterURL,
             catalogSource: catalogSource,
             serverCatalogueVerified: serverCatalogueVerified
         )
@@ -633,6 +646,16 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
               let components = URLComponents(string: rawValue),
               components.scheme?.lowercased() == "https",
               components.host?.lowercased() == "static.tvmaze.com",
+              components.user == nil, components.password == nil else { return nil }
+        return components.url?.absoluteString
+    }
+
+    private static func sanitizedTitlelessPosterURL(_ rawValue: String?) -> String? {
+        guard let rawValue, rawValue.utf8.count <= 2_048,
+              let components = URLComponents(string: rawValue),
+              components.scheme?.lowercased() == "https",
+              components.host?.lowercased() == "image.tmdb.org",
+              components.path.range(of: #"^/t/p/(?:w\d+|original)/[^?#]+$"#, options: .regularExpression) != nil,
               components.user == nil, components.password == nil else { return nil }
         return components.url?.absoluteString
     }
@@ -678,6 +701,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             animeTags: animeTags,
             tvMazePosterURL: tvMazePosterURL,
             fanartTVPosterURL: fanartTVPosterURL,
+            titlelessPosterURL: titlelessPosterURL,
             catalogSource: source,
             serverCatalogueVerified: serverCatalogueVerified
         )
@@ -709,6 +733,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             animeTags: animeTags,
             tvMazePosterURL: tvMazePosterURL,
             fanartTVPosterURL: url,
+            titlelessPosterURL: titlelessPosterURL,
             catalogSource: catalogSource,
             serverCatalogueVerified: serverCatalogueVerified
         )
@@ -740,6 +765,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             animeTags: animeTags,
             tvMazePosterURL: tvMazePosterURL,
             fanartTVPosterURL: fanartTVPosterURL,
+            titlelessPosterURL: titlelessPosterURL,
             catalogSource: catalogSource,
             serverCatalogueVerified: serverCatalogueVerified
         )
@@ -771,6 +797,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             animeTags: tags,
             tvMazePosterURL: tvMazePosterURL,
             fanartTVPosterURL: fanartTVPosterURL,
+            titlelessPosterURL: titlelessPosterURL,
             catalogSource: catalogSource,
             serverCatalogueVerified: serverCatalogueVerified
         )
@@ -802,6 +829,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             animeTags: animeTags ?? seed?.animeTags,
             tvMazePosterURL: tvMazePosterURL,
             fanartTVPosterURL: fanartTVPosterURL,
+            titlelessPosterURL: titlelessPosterURL,
             catalogSource: catalogSource,
             serverCatalogueVerified: serverCatalogueVerified
         )
@@ -833,6 +861,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             animeTags: animeTags,
             tvMazePosterURL: tvMazePosterURL,
             fanartTVPosterURL: fanartTVPosterURL,
+            titlelessPosterURL: titlelessPosterURL,
             catalogSource: catalogSource,
             serverCatalogueVerified: serverCatalogueVerified
         )
@@ -864,6 +893,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             animeTags: animeTags,
             tvMazePosterURL: url,
             fanartTVPosterURL: fanartTVPosterURL,
+            titlelessPosterURL: titlelessPosterURL,
             catalogSource: catalogSource,
             serverCatalogueVerified: serverCatalogueVerified
         )
@@ -895,6 +925,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             animeTags: animeTags,
             tvMazePosterURL: tvMazePosterURL,
             fanartTVPosterURL: fanartTVPosterURL,
+            titlelessPosterURL: titlelessPosterURL,
             catalogSource: catalogSource,
             serverCatalogueVerified: serverCatalogueVerified
         )
