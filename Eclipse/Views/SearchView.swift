@@ -2477,9 +2477,11 @@ struct BrowseMediaView: View {
                 var batchNewVisibleCount = 0
                 let previouslyVisibleIDs = existingVisibleIDs
 
-                // Fill each scroll batch from the server-filtered page stream.
-                let targetNewVisibleItems = 12
-                let maximumPagesPerTrigger = 6
+                // Show the first server page as soon as it contains results.
+                // Waiting for twelve mapped cards before publishing made TV/anime
+                // appear stuck when filters legitimately left fewer than twelve.
+                // Empty/duplicate-only pages still get a small bounded scan.
+                let maximumPagesPerTrigger = 3
 
                 while pagesScanned < maximumPagesPerTrigger && hasMoreAfterBatch {
                     try Task.checkCancellation()
@@ -2522,8 +2524,7 @@ struct BrowseMediaView: View {
                     batchNewVisibleCount = candidateVisibleResults.reduce(into: 0) { count, result in
                         if !previouslyVisibleIDs.contains(result.stableIdentity) { count += 1 }
                     }
-                    if batchNewVisibleCount >= targetNewVisibleItems
-                        || !hasMoreAfterBatch {
+                    if !pageResult.results.isEmpty || !hasMoreAfterBatch {
                         break
                     }
                     nextPage += 1
@@ -2560,19 +2561,16 @@ struct BrowseMediaView: View {
 
                     if failedPage == nil,
                        hasMorePages,
-                       results.count < 12 {
-                        if batchNewVisibleCount == 0 {
-                            // Continue within the bounded page-fill budget if
-                            // the server reports more data but the page is duplicate-only.
-                            if emptyAutoFillBatches < 2 {
-                                emptyAutoFillBatches += 1
-                                loadPage(currentPage + 1, replacing: false)
-                            } else {
-                                emptyAutoFillBatches = 0
-                            }
+                       results.count < 12,
+                       batchNewVisibleCount == 0 {
+                        // Only auto-scan once when pages contain no new mapped
+                        // cards. If even one result exists, publish it and let
+                        // the normal scroll pagination fetch the next page.
+                        if emptyAutoFillBatches < 1 {
+                            emptyAutoFillBatches += 1
+                            loadPage(currentPage + 1, replacing: false)
                         } else {
                             emptyAutoFillBatches = 0
-                            loadPage(currentPage + 1, replacing: false)
                         }
                     } else {
                         emptyAutoFillBatches = 0
