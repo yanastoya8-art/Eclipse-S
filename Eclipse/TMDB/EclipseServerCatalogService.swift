@@ -343,13 +343,28 @@ actor EclipseServerCatalogService {
                 request.timeoutInterval = 45
                 request.setValue("application/json", forHTTPHeaderField: "Accept")
                 let (data, response) = try await URLSession.shared.data(for: request)
-                guard let http = response as? HTTPURLResponse,
-                      (200..<300).contains(http.statusCode),
-                      let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                guard let http = response as? HTTPURLResponse else {
+                    Logger.shared.log("Server schedule \(dateKind) returned a non-HTTP response.", type: "Catalog")
+                    if page == 1 { return nil }
+                    isPartial = true
+                    warnings.insert("pagination_incomplete")
+                    break
+                }
+                guard (200..<300).contains(http.statusCode) else {
+                    let body = String(data: Data(data.prefix(900)), encoding: .utf8) ?? ""
+                    Logger.shared.log("Server schedule \(dateKind) HTTP \(http.statusCode): \(body)", type: "Catalog")
+                    if page == 1 { return nil }
+                    isPartial = true
+                    warnings.insert("pagination_incomplete")
+                    break
+                }
+                guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                       let rows = root["results"] as? [[String: Any]],
                       let pagination = root["pagination"] as? [String: Any],
-                      (pagination["page"] as? Int) == page,
-                      (pagination["pageSize"] as? Int) == 100 else {
+                      ((pagination["page"] as? Int).map { $0 == page } ?? true),
+                      ((pagination["pageSize"] as? Int).map { (1...100).contains($0) } ?? true) else {
+                    let version = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["serverVersion"] as? String ?? "unknown"
+                    Logger.shared.log("Server schedule \(dateKind) response contract mismatch on page \(page), version \(version).", type: "Catalog")
                     if page == 1 { return nil }
                     isPartial = true
                     warnings.insert("pagination_incomplete")
@@ -375,6 +390,7 @@ actor EclipseServerCatalogService {
                 }
                 page = nextPage
             } catch {
+                Logger.shared.log("Server schedule \(dateKind) request failed: \(error.localizedDescription)", type: "Catalog")
                 if page == 1 { return nil }
                 isPartial = true
                 warnings.insert("pagination_incomplete")
