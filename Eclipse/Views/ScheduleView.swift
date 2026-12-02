@@ -325,6 +325,7 @@ struct ScheduleView: View {
         switch target.source {
         case .anime?: targetMode = .anime
         case .western?: targetMode = .western
+        case .movies?: targetMode = .movies
         case nil: targetMode = nil
         }
 
@@ -352,7 +353,12 @@ struct ScheduleView: View {
 
         guard let targetMode else { return }
         await viewModel.loadSchedule(mode: targetMode, localTimeZone: showLocalScheduleTime)
-        let targetSource: ScheduleSource = targetMode == .anime ? .anime : .western
+        let targetSource: ScheduleSource
+        switch targetMode {
+        case .anime: targetSource = .anime
+        case .western, .combined: targetSource = .western
+        case .movies: targetSource = .movies
+        }
         let snapshot = await viewModel.notificationScheduleSnapshot(
             dayCount: scheduleWindow.rawValue,
             requiredSources: [targetSource]
