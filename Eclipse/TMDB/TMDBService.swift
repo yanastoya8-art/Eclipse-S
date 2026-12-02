@@ -3482,7 +3482,7 @@ actor TitlelessHeroArtworkService {
             // TVmaze offers original-resolution, explicitly classified
             // backgrounds without requiring another API key. OCR validation
             // rejects any image that still contains a title or logo.
-            if !isMovie {
+            if !isMovie && !isAnime {
                 group.addTask {
                     let identity = await externalIdentityTask.value
                     return await self.tvMazeBackgroundURL(imdbID: identity.imdbID, tvdbID: identity.tvdbID)
