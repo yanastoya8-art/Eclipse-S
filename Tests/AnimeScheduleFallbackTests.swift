@@ -968,7 +968,6 @@ final class AnimeDubEpisodeVisibilityTests: XCTestCase {
             verifiedEpisodesByLanguage: verified
         ))
     }
-}
 
     func testPartialSelectedLanguageEvidenceDoesNotResolveToAnEmptyEpisodeList() {
         let selected: Set<String> = [
@@ -993,6 +992,7 @@ final class AnimeDubEpisodeVisibilityTests: XCTestCase {
             verifiedEpisodesByLanguage: verified
         ))
     }
+}
 
 final class ServerScheduleEpisodeEvidenceParsingTests: XCTestCase {
     func testServerRowPreservesExactEpisodeEvidenceForEveryDubLanguage() {
