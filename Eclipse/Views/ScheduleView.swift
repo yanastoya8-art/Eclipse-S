@@ -842,7 +842,7 @@ struct ScheduleView: View {
     }
 
     private func tvScheduleArtwork(item: ScheduleEntry) -> some View {
-        let timeIcon = (item.hasKnownAiringTime || item.source == .western) ? "clock.fill" : "calendar"
+        let timeIcon = item.hasKnownAiringTime ? "clock.fill" : "calendar"
         let timeLabel = formattedTime(for: item)
 
         return ZStack(alignment: .bottomLeading) {
@@ -1191,7 +1191,7 @@ struct ScheduleView: View {
 
             VStack(alignment: .trailing, spacing: 4) {
                 HStack(spacing: 4) {
-                    Image(systemName: (item.hasKnownAiringTime || item.source == .western) ? "clock" : "calendar")
+                    Image(systemName: item.hasKnownAiringTime ? "clock" : "calendar")
                         .font(.system(size: 11, weight: .semibold))
                     Text(formattedTime(for: item))
                         .font(.caption.weight(.semibold))
@@ -1446,9 +1446,9 @@ struct ScheduleView: View {
         if item.hasKnownAiringTime {
             return formattedTime(item.airingAt)
         }
-        // Date-only provider entries do not contain a real clock time. Show a
-        // clearly marked estimate instead of repeating the calendar date in
-        // the time slot. Keep the same estimate in local-time and UTC modes.
-        return "~15:40"
+        // A date-only provider entry has no verified clock time. Never invent
+        // an airing hour; show an explicit unknown-time label until a provider
+        // supplies an exact timestamp.
+        return "Time TBA"
     }
 }

@@ -473,6 +473,32 @@ actor EclipseServerCatalogService {
         }
     }
 
+    /// Resolve title-free detail hero artwork through the server-owned provider chain.
+    func fetchTitlelessArtwork(mediaType: String, id: Int) async -> String? {
+        guard ["movie", "series", "anime"].contains(mediaType), id > 0 else { return nil }
+        do {
+            var request = URLRequest(url: baseURL.appendingPathComponent("/api/v1/catalog/artwork"))
+            request.httpMethod = "POST"
+            request.timeoutInterval = 12
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.setValue("application/json", forHTTPHeaderField: "Accept")
+            request.httpBody = try JSONSerialization.data(withJSONObject: ["mediaType": mediaType, "id": id])
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse,
+                  (200..<300).contains(http.statusCode),
+                  let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  root["titleless"] as? Bool == true,
+                  let raw = root["url"] as? String,
+                  let url = URL(string: raw),
+                  url.scheme?.lowercased() == "https",
+                  url.host?.isEmpty == false else { return nil }
+            return url.absoluteString
+        } catch {
+            Logger.shared.log("Server titleless artwork lookup failed: \(error.localizedDescription)", type: "TMDB")
+            return nil
+        }
+    }
+
     func fetchFanartProvider(mediaType: String, id: String) async -> Data? {
         guard mediaType == "movie" || mediaType == "tv",
               !id.isEmpty, id.utf8.count <= 32 else { return nil }

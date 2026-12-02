@@ -517,6 +517,20 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         return mediaType == "tv"
     }
 
+    /// Poster used only by catalogue/browse cards. These cards intentionally
+    /// use the regular title-bearing TMDB poster; detail pages continue to use
+    /// the separately validated titleless artwork pipeline.
+    var cataloguePosterURL: String? {
+        // Browse cards intentionally use the ordinary title-bearing TMDB
+        // poster for every media type, including anime. The titleless artwork
+        // pipeline is reserved for full detail-page hero backgrounds.
+        if let posterPath, !posterPath.isEmpty {
+            return TMDBImageRequestPolicy.urlString(for: posterPath, kind: .poster)
+        }
+        if isMovie { return fanartTVPosterURL }
+        return tvMazePosterURL ?? fanartTVPosterURL
+    }
+
     var fullPosterURL: String? {
         // Catalog posters must never fall back to TMDB's localized key art:
         // many TMDB posters have the title baked into the image. Return only

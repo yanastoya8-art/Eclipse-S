@@ -2991,9 +2991,10 @@ struct MediaDetailContentView: View {
         } else {
             tvdbID = ""
         }
-        let anilistID = searchResult.animeIdentitySeed.map { String($0.anilistId) } ?? ""
-        let malID = searchResult.animeIdentitySeed.map { $0.malId.map { String($0) } ?? "" } ?? ""
-        let mediaKind = isAnimeShow ? "anime" : "regular"
+        let resolvedAniListID = searchResult.animeIdentitySeed?.anilistId ?? animeMetadata?.id
+        let anilistID = resolvedAniListID.map { String($0) } ?? ""
+        let malID = searchResult.animeIdentitySeed?.malId.map { String($0) } ?? ""
+        let mediaKind = (isAnimeShow || searchResult.isAnimeHint == true || searchResult.animeIdentitySeed != nil) ? "anime" : "regular"
 
         var components: [String] = []
         components.append(identity)
@@ -3013,15 +3014,9 @@ struct MediaDetailContentView: View {
         let isMovie = searchResult.isMovie
         guard resolvedHeroBackdropURL == nil else { return }
 
-        // Movie/TV Browse responses now carry server-selected, title-free
-        // artwork. Do not re-query the same image providers from the app.
-        if !isAnimeShow, searchResult.isAnimeHint != true,
-           searchResult.animeIdentitySeed == nil,
-           let serverArtwork = searchResult.titlelessPosterURL {
-            resolvedHeroBackdropURL = serverArtwork
-            return
-        }
-
+        // Always resolve the landscape hero through the server. A titleless
+        // poster from Browse is only a fallback and must not prevent a real
+        // backdrop/banner lookup.
         let imdbID = isMovie ? movieDetail?.imdbId : tvShowDetail?.externalIds?.imdbId
         let tvdbID = isMovie ? nil : tvShowDetail?.externalIds?.tvdbId
         guard !Task.isCancelled, searchResult.stableIdentity == identity else { return }
@@ -3029,8 +3024,9 @@ struct MediaDetailContentView: View {
         // The artwork service caches misses too. Include late-arriving external identifiers
         // so metadata retries do not reuse the initial empty lookup result.
         let animeIdentity = searchResult.animeIdentitySeed
-        let anilistID = animeIdentity.map { String($0.anilistId) } ?? ""
-        let malID = animeIdentity.map { $0.malId.map { String($0) } ?? "" } ?? ""
+        let resolvedAniListID = animeIdentity?.anilistId ?? animeMetadata?.id
+        let anilistID = resolvedAniListID.map { String($0) } ?? ""
+        let malID = animeIdentity?.malId.map { String($0) } ?? ""
         let resolvedIMDbID = imdbID ?? ""
         let resolvedTVDBID: String
         if let value = tvdbID {
@@ -3053,7 +3049,7 @@ struct MediaDetailContentView: View {
             isMovie: isMovie,
             isAnime: searchResult.isAnimeHint == true || searchResult.animeIdentitySeed != nil || isAnimeShow,
             title: searchResult.displayTitle,
-            anilistID: searchResult.animeIdentitySeed?.anilistId ?? ((searchResult.isAnimeHint == true || searchResult.animeIdentitySeed != nil || isAnimeShow) ? searchResult.id : nil),
+            anilistID: resolvedAniListID,
             imdbID: imdbID,
             tvdbID: tvdbID
         )

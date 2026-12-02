@@ -386,13 +386,13 @@ struct ScheduleEntry: Identifiable, Sendable {
         case "seadub", "sea-dub": provider = .seaDub
         case "tvmaze": provider = .tvMaze
         case "trakt": provider = .trakt
-        case "netflix-kdrama-spanish", "mydublist-spanish": provider = .aiSpanishDub
+        case "netflix-kdrama-spanish", "mydublist-spanish", "spanish-ai-schedule": provider = .aiSpanishDub
         default: provider = (selectedAudio?["kind"] as? String) == "dub" ? .dubOnly : .aniList
         }
         sourceMediaId = mediaType == "anime" ? (anilist ?? (mal.map { -$0 } ?? 0)) : (ids["tmdb"] as? Int ?? 0)
         title = row["title"] as? String ?? "Unknown"
         episode = row["episode"] as? Int ?? 0
-        season = nil
+        season = row["season"] as? Int
         coverImage = (row["artwork"] as? [String: Any])?["url"] as? String
         englishTitle = row["originalTitle"] as? String
         romajiTitle = nil
@@ -430,7 +430,8 @@ struct ScheduleEntry: Identifiable, Sendable {
         tmdbId = ids["tmdb"] as? Int
         originalLanguage = row["originalLanguage"] as? String
         originCountryCodes = row["originCountries"] as? [String] ?? []
-        scheduleSourceURL = source["url"] as? String
+        let evidenceURLs = selectedAudio?["evidenceUrls"] as? [String] ?? []
+        scheduleSourceURL = evidenceURLs.first ?? (source["url"] as? String)
         releaseYear = row["releaseYear"] as? Int
         runtimeMinutes = row["runtimeMinutes"] as? Int
         productionCompanyNames = row["productionCompanyNames"] as? [String] ?? []
