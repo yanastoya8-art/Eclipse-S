@@ -5795,57 +5795,9 @@ final class AniListService {
             }, permitsFallback: { _ in true })
         }
 
-        let filteredEntries = result.entries.filter { entry in
-            let scheduleTitles = [
-                entry.title,
-                entry.englishTitle,
-                entry.romajiTitle,
-                entry.nativeTitle
-            ].compactMap { $0 }.joined(separator: " ")
-            guard !TMDBContentFilter.shouldExcludeAnimeCategory(title: scheduleTitles) else {
-                return false
-            }
-            let anilistID = entry.mediaId > 0 ? entry.mediaId : nil
-            let malID = entry.malID ?? (entry.mediaId < 0 ? -entry.mediaId : nil)
-            return MyDubListDubFilter.shared.shouldIncludeEnglishSchedule(anilistID: anilistID, malID: malID)
-        }
-        let artworkByID = await TaizenAnimeArtworkService.shared.artworks(
-            forAniListIDs: filteredEntries.compactMap { $0.mediaId > 0 ? $0.mediaId : nil }
-        )
-        let posterEnrichedEntries = filteredEntries.map { entry in
-            guard entry.mediaId > 0,
-                  let posterURL = artworkByID[entry.mediaId]?.posterURL else {
-                return entry
-            }
-            return AniListAiringScheduleEntry(
-                id: entry.id,
-                mediaId: entry.mediaId,
-                title: entry.title,
-                airingAt: entry.airingAt,
-                episode: entry.episode,
-                coverImage: posterURL,
-                englishTitle: entry.englishTitle,
-                romajiTitle: entry.romajiTitle,
-                nativeTitle: entry.nativeTitle,
-                format: entry.format,
-                hasKnownAiringTime: entry.hasKnownAiringTime,
-                scheduleProvider: entry.scheduleProvider,
-                malID: entry.malID,
-                airingTimeWithdrawn: entry.airingTimeWithdrawn,
-                tags: entry.tags,
-                releaseYear: entry.releaseYear,
-                runtimeMinutes: entry.runtimeMinutes,
-                originalLanguage: entry.originalLanguage
-            )
-        }
-        return AnimeAiringScheduleResult(
-            entries: posterEnrichedEntries,
-            isAuthoritativeForNotifications: result.isAuthoritativeForNotifications,
-            notice: AnimeScheduleLanguageNoticePolicy.notice(
-                selectedLanguages: selectedLanguages,
-                providerNotice: result.notice
-            )
-        )
+        // The catalogue server owns schedule filtering and enrichment.
+        // Keep this legacy compatibility method transparent to server results.
+        return result
     }
 
     // Keep AniList's original airing identities available to independent
