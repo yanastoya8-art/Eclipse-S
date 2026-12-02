@@ -655,7 +655,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
               let components = URLComponents(string: rawValue),
               components.scheme?.lowercased() == "https",
               components.host?.lowercased() == "image.tmdb.org",
-              components.path.range(of: #"^/t/p/(?:w\\d+|original)/[^?#]+$"#, options: .regularExpression) != nil,
+              components.path.range(of: #"^/t/p/(?:w\d+|original)/[^?#]+$"#, options: .regularExpression) != nil,
               components.user == nil, components.password == nil else { return nil }
         return components.url?.absoluteString
     }
