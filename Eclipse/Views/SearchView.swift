@@ -2454,7 +2454,6 @@ struct BrowseMediaView: View {
         let ageRating = self.ageRating
         let upcomingOnly = currentFilters.showsUpcomingOnly == true
         let existingRawResults = replacing ? [] : unfilteredResults
-        let existingVisibleIDs = Set((replacing ? [] : results).map(\.stableIdentity))
         activeBrowseLoadPage = page
         activeBrowseLoadReplacesResults = replacing
         failedBrowseLoad = nil
