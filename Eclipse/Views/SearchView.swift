@@ -2474,8 +2474,6 @@ struct BrowseMediaView: View {
                 var hasMoreAfterBatch = true
                 var pagesScanned = 0
                 var failedPage: Int?
-                var batchNewVisibleCount = 0
-                let previouslyVisibleIDs = existingVisibleIDs
 
                 // Show the first server page as soon as it contains results.
                 // Waiting for twelve mapped cards before publishing made TV/anime
@@ -2518,12 +2516,6 @@ struct BrowseMediaView: View {
                     // continuation signal even when this mapped page is empty.
                     hasMoreAfterBatch = pageResult.hasMore
 
-                    let candidateVisibleResults = deduplicatedServerResults(
-                        existingRawResults + accumulatedPageResults
-                    )
-                    batchNewVisibleCount = candidateVisibleResults.reduce(into: 0) { count, result in
-                        if !previouslyVisibleIDs.contains(result.stableIdentity) { count += 1 }
-                    }
                     if !pageResult.results.isEmpty || !hasMoreAfterBatch {
                         break
                     }
