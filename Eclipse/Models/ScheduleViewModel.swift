@@ -387,7 +387,7 @@ struct ScheduleEntry: Identifiable, Sendable {
         case "tvmaze": provider = .tvMaze
         case "trakt": provider = .trakt
         case "netflix-kdrama-spanish", "mydublist-spanish": provider = .aiSpanishDub
-        default: provider = dateKind == "dub" ? .dubOnly : .aniList
+        default: provider = selectedAudio?["kind"] as? String == "dub" ? .dubOnly : .aniList
         }
         sourceMediaId = mediaType == "anime" ? (anilist ?? (mal.map { -$0 } ?? 0)) : (ids["tmdb"] as? Int ?? 0)
         title = row["title"] as? String ?? "Unknown"
@@ -398,7 +398,9 @@ struct ScheduleEntry: Identifiable, Sendable {
         romajiTitle = nil
         nativeTitle = nil
         format = mediaType == "movie" ? "MOVIE" : nil
-        isDubbedRelease = dateKind == "dub"
+        // A dub badge is valid only when the server row contains a selected
+        // dub audio option. The dateKind query alone is not audio evidence.
+        isDubbedRelease = selectedAudio?["kind"] as? String == "dub"
         dubLanguage = audioLanguage
         dubReleaseStatus = selectedAudio?["releaseDateKnown"] as? Bool == true ? "confirmed" : nil
         dubbedEpisodes = selectedAudio?["dubbedEpisodes"] as? Int
@@ -486,6 +488,7 @@ enum ScheduleEntryMergePolicy {
                 for alias in aliases { animeAliasIndices[alias] = targetIndex }
             } else {
                 let key = [
+                    entry.isMovie ? "movie" : "series",
                     entry.title.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current),
                     String(entry.season ?? 0),
                     String(entry.episode)
