@@ -329,135 +329,6 @@ struct ScheduleEntry: Identifiable, Sendable {
         isMovie = false
     }
 
-    fileprivate init(westernEpisode: TVMazeScheduleEpisode, airing: TVMazeAiringInfo) {
-        animeMALID = nil
-        airingTimeWithdrawn = false
-        id = "western-\(westernEpisode.id)"
-        source = .western
-        provider = .tvMaze
-        sourceMediaId = westernEpisode.show.id
-        title = westernEpisode.show.name
-        airingAt = airing.date
-        episode = westernEpisode.number ?? 0
-        season = westernEpisode.season
-        coverImage = westernEpisode.show.image?.medium ?? westernEpisode.show.image?.original
-        englishTitle = westernEpisode.show.name
-        romajiTitle = nil
-        nativeTitle = nil
-        format = nil
-        overview = westernEpisode.show.summary
-        metadataTags = [westernEpisode.show.network?.name, westernEpisode.show.webChannel?.name]
-            .compactMap { $0 }
-        hasKnownAiringTime = airing.hasKnownAiringTime
-        isStreamingRelease = westernEpisode.show.webChannel != nil
-        tmdbId = nil
-        originalLanguage = westernEpisode.show.isoLanguageCode
-        releaseYear = westernEpisode.show.releaseYear
-        runtimeMinutes = westernEpisode.runtime
-        isMovie = false
-    }
-
-    fileprivate init(traktItem: TraktCalendarItem, airingAt: Date, tmdbDetail: TMDBTVShowDetail?) {
-        animeMALID = nil
-        airingTimeWithdrawn = false
-        let showId = traktItem.show.ids.trakt ?? traktItem.show.ids.tmdb ?? 0
-        let episodeId = traktItem.episode.ids?.trakt ?? 0
-        let seasonNumber = traktItem.episode.season ?? 0
-        let episodeNumber = traktItem.episode.number ?? 0
-        id = "trakt-\(showId)-\(seasonNumber)-\(episodeNumber)-\(episodeId)-\(traktItem.firstAired)"
-        source = .western
-        provider = .trakt
-        sourceMediaId = showId
-        title = traktItem.show.title
-        self.airingAt = airingAt
-        episode = episodeNumber
-        season = seasonNumber
-        coverImage = tmdbDetail?.fullPosterURL
-        englishTitle = traktItem.show.title
-        romajiTitle = nil
-        nativeTitle = nil
-        format = nil
-        overview = tmdbDetail?.overview
-        metadataTags = tmdbDetail?.productionCompanies?.map(\.name) ?? []
-        hasKnownAiringTime = true
-        isStreamingRelease = false
-        tmdbId = traktItem.show.ids.tmdb
-        originalLanguage = traktItem.show.language?.lowercased()
-        releaseYear = traktItem.show.year
-        runtimeMinutes = traktItem.episode.runtime
-        isMovie = false
-    }
-
-    fileprivate init(traktMovieItem: TraktMovieCalendarItem, releaseDate: Date) {
-        animeMALID = nil
-        airingTimeWithdrawn = false
-        let movie = traktMovieItem.movie
-        let stableID = movie.ids.tmdb ?? movie.ids.trakt ?? 0
-        id = "trakt-movie-\(stableID)-\(movie.year ?? 0)"
-        source = .western
-        provider = .traktMovie
-        sourceMediaId = stableID
-        title = movie.title
-        airingAt = releaseDate
-        episode = 0
-        season = nil
-        coverImage = nil
-        englishTitle = movie.title
-        romajiTitle = nil
-        nativeTitle = nil
-        format = "MOVIE"
-        overview = nil
-        metadataTags = []
-        hasKnownAiringTime = false
-        isStreamingRelease = false
-        tmdbId = movie.ids.tmdb
-        originalLanguage = movie.primaryLanguageCode?.lowercased()
-        releaseYear = movie.year
-        runtimeMinutes = movie.runtime
-        isMovie = true
-    }
-
-    fileprivate init(tmdbUpcomingMovie movie: TMDBMovie, releaseDate: Date) {
-        animeMALID = nil
-        airingTimeWithdrawn = false
-        id = "tmdb-upcoming-movie-\(movie.id)-\(movie.releaseDate ?? "")"
-        source = .western
-        provider = .traktMovie
-        sourceMediaId = movie.id
-        title = movie.title
-        airingAt = releaseDate
-        episode = 0
-        season = nil
-        coverImage = movie.fullPosterURL
-        englishTitle = movie.title
-        romajiTitle = nil
-        nativeTitle = nil
-        format = "MOVIE"
-        overview = movie.overview
-        metadataTags = []
-        hasKnownAiringTime = false
-        isStreamingRelease = false
-        tmdbId = movie.id
-        originalLanguage = movie.originalLanguage?.lowercased()
-        releaseYear = Calendar(identifier: .gregorian).component(.year, from: releaseDate)
-        runtimeMinutes = nil
-        isMovie = true
-    }
-
-    func withAiringAt(_ date: Date, isStreamingRelease: Bool) -> ScheduleEntry {
-        var copy = self
-        copy.airingAt = date
-        copy.isStreamingRelease = isStreamingRelease
-        if isStreamingRelease { copy.hasKnownAiringTime = false }
-        return copy
-    }
-
-    func markedAsNativeLanguageMatch() -> ScheduleEntry {
-        var copy = self
-        copy.provider = .nativeLanguage
-        return copy
-    }
-
     init(serverRow row: [String: Any], dateKind: String) {
         let ids = row["ids"] as? [String: Any] ?? [:]
         let release = row["originalRelease"] as? [String: Any] ?? [:]
@@ -629,6 +500,21 @@ enum ScheduleEntryMergePolicy {
                 airingTimeWithdrawn: existing.airingTimeWithdrawn
             )
         )
+    }
+}
+
+/// Detail-page episode visibility is based only on exact episode numbers supplied by the server.
+enum AnimeDubEpisodeVisibilityPolicy {
+    static func includes(
+        episodeNumber: Int,
+        selectedLanguages: Set<String>,
+        verifiedEpisodesByLanguage: [String: Set<Int>]
+    ) -> Bool {
+        guard episodeNumber > 0 else { return false }
+        guard !selectedLanguages.isEmpty else { return true }
+        return selectedLanguages.contains { language in
+            verifiedEpisodesByLanguage[language]?.contains(episodeNumber) == true
+        }
     }
 }
 
@@ -965,6 +851,41 @@ final class ScheduleViewModel: ObservableObject {
             activePosterHydrationID = nil
             posterHydrationTask = nil
         }
+    }
+
+    /// Rebuilds day buckets from the server-owned schedule snapshot for display only.
+    @MainActor
+    func updateBuckets(with entries: [ScheduleEntry], localTimeZone: Bool, dayCount: Int) {
+        let calendar = makeCalendar(localTimeZone: localTimeZone)
+        let grouped = Dictionary(grouping: entries) { calendar.startOfDay(for: $0.airingAt) }
+        dayBuckets = grouped.keys.sorted().map { date in
+            DayBucket(date: date, items: (grouped[date] ?? []).sorted { $0.airingAt < $1.airingAt })
+        }
+        currentDayAnchor = calendar.startOfDay(for: Date())
+    }
+
+    @MainActor
+    func regroupBuckets(localTimeZone: Bool) {
+        currentLocalTimeZone = localTimeZone
+        updateBuckets(
+            with: scheduleEntries,
+            localTimeZone: localTimeZone,
+            dayCount: loadedScheduleDayCount ?? ScheduleWindow.current.rawValue
+        )
+    }
+
+    @MainActor
+    func handleDayChangeIfNeeded(mode: ScheduleMode, localTimeZone: Bool) async {
+        let calendar = makeCalendar(localTimeZone: localTimeZone)
+        let today = calendar.startOfDay(for: Date())
+        guard !calendar.isDate(today, inSameDayAs: currentDayAnchor) else { return }
+        await loadSchedule(mode: mode, localTimeZone: localTimeZone, forceRefresh: true)
+    }
+
+    private static func isIntentionalCancellation(_ error: Error) -> Bool {
+        if error is CancellationError { return true }
+        if let urlError = error as? URLError, urlError.code == .cancelled { return true }
+        return Task.isCancelled
     }
 
     private func makeCalendar(localTimeZone: Bool) -> Calendar {
