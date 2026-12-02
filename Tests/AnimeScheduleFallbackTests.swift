@@ -970,6 +970,30 @@ final class AnimeDubEpisodeVisibilityTests: XCTestCase {
     }
 }
 
+    func testPartialSelectedLanguageEvidenceDoesNotResolveToAnEmptyEpisodeList() {
+        let selected: Set<String> = [
+            MyDubListLanguage.english.rawValue,
+            MyDubListLanguage.spanish.rawValue
+        ]
+        var verified: [String: Set<Int>] = [:]
+        for code in AnimeDubEpisodeVisibilityPolicy.languageCodes(for: MyDubListLanguage.english.rawValue) {
+            verified[code] = []
+        }
+
+        XCTAssertFalse(AnimeDubEpisodeVisibilityPolicy.hasCompleteLanguageEvidence(
+            selectedLanguages: selected,
+            verifiedEpisodesByLanguage: verified
+        ))
+
+        for code in AnimeDubEpisodeVisibilityPolicy.languageCodes(for: MyDubListLanguage.spanish.rawValue) {
+            verified[code] = []
+        }
+        XCTAssertTrue(AnimeDubEpisodeVisibilityPolicy.hasCompleteLanguageEvidence(
+            selectedLanguages: selected,
+            verifiedEpisodesByLanguage: verified
+        ))
+    }
+
 final class ServerScheduleEpisodeEvidenceParsingTests: XCTestCase {
     func testServerRowPreservesExactEpisodeEvidenceForEveryDubLanguage() {
         let row: [String: Any] = [
