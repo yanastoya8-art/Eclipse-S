@@ -2991,9 +2991,10 @@ struct MediaDetailContentView: View {
         } else {
             tvdbID = ""
         }
-        let anilistID = searchResult.animeIdentitySeed.map { String($0.anilistId) } ?? ""
-        let malID = searchResult.animeIdentitySeed.map { $0.malId.map { String($0) } ?? "" } ?? ""
-        let mediaKind = isAnimeShow ? "anime" : "regular"
+        let resolvedAniListID = searchResult.animeIdentitySeed?.anilistId ?? animeMetadata?.id
+        let anilistID = resolvedAniListID.map(String.init) ?? ""
+        let malID = searchResult.animeIdentitySeed?.malId.map(String.init) ?? ""
+        let mediaKind = (isAnimeShow || searchResult.isAnimeHint == true || searchResult.animeIdentitySeed != nil) ? "anime" : "regular"
 
         var components: [String] = []
         components.append(identity)
@@ -3029,8 +3030,9 @@ struct MediaDetailContentView: View {
         // The artwork service caches misses too. Include late-arriving external identifiers
         // so metadata retries do not reuse the initial empty lookup result.
         let animeIdentity = searchResult.animeIdentitySeed
-        let anilistID = animeIdentity.map { String($0.anilistId) } ?? ""
-        let malID = animeIdentity.map { $0.malId.map { String($0) } ?? "" } ?? ""
+        let resolvedAniListID = animeIdentity?.anilistId ?? animeMetadata?.id
+        let anilistID = resolvedAniListID.map(String.init) ?? ""
+        let malID = animeIdentity?.malId.map(String.init) ?? ""
         let resolvedIMDbID = imdbID ?? ""
         let resolvedTVDBID: String
         if let value = tvdbID {
@@ -3053,7 +3055,7 @@ struct MediaDetailContentView: View {
             isMovie: isMovie,
             isAnime: searchResult.isAnimeHint == true || searchResult.animeIdentitySeed != nil || isAnimeShow,
             title: searchResult.displayTitle,
-            anilistID: searchResult.animeIdentitySeed?.anilistId ?? ((searchResult.isAnimeHint == true || searchResult.animeIdentitySeed != nil || isAnimeShow) ? searchResult.id : nil),
+            anilistID: resolvedAniListID,
             imdbID: imdbID,
             tvdbID: tvdbID
         )
