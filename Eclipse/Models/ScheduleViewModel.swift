@@ -363,12 +363,17 @@ struct ScheduleEntry: Identifiable, Sendable {
         } else {
             airingAt = dayFormatter.date(from: dateText) ?? Date()
         }
+        let expectedAudioKind = dateKind == "dub" ? "dub" : "native"
         let selectedAudio = audio.first { option in
-            (option["kind"] as? String) == (dateKind == "dub" ? "dub" : "native")
+            (option["kind"] as? String) == expectedAudioKind
+                && (option["releaseInstant"] as? String) == displayInstant
+                && displayInstant != nil
+        } ?? audio.first { option in
+            (option["kind"] as? String) == expectedAudioKind
                 && ((option["releaseDate"] as? String) == (display["date"] as? String)
                     || (option["releaseDate"] as? String) == (release["date"] as? String))
         } ?? audio.first { option in
-            (option["kind"] as? String) == (dateKind == "dub" ? "dub" : "native")
+            (option["kind"] as? String) == expectedAudioKind
         }
         let sourceID = (selectedAudio?["source"] as? String ?? source["id"] as? String ?? "").lowercased()
         let audioLanguage = selectedAudio?["language"] as? String
