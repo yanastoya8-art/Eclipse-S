@@ -3053,7 +3053,7 @@ struct MediaDetailContentView: View {
             isMovie: isMovie,
             isAnime: searchResult.isAnimeHint == true || searchResult.animeIdentitySeed != nil || isAnimeShow,
             title: searchResult.displayTitle,
-            anilistID: searchResult.animeIdentitySeed?.anilistId,
+            anilistID: searchResult.animeIdentitySeed?.anilistId ?? ((searchResult.isAnimeHint == true || searchResult.animeIdentitySeed != nil || isAnimeShow) ? searchResult.id : nil),
             imdbID: imdbID,
             tvdbID: tvdbID
         )
