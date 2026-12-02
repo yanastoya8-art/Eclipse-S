@@ -1314,10 +1314,10 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
         let selectedLanguages = MyDubListDubFilter.shared.selectedLanguagesIncludingCatalogAudioRequirement
         guard !selectedLanguages.isEmpty else { return false }
         guard let counts = animeDubEpisodeCountsBySeason[seasonNumber] else { return false }
-        let allSelectedLanguagesResolved = selectedLanguages.allSatisfy { language in
-            AnimeDubEpisodeVisibilityPolicy.languageCodes(for: language).allSatisfy { counts[$0] != nil }
-        }
-        guard allSelectedLanguagesResolved else { return false }
+        guard AnimeDubEpisodeVisibilityPolicy.hasCompleteLanguageEvidence(
+            selectedLanguages: selectedLanguages,
+            verifiedEpisodesByLanguage: counts
+        ) else { return false }
         return selectedLanguages.allSatisfy { language in
             AnimeDubEpisodeVisibilityPolicy.languageCodes(for: language).allSatisfy { counts[$0]?.isEmpty == true }
         }
@@ -1439,6 +1439,17 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
             guard !verifiedByLanguage.isEmpty else {
                 animeDubEpisodeMetadataFailuresBySeason[seasonNumber] =
                     "Dub episode verification is not available yet. Retry when the catalogue server has refreshed."
+                return
+            }
+
+            let hasAnyVerifiedEpisode = verifiedByLanguage.values.contains { !$0.isEmpty }
+            let hasCompleteLanguageEvidence = AnimeDubEpisodeVisibilityPolicy.hasCompleteLanguageEvidence(
+                selectedLanguages: selectedLanguages,
+                verifiedEpisodesByLanguage: verifiedByLanguage
+            )
+            guard hasAnyVerifiedEpisode || hasCompleteLanguageEvidence else {
+                animeDubEpisodeMetadataFailuresBySeason[seasonNumber] =
+                    "Some selected-language episode verification is not available yet. Retry when the catalogue server has refreshed."
                 return
             }
 
