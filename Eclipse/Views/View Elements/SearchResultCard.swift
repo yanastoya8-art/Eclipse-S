@@ -45,11 +45,20 @@ enum PosterArtworkURLResolver {
         // contains embedded title treatments. Keep only clean source artwork
         // from Fanart.tv, TVMaze and anime cover providers. The transparent
         // title-logo overlay is rendered separately by the card.
-        if !isAnime, let fanart = result.fanartTVPosterURL, !fanart.isEmpty {
-            candidates.append(fanart)
-        }
-        if !isAnime, let tvMaze = result.tvMazePosterURL, !tvMaze.isEmpty {
-            candidates.append(tvMaze)
+        if !isAnime, result.isTVShow, result.isServerCatalogueVerified {
+            // Server catalogue TV results carry only artwork that passed the
+            // titleless-image selection. Do not fall back to TMDB's localized
+            // poster_path or unverified provider posters.
+            if let cleanPoster = result.titlelessPosterURL, !cleanPoster.isEmpty {
+                candidates.append(TMDBImageRequestPolicy.urlString(for: cleanPoster, kind: .poster))
+            }
+        } else {
+            if !isAnime, let fanart = result.fanartTVPosterURL, !fanart.isEmpty {
+                candidates.append(fanart)
+            }
+            if !isAnime, let tvMaze = result.tvMazePosterURL, !tvMaze.isEmpty {
+                candidates.append(tvMaze)
+            }
         }
         var seen = Set<String>()
         return candidates.filter { seen.insert($0).inserted }
@@ -60,6 +69,12 @@ enum PosterArtworkURLResolver {
     }
 
     static func fallbackTMDBPosterURL(for result: TMDBSearchResult) -> String? {
+        if result.isTVShow, result.isServerCatalogueVerified {
+            // A server TV poster is usable only when the server explicitly
+            // returned the selected language-neutral artwork URL.
+            guard let cleanPoster = result.titlelessPosterURL else { return nil }
+            return TMDBImageRequestPolicy.urlString(for: cleanPoster, kind: .poster)
+        }
         guard let path = result.posterPath?.trimmingCharacters(in: .whitespacesAndNewlines),
               !path.isEmpty else { return nil }
         return TMDBImageRequestPolicy.urlString(for: path, kind: .poster)
