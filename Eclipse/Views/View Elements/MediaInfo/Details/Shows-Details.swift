@@ -1386,12 +1386,22 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
         let canonicalID = animeProviderAliases[providerID] ?? (providerID > 0 ? providerID : nil)
         let malID = providerID < 0 ? RemoteMediaNumericBoundary.positiveMagnitude(providerID) : nil
         do {
-            // Episode-level verification is sourced from the catalogue server.
-            // No Taizen, AniDub, or other in-app metadata provider is queried.
-            let snapshot = await ScheduleViewModel.shared.notificationScheduleSnapshot(
-                dayCount: 30,
-                requiredSources: [.anime]
+            // Ask the server for exact episode evidence by identity. This is
+            // independent of upcoming schedule rows, so completed anime can be
+            // verified too. The 30-day snapshot remains only for future dub dates.
+            async let verificationTask = EclipseServerCatalogService.shared.schedule(
+                mediaTypes: ["anime"], dayCount: 1, timezone: TimeZone.current.identifier,
+                dateKind: "original", anilistID: canonicalID, malID: malID
             )
+            async let snapshotTask = ScheduleViewModel.shared.notificationScheduleSnapshot(
+                dayCount: 30, requiredSources: [.anime]
+            )
+            let (verification, snapshot) = await (verificationTask, snapshotTask)
+            guard let verification else {
+                animeDubEpisodeMetadataFailuresBySeason[seasonNumber] =
+                    "Dub episode verification could not reach the catalogue server. Check your connection and retry."
+                return
+            }
             try Task.checkCancellation()
             guard selectedSeason?.seasonNumber == seasonNumber,
                   animeSeasonAniListIds[seasonNumber] == providerID else { return }
@@ -1403,7 +1413,7 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                 return matchesAniList || matchesMAL
             }
 
-            guard snapshot.successfulSources.contains(.anime) else {
+            guard verification.successfulSources.contains("anime") else {
                 animeDubEpisodeMetadataFailuresBySeason[seasonNumber] =
                     "Dub availability could not be verified. Check your connection and retry."
                 return
@@ -1415,16 +1425,15 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                 var exactEpisodes = Set<Int>()
                 var hasEpisodeEvidence = false
 
-                for row in matchingRows where row.isDubbedRelease {
-                    for (providerLanguage, episodes) in row.verifiedDubbedEpisodesByLanguage {
-                        let normalizedProviderLanguage = providerLanguage.lowercased()
-                        guard codes.contains(normalizedProviderLanguage)
-                                || codes.contains(where: { normalizedProviderLanguage.hasPrefix($0 + "-") }) else {
-                            continue
-                        }
-                        hasEpisodeEvidence = true
-                        exactEpisodes.formUnion(episodes)
+                for evidence in verification.episodeEvidence {
+                    let providerLanguage = (evidence["language"] as? String ?? "").lowercased()
+                    guard codes.contains(providerLanguage)
+                            || codes.contains(where: { providerLanguage.hasPrefix($0 + "-") }) else {
+                        continue
                     }
+                    guard let episodes = evidence["verifiedEpisodes"] as? [Int] else { continue }
+                    hasEpisodeEvidence = true
+                    exactEpisodes.formUnion(episodes)
                 }
 
                 // A missing episode list is not the same as an explicit empty list.
