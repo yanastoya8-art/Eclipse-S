@@ -1850,6 +1850,16 @@ enum AnimeDubEpisodeVisibilityPolicy {
         return Set(codes.map { $0.lowercased() }.filter { !$0.isEmpty })
     }
 
+    static func hasCompleteLanguageEvidence(
+        selectedLanguages: Set<String>,
+        verifiedEpisodesByLanguage: [String: Set<Int>]
+    ) -> Bool {
+        guard !selectedLanguages.isEmpty else { return true }
+        return selectedLanguages.allSatisfy { language in
+            languageCodes(for: language).allSatisfy { verifiedEpisodesByLanguage[$0] != nil }
+        }
+    }
+
     static func includes(
         episodeNumber: Int,
         selectedLanguages: Set<String>,
