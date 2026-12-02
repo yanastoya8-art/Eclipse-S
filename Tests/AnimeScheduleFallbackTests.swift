@@ -947,6 +947,27 @@ final class AnimeDubEpisodeVisibilityTests: XCTestCase {
             verifiedEpisodesByLanguage: ["es": [5]]
         ))
     }
+
+    func testDetailLoaderLanguageKeysUseTheSameNormalizedCodesAsVisibilityPolicy() {
+        let codes = AnimeDubEpisodeVisibilityPolicy.languageCodes(for: MyDubListLanguage.spanish.rawValue)
+        XCTAssertEqual(codes, Set(["es-419", "es-es", "es"]))
+
+        var verified: [String: Set<Int>] = [:]
+        for code in codes {
+            verified[code, default: []].formUnion([5, 8])
+        }
+
+        XCTAssertTrue(AnimeDubEpisodeVisibilityPolicy.includes(
+            episodeNumber: 8,
+            selectedLanguages: [MyDubListLanguage.spanish.rawValue],
+            verifiedEpisodesByLanguage: verified
+        ))
+        XCTAssertFalse(AnimeDubEpisodeVisibilityPolicy.includes(
+            episodeNumber: 9,
+            selectedLanguages: [MyDubListLanguage.spanish.rawValue],
+            verifiedEpisodesByLanguage: verified
+        ))
+    }
 }
 
 final class StremioDownloadRefreshPolicyTests: XCTestCase {
