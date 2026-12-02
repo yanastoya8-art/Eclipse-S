@@ -216,14 +216,26 @@ actor EclipseServerCatalogService {
             ]
             request.httpBody = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
             let (data, response) = try await URLSession.shared.data(for: request)
-            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-                  let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+            guard let http = response as? HTTPURLResponse else {
+                lastSearchSucceeded = false
+                Logger.shared.log("Server browse returned a non-HTTP response for \(mediaType).", type: "Catalog")
+                return nil
+            }
+            guard (200..<300).contains(http.statusCode) else {
+                lastSearchSucceeded = false
+                let body = String(data: Data(data.prefix(900)), encoding: .utf8) ?? ""
+                Logger.shared.log("Server browse HTTP \(http.statusCode) for \(mediaType): \(body)", type: "Catalog")
+                return nil
+            }
+            guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                   root["mediaType"] as? String == mediaType,
-                  (root["page"] as? Int) == serverPage,
-                  (root["pageSize"] as? Int) == 100,
-                  (root["offset"] as? Int) == serverOffset,
+                  ((root["page"] as? Int).map { $0 == serverPage } ?? true),
+                  ((root["pageSize"] as? Int).map { (1...100).contains($0) } ?? true),
+                  ((root["offset"] as? Int).map { $0 == serverOffset } ?? true),
                   let rows = root["results"] as? [[String: Any]] else {
                 lastSearchSucceeded = false
+                let version = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["serverVersion"] as? String ?? "unknown"
+                Logger.shared.log("Server browse response contract mismatch for \(mediaType), page \(serverPage), offset \(serverOffset), version \(version).", type: "Catalog")
                 return nil
             }
             let statuses = root["providerStatus"] as? [String: [String: Any]] ?? [:]
@@ -254,8 +266,10 @@ actor EclipseServerCatalogService {
                 providerOffsetByRequest[cursorKey] = 0
                 providerCursorsByRequest[cursorKey] = [:]
                 if hasMore {
-                    lastSearchSucceeded = false
-                    return nil
+                    // Older server versions may omit nextPage while still
+                    // advertising hasMore. Continue sequentially rather than
+                    // discarding a valid page and leaving browse stuck.
+                    providerPageByRequest[cursorKey] = serverPage + 1
                 }
             }
             return EclipseServerBrowseResponse(
@@ -266,6 +280,7 @@ actor EclipseServerCatalogService {
             )
         } catch {
             lastSearchSucceeded = false
+            Logger.shared.log("Server browse request failed for \(mediaType): \(error.localizedDescription)", type: "Catalog")
             return nil
         }
     }
@@ -329,13 +344,28 @@ actor EclipseServerCatalogService {
                 request.timeoutInterval = 45
                 request.setValue("application/json", forHTTPHeaderField: "Accept")
                 let (data, response) = try await URLSession.shared.data(for: request)
-                guard let http = response as? HTTPURLResponse,
-                      (200..<300).contains(http.statusCode),
-                      let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                guard let http = response as? HTTPURLResponse else {
+                    Logger.shared.log("Server schedule \(dateKind) returned a non-HTTP response.", type: "Catalog")
+                    if page == 1 { return nil }
+                    isPartial = true
+                    warnings.insert("pagination_incomplete")
+                    break
+                }
+                guard (200..<300).contains(http.statusCode) else {
+                    let body = String(data: Data(data.prefix(900)), encoding: .utf8) ?? ""
+                    Logger.shared.log("Server schedule \(dateKind) HTTP \(http.statusCode): \(body)", type: "Catalog")
+                    if page == 1 { return nil }
+                    isPartial = true
+                    warnings.insert("pagination_incomplete")
+                    break
+                }
+                guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                       let rows = root["results"] as? [[String: Any]],
                       let pagination = root["pagination"] as? [String: Any],
-                      (pagination["page"] as? Int) == page,
-                      (pagination["pageSize"] as? Int) == 100 else {
+                      ((pagination["page"] as? Int).map { $0 == page } ?? true),
+                      ((pagination["pageSize"] as? Int).map { (1...100).contains($0) } ?? true) else {
+                    let version = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["serverVersion"] as? String ?? "unknown"
+                    Logger.shared.log("Server schedule \(dateKind) response contract mismatch on page \(page), version \(version).", type: "Catalog")
                     if page == 1 { return nil }
                     isPartial = true
                     warnings.insert("pagination_incomplete")
@@ -361,6 +391,7 @@ actor EclipseServerCatalogService {
                 }
                 page = nextPage
             } catch {
+                Logger.shared.log("Server schedule \(dateKind) request failed: \(error.localizedDescription)", type: "Catalog")
                 if page == 1 { return nil }
                 isPartial = true
                 warnings.insert("pagination_incomplete")
