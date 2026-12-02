@@ -1845,6 +1845,21 @@ extension TMDBContentFilter {
 /// The detail page may hide an episode only from exact episode numbers
 /// returned by the server. Dubbed-episode counts are never proof.
 enum AnimeDubEpisodeVisibilityPolicy {
+    static func languageCodes(for selectedLanguage: String) -> Set<String> {
+        let codes = MyDubListLanguage(rawValue: selectedLanguage)?.episodeMetadataLanguageCodes ?? [selectedLanguage]
+        return Set(codes.map { $0.lowercased() }.filter { !$0.isEmpty })
+    }
+
+    static func hasCompleteLanguageEvidence(
+        selectedLanguages: Set<String>,
+        verifiedEpisodesByLanguage: [String: Set<Int>]
+    ) -> Bool {
+        guard !selectedLanguages.isEmpty else { return true }
+        return selectedLanguages.allSatisfy { language in
+            languageCodes(for: language).allSatisfy { verifiedEpisodesByLanguage[$0] != nil }
+        }
+    }
+
     static func includes(
         episodeNumber: Int,
         selectedLanguages: Set<String>,
@@ -1852,8 +1867,8 @@ enum AnimeDubEpisodeVisibilityPolicy {
     ) -> Bool {
         guard episodeNumber > 0 else { return false }
         guard !selectedLanguages.isEmpty else { return true }
-        let selectedCodes = selectedLanguages.flatMap { rawValue in
-            MyDubListLanguage(rawValue: rawValue)?.episodeMetadataLanguageCodes ?? []
+        let selectedCodes = selectedLanguages.reduce(into: Set<String>()) { result, rawValue in
+            result.formUnion(languageCodes(for: rawValue))
         }
         return selectedCodes.contains { code in
             verifiedEpisodesByLanguage[code]?.contains(episodeNumber) == true

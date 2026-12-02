@@ -35,7 +35,8 @@ actor EclipseServerCatalogService {
         struct Refresh: Decodable { let intervalSeconds: Int? }
     }
 
-    private let baseURL = URL(string: "https://eclipse-catalogue-api-production.up.railway.app")!
+    static let providerBaseURL = URL(string: "https://eclipse-catalogue-api-production.up.railway.app")!
+    private let baseURL = EclipseServerCatalogService.providerBaseURL
     private var manifest: Manifest?
     private var manifestFetchedAt: Date?
     private var lastSearchSucceeded = false

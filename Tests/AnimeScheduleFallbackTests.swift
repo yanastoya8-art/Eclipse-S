@@ -947,6 +947,94 @@ final class AnimeDubEpisodeVisibilityTests: XCTestCase {
             verifiedEpisodesByLanguage: ["es": [5]]
         ))
     }
+
+    func testDetailLoaderLanguageKeysUseTheSameNormalizedCodesAsVisibilityPolicy() {
+        let codes = AnimeDubEpisodeVisibilityPolicy.languageCodes(for: MyDubListLanguage.spanish.rawValue)
+        XCTAssertEqual(codes, Set(["es-419", "es-es", "es"]))
+
+        var verified: [String: Set<Int>] = [:]
+        for code in codes {
+            verified[code, default: []].formUnion([5, 8])
+        }
+
+        XCTAssertTrue(AnimeDubEpisodeVisibilityPolicy.includes(
+            episodeNumber: 8,
+            selectedLanguages: [MyDubListLanguage.spanish.rawValue],
+            verifiedEpisodesByLanguage: verified
+        ))
+        XCTAssertFalse(AnimeDubEpisodeVisibilityPolicy.includes(
+            episodeNumber: 9,
+            selectedLanguages: [MyDubListLanguage.spanish.rawValue],
+            verifiedEpisodesByLanguage: verified
+        ))
+    }
+
+    func testPartialSelectedLanguageEvidenceDoesNotResolveToAnEmptyEpisodeList() {
+        let selected: Set<String> = [
+            MyDubListLanguage.english.rawValue,
+            MyDubListLanguage.spanish.rawValue
+        ]
+        var verified: [String: Set<Int>] = [:]
+        for code in AnimeDubEpisodeVisibilityPolicy.languageCodes(for: MyDubListLanguage.english.rawValue) {
+            verified[code] = []
+        }
+
+        XCTAssertFalse(AnimeDubEpisodeVisibilityPolicy.hasCompleteLanguageEvidence(
+            selectedLanguages: selected,
+            verifiedEpisodesByLanguage: verified
+        ))
+
+        for code in AnimeDubEpisodeVisibilityPolicy.languageCodes(for: MyDubListLanguage.spanish.rawValue) {
+            verified[code] = []
+        }
+        XCTAssertTrue(AnimeDubEpisodeVisibilityPolicy.hasCompleteLanguageEvidence(
+            selectedLanguages: selected,
+            verifiedEpisodesByLanguage: verified
+        ))
+    }
+}
+
+final class ServerScheduleEpisodeEvidenceParsingTests: XCTestCase {
+    func testServerRowPreservesExactEpisodeEvidenceForEveryDubLanguage() {
+        let row: [String: Any] = [
+            "key": "anime-123",
+            "ids": ["anilist": 123, "mal": 456],
+            "mediaType": "anime",
+            "displayDate": ["date": "2026-12-02"],
+            "audio": [
+                ["kind": "dub", "language": "en", "verifiedEpisodes": [1, 2]],
+                ["kind": "dub", "language": "es", "verifiedEpisodes": [3, 5]]
+            ],
+            "sources": [["id": "anikoto", "url": "https://provider.example/anime/123"]]
+        ]
+
+        let entry = ScheduleEntry(serverRow: row, dateKind: "dub")
+
+        XCTAssertEqual(entry.verifiedDubbedEpisodesByLanguage["en"], Set([1, 2]))
+        XCTAssertEqual(entry.verifiedDubbedEpisodesByLanguage["es"], Set([3, 5]))
+    }
+
+    func testExplicitEmptyEpisodeEvidenceIsPreservedButMissingEvidenceIsNotInvented() {
+        let explicitEmpty: [String: Any] = [
+            "mediaType": "anime",
+            "audio": [
+                ["kind": "dub", "language": "es", "verifiedEpisodes": [Int]()]
+            ]
+        ]
+        let missing: [String: Any] = [
+            "mediaType": "anime",
+            "audio": [
+                ["kind": "dub", "language": "es"]
+            ]
+        ]
+
+        let emptyEntry = ScheduleEntry(serverRow: explicitEmpty, dateKind: "dub")
+        let missingEntry = ScheduleEntry(serverRow: missing, dateKind: "dub")
+
+        XCTAssertNotNil(emptyEntry.verifiedDubbedEpisodesByLanguage["es"])
+        XCTAssertTrue(emptyEntry.verifiedDubbedEpisodesByLanguage["es"]?.isEmpty == true)
+        XCTAssertNil(missingEntry.verifiedDubbedEpisodesByLanguage["es"])
+    }
 }
 
 final class StremioDownloadRefreshPolicyTests: XCTestCase {
