@@ -108,7 +108,7 @@ enum ScheduleMode: String, CaseIterable, Identifiable, Sendable {
         case .movies:
             return "Upcoming non-anime movie releases, including selected dubbed-language dates."
         case .combined:
-            return "Anime and series episodes together."
+            return "Anime, TV series and movie releases together."
         }
     }
 
@@ -207,6 +207,7 @@ enum ScheduleEpisodeDubVerificationPolicy {
 enum ScheduleSource: Hashable, Sendable {
     case anime
     case western
+    case movies
 
     var displayName: String {
         switch self {
@@ -214,6 +215,8 @@ enum ScheduleSource: Hashable, Sendable {
             return "Anime"
         case .western:
             return "Series"
+        case .movies:
+            return "Movies"
         }
     }
 }
@@ -372,7 +375,11 @@ struct ScheduleEntry: Identifiable, Sendable {
         let anilist = ids["anilist"] as? Int
         let mal = ids["mal"] as? Int
         id = "server-\(row["key"] as? String ?? UUID().uuidString)-\(dateKind)"
-        self.source = mediaType == "anime" ? .anime : .western
+        switch mediaType {
+        case "anime": self.source = .anime
+        case "movie": self.source = .movies
+        default: self.source = .western
+        }
         switch sourceID {
         case "anikoto", "anidub", "mydublist": provider = .dubOnly
         case "tsuzuki": provider = .tsuzuki
@@ -677,9 +684,9 @@ final class ScheduleViewModel: ObservableObject {
 #if os(iOS) || os(macOS)
             if mode != .movies {
                 await LocalNotificationManager.shared.reconcileScheduleEntries(
-                    entries,
-                    successfulSources: loadResult.successfulSources,
-                    authoritativeSources: loadResult.authoritativeSources,
+                    entries.filter { !$0.isMovie },
+                    successfulSources: loadResult.successfulSources.intersection([.anime, .western]),
+                    authoritativeSources: loadResult.authoritativeSources.intersection([.anime, .western]),
                     coveredDayCount: requestedDayCount
                 )
             }
@@ -744,7 +751,7 @@ final class ScheduleViewModel: ObservableObject {
         case .anime: mediaTypes = ["anime"]
         case .western: mediaTypes = ["series"]
         case .movies: mediaTypes = ["movie"]
-        case .combined: mediaTypes = ["anime", "series"]
+        case .combined: mediaTypes = ["anime", "series", "movie"]
         }
         let timezone = TimeZone.current.identifier
         async let originalRows = EclipseServerCatalogService.shared.schedule(
@@ -794,6 +801,7 @@ final class ScheduleViewModel: ObservableObject {
                 switch name {
                 case "anime": return .anime
                 case "western": return .western
+                case "movies": return .movies
                 default: return nil
                 }
             })
