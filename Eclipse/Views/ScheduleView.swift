@@ -325,7 +325,6 @@ struct ScheduleView: View {
         switch target.source {
         case .anime?: targetMode = .anime
         case .western?: targetMode = .western
-        case .movies?: targetMode = .movies
         case nil: targetMode = nil
         }
 
