@@ -171,6 +171,14 @@ struct ScheduleView: View {
 #endif
             selectedScheduleDate = nil
         }
+        // Keep the visible calendar in sync when the default mode is changed
+        // from Settings. The mode picker remains the immediate per-view choice.
+        .onChangeComp(of: defaultScheduleModeRaw) { _, newValue in
+            let newMode = ScheduleMode.sanitized(newValue)
+            guard selectedScheduleMode != newMode else { return }
+            selectedScheduleMode = newMode
+            selectedScheduleDate = nil
+        }
         .onChangeComp(of: scheduleWindowDays) { _, newValue in
             let sanitized = ScheduleWindow.sanitizedDays(newValue)
             if sanitized != newValue {
