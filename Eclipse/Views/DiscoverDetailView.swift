@@ -241,7 +241,7 @@ struct DiscoverDetailView: View {
         Group {
             if isIPad {
                 ZStack(alignment: .bottomLeading) {
-                    KFImage(URL(string: hero.fullBackdropURL ?? hero.fullPosterURL ?? ""))
+                    KFImage(URL(string: hero.fullBackdropURL ?? hero.cataloguePosterURL ?? ""))
                         .placeholder {
                             Rectangle()
                                 .fill(Color.gray.opacity(0.2))
@@ -272,7 +272,7 @@ struct DiscoverDetailView: View {
                 .frame(maxWidth: .infinity)
             } else {
                 ZStack(alignment: .bottomLeading) {
-                    KFImage(URL(string: hero.fullBackdropURL ?? hero.fullPosterURL ?? ""))
+                    KFImage(URL(string: hero.fullBackdropURL ?? hero.cataloguePosterURL ?? ""))
                         .placeholder {
                             Rectangle()
                                 .fill(Color.gray.opacity(0.2))
@@ -324,7 +324,7 @@ struct DiscoverDetailView: View {
     @ViewBuilder
     private func iPadDiscoverCard(_ item: TMDBSearchResult) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            KFImage(item.fullPosterURL.flatMap(URL.init(string:)))
+            KFImage(item.cataloguePosterURL.flatMap(URL.init(string:)))
                 .placeholder {
                     FallbackImageView(
                         isMovie: item.isMovie,
@@ -369,7 +369,7 @@ struct DiscoverDetailView: View {
     @ViewBuilder
     private func phoneDiscoverCard(_ item: TMDBSearchResult) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            KFImage(item.fullPosterURL.flatMap(URL.init(string:)))
+            KFImage(item.cataloguePosterURL.flatMap(URL.init(string:)))
                 .placeholder {
                     FallbackImageView(
                         isMovie: item.isMovie,
@@ -416,7 +416,7 @@ struct DiscoverDetailView: View {
     @ViewBuilder
     private func tvDiscoverCard(_ item: TMDBSearchResult) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            KFImage(URL(string: item.fullPosterURL ?? ""))
+            KFImage(URL(string: item.cataloguePosterURL ?? ""))
                 .placeholder {
                     FallbackImageView(
                         isMovie: item.isMovie,
