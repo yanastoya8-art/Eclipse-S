@@ -171,6 +171,14 @@ struct ScheduleView: View {
 #endif
             selectedScheduleDate = nil
         }
+        // Keep the visible calendar in sync when the default mode is changed
+        // from Settings. The mode picker remains the immediate per-view choice.
+        .onChangeComp(of: defaultScheduleModeRaw) { _, newValue in
+            let newMode = ScheduleMode.sanitized(newValue)
+            guard selectedScheduleMode != newMode else { return }
+            selectedScheduleMode = newMode
+            selectedScheduleDate = nil
+        }
         .onChangeComp(of: scheduleWindowDays) { _, newValue in
             let sanitized = ScheduleWindow.sanitizedDays(newValue)
             if sanitized != newValue {
@@ -352,7 +360,12 @@ struct ScheduleView: View {
 
         guard let targetMode else { return }
         await viewModel.loadSchedule(mode: targetMode, localTimeZone: showLocalScheduleTime)
-        let targetSource: ScheduleSource = targetMode == .anime ? .anime : .western
+        let targetSource: ScheduleSource
+        switch targetMode {
+        case .anime: targetSource = .anime
+        case .western, .combined: targetSource = .western
+        case .movies: targetSource = .movies
+        }
         let snapshot = await viewModel.notificationScheduleSnapshot(
             dayCount: scheduleWindow.rawValue,
             requiredSources: [targetSource]
