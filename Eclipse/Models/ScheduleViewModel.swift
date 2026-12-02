@@ -430,7 +430,8 @@ struct ScheduleEntry: Identifiable, Sendable {
         tmdbId = ids["tmdb"] as? Int
         originalLanguage = row["originalLanguage"] as? String
         originCountryCodes = row["originCountries"] as? [String] ?? []
-        scheduleSourceURL = source["url"] as? String
+        let evidenceURLs = selectedAudio?["evidenceUrls"] as? [String] ?? []
+        scheduleSourceURL = evidenceURLs.first ?? (source["url"] as? String)
         releaseYear = row["releaseYear"] as? Int
         runtimeMinutes = row["runtimeMinutes"] as? Int
         productionCompanyNames = row["productionCompanyNames"] as? [String] ?? []
