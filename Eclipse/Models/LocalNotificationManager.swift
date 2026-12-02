@@ -2507,6 +2507,8 @@ final class LocalNotificationManager: NSObject, ObservableObject {
             return AnimeScheduleNotificationPolicy.explicitKey(entry, reminders: episodeReminders)
         case .western:
             return "western:title:\(episodeTitleIdentity(entry)):s\(entry.season ?? 0):e\(entry.episode)"
+        case .movies:
+            return "movie:\(entry.tmdbId ?? entry.sourceMediaId):\(entry.id)"
         }
     }
 
