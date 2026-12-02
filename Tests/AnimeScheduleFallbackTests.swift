@@ -970,6 +970,48 @@ final class AnimeDubEpisodeVisibilityTests: XCTestCase {
     }
 }
 
+final class ServerScheduleEpisodeEvidenceParsingTests: XCTestCase {
+    func testServerRowPreservesExactEpisodeEvidenceForEveryDubLanguage() {
+        let row: [String: Any] = [
+            "key": "anime-123",
+            "ids": ["anilist": 123, "mal": 456],
+            "mediaType": "anime",
+            "displayDate": ["date": "2026-12-02"],
+            "audio": [
+                ["kind": "dub", "language": "en", "verifiedEpisodes": [1, 2]],
+                ["kind": "dub", "language": "es", "verifiedEpisodes": [3, 5]]
+            ],
+            "sources": [["id": "anikoto", "url": "https://provider.example/anime/123"]]
+        ]
+
+        let entry = ScheduleEntry(serverRow: row, dateKind: "dub")
+
+        XCTAssertEqual(entry.verifiedDubbedEpisodesByLanguage["en"], Set([1, 2]))
+        XCTAssertEqual(entry.verifiedDubbedEpisodesByLanguage["es"], Set([3, 5]))
+    }
+
+    func testExplicitEmptyEpisodeEvidenceIsPreservedButMissingEvidenceIsNotInvented() {
+        let explicitEmpty: [String: Any] = [
+            "mediaType": "anime",
+            "audio": [
+                ["kind": "dub", "language": "es", "verifiedEpisodes": [Int]()]
+            ]
+        ]
+        let missing: [String: Any] = [
+            "mediaType": "anime",
+            "audio": [
+                ["kind": "dub", "language": "es"]
+            ]
+        ]
+
+        let emptyEntry = ScheduleEntry(serverRow: explicitEmpty, dateKind: "dub")
+        let missingEntry = ScheduleEntry(serverRow: missing, dateKind: "dub")
+
+        XCTAssertEqual(emptyEntry.verifiedDubbedEpisodesByLanguage["es"], Set<Int>())
+        XCTAssertNil(missingEntry.verifiedDubbedEpisodesByLanguage["es"])
+    }
+}
+
 final class StremioDownloadRefreshPolicyTests: XCTestCase {
     func testEmptyAddonResponseIsRetriedDuringDownloadRefresh() {
         XCTAssertTrue(
