@@ -765,6 +765,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             animeTags: animeTags,
             tvMazePosterURL: tvMazePosterURL,
             fanartTVPosterURL: fanartTVPosterURL,
+            titlelessPosterURL: titlelessPosterURL,
             catalogSource: catalogSource,
             serverCatalogueVerified: serverCatalogueVerified
         )
@@ -796,6 +797,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             animeTags: tags,
             tvMazePosterURL: tvMazePosterURL,
             fanartTVPosterURL: fanartTVPosterURL,
+            titlelessPosterURL: titlelessPosterURL,
             catalogSource: catalogSource,
             serverCatalogueVerified: serverCatalogueVerified
         )
@@ -827,6 +829,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             animeTags: animeTags ?? seed?.animeTags,
             tvMazePosterURL: tvMazePosterURL,
             fanartTVPosterURL: fanartTVPosterURL,
+            titlelessPosterURL: titlelessPosterURL,
             catalogSource: catalogSource,
             serverCatalogueVerified: serverCatalogueVerified
         )
@@ -858,6 +861,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             animeTags: animeTags,
             tvMazePosterURL: tvMazePosterURL,
             fanartTVPosterURL: fanartTVPosterURL,
+            titlelessPosterURL: titlelessPosterURL,
             catalogSource: catalogSource,
             serverCatalogueVerified: serverCatalogueVerified
         )
@@ -889,6 +893,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             animeTags: animeTags,
             tvMazePosterURL: url,
             fanartTVPosterURL: fanartTVPosterURL,
+            titlelessPosterURL: titlelessPosterURL,
             catalogSource: catalogSource,
             serverCatalogueVerified: serverCatalogueVerified
         )
@@ -920,6 +925,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             animeTags: animeTags,
             tvMazePosterURL: tvMazePosterURL,
             fanartTVPosterURL: fanartTVPosterURL,
+            titlelessPosterURL: titlelessPosterURL,
             catalogSource: catalogSource,
             serverCatalogueVerified: serverCatalogueVerified
         )
