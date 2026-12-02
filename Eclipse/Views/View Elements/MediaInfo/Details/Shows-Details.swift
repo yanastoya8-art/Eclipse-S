@@ -1403,6 +1403,12 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                 return
             }
 
+            guard snapshot.successfulSources.contains(.anime) else {
+                animeDubEpisodeMetadataFailuresBySeason[seasonNumber] =
+                    "Dub availability could not be verified. Check your connection and retry."
+                return
+            }
+
             var verifiedByLanguage: [String: Set<Int>] = [:]
             for language in selectedLanguages {
                 let codes = AnimeDubEpisodeVisibilityPolicy.languageCodes(for: language)
