@@ -1007,7 +1007,8 @@ final class ServerScheduleEpisodeEvidenceParsingTests: XCTestCase {
         let emptyEntry = ScheduleEntry(serverRow: explicitEmpty, dateKind: "dub")
         let missingEntry = ScheduleEntry(serverRow: missing, dateKind: "dub")
 
-        XCTAssertEqual(emptyEntry.verifiedDubbedEpisodesByLanguage["es"], Set<Int>())
+        XCTAssertNotNil(emptyEntry.verifiedDubbedEpisodesByLanguage["es"])
+        XCTAssertTrue(emptyEntry.verifiedDubbedEpisodesByLanguage["es"]?.isEmpty == true)
         XCTAssertNil(missingEntry.verifiedDubbedEpisodesByLanguage["es"])
     }
 }
