@@ -3014,15 +3014,9 @@ struct MediaDetailContentView: View {
         let isMovie = searchResult.isMovie
         guard resolvedHeroBackdropURL == nil else { return }
 
-        // Movie/TV Browse responses now carry server-selected, title-free
-        // artwork. Do not re-query the same image providers from the app.
-        if !isAnimeShow, searchResult.isAnimeHint != true,
-           searchResult.animeIdentitySeed == nil,
-           let serverArtwork = searchResult.titlelessPosterURL {
-            resolvedHeroBackdropURL = serverArtwork
-            return
-        }
-
+        // Always resolve the landscape hero through the server. A titleless
+        // poster from Browse is only a fallback and must not prevent a real
+        // backdrop/banner lookup.
         let imdbID = isMovie ? movieDetail?.imdbId : tvShowDetail?.externalIds?.imdbId
         let tvdbID = isMovie ? nil : tvShowDetail?.externalIds?.tvdbId
         guard !Task.isCancelled, searchResult.stableIdentity == identity else { return }
