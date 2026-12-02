@@ -224,6 +224,8 @@ final class TMDBAlternatePosterTests: XCTestCase {
             show.fullPosterURL,
             TMDBImageRequestPolicy.urlString(for: cleanURL, kind: .poster)
         )
+        XCTAssertEqual(PosterArtworkURLResolver.bestPosterURL(for: show), show.fullPosterURL)
+        XCTAssertEqual(PosterArtworkURLResolver.libraryCandidates(for: show), [show.fullPosterURL!])
         XCTAssertEqual(show.sanitizedForPersistence?.fullPosterURL, show.fullPosterURL)
 
         let noCleanArtwork = TMDBSearchResult(
@@ -243,6 +245,7 @@ final class TMDBAlternatePosterTests: XCTestCase {
             serverCatalogueVerified: true
         )
         XCTAssertNil(noCleanArtwork.fullPosterURL)
+        XCTAssertTrue(PosterArtworkURLResolver.libraryCandidates(for: noCleanArtwork).isEmpty)
     }
 
     func testRejectsDownvotedLanguageNeutralPoster() {
