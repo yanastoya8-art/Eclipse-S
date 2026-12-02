@@ -157,6 +157,7 @@ actor EclipseServerCatalogService {
                         originCountry: existing.originCountry ?? row.originCountry,
                         voteCount: existing.voteCount ?? row.voteCount,
                         isAnimeHint: existing.isAnimeHint == true || row.isAnimeHint == true,
+                        titlelessPosterURL: existing.titlelessPosterURL ?? row.titlelessPosterURL,
                         catalogSource: combinedSource,
                         serverCatalogueVerified: existing.isServerCatalogueVerified || row.isServerCatalogueVerified
                     )
@@ -699,6 +700,10 @@ actor EclipseServerCatalogService {
             let animeTags = (row["animeTags"] as? [String]) ?? (identityRow?["animeTags"] as? [String])
             let releaseYear = integer("releaseYear", "release_year")
             let countries = (row["originCountry"] as? [String]) ?? (row["origin_country"] as? [String])
+            let artwork = row["artwork"] as? [String: Any]
+            let titlelessPosterURL = artwork?["titleless"] as? Bool == true
+                ? artwork?["url"] as? String
+                : nil
             return TMDBSearchResult(
                 id: id,
                 mediaType: mediaType,
@@ -724,6 +729,7 @@ actor EclipseServerCatalogService {
                 animeTags: animeTags,
                 tvMazePosterURL: string("tvMazePosterURL", "tvmaze_poster_url"),
                 fanartTVPosterURL: string("fanartTVPosterURL", "fanart_tv_poster_url"),
+                titlelessPosterURL: titlelessPosterURL,
                 catalogSource: source,
                 serverCatalogueVerified: true
             )
