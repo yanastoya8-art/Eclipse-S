@@ -270,8 +270,11 @@ struct ScheduleEntry: Identifiable, Sendable {
     var dubReleaseStatus: String? = nil
     /// Provider-confirmed number of dubbed episodes, when the schedule source reports it.
     var dubbedEpisodes: Int? = nil
-    /// Exact episode numbers verified by an episode-level provider, never inferred from a count.
+    /// Exact episode numbers verified for the selected schedule audio option.
     var verifiedDubbedEpisodes: Set<Int>? = nil
+    /// Exact episode-level evidence for every dubbed language included in a server row.
+    /// Dictionary presence distinguishes an explicit empty list from missing evidence.
+    var verifiedDubbedEpisodesByLanguage: [String: Set<Int>] = [:]
     let overview: String?
     var metadataTags: [String]
     var hasKnownAiringTime: Bool
@@ -401,8 +404,16 @@ struct ScheduleEntry: Identifiable, Sendable {
             .flatMap { $0["verifiedEpisodes"] as? [Int] ?? [] }
             .filter { $0 > 0 }
         // An explicit empty list means no episode is verified; nil means the
-        // server/provider did not supply episode-level evidence.
+        // selected schedule audio option did not supply episode-level evidence.
         verifiedDubbedEpisodes = verifiedEpisodeRows.isEmpty ? nil : Set(verifiedEpisodeNumbers)
+
+        var verifiedByLanguage: [String: Set<Int>] = [:]
+        for option in audio where (option["kind"] as? String) == "dub" {
+            guard let language = (option["language"] as? String)?.lowercased(),
+                  let episodeNumbers = option["verifiedEpisodes"] as? [Int] else { continue }
+            verifiedByLanguage[language, default: []].formUnion(episodeNumbers.filter { $0 > 0 })
+        }
+        verifiedDubbedEpisodesByLanguage = verifiedByLanguage
         overview = nil
         metadataTags = (row["genres"] as? [String] ?? []) + (row["tvMazeGenres"] as? [String] ?? [])
         hasKnownAiringTime = parsedInstant != nil
