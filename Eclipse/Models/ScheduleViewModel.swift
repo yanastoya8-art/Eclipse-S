@@ -392,7 +392,7 @@ struct ScheduleEntry: Identifiable, Sendable {
         sourceMediaId = mediaType == "anime" ? (anilist ?? (mal.map { -$0 } ?? 0)) : (ids["tmdb"] as? Int ?? 0)
         title = row["title"] as? String ?? "Unknown"
         episode = row["episode"] as? Int ?? 0
-        season = nil
+        season = row["season"] as? Int
         coverImage = (row["artwork"] as? [String: Any])?["url"] as? String
         englishTitle = row["originalTitle"] as? String
         romajiTitle = nil
