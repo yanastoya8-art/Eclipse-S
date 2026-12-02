@@ -262,7 +262,7 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
     @State private var hydratedAnimeEpisodePageKeys = Set<String>()
     @State private var episodeClassificationsBySeason: [Int: AnimeEpisodeClassifications] = [:]
     @State private var episodeClassificationProviderIDs: [Int: Int] = [:]
-    @State private var animeDubEpisodeCountsBySeason: [Int: [String: Int]] = [:]
+    @State private var animeDubEpisodeCountsBySeason: [Int: [String: Set<Int>]] = [:]
     @State private var animeDubEpisodeMetadataFailuresBySeason: [Int: String] = [:]
     @State private var animeDubPremiereDatesBySeason: [Int: Date] = [:]
     @State private var animeDubFilterRevision = 0
@@ -367,12 +367,12 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
 
         let selectedLanguages = MyDubListDubFilter.shared.selectedLanguagesIncludingCatalogAudioRequirement
         guard !selectedLanguages.isEmpty else { return airedEpisodes }
-        let counts = animeDubEpisodeCountsBySeason[detail.seasonNumber] ?? [:]
+        let verified = animeDubEpisodeCountsBySeason[detail.seasonNumber] ?? [:]
         return airedEpisodes.filter { episode in
             AnimeDubEpisodeVisibilityPolicy.includes(
                 episodeNumber: episode.episodeNumber,
                 selectedLanguages: selectedLanguages,
-                dubCountsByLanguage: counts
+                verifiedEpisodesByLanguage: verified
             )
         }
     }
@@ -1314,10 +1314,7 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
         let selectedLanguages = MyDubListDubFilter.shared.selectedLanguagesIncludingCatalogAudioRequirement
         guard !selectedLanguages.isEmpty else { return false }
         guard let counts = animeDubEpisodeCountsBySeason[seasonNumber] else { return false }
-        return (AnimeDubEpisodeVisibilityPolicy.availableEpisodeLimit(
-            selectedLanguages: selectedLanguages,
-            dubCountsByLanguage: counts
-        ) ?? 0) == 0
+        return !counts.values.contains(where: { !$0.isEmpty })
     }
 
     @ViewBuilder
@@ -1370,89 +1367,56 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
     private func loadDubMetadataForSelectedSeason() async {
         guard isAnime,
               specialEpisodeContext == nil,
-              let seasonNumber = selectedSeason?.seasonNumber else { return }
-        let selectedLanguages = MyDubListDubFilter.shared.selectedLanguagesIncludingCatalogAudioRequirement
-        guard !selectedLanguages.isEmpty else {
-            if let detail = activeSeasonDetail,
-               detail.seasonNumber == seasonNumber,
-               selectedEpisodeForSearch == nil {
-                selectedEpisodeForSearch = preferredEpisodeAfterSeasonLoad(detail)
-            }
-            return
-        }
-        // Wait for the anime identity mapping instead of marking a season as
-        // having zero dubbed episodes while its provider ID is still resolving.
-        guard let providerID = animeSeasonAniListIds[seasonNumber] else { return }
+              let seasonNumber = selectedSeason?.seasonNumber,
+              let providerID = animeSeasonAniListIds[seasonNumber] else { return }
 
-        // Fail closed immediately when preferences or season identity change; do
-        // not keep showing episodes allowed by the previous language selection.
-        // A missing dictionary entry means verification is still in progress;
-        // a stored empty dictionary means the provider finished with no matches.
+        let selectedLanguages = MyDubListDubFilter.shared.selectedLanguagesIncludingCatalogAudioRequirement
+        guard !selectedLanguages.isEmpty else { return }
+
         animeDubEpisodeCountsBySeason.removeValue(forKey: seasonNumber)
         animeDubEpisodeMetadataFailuresBySeason.removeValue(forKey: seasonNumber)
         animeDubPremiereDatesBySeason[seasonNumber] = nil
-        selectedEpisodeForSearch = nil
-        selectedEpisodePlaybackContext = nil
-        if let detail = activeSeasonDetail, detail.seasonNumber == seasonNumber {
-            selectedEpisodePageStartByKey[episodePageKey(for: detail)] = 0
-        }
 
         let canonicalID = animeProviderAliases[providerID] ?? (providerID > 0 ? providerID : nil)
         let malID = providerID < 0 ? RemoteMediaNumericBoundary.positiveMagnitude(providerID) : nil
         do {
-            var counts: [String: Int] = [:]
-            var taizenSucceeded = false
-            var anidubSucceeded = false
-
-            do {
-                let taizenCounts = try await TaizenAnimeDubMetadataService.shared.episodeDubCounts(
-                    anilistID: canonicalID,
-                    malID: malID
-                )
-                taizenSucceeded = true
-                counts.merge(taizenCounts) { max($0, $1) }
-            } catch is CancellationError {
-                return
-            } catch {
-                Logger.shared.log("AnimeDub: Taizen episode metadata unavailable season=\(seasonNumber)", type: "Warning")
-            }
-
-            if selectedLanguages.contains(MyDubListLanguage.spanish.rawValue),
-               let canonicalID {
-                do {
-                    let anidubCounts = try await AnidubAnimeDubMetadataService.shared.episodeDubCounts(
-                        anilistID: canonicalID
-                    )
-                    anidubSucceeded = true
-                    counts.merge(anidubCounts) { max($0, $1) }
-                } catch is CancellationError {
-                    return
-                } catch {
-                    Logger.shared.log("AnimeDub: AniDub episode metadata unavailable season=\(seasonNumber)", type: "Warning")
-                }
-            }
-
+            // Episode-level verification is sourced from the catalogue server.
+            // No Taizen, AniDub, or other in-app metadata provider is queried.
+            let snapshot = await ScheduleViewModel.shared.notificationScheduleSnapshot(
+                dayCount: 30,
+                requiredSources: [.anime]
+            )
             try Task.checkCancellation()
             guard selectedSeason?.seasonNumber == seasonNumber,
                   animeSeasonAniListIds[seasonNumber] == providerID else { return }
-            guard AnimeDubEpisodeMetadataLoadingPolicy.hasUsableProviderResponse(
-                taizenSucceeded: taizenSucceeded,
-                anidubSucceeded: anidubSucceeded,
-                selectedLanguages: selectedLanguages
-            ) else {
-                // A transport/provider failure is not evidence that a show has
-                // zero dubbed episodes. Keep the empty state hidden and expose
-                // an explicit retry instead of silently filtering every episode.
-                animeDubEpisodeMetadataFailuresBySeason[seasonNumber] =
-                    "Dub availability could not be verified. Check your connection and retry."
-                return
-            }
-            animeDubEpisodeMetadataFailuresBySeason.removeValue(forKey: seasonNumber)
 
-            // Publish verified episode availability before the optional 30-day
-            // schedule lookup. That lookup can be slow or rate-limited; it must
-            // not hold the actual dubbed episode list behind a false empty state.
-            animeDubEpisodeCountsBySeason[seasonNumber] = counts
+            let matchingRows = snapshot.entries.filter { entry in
+                guard entry.source == .anime else { return false }
+                let matchesAniList = canonicalID.map { entry.sourceMediaId == $0 } ?? false
+                let matchesMAL = malID.map { entry.sourceMediaId == -$0 || entry.animeMALID == $0 } ?? false
+                return matchesAniList || matchesMAL
+            }
+
+            var verifiedByLanguage: [String: Set<Int>] = [:]
+            for language in selectedLanguages {
+                let codes = Set((MyDubListLanguage(rawValue: language)?.episodeMetadataLanguageCodes ?? [language]).map { $0.lowercased() })
+                let exactEpisodes = matchingRows
+                    .filter { row in
+                        guard row.isDubbedRelease,
+                              let dubLanguage = row.dubLanguage?.lowercased() else { return false }
+                        return codes.contains(dubLanguage)
+                            || codes.contains(where: { dubLanguage.hasPrefix($0 + "-") })
+                    }
+                    .reduce(into: Set<Int>()) { result, row in
+                        if let numbers = row.verifiedDubbedEpisodes {
+                            result.formUnion(numbers.filter { $0 > 0 })
+                        }
+                    }
+                verifiedByLanguage[language] = exactEpisodes
+            }
+
+            animeDubEpisodeCountsBySeason[seasonNumber] = verifiedByLanguage
+            animeDubEpisodeMetadataFailuresBySeason.removeValue(forKey: seasonNumber)
             if let detail = activeSeasonDetail, detail.seasonNumber == seasonNumber {
                 let visible = visibleEpisodes(for: detail)
                 if !visible.contains(where: { $0.id == selectedEpisodeForSearch?.id }) {
@@ -1460,39 +1424,19 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                 }
                 selectedEpisodePageStartByKey[episodePageKey(for: detail)] = 0
             }
-
-            var premiereDate: Date?
-            if selectedLanguages.contains(MyDubListLanguage.english.rawValue) {
-                if let schedule = try? await AnimeScheduleService.shared.fetchSchedule(daysAhead: 30) {
-                    premiereDate = schedule.entries
-                        .filter { entry in
-                            let normalizedID = animeProviderAliases[entry.mediaId] ?? entry.mediaId
-                            let matchesAniList = canonicalID.map { normalizedID == $0 } ?? false
-                            let matchesMAL = malID.map { entry.mediaId == -$0 } ?? false
-                            return (matchesAniList || matchesMAL) && entry.airingAt > Date()
-                        }
-                        .map(\.airingAt)
-                        .min()
-                }
-            }
-
-            try Task.checkCancellation()
-            guard selectedSeason?.seasonNumber == seasonNumber,
-                  animeSeasonAniListIds[seasonNumber] == providerID else { return }
-            animeDubPremiereDatesBySeason[seasonNumber] = premiereDate
+            animeDubPremiereDatesBySeason[seasonNumber] = matchingRows
+                .filter { $0.isDubbedRelease && $0.airingAt > Date() }
+                .map(\.airingAt)
+                .min()
         } catch is CancellationError {
             return
         } catch {
             guard selectedSeason?.seasonNumber == seasonNumber,
                   animeSeasonAniListIds[seasonNumber] == providerID else { return }
-            animeDubEpisodeCountsBySeason[seasonNumber] = [:]
-            animeDubPremiereDatesBySeason[seasonNumber] = nil
-            if let detail = activeSeasonDetail, detail.seasonNumber == seasonNumber {
-                selectedEpisodeForSearch = nil
-                selectedEpisodePlaybackContext = nil
-            }
+            animeDubEpisodeMetadataFailuresBySeason[seasonNumber] =
+                "Dub availability could not be verified. Check your connection and retry."
             Logger.shared.log(
-                "AnimeDub: failed to load episode availability season=\(seasonNumber) providerID=\(providerID): \(error.localizedDescription)",
+                "AnimeDub: server episode verification failed season=\\(seasonNumber): \\(error.localizedDescription)",
                 type: "Error"
             )
         }
