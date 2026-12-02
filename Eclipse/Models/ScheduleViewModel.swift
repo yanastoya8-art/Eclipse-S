@@ -512,6 +512,8 @@ enum AnimeDubEpisodeVisibilityPolicy {
     ) -> Bool {
         guard episodeNumber > 0 else { return false }
         guard !selectedLanguages.isEmpty else { return true }
+        // Missing server evidence is not proof that an episode is unavailable.
+        guard selectedLanguages.contains(where: { verifiedEpisodesByLanguage[$0] != nil }) else { return true }
         return selectedLanguages.contains { language in
             verifiedEpisodesByLanguage[language]?.contains(episodeNumber) == true
         }
