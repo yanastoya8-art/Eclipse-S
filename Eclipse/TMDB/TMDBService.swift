@@ -3412,104 +3412,20 @@ actor TitlelessHeroArtworkService {
             resolvedURLs[cacheKey] = cached
             return cached
         }
-        let aniListIdentityTask = Task<Int?, Never> {
-            guard isAnime else { return nil }
-            if let anilistID, anilistID > 0 { return anilistID }
-            return await AniListService.shared.searchAnimeIdentity(title: title)?.anilistId
-        }
-        let externalIdentityTask = Task<ExternalIdentity, Never> {
-            // Anime IDs are AniList/MAL identifiers, never TMDB TV IDs.
-            // Do not query TMDB/Fanart/TVMaze with an anime catalogue ID.
-            if isAnime { return ExternalIdentity(imdbID: nil, tvdbID: nil) }
-            if isMovie {
-                if let imdbID { return ExternalIdentity(imdbID: imdbID, tvdbID: nil) }
-                let detail = try? await TMDBService.shared.getMovieDetails(id: tmdbID)
-                return ExternalIdentity(imdbID: detail?.imdbId, tvdbID: nil)
-            }
-            if imdbID != nil || tvdbID != nil {
-                return ExternalIdentity(imdbID: imdbID, tvdbID: tvdbID)
-            }
-            let detail = try? await TMDBService.shared.getTVShowDetails(id: tmdbID)
-            return ExternalIdentity(imdbID: detail?.externalIds?.imdbId, tvdbID: detail?.externalIds?.tvdbId)
-        }
 
-        return await withTaskGroup(of: String?.self, returning: String?.self) { group in
-            if !isAnime {
-                group.addTask {
-                    let images = isMovie
-                    ? try? await TMDBService.shared.getMovieImages(id: tmdbID, preferredLanguage: "en")
-                    : try? await TMDBService.shared.getTVShowImages(id: tmdbID, preferredLanguage: "en")
-                let candidates = (images?.backdrops ?? [])
-                    .sorted {
-                        let lhsPixels = $0.width * $0.height
-                        let rhsPixels = $1.width * $1.height
-                        if lhsPixels != rhsPixels { return lhsPixels > rhsPixels }
-                        return ($0.voteCount ?? 0) > ($1.voteCount ?? 0)
-                    }
-                    .compactMap(\.fullURL)
-                // Search results can already carry a TMDB backdrop even when
-                // the later images endpoint is rate-limited or temporarily empty.
-                // Reuse it only through the same landscape + OCR validation.
-                let suppliedBackdrop: String? = {
-                    guard let path = backdropPath?.trimmingCharacters(in: .whitespacesAndNewlines),
-                          !path.isEmpty else { return nil }
-                    if path.hasPrefix("/") {
-                        return "https://image.tmdb.org/t/p/original\(path)"
-                    }
-                    guard let url = URL(string: path),
-                          url.scheme?.lowercased() == "https",
-                          url.host?.lowercased() == "image.tmdb.org" else { return nil }
-                    return url.absoluteString
-                }()
-                    return await self.firstValidated(candidates + [suppliedBackdrop].compactMap { $0 })
-                }
-            }
+        // All artwork discovery and provider access now happens server-side.
+        // AniList/MAL IDs are never passed as TMDB IDs.
+        let mediaType = isAnime ? "anime" : (isMovie ? "movie" : "series")
+        let identifier = isAnime ? anilistID : tmdbID
+        guard let identifier, identifier > 0,
+              let candidate = await EclipseServerCatalogService.shared.fetchTitlelessArtwork(
+                mediaType: mediaType,
+                id: identifier
+              ) else { return nil }
 
-            group.addTask {
-                let identity = await externalIdentityTask.value
-                return await self.fanartBackgroundURL(
-                    isMovie: isMovie,
-                    imdbID: identity.imdbID,
-                    tvdbID: identity.tvdbID
-                )
-            }
-
-            group.addTask {
-                let identity = await externalIdentityTask.value
-                return await self.metaHubBackgroundURL(imdbID: identity.imdbID)
-            }
-
-            // TVmaze offers original-resolution, explicitly classified
-            // backgrounds without requiring another API key. OCR validation
-            // rejects any image that still contains a title or logo.
-            if !isMovie && !isAnime {
-                group.addTask {
-                    let identity = await externalIdentityTask.value
-                    return await self.tvMazeBackgroundURL(imdbID: identity.imdbID, tvdbID: identity.tvdbID)
-                }
-            }
-
-            if isAnime {
-                group.addTask {
-                    guard let animeID = await aniListIdentityTask.value,
-                          let bannerURL = await AniListService.shared.fetchAnimeBannerImage(anilistID: animeID) else {
-                        return nil
-                    }
-                    return await self.firstValidated([bannerURL])
-                }
-            }
-
-            for await candidate in group {
-                if let candidate {
-                    group.cancelAll()
-                    let winner = self.resolvedURLs[cacheKey] ?? candidate
-                    self.resolvedURLs[cacheKey] = winner
-                    UserDefaults.standard.set(winner, forKey: storageKey)
-                    return winner
-                }
-            }
-            return nil
-        }
+        resolvedURLs[cacheKey] = candidate
+        UserDefaults.standard.set(candidate, forKey: storageKey)
+        return candidate
     }
 
     private func metaHubBackgroundURL(imdbID: String?) async -> String? {
