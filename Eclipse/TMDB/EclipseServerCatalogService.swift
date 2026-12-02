@@ -9,6 +9,7 @@ struct EclipseServerScheduleResponse {
     let pagesFetched: Int
     let successfulSources: Set<String>
     let authoritativeSources: Set<String>
+    let episodeEvidence: [[String: Any]]
 }
 
 struct EclipseServerSearchResponse {
@@ -291,11 +292,13 @@ actor EclipseServerCatalogService {
         mediaTypes: [String],
         dayCount: Int,
         timezone: String,
-        dateKind: String
+        dateKind: String,
+        anilistID: Int? = nil,
+        malID: Int? = nil
     ) async -> EclipseServerScheduleResponse? {
         await refreshManifestIfNeeded()
         guard !mediaTypes.isEmpty else {
-            return EclipseServerScheduleResponse(rows: [], isPartial: false, warnings: [], pagesFetched: 0, successfulSources: [], authoritativeSources: [])
+            return EclipseServerScheduleResponse(rows: [], isPartial: false, warnings: [], pagesFetched: 0, successfulSources: [], authoritativeSources: [], episodeEvidence: [])
         }
         let preferences = await Self.currentPreferences()
         let preferencesData = try? JSONSerialization.data(withJSONObject: preferences, options: [.sortedKeys])
@@ -313,6 +316,7 @@ actor EclipseServerCatalogService {
         let to = formatter.string(from: end)
         var page = 1
         var output: [[String: Any]] = []
+        var episodeEvidence: [[String: Any]] = []
         var isPartial = false
         var warnings = Set<String>()
         var pagesFetched = 0
@@ -320,7 +324,7 @@ actor EclipseServerCatalogService {
         var authoritativeSourceNames = Set<String>()
         repeat {
             var components = URLComponents(url: baseURL.appendingPathComponent("/api/v1/catalog/schedule"), resolvingAgainstBaseURL: false)
-            components?.queryItems = [
+            var queryItems = [
                 URLQueryItem(name: "from", value: today),
                 URLQueryItem(name: "to", value: to),
                 URLQueryItem(name: "timezone", value: timezone),
@@ -332,6 +336,13 @@ actor EclipseServerCatalogService {
                 URLQueryItem(name: "page", value: String(page)),
                 URLQueryItem(name: "pageSize", value: "100")
             ]
+            if let anilistID, anilistID > 0 {
+                queryItems.append(URLQueryItem(name: "anilistId", value: String(anilistID)))
+            }
+            if let malID, malID > 0 {
+                queryItems.append(URLQueryItem(name: "malId", value: String(malID)))
+            }
+            components?.queryItems = queryItems
             guard let url = components?.url else {
                 if page == 1 { return nil }
                 isPartial = true
@@ -373,6 +384,7 @@ actor EclipseServerCatalogService {
                 }
                 pagesFetched += 1
                 output.append(contentsOf: rows)
+                episodeEvidence.append(contentsOf: root["episodeEvidence"] as? [[String: Any]] ?? [])
                 successfulSourceNames.formUnion(root["successfulSources"] as? [String] ?? [])
                 authoritativeSourceNames.formUnion(root["authoritativeSources"] as? [String] ?? [])
                 if root["partial"] as? Bool == true { isPartial = true }
@@ -404,7 +416,8 @@ actor EclipseServerCatalogService {
             warnings: warnings.sorted(),
             pagesFetched: pagesFetched,
             successfulSources: successfulSourceNames,
-            authoritativeSources: authoritativeSourceNames
+            authoritativeSources: authoritativeSourceNames,
+            episodeEvidence: episodeEvidence
         )
     }
 
