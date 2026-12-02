@@ -724,7 +724,17 @@ final class ScheduleViewModel: ObservableObject {
         requireAuthoritativeSources: Set<ScheduleSource> = []
     ) async -> NotificationScheduleSnapshot {
         do {
-            let result = try await entries(for: .combined, dayCount: dayCount, forceRefresh: !forceRefreshSources.isEmpty)
+            // Fetch only the requested source families. Detail-page anime dub
+            // verification asks for [.anime]; expanding that into a combined
+            // 30-day anime + TV + movie refresh duplicated expensive TMDB and
+            // provider work and could outlive the caller's request window.
+            let requestedMode: ScheduleMode = {
+                if requiredSources == [.anime] { return .anime }
+                if requiredSources == [.western] { return .western }
+                if requiredSources == [.movies] { return .movies }
+                return .combined
+            }()
+            let result = try await entries(for: requestedMode, dayCount: dayCount, forceRefresh: !forceRefreshSources.isEmpty)
             let available = result.successfulSources.intersection(requiredSources)
             return NotificationScheduleSnapshot(
                 entries: result.entries.filter { requiredSources.contains($0.source) },
