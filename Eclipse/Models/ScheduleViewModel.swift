@@ -887,7 +887,7 @@ final class ScheduleViewModel: ObservableObject {
     private static func isIntentionalCancellation(_ error: Error) -> Bool {
         if error is CancellationError { return true }
         if let urlError = error as? URLError, urlError.code == .cancelled { return true }
-        return Task.isCancelled
+        return false
     }
 
     private func makeCalendar(localTimeZone: Bool) -> Calendar {
