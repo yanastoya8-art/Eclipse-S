@@ -1314,7 +1314,13 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
         let selectedLanguages = MyDubListDubFilter.shared.selectedLanguagesIncludingCatalogAudioRequirement
         guard !selectedLanguages.isEmpty else { return false }
         guard let counts = animeDubEpisodeCountsBySeason[seasonNumber] else { return false }
-        return !counts.values.contains(where: { !$0.isEmpty })
+        let allSelectedLanguagesResolved = selectedLanguages.allSatisfy { language in
+            AnimeDubEpisodeVisibilityPolicy.languageCodes(for: language).allSatisfy { counts[$0] != nil }
+        }
+        guard allSelectedLanguagesResolved else { return false }
+        return selectedLanguages.allSatisfy { language in
+            AnimeDubEpisodeVisibilityPolicy.languageCodes(for: language).allSatisfy { counts[$0]?.isEmpty == true }
+        }
     }
 
     @ViewBuilder
@@ -1406,23 +1412,27 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
             var verifiedByLanguage: [String: Set<Int>] = [:]
             for language in selectedLanguages {
                 let codes = AnimeDubEpisodeVisibilityPolicy.languageCodes(for: language)
-                let evidenceRows = matchingRows.filter { row in
-                    guard row.isDubbedRelease,
-                          let dubLanguage = row.dubLanguage?.lowercased() else { return false }
-                    return codes.contains(dubLanguage)
-                        || codes.contains(where: { dubLanguage.hasPrefix($0 + "-") })
-                }.filter { $0.verifiedDubbedEpisodes != nil }
+                var exactEpisodes = Set<Int>()
+                var hasEpisodeEvidence = false
+
+                for row in matchingRows where row.isDubbedRelease {
+                    for (providerLanguage, episodes) in row.verifiedDubbedEpisodesByLanguage {
+                        let normalizedProviderLanguage = providerLanguage.lowercased()
+                        guard codes.contains(normalizedProviderLanguage)
+                                || codes.contains(where: { normalizedProviderLanguage.hasPrefix($0 + "-") }) else {
+                            continue
+                        }
+                        hasEpisodeEvidence = true
+                        exactEpisodes.formUnion(episodes)
+                    }
+                }
 
                 // A missing episode list is not the same as an explicit empty list.
                 // Only publish a resolved language after the server supplied exact
                 // episode-level evidence for that language.
-                guard !evidenceRows.isEmpty else { continue }
-
-                let exactEpisodes = evidenceRows.reduce(into: Set<Int>()) { result, row in
-                    result.formUnion((row.verifiedDubbedEpisodes ?? []).filter { $0 > 0 })
-                }
+                guard hasEpisodeEvidence else { continue }
                 for code in codes {
-                    verifiedByLanguage[code, default: []].formUnion(exactEpisodes)
+                    verifiedByLanguage[code] = exactEpisodes
                 }
             }
 
