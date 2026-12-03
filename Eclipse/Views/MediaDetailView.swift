@@ -2968,14 +2968,10 @@ struct MediaDetailContentView: View {
     }
 
     private var detailHeroImageURL: String? {
-        if let resolvedHeroBackdropURL { return resolvedHeroBackdropURL }
-        // Server catalogue artwork is already validated as title-free. Use it
-        // immediately rather than waiting for another client-side provider
-        // lookup (which previously received provider IDs instead of TMDB IDs).
-        if searchResult.isAnimeHint == true || searchResult.animeIdentitySeed != nil || isAnimeShow {
-            return searchResult.animeArtworkURL
-        }
-        return searchResult.titlelessPosterURL
+        // Hero banners must be landscape artwork. Never stretch a portrait
+        // poster/cover into the banner: text can be baked into the image even
+        // when the artwork provider reports a null language.
+        return resolvedHeroBackdropURL
     }
 
     // Re-run the titleless-artwork lookup when detail metadata supplies IMDb or
