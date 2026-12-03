@@ -81,6 +81,14 @@ enum PosterArtworkURLResolver {
     }
 
     static func libraryCandidates(for result: TMDBSearchResult) -> [String] {
+        // Browse cards must use the catalogue artwork contract: ordinary
+        // title-bearing TMDB posters first, AniList covers for anime when TMDB
+        // has no poster, and a TV backdrop as the final thumbnail fallback.
+        // Titleless artwork is reserved for detail-page hero backgrounds and
+        // must never be substituted into catalogue cards.
+        if result.isServerCatalogueVerified {
+            return result.cataloguePosterURL.map { [$0] } ?? []
+        }
         var values = candidates(for: result)
         if let fallback = fallbackTMDBPosterURL(for: result) {
             values.append(fallback)
