@@ -140,6 +140,11 @@ final class TMDBAlternatePosterTests: XCTestCase {
             animeArtworkURL: "https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/example.jpg"
         )
         XCTAssertTrue(PosterArtworkURLResolver.candidates(for: anilistCover).isEmpty)
+        XCTAssertEqual(
+            PosterArtworkURLResolver.libraryCandidates(for: anilistCover),
+            ["https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/example.jpg"],
+            "Browse cards should use the server's AniList cover fallback even when it is not a clean detail-page poster"
+        )
 
         let cleanTaizenCover = TMDBSearchResult(
             id: 102,
@@ -237,7 +242,7 @@ final class TMDBAlternatePosterTests: XCTestCase {
         XCTAssertNil(PosterArtworkURLResolver.bestPosterURL(for: show))
     }
 
-    func testServerVerifiedTitlelessTVPosterIsUsedWithoutLocalizedFallback() {
+    func testBrowseUsesTitleBearingServerPostersWhileDetailKeepsTitlelessArtwork() {
         let cleanURL = "https://image.tmdb.org/t/p/w780/clean-show-poster.jpg"
         let show = TMDBSearchResult(
             id: 1399,
@@ -259,20 +264,25 @@ final class TMDBAlternatePosterTests: XCTestCase {
 
         XCTAssertEqual(
             show.fullPosterURL,
-            TMDBImageRequestPolicy.urlString(for: cleanURL, kind: .poster)
+            TMDBImageRequestPolicy.urlString(for: cleanURL, kind: .poster),
+            "Detail pages continue to use separately validated titleless artwork"
         )
         XCTAssertEqual(PosterArtworkURLResolver.bestPosterURL(for: show), show.fullPosterURL)
-        XCTAssertEqual(PosterArtworkURLResolver.libraryCandidates(for: show), [show.fullPosterURL!])
+        XCTAssertEqual(
+            PosterArtworkURLResolver.libraryCandidates(for: show),
+            [TMDBImageRequestPolicy.urlString(for: "/localized-title-bearing-poster.jpg", kind: .poster)],
+            "Browse cards must use the ordinary title-bearing catalogue poster, not the detail hero artwork"
+        )
         XCTAssertEqual(show.sanitizedForPersistence?.fullPosterURL, show.fullPosterURL)
 
-        let noCleanArtwork = TMDBSearchResult(
+        let noPosterWithBackdrop = TMDBSearchResult(
             id: 1400,
             mediaType: "tv",
             title: nil,
             name: "Example Series",
             overview: nil,
-            posterPath: "/localized-title-bearing-poster.jpg",
-            backdropPath: nil,
+            posterPath: nil,
+            backdropPath: "/fallback-backdrop.jpg",
             releaseDate: nil,
             firstAirDate: nil,
             voteAverage: 7,
@@ -281,8 +291,11 @@ final class TMDBAlternatePosterTests: XCTestCase {
             genreIds: [18],
             serverCatalogueVerified: true
         )
-        XCTAssertNil(noCleanArtwork.fullPosterURL)
-        XCTAssertTrue(PosterArtworkURLResolver.libraryCandidates(for: noCleanArtwork).isEmpty)
+        XCTAssertNil(noPosterWithBackdrop.fullPosterURL)
+        XCTAssertEqual(
+            PosterArtworkURLResolver.libraryCandidates(for: noPosterWithBackdrop),
+            [TMDBImageRequestPolicy.urlString(for: "/fallback-backdrop.jpg", kind: .poster)]
+        )
     }
 
     func testRejectsDownvotedLanguageNeutralPoster() {
