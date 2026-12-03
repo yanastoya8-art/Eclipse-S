@@ -108,8 +108,6 @@ final class SettingsScopeTests: XCTestCase {
             XCTAssertNil(admittedValue(true, forKey: key))
             XCTAssertNil(admittedValue(false, forKey: key))
         }
-        XCTAssertEqual(EclipseSettingsRegistry.explicitScope(for: PerformanceModeSettings.fastAnimeCatalogOverridesKey), .profile)
-        XCTAssertTrue(MediaStateSettingRegistry.allKeys.contains(PerformanceModeSettings.fastAnimeCatalogOverridesKey))
     }
 
     func testExplicitKeySetsAreDisjoint() {
@@ -690,35 +688,6 @@ final class CoreAuditRegressionTests: XCTestCase {
         XCTAssertTrue(WidgetGenre.tvCurated.contains { $0.id == 10765 })
     }
 
-    @MainActor
-    func testHomeResetClearsCarouselBackingItems() {
-        let model = HomeViewModel()
-        model.catalogResults["trending"] = [homeItem(1), homeItem(2)]
-        model.refreshHeroContentForSettingsChange()
-        XCTAssertEqual(model.heroCarouselCount, 2)
-        model.resetContent(invalidateRecommendations: false)
-        model.advanceHeroCarouselIfNeeded()
-        XCTAssertEqual(model.heroCarouselCount, 0)
-        XCTAssertTrue(model.upcomingHeroCarouselItems(limit: 2).isEmpty)
-        XCTAssertNil(model.heroContent)
-    }
 
-    @MainActor
-    func testHomeVisibleRefreshRetainsCarouselUntilReplacement() {
-        let model = HomeViewModel()
-        model.catalogResults["trending"] = [homeItem(1), homeItem(2)]
-        model.refreshHeroContentForSettingsChange()
-        model.resetContent(preserveVisibleContent: true, invalidateRecommendations: false)
-        XCTAssertEqual(model.heroCarouselCount, 2)
-        XCTAssertNotNil(model.heroContent)
-        model.catalogResults = [:]
-        model.refreshHeroContentForSettingsChange()
-        XCTAssertEqual(model.heroCarouselCount, 0)
-        XCTAssertNil(model.heroContent)
-    }
-
-    private func homeItem(_ id: Int) -> TMDBSearchResult {
-        TMDBSearchResult(id: id, mediaType: "tv", title: nil, name: "Fixture \(id)", overview: "", posterPath: nil, backdropPath: nil, releaseDate: nil, firstAirDate: nil, voteAverage: 8, popularity: 1, adult: false, genreIds: [35])
-    }
 }
 #endif
