@@ -137,7 +137,8 @@ final class TMDBAlternatePosterTests: XCTestCase {
             originalLanguage: "ja",
             originCountry: ["JP"],
             isAnimeHint: true,
-            animeArtworkURL: "https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/example.jpg"
+            animeArtworkURL: "https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/example.jpg",
+            serverCatalogueVerified: true
         )
         XCTAssertTrue(PosterArtworkURLResolver.candidates(for: anilistCover).isEmpty)
         XCTAssertEqual(
