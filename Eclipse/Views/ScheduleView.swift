@@ -1126,17 +1126,6 @@ struct ScheduleView: View {
             }
             .disabled(loadingItemId != nil)
 
-            if let sourceURL = item.scheduleSourceURL, let url = URL(string: sourceURL) {
-                Link(destination: url) {
-                    Image(systemName: "checkmark.seal")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundColor(.green)
-                        .frame(width: 34, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .accessibilityLabel("Open verified Spanish dub release source")
-            }
-
 #if !os(tvOS)
             scheduleNotificationButton(for: item)
 #endif
@@ -1378,7 +1367,7 @@ struct ScheduleView: View {
 
     private func formatTint(_ raw: String) -> Color {
         switch raw {
-        case "MOVIE": return Color(red: 0.85, green: 0.42, blue: 0.22)
+        case "MOVIE": return accentColorManager.currentAccentColor
         case "OVA", "ONA": return Color(red: 0.38, green: 0.50, blue: 0.86)
         case "SPECIAL": return Color(red: 0.68, green: 0.40, blue: 0.80)
         case "MUSIC": return Color(red: 0.20, green: 0.70, blue: 0.58)
