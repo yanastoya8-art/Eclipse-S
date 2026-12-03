@@ -189,9 +189,11 @@ struct ContentView: View {
     @AppStorage("githubReleaseLatestVersion", store: .standard) private var githubReleaseLatestVersion = ""
     @AppStorage("githubReleaseURL", store: .standard) private var githubReleaseURL = ""
 
-    @State private var selectedTab: AppTab = .schedule
+    // Resolve the initial tab before TabView is created. Switching tabs in
+    // onAppear made SwiftUI animate from the default Schedule tab to Library
+    // underneath the launch splash, producing a clipped/sliding first frame.
+    @State private var selectedTab: AppTab
     @AppStorage("openAppInLibrary", store: ProfileSettingsStore.device) private var openAppInLibrary = false
-    @State private var didApplyStartupTab = false
     @State private var showingSettings = false
     @State private var showingReleaseAlert = false
     @State private var showingAniListFallbackAlert = false
@@ -205,6 +207,7 @@ struct ContentView: View {
 
     init(onStartupReady: @escaping () -> Void = {}) {
         self.onStartupReady = onStartupReady
+        _selectedTab = State(initialValue: UserDefaults.standard.bool(forKey: "openAppInLibrary") ? .library : .schedule)
         configureTabBarAppearance()
     }
 
@@ -318,10 +321,6 @@ struct ContentView: View {
         }
         .onAppear {
             onStartupReady()
-            if openAppInLibrary && !didApplyStartupTab {
-                selectedTab = .library
-                didApplyStartupTab = true
-            }
             updatePerformanceSurface()
             publishScenePhase(scenePhase)
             presentUpdateAlertIfNeeded()
@@ -624,9 +623,10 @@ struct ExperimentalContentView: View {
     @AppStorage("githubReleaseLatestVersion", store: .standard) private var githubReleaseLatestVersion = ""
     @AppStorage("githubReleaseURL", store: .standard) private var githubReleaseURL = ""
 
-    @State private var selectedTab: ExperimentalMediaTab = .schedule
+    // Match the standard root: select the startup tab before rendering so
+    // the initial TabView never animates across tabs during splash dismissal.
+    @State private var selectedTab: ExperimentalMediaTab
     @AppStorage("openAppInLibrary", store: ProfileSettingsStore.device) private var openAppInLibrary = false
-    @State private var didApplyStartupTab = false
     @StateObject private var tabConfiguration = MainTabConfiguration.shared
     @State private var showingSettings = false
     @State private var showingReleaseAlert = false
@@ -641,6 +641,7 @@ struct ExperimentalContentView: View {
 
     init(onStartupReady: @escaping () -> Void = {}) {
         self.onStartupReady = onStartupReady
+        _selectedTab = State(initialValue: UserDefaults.standard.bool(forKey: "openAppInLibrary") ? .library : .schedule)
         configureTabBarAppearance()
     }
 
@@ -703,10 +704,6 @@ struct ExperimentalContentView: View {
         }
         .onAppear {
             onStartupReady()
-            if openAppInLibrary && !didApplyStartupTab {
-                selectedTab = .library
-                didApplyStartupTab = true
-            }
             updatePerformanceSurface()
             publishScenePhase(scenePhase)
             presentUpdateAlertIfNeeded()
