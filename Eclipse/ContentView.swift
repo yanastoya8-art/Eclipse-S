@@ -197,6 +197,7 @@ struct ContentView: View {
     @State private var showingReleaseAlert = false
     @State private var showingAniListFallbackAlert = false
     @State private var playerInterfaceCoverage = PlayerInterfaceCoverageState()
+    @State private var browsePreloadReady = false
 
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openURL) private var openURL
@@ -303,12 +304,19 @@ struct ContentView: View {
 #endif
         }
         .overlay(alignment: .topLeading) {
-            if scenePhase == .active && !playerCoversInterface {
+            if scenePhase == .active && browsePreloadReady && !playerCoversInterface {
                 BrowseCatalogPreloadHost()
             }
         }
         .animation(.spring(response: 0.35, dampingFraction: 0.86), value: showingSettings)
         .task { await runBackgroundAutoChecks() }
+        // Let the first screen and launch transitions settle before starting
+        // background catalogue preloads that compete for startup resources.
+        .task {
+            do { try await Task.sleep(nanoseconds: 2_000_000_000) } catch { return }
+            guard !Task.isCancelled else { return }
+            browsePreloadReady = true
+        }
         .onChange(of: scenePhase) { newPhase in
             publishScenePhase(newPhase)
             if newPhase == .active {
