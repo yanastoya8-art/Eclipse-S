@@ -628,11 +628,13 @@ actor EclipseServerCatalogService {
                 "includeOVAs": !defaults.bool(forKey: "catalogHideAnimeSpecialsAndOVAs"),
                 "includeFanmade": !defaults.bool(forKey: "catalogHideUnofficialContent"),
                 "excludedCategories": excluded,
-                "includeUpcoming": true,
+                // Upcoming titles are excluded by default. An explicit
+                // per-catalogue Browse upcoming filter overrides this server-side.
+                "includeUpcoming": false,
                 "includeUpcomingByMediaType": [
-                    "anime": !defaults.bool(forKey: "catalogHideUnreleasedAnime"),
-                    "movie": !defaults.bool(forKey: "catalogHideUnreleasedMovies"),
-                    "series": !defaults.bool(forKey: "catalogHideUnreleasedTVShows")
+                    "anime": false,
+                    "movie": false,
+                    "series": false
                 ]
             ]
             // Enforce the catalogue-wide minimum independently of local
