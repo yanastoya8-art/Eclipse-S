@@ -2221,11 +2221,8 @@ struct BrowseMediaView: View {
                 ProgressView("Searching for titles that match your filters…")
                     .font(.caption)
             } else if hasMorePages {
-                Button("Search More Titles") {
-                    loadNextPage()
-                }
-                .buttonStyle(.bordered)
-                .padding(.top, 4)
+                ProgressView("Loading more titles…")
+                    .font(.caption)
             }
         }
         .frame(maxWidth: .infinity)
@@ -2271,12 +2268,13 @@ struct BrowseMediaView: View {
                     .accessibilityHidden(true)
                     .id("browse-search-pagination-\(currentPage)-\(results.count)")
                     .onAppear { loadNextPage() }
-            } else if hasMorePages && !isLoading {
-                Button("Search More Titles") {
-                    loadNextPage()
-                }
-                .buttonStyle(.bordered)
-                .padding(.vertical, 12)
+            } else if hasMorePages {
+                ProgressView("Loading more titles…")
+                    .font(.caption)
+                    .padding(.vertical, 12)
+                    .onAppear {
+                        if !isLoading { loadNextPage() }
+                    }
             }
 
             if let errorMessage {
