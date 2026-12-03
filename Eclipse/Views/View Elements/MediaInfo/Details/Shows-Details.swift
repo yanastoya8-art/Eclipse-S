@@ -1297,8 +1297,14 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
             .classification(for: episode.episodeNumber) ?? .unknown
     }
 
+    private var selectedSeasonIsUpcoming: Bool {
+        let firstAirDate = Self.validatedAirDateString(selectedSeason?.airDate ?? activeSeasonDetail?.airDate)
+        return firstAirDate.map { $0 > currentAirDateString() } ?? false
+    }
+
     private var animeDubMetadataRequestKey: String {
-        guard let seasonNumber = selectedSeason?.seasonNumber else { return "none" }
+        guard let seasonNumber = selectedSeason?.seasonNumber,
+              !selectedSeasonIsUpcoming else { return "none" }
         let languages = MyDubListDubFilter.shared.selectedLanguagesIncludingCatalogAudioRequirement.sorted().joined(separator: ",")
         let providerID = animeSeasonAniListIds[seasonNumber]
         guard AnimeDubEpisodeMetadataLoadingPolicy.shouldLoadMetadata(
@@ -1374,6 +1380,7 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
         guard isAnime,
               specialEpisodeContext == nil,
               let seasonNumber = selectedSeason?.seasonNumber,
+              !selectedSeasonIsUpcoming,
               let providerID = animeSeasonAniListIds[seasonNumber] else { return }
 
         let selectedLanguages = MyDubListDubFilter.shared.selectedLanguagesIncludingCatalogAudioRequirement
