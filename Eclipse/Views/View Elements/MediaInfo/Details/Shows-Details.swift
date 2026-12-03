@@ -1117,9 +1117,39 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
 #endif
     }
 
+    private var selectedSeasonPremiereLabel: String? {
+        guard let raw = selectedSeason?.airDate ?? activeSeasonDetail?.airDate,
+              raw.count >= 10 else { return nil }
+        let formatter = DateFormatter()
+        formatter.locale = Locale.current
+        formatter.timeZone = TimeZone.current
+        formatter.dateFormat = "yyyy-MM-dd"
+        guard let date = formatter.date(from: String(raw.prefix(10))) else { return nil }
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .none
+        return formatter.string(from: date)
+    }
+
     @ViewBuilder
     private var episodeListSection: some View {
         Group {
+            if selectedSeasonIsUpcoming {
+                HStack(spacing: 8) {
+                    Image(systemName: "calendar")
+                    Text("Season premieres")
+                    Spacer()
+                    Text(selectedSeasonPremiereLabel ?? "TBA")
+                        .fontWeight(.semibold)
+                        .monospacedDigit()
+                }
+                .font(.subheadline)
+                .foregroundColor(.white.opacity(0.82))
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .padding(.horizontal)
+                .accessibilityIdentifier("mediaDetail.seasonPremiereDate")
+            }
             if let seasonNumber = selectedSeason?.seasonNumber,
                shouldShowDubPremiereNotice(for: seasonNumber) {
                 dubPremiereNotice(for: seasonNumber)
@@ -1129,7 +1159,7 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                 let episodeItems = visibleEpisodeRenderItems(for: detail)
                 let selectedDubLanguages = MyDubListDubFilter.shared.selectedLanguagesIncludingCatalogAudioRequirement
                 let dubMetadataFailure = animeDubEpisodeMetadataFailuresBySeason[detail.seasonNumber]
-                if AnimeDubEpisodeMetadataLoadingPolicy.shouldShowLoading(
+                if !selectedSeasonIsUpcoming && AnimeDubEpisodeMetadataLoadingPolicy.shouldShowLoading(
                     isAnime: isAnime && specialEpisodeContext == nil,
                     hasSelectedLanguages: !selectedDubLanguages.isEmpty,
                     hasResolvedCounts: animeDubEpisodeCountsBySeason[detail.seasonNumber] != nil,
