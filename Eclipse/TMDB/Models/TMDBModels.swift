@@ -527,6 +527,12 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         if let posterPath, !posterPath.isEmpty {
             return TMDBImageRequestPolicy.urlString(for: posterPath, kind: .poster)
         }
+        // Anime browse responses carry AniList's dedicated cover URL separately
+        // from TMDB posterPath. Use it as the catalogue-card fallback only;
+        // the detail hero continues to use its own titleless-artwork pipeline.
+        if isAnimeHint == true, let animeArtworkURL, !animeArtworkURL.isEmpty {
+            return animeArtworkURL
+        }
         if isMovie { return fanartTVPosterURL }
         return tvMazePosterURL ?? fanartTVPosterURL
     }
