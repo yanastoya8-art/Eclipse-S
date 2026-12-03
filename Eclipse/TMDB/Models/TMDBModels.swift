@@ -527,6 +527,12 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         if let posterPath, !posterPath.isEmpty {
             return TMDBImageRequestPolicy.urlString(for: posterPath, kind: .poster)
         }
+        // Some TV records have a valid server-verified backdrop but no poster.
+        // Use it as a cropped card fallback rather than leaving the thumbnail
+        // blank; titleless hero artwork remains a separate detail-page pipeline.
+        if let backdropPath, !backdropPath.isEmpty {
+            return TMDBImageRequestPolicy.urlString(for: backdropPath, kind: .backdrop)
+        }
         if isMovie { return fanartTVPosterURL }
         return tvMazePosterURL ?? fanartTVPosterURL
     }
