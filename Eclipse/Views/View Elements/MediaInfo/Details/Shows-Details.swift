@@ -1346,7 +1346,11 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
 
     private var selectedSeasonIsUpcoming: Bool {
         let firstAirDate = Self.validatedAirDateString(selectedSeason?.airDate ?? activeSeasonDetail?.airDate)
-        return firstAirDate.map { $0 > currentAirDateString() } ?? false
+        if let firstAirDate { return firstAirDate > currentAirDateString() }
+        // TMDB commonly creates a season record before announcing its first
+        // episode. A zero-episode season with no date is still unaired: show
+        // TBA and do not start per-episode dub verification.
+        return selectedSeason?.episodeCount == 0
     }
 
     private var upcomingSeasonDubPremiereRequestKey: String {
