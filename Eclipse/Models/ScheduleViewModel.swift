@@ -778,18 +778,46 @@ final class ScheduleViewModel: ObservableObject {
         case .movies: mediaTypes = ["movie"]
         case .combined: mediaTypes = ["anime", "series", "movie"]
         }
+        // The schedule endpoint cannot see the local library. Send a compact
+        // set of anime identities so dub discovery can explicitly prioritize
+        // titles the user already follows, even when seasonal feeds omit them.
+        var libraryHintsByIdentity: [String: EclipseServerLibraryAnimeHint] = [:]
+        if mediaTypes.contains("anime") {
+            for collection in LibraryManager.shared.collections {
+                for item in collection.items {
+                    let result = item.searchResult
+                    guard result.mediaType == "anime" || result.isAnimeHint == true,
+                          let seed = result.animeIdentitySeed else { continue }
+                    let anilistID = seed.anilistId > 0 ? seed.anilistId : nil
+                    let malID = seed.malId.flatMap { $0 > 0 ? $0 : nil }
+                    guard anilistID != nil || malID != nil else { continue }
+                    let title = [result.title, result.name, result.originalName]
+                        .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+                        .first { !$0.isEmpty } ?? ""
+                    guard !title.isEmpty else { continue }
+                    let date = result.firstAirDate ?? result.releaseDate ?? ""
+                    let year = Int(date.prefix(4)).flatMap { (1940...2200).contains($0) ? $0 : nil }
+                    let hint = EclipseServerLibraryAnimeHint(title: title, year: year, anilistId: anilistID, malId: malID)
+                    let key = anilistID.map { "a:\($0)" } ?? "m:\(malID!)"
+                    if libraryHintsByIdentity[key] == nil { libraryHintsByIdentity[key] = hint }
+                }
+            }
+        }
+        let libraryAnimeHints = Array(libraryHintsByIdentity.values.prefix(40))
         let timezone = TimeZone.current.identifier
         async let originalRows = EclipseServerCatalogService.shared.schedule(
             mediaTypes: mediaTypes,
             dayCount: dayCount,
             timezone: timezone,
-            dateKind: "original"
+            dateKind: "original",
+            libraryAnimeHints: libraryAnimeHints
         )
         async let dubRows = EclipseServerCatalogService.shared.schedule(
             mediaTypes: mediaTypes,
             dayCount: dayCount,
             timezone: timezone,
-            dateKind: "dub"
+            dateKind: "dub",
+            libraryAnimeHints: libraryAnimeHints
         )
         let (original, dubbed) = await (originalRows, dubRows)
         // Each date-kind request is independent. Keep all rows from a healthy

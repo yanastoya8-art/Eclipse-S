@@ -334,9 +334,6 @@ struct SettingsView: View {
             .init(id: "filter-pre1994-anime", title: "Hide Anime Before 1994", location: "Content Filters > Release Date Filters", icon: "calendar", color: .pink, keywords: ["before 1994", "classic anime", "release year"], action: .destination(.releaseDateFilters)),
             .init(id: "filter-pre1994-movies", title: "Hide Movies Before 1994", location: "Content Filters > Release Date Filters", icon: "calendar", color: .pink, keywords: ["before 1994", "classic films", "release year"], action: .destination(.releaseDateFilters)),
             .init(id: "filter-pre1994-series", title: "Hide Series Before 1994", location: "Content Filters > Release Date Filters", icon: "calendar", color: .pink, keywords: ["before 1994", "classic television", "release year"], action: .destination(.releaseDateFilters)),
-            .init(id: "filter-unreleased-anime", title: "Hide Upcoming Anime", location: "Content Filters > Release Date Filters", icon: "calendar.badge.clock", color: .pink, keywords: ["unreleased", "future airing", "upcoming anime"], action: .destination(.releaseDateFilters)),
-            .init(id: "filter-unreleased-movies", title: "Hide Upcoming Movies", location: "Content Filters > Release Date Filters", icon: "calendar.badge.clock", color: .pink, keywords: ["unreleased", "future release", "upcoming movies"], action: .destination(.releaseDateFilters)),
-            .init(id: "filter-unreleased-series", title: "Hide Upcoming Series", location: "Content Filters > Release Date Filters", icon: "calendar.badge.clock", color: .pink, keywords: ["unreleased", "future release", "upcoming TV"], action: .destination(.releaseDateFilters)),
             .init(id: "filter-anime-specials", title: "Hide Anime Specials and OVAs", location: "Content Filters > Anime Filters", icon: "eye.slash", color: .pink, keywords: ["specials", "OVA", "ONA", "extra episodes"], action: .destination(.animeFilters))
         ])
 
@@ -5477,10 +5474,6 @@ private struct AgeFiltersSettingsView: View {
 
 private struct ReleaseDateFiltersSettingsView: View {
     @StateObject private var accentColorManager = AccentColorManager.shared
-    @AppStorage("catalogHideUnreleasedAnime", store: .standard) private var hideUnreleasedAnime = true
-    @AppStorage("catalogHideUnreleasedMovies", store: .standard) private var hideUnreleasedMovies = true
-    @AppStorage("catalogHideUnreleasedTVShows", store: .standard) private var hideUnreleasedTVShows = true
-
     private func filtersDidChange() {
         NotificationCenter.default.post(name: TMDBContentFilter.catalogFiltersDidChangeNotification, object: nil)
     }
@@ -5492,17 +5485,7 @@ private struct ReleaseDateFiltersSettingsView: View {
                     .foregroundStyle(.secondary)
             }
 
-            Section {
-                Toggle("Hide upcoming anime", isOn: $hideUnreleasedAnime)
-                Toggle("Hide upcoming movies", isOn: $hideUnreleasedMovies)
-                Toggle("Hide upcoming TV shows", isOn: $hideUnreleasedTVShows)
-            } footer: {
-                Text("Hides titles with an officially announced release or first-air date in the future. Titles without a confirmed date are not treated as upcoming.")
-            }
         }
-        .onChange(of: hideUnreleasedAnime) { _ in filtersDidChange() }
-        .onChange(of: hideUnreleasedMovies) { _ in filtersDidChange() }
-        .onChange(of: hideUnreleasedTVShows) { _ in filtersDidChange() }
         .eclipsePageTitle("Release Date Filters")
         .eclipseSettingsStyle()
         .tint(accentColorManager.currentAccentColor)

@@ -2,6 +2,13 @@ import Foundation
 
 /// The app talks to one stable catalogue API. Provider discovery, filtering and
 /// provider selection live on the server so catalogue edits do not require an IPA.
+struct EclipseServerLibraryAnimeHint: Encodable, Sendable {
+    let title: String
+    let year: Int?
+    let anilistId: Int?
+    let malId: Int?
+}
+
 struct EclipseServerScheduleResponse {
     let rows: [[String: Any]]
     let isPartial: Bool
@@ -295,7 +302,8 @@ actor EclipseServerCatalogService {
         timezone: String,
         dateKind: String,
         anilistID: Int? = nil,
-        malID: Int? = nil
+        malID: Int? = nil,
+        libraryAnimeHints: [EclipseServerLibraryAnimeHint] = []
     ) async -> EclipseServerScheduleResponse? {
         await refreshManifestIfNeeded()
         guard !mediaTypes.isEmpty else {
@@ -352,9 +360,13 @@ actor EclipseServerCatalogService {
             }
             do {
                 var request = URLRequest(url: url)
-                request.httpMethod = "GET"
+                request.httpMethod = libraryAnimeHints.isEmpty ? "GET" : "POST"
                 request.timeoutInterval = 45
                 request.setValue("application/json", forHTTPHeaderField: "Accept")
+                if !libraryAnimeHints.isEmpty {
+                    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                    request.httpBody = try JSONEncoder().encode(["libraryAnime": Array(libraryAnimeHints.prefix(40))])
+                }
                 let (data, response) = try await URLSession.shared.data(for: request)
                 guard let http = response as? HTTPURLResponse else {
                     Logger.shared.log("Server schedule \(dateKind) returned a non-HTTP response.", type: "Catalog")
@@ -616,11 +628,13 @@ actor EclipseServerCatalogService {
                 "includeOVAs": !defaults.bool(forKey: "catalogHideAnimeSpecialsAndOVAs"),
                 "includeFanmade": !defaults.bool(forKey: "catalogHideUnofficialContent"),
                 "excludedCategories": excluded,
-                "includeUpcoming": true,
+                // Upcoming titles are excluded by default. An explicit
+                // per-catalogue Browse upcoming filter overrides this server-side.
+                "includeUpcoming": false,
                 "includeUpcomingByMediaType": [
-                    "anime": !defaults.bool(forKey: "catalogHideUnreleasedAnime"),
-                    "movie": !defaults.bool(forKey: "catalogHideUnreleasedMovies"),
-                    "series": !defaults.bool(forKey: "catalogHideUnreleasedTVShows")
+                    "anime": false,
+                    "movie": false,
+                    "series": false
                 ]
             ]
             // Enforce the catalogue-wide minimum independently of local

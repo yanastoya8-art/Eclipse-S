@@ -686,6 +686,9 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
         .task(id: animeDubMetadataRequestKey) {
             await loadDubMetadataForSelectedSeason()
         }
+        .task(id: upcomingSeasonDubPremiereRequestKey) {
+            await loadUpcomingDubPremiereForSelectedSeason()
+        }
         .sheet(isPresented: $showingSearchResults) {
             let featureMovieID = selectedEpisodePlaybackContext?.hasTrustedUnitProjection(showID: tvShow?.id ?? 0) == true
                 ? selectedEpisodePlaybackContext?.unitProjection?.tmdbMovieID : nil
@@ -1117,9 +1120,53 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
 #endif
     }
 
+    private var selectedSeasonPremiereLabel: String? {
+        let originalLanguage = tvShow?.originalLanguage?.lowercased() ?? ""
+        let requiresDubPremiere = !originalLanguage.hasPrefix("en") && !originalLanguage.hasPrefix("es")
+        let premiereDate = requiresDubPremiere
+            ? animeDubPremiereDatesBySeason[selectedSeason?.seasonNumber ?? -1]
+            : nil
+        if let premiereDate {
+            let formatter = DateFormatter()
+            formatter.locale = Locale.current
+            formatter.timeZone = TimeZone.current
+            formatter.dateStyle = .medium
+            formatter.timeStyle = .none
+            return formatter.string(from: premiereDate)
+        }
+        guard !requiresDubPremiere,
+              let raw = selectedSeason?.airDate ?? activeSeasonDetail?.airDate,
+              raw.count >= 10 else { return nil }
+        let formatter = DateFormatter()
+        formatter.locale = Locale.current
+        formatter.timeZone = TimeZone.current
+        formatter.dateFormat = "yyyy-MM-dd"
+        guard let date = formatter.date(from: String(raw.prefix(10))) else { return nil }
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .none
+        return formatter.string(from: date)
+    }
+
     @ViewBuilder
     private var episodeListSection: some View {
         Group {
+            if selectedSeasonIsUpcoming {
+                HStack(spacing: 8) {
+                    Image(systemName: "calendar")
+                    Text("Season premieres")
+                    Spacer()
+                    Text(selectedSeasonPremiereLabel ?? "TBA")
+                        .fontWeight(.semibold)
+                        .monospacedDigit()
+                }
+                .font(.subheadline)
+                .foregroundColor(.white.opacity(0.82))
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .padding(.horizontal)
+                .accessibilityIdentifier("mediaDetail.seasonPremiereDate")
+            }
             if let seasonNumber = selectedSeason?.seasonNumber,
                shouldShowDubPremiereNotice(for: seasonNumber) {
                 dubPremiereNotice(for: seasonNumber)
@@ -1129,7 +1176,7 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                 let episodeItems = visibleEpisodeRenderItems(for: detail)
                 let selectedDubLanguages = MyDubListDubFilter.shared.selectedLanguagesIncludingCatalogAudioRequirement
                 let dubMetadataFailure = animeDubEpisodeMetadataFailuresBySeason[detail.seasonNumber]
-                if AnimeDubEpisodeMetadataLoadingPolicy.shouldShowLoading(
+                if !selectedSeasonIsUpcoming && AnimeDubEpisodeMetadataLoadingPolicy.shouldShowLoading(
                     isAnime: isAnime && specialEpisodeContext == nil,
                     hasSelectedLanguages: !selectedDubLanguages.isEmpty,
                     hasResolvedCounts: animeDubEpisodeCountsBySeason[detail.seasonNumber] != nil,
@@ -1297,8 +1344,67 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
             .classification(for: episode.episodeNumber) ?? .unknown
     }
 
+    private var selectedSeasonIsUpcoming: Bool {
+        let firstAirDate = Self.validatedAirDateString(selectedSeason?.airDate ?? activeSeasonDetail?.airDate)
+        if let firstAirDate { return firstAirDate > currentAirDateString() }
+        // TMDB commonly creates a season record before announcing its first
+        // episode. A zero-episode season with no date is still unaired: show
+        // TBA and do not start per-episode dub verification.
+        return selectedSeason?.episodeCount == 0
+    }
+
+    private var upcomingSeasonDubPremiereRequestKey: String {
+        guard selectedSeasonIsUpcoming,
+              let seasonNumber = selectedSeason?.seasonNumber,
+              let tvShow else { return "none" }
+        let languages = MyDubListDubFilter.shared.selectedLanguagesIncludingCatalogAudioRequirement.sorted().joined(separator: ",")
+        let language = tvShow.originalLanguage?.lowercased() ?? ""
+        guard !languages.isEmpty, !language.hasPrefix("en"), !language.hasPrefix("es") else { return "none" }
+        let identity = isAnime
+            ? String(animeSeasonAniListIds[seasonNumber] ?? 0)
+            : "tmdb:\(tvShow.id)"
+        return "\(seasonNumber):\(identity):\(languages)"
+    }
+
+    @MainActor
+    private func loadUpcomingDubPremiereForSelectedSeason() async {
+        guard selectedSeasonIsUpcoming,
+              let seasonNumber = selectedSeason?.seasonNumber,
+              let tvShow else { return }
+        let selectedLanguages = MyDubListDubFilter.shared.selectedLanguagesIncludingCatalogAudioRequirement
+        guard !selectedLanguages.isEmpty else { return }
+        let originalLanguage = tvShow.originalLanguage?.lowercased() ?? ""
+        guard !originalLanguage.hasPrefix("en"), !originalLanguage.hasPrefix("es") else { return }
+
+        let requiredSources: Set<ScheduleSource> = isAnime ? [.anime] : [.western]
+        let snapshot = await ScheduleViewModel.shared.notificationScheduleSnapshot(
+            dayCount: 62, requiredSources: requiredSources
+        )
+        guard selectedSeason?.seasonNumber == seasonNumber, tvShow.id == self.tvShow?.id else { return }
+        let selectedCodes = selectedLanguages.reduce(into: Set<String>()) { result, language in
+            result.formUnion(AnimeDubEpisodeVisibilityPolicy.languageCodes(for: language))
+        }
+        let matchingRows = snapshot.entries.filter { entry in
+            guard entry.isDubbedRelease,
+                  let language = entry.dubLanguage?.lowercased(),
+                  selectedCodes.contains(language)
+                    || selectedCodes.contains(where: { language.hasPrefix($0 + "-") }) else { return false }
+            if isAnime {
+                guard entry.source == .anime else { return false }
+                let seasonIdentity = animeSeasonAniListIds[seasonNumber] ?? 0
+                let canonicalID = animeProviderAliases[seasonIdentity] ?? seasonIdentity
+                let malID = seasonIdentity < 0 ? RemoteMediaNumericBoundary.positiveMagnitude(seasonIdentity) : nil
+                return entry.sourceMediaId == canonicalID
+                    || (malID != nil && (entry.sourceMediaId == -malID! || entry.animeMALID == malID))
+            }
+            return entry.source == .western && entry.tmdbId == tvShow.id
+        }
+        animeDubPremiereDatesBySeason[seasonNumber] = matchingRows.map(\.airingAt).min()
+    }
+
     private var animeDubMetadataRequestKey: String {
-        guard let seasonNumber = selectedSeason?.seasonNumber else { return "none" }
+        guard let seasonNumber = selectedSeason?.seasonNumber,
+              !selectedSeasonIsUpcoming else { return "none" }
         let languages = MyDubListDubFilter.shared.selectedLanguagesIncludingCatalogAudioRequirement.sorted().joined(separator: ",")
         let providerID = animeSeasonAniListIds[seasonNumber]
         guard AnimeDubEpisodeMetadataLoadingPolicy.shouldLoadMetadata(
@@ -1374,6 +1480,7 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
         guard isAnime,
               specialEpisodeContext == nil,
               let seasonNumber = selectedSeason?.seasonNumber,
+              !selectedSeasonIsUpcoming,
               let providerID = animeSeasonAniListIds[seasonNumber] else { return }
 
         let selectedLanguages = MyDubListDubFilter.shared.selectedLanguagesIncludingCatalogAudioRequirement

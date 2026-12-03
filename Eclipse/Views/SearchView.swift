@@ -686,7 +686,11 @@ struct SearchView: View {
             "\(key)=\(String(describing: defaults.object(forKey: key) ?? "<unset>"))"
         }.joined(separator: "|")
         let dubLanguages = MyDubListDubFilter.shared.selectedLanguages.sorted().joined(separator: ",")
-        return "\(catalogValues)|myDubListSelectedLanguages=\(dubLanguages)"
+        let browsePreferences = BrowseFilterPreferences.load(profile: ProfileManager.shared.activeProfileID)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        let browseFilterData = (try? encoder.encode(browsePreferences))?.base64EncodedString() ?? ""
+        return "\(catalogValues)|myDubListSelectedLanguages=\(dubLanguages)|browseFilters=\(browseFilterData)"
     }
 
     private func handleCatalogFilterSettingsChange() {
@@ -1473,7 +1477,11 @@ struct BrowseMediaView: View {
             "\(key)=\(String(describing: defaults.object(forKey: key) ?? "<unset>"))"
         }.joined(separator: "|")
         let dubLanguages = MyDubListDubFilter.shared.selectedLanguages.sorted().joined(separator: ",")
-        return "\(catalogValues)|myDubListSelectedLanguages=\(dubLanguages)"
+        let browsePreferences = BrowseFilterPreferences.load(profile: ProfileManager.shared.activeProfileID)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        let browseFilterData = (try? encoder.encode(browsePreferences))?.base64EncodedString() ?? ""
+        return "\(catalogValues)|myDubListSelectedLanguages=\(dubLanguages)|browseFilters=\(browseFilterData)"
     }
 
     private func handleBrowseCatalogSettingsChange() {
@@ -2331,6 +2339,9 @@ struct BrowseMediaView: View {
         nextConfigurations[mediaType] = updated
         filterConfigurations = nextConfigurations
         persistFilters(nextConfigurations, saving: mediaType)
+        // Settings-only Browse filters must also notify the active Browse
+        // surfaces so their next server request carries the new configuration.
+        NotificationCenter.default.post(name: TMDBContentFilter.catalogFiltersDidChangeNotification, object: nil)
         if !settingsOnly { reloadResults() }
     }
 
@@ -2339,6 +2350,9 @@ struct BrowseMediaView: View {
         nextConfigurations[mediaType] = Self.defaultConfiguration(for: mediaType)
         filterConfigurations = nextConfigurations
         persistFilters(nextConfigurations, saving: mediaType)
+        // Settings-only Browse filters must also notify the active Browse
+        // surfaces so their next server request carries the new configuration.
+        NotificationCenter.default.post(name: TMDBContentFilter.catalogFiltersDidChangeNotification, object: nil)
         if !settingsOnly { reloadResults() }
     }
 
