@@ -279,7 +279,14 @@ struct SoraApp: App {
 
                 if showSplash && !hideSplashScreen {
                     SplashScreenView(isFinished: $startupReady) {
-                        withAnimation(.easeInOut(duration: 0.34)) {
+                        // SplashScreenView has already completed its own fade/scale
+                        // dismissal before invoking this callback. Do not wrap removal
+                        // of the full-screen overlay in withAnimation: that animation
+                        // propagates through the root ZStack and can animate the
+                        // underlying TabView/layout, exposing a clipped launch frame.
+                        var transaction = Transaction()
+                        transaction.disablesAnimations = true
+                        withTransaction(transaction) {
                             showSplash = false
                         }
                         presentCloudKitUpgradeNoticeIfReady()
