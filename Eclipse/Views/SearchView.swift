@@ -1477,7 +1477,11 @@ struct BrowseMediaView: View {
             "\(key)=\(String(describing: defaults.object(forKey: key) ?? "<unset>"))"
         }.joined(separator: "|")
         let dubLanguages = MyDubListDubFilter.shared.selectedLanguages.sorted().joined(separator: ",")
-        return "\(catalogValues)|myDubListSelectedLanguages=\(dubLanguages)"
+        let browsePreferences = BrowseFilterPreferences.load(profile: ProfileManager.shared.activeProfileID)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        let browseFilterData = (try? encoder.encode(browsePreferences))?.base64EncodedString() ?? ""
+        return "\(catalogValues)|myDubListSelectedLanguages=\(dubLanguages)|browseFilters=\(browseFilterData)"
     }
 
     private func handleBrowseCatalogSettingsChange() {
