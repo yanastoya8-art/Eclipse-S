@@ -2217,13 +2217,6 @@ struct BrowseMediaView: View {
                 .font(.title3.weight(.semibold))
                 .foregroundColor(.secondary)
 
-            if isLoading {
-                ProgressView("Searching for titles that match your filters…")
-                    .font(.caption)
-            } else if hasMorePages {
-                ProgressView("Loading more titles…")
-                    .font(.caption)
-            }
         }
         .frame(maxWidth: .infinity)
         .padding(.top, 80)
@@ -2269,9 +2262,9 @@ struct BrowseMediaView: View {
                     .id("browse-search-pagination-\(currentPage)-\(results.count)")
                     .onAppear { loadNextPage() }
             } else if hasMorePages {
-                ProgressView("Loading more titles…")
-                    .font(.caption)
-                    .padding(.vertical, 12)
+                Color.clear
+                    .frame(height: 24)
+                    .accessibilityHidden(true)
                     .onAppear {
                         if !isLoading { loadNextPage() }
                     }
@@ -2292,10 +2285,6 @@ struct BrowseMediaView: View {
                 .padding(.vertical, 12)
             }
 
-            if isLoading {
-                EclipseLoadingIndicator()
-                    .padding(.vertical, 18)
-            }
         }
         .padding(.top, 4)
     }

@@ -2968,14 +2968,10 @@ struct MediaDetailContentView: View {
     }
 
     private var detailHeroImageURL: String? {
-        if let resolvedHeroBackdropURL { return resolvedHeroBackdropURL }
-        // Server catalogue artwork is already validated as title-free. Use it
-        // immediately rather than waiting for another client-side provider
-        // lookup (which previously received provider IDs instead of TMDB IDs).
-        if searchResult.isAnimeHint == true || searchResult.animeIdentitySeed != nil || isAnimeShow {
-            return searchResult.animeArtworkURL
-        }
-        return searchResult.titlelessPosterURL
+        // Hero banners must be landscape artwork. Never stretch a portrait
+        // poster/cover into the banner: text can be baked into the image even
+        // when the artwork provider reports a null language.
+        return resolvedHeroBackdropURL
     }
 
     // Re-run the titleless-artwork lookup when detail metadata supplies IMDb or
@@ -3036,6 +3032,10 @@ struct MediaDetailContentView: View {
         }
 
         var artworkCacheComponents: [String] = []
+        // Bump the local artwork cache namespace with the landscape-only
+        // contract so an older cached portrait/title-bearing poster cannot
+        // reappear after this update.
+        artworkCacheComponents.append("landscape-v2")
         artworkCacheComponents.append(identity)
         artworkCacheComponents.append(resolvedIMDbID)
         artworkCacheComponents.append(resolvedTVDBID)
@@ -3364,7 +3364,7 @@ struct MediaDetailContentView: View {
             seededIdentity?.anilistId
         ].compactMap { $0 }.first(where: { $0 > 0 })
 
-        let anilistID: Int
+        let anilistID: Int?
         if let seededID {
             anilistID = seededID
         } else {
@@ -3377,10 +3377,19 @@ struct MediaDetailContentView: View {
                   animeAgeRatingRequestID == requestID,
                   searchResult.stableIdentity == requestIdentity,
                   selectedLanguage == requestLanguage else { return }
-            guard let resolvedID, resolvedID > 0 else { return }
-            // Exact, unambiguous title fallback also covers anime opened from
-            // Home before the catalog has attached an AniList identity.
-            anilistID = resolvedID
+            if let resolvedID, resolvedID > 0 {
+                // Exact, unambiguous title fallback also covers anime opened
+                // before the catalogue has attached an AniList identity.
+                anilistID = resolvedID
+            } else if (resolvedMALID ?? 0) > 0 {
+                // DubFinder may supply a verified MAL identity before an
+                // AniList crosswalk is available. The server can query Jikan
+                // directly with that MAL ID instead of incorrectly showing
+                // "Not rated" merely because AniList did not match.
+                anilistID = nil
+            } else {
+                return
+            }
         }
 
         let rating = await EclipseServerCatalogService.shared.fetchAnimeAgeRating(
