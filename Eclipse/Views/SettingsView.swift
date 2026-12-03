@@ -331,9 +331,6 @@ struct SettingsView: View {
             .init(id: "filter-all-ages-movies", title: "Hide All-Ages Movies", location: "Content Filters > Age Filters", icon: "eye.slash", color: .pink, keywords: ["all ages", "general audience", "G rated movies"], action: .destination(.ageFilters)),
             .init(id: "filter-all-ages-series", title: "Hide All-Ages Series", location: "Content Filters > Age Filters", icon: "eye.slash", color: .pink, keywords: ["all ages", "general audience", "TV G"], action: .destination(.ageFilters)),
             .init(id: "filter-all-ages-anime", title: "Hide All-Ages Anime", location: "Content Filters > Age Filters", icon: "eye.slash", color: .pink, keywords: ["all ages anime", "G", "PG", "general audience"], action: .destination(.ageFilters)),
-            .init(id: "filter-pre1994-anime", title: "Hide Anime Before 1994", location: "Content Filters > Release Date Filters", icon: "calendar", color: .pink, keywords: ["before 1994", "classic anime", "release year"], action: .destination(.releaseDateFilters)),
-            .init(id: "filter-pre1994-movies", title: "Hide Movies Before 1994", location: "Content Filters > Release Date Filters", icon: "calendar", color: .pink, keywords: ["before 1994", "classic films", "release year"], action: .destination(.releaseDateFilters)),
-            .init(id: "filter-pre1994-series", title: "Hide Series Before 1994", location: "Content Filters > Release Date Filters", icon: "calendar", color: .pink, keywords: ["before 1994", "classic television", "release year"], action: .destination(.releaseDateFilters)),
             .init(id: "filter-anime-specials", title: "Hide Anime Specials and OVAs", location: "Content Filters > Anime Filters", icon: "eye.slash", color: .pink, keywords: ["specials", "OVA", "ONA", "extra episodes"], action: .destination(.animeFilters))
         ])
 
@@ -616,13 +613,6 @@ struct SettingsView: View {
 
                         NavigationLink(destination: settingsSearchableContent(RuntimeFiltersSettingsView())) {
                             GlassSettingsRow(icon: "timer", iconColor: .mint, title: "Runtime Filters")
-                        }
-                        .buttonStyle(.plain)
-
-                        GlassDivider()
-
-                        NavigationLink(destination: settingsSearchableContent(ReleaseDateFiltersSettingsView())) {
-                            GlassSettingsRow(icon: "calendar.badge.clock", iconColor: .purple, title: "Release Date Filters")
                         }
                         .buttonStyle(.plain)
 
@@ -1003,8 +993,6 @@ struct SettingsView: View {
             return AnyView(settingsSearchableContent(RuntimeFiltersSettingsView()))
         case .productions:
             return AnyView(settingsSearchableContent(ProductionsSettingsView()))
-        case .releaseDateFilters:
-            return AnyView(settingsSearchableContent(ReleaseDateFiltersSettingsView()))
         case .ageFilters:
             return AnyView(settingsSearchableContent(AgeFiltersSettingsView(
                 hideBelowPG13Movies: $hideBelowPG13Movies,
@@ -1073,9 +1061,6 @@ struct SettingsView: View {
                 }
                 NavigationLink(destination: RuntimeFiltersSettingsView()) {
                     Text("Runtime Filters")
-                }
-                NavigationLink(destination: ReleaseDateFiltersSettingsView()) {
-                    Text("Release Date Filters")
                 }
                 NavigationLink(destination: ProductionsSettingsView()) {
                     Text("Productions")
@@ -1950,7 +1935,6 @@ private enum SettingsSearchDestination: Hashable {
     case animeFilters
     case runtimeFilters
     case productions
-    case releaseDateFilters
     case ageFilters
     case schedule
     case notifications
@@ -5466,27 +5450,6 @@ private struct AgeFiltersSettingsView: View {
             }
         }
         .eclipsePageTitle("Age Filters")
-        .eclipseSettingsStyle()
-        .tint(accentColorManager.currentAccentColor)
-        .preferredColorScheme(.dark)
-    }
-}
-
-private struct ReleaseDateFiltersSettingsView: View {
-    @StateObject private var accentColorManager = AccentColorManager.shared
-    private func filtersDidChange() {
-        NotificationCenter.default.post(name: TMDBContentFilter.catalogFiltersDidChangeNotification, object: nil)
-    }
-
-    var body: some View {
-        List {
-            Section {
-                Text("The catalogue includes only titles released in 1994 or later.")
-                    .foregroundStyle(.secondary)
-            }
-
-        }
-        .eclipsePageTitle("Release Date Filters")
         .eclipseSettingsStyle()
         .tint(accentColorManager.currentAccentColor)
         .preferredColorScheme(.dark)
