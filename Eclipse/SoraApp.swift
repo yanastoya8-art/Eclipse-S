@@ -468,7 +468,7 @@ struct SoraApp: App {
         guard !startupReady else { return }
         startupReady = true
         Task(priority: .utility) {
-            try? await Task.sleep(nanoseconds: 750_000_000)
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
             guard !Task.isCancelled else { return }
             _ = await ScheduleViewModel.shared.refreshCalendarIfNeeded()
         }
@@ -481,7 +481,7 @@ struct SoraApp: App {
 
         Task(priority: .utility) {
 
-            try? await Task.sleep(nanoseconds: 750_000_000)
+            try? await Task.sleep(nanoseconds: 2_500_000_000)
             guard !Task.isCancelled else { return }
             // Daily refresh is scheduled independently by markStartupReady().
 #if os(tvOS)
