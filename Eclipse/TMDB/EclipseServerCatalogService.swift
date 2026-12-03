@@ -2,6 +2,13 @@ import Foundation
 
 /// The app talks to one stable catalogue API. Provider discovery, filtering and
 /// provider selection live on the server so catalogue edits do not require an IPA.
+struct EclipseServerLibraryAnimeHint: Encodable, Sendable {
+    let title: String
+    let year: Int?
+    let anilistId: Int?
+    let malId: Int?
+}
+
 struct EclipseServerScheduleResponse {
     let rows: [[String: Any]]
     let isPartial: Bool
@@ -295,7 +302,8 @@ actor EclipseServerCatalogService {
         timezone: String,
         dateKind: String,
         anilistID: Int? = nil,
-        malID: Int? = nil
+        malID: Int? = nil,
+        libraryAnimeHints: [EclipseServerLibraryAnimeHint] = []
     ) async -> EclipseServerScheduleResponse? {
         await refreshManifestIfNeeded()
         guard !mediaTypes.isEmpty else {
@@ -304,6 +312,8 @@ actor EclipseServerCatalogService {
         let preferences = await Self.currentPreferences()
         let preferencesData = try? JSONSerialization.data(withJSONObject: preferences, options: [.sortedKeys])
         let preferencesJSON = preferencesData.flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+        let libraryAnimeJSON = libraryAnimeHints.isEmpty ? nil : (try? JSONEncoder().encode(Array(libraryAnimeHints.prefix(40))))
+            .flatMap { String(data: $0, encoding: .utf8) }
         let formatter = DateFormatter()
         formatter.calendar = Calendar(identifier: .gregorian)
         formatter.locale = Locale(identifier: "en_US_POSIX")
@@ -337,6 +347,9 @@ actor EclipseServerCatalogService {
                 URLQueryItem(name: "page", value: String(page)),
                 URLQueryItem(name: "pageSize", value: "100")
             ]
+            if let libraryAnimeJSON {
+                queryItems.append(URLQueryItem(name: "libraryAnime", value: libraryAnimeJSON))
+            }
             if let anilistID, anilistID > 0 {
                 queryItems.append(URLQueryItem(name: "anilistId", value: String(anilistID)))
             }
