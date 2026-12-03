@@ -1142,10 +1142,13 @@ private final class ScheduleArtworkService {
             return (id, entry.title)
         }
         return await withTaskGroup(of: (Int, String?).self) { group in
-            for (id, title) in candidates.prefix(80) {
+            for (id, _) in candidates.prefix(80) {
                 group.addTask {
-                    guard let movies = try? await TMDBService.shared.searchMovies(query: title),
-                          let movie = movies.first(where: { $0.id == id }),
+                    // Resolve by the schedule's TMDB ID, not a localized title
+                    // search. Search results can omit the exact ID when the
+                    // schedule uses an alternate title, leaving a known poster blank.
+                    guard let movie = try? await TMDBService.shared.getMovieDetails(id: id),
+                          movie.id == id,
                           let posterPath = movie.posterPath, !posterPath.isEmpty else {
                         return (id, nil)
                     }
