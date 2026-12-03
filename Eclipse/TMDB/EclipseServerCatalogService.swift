@@ -727,9 +727,30 @@ actor EclipseServerCatalogService {
             let releaseYear = integer("releaseYear", "release_year")
             let countries = (row["originCountry"] as? [String]) ?? (row["origin_country"] as? [String])
             let artwork = row["artwork"] as? [String: Any]
+            let artworkURL = artwork?["url"] as? String
             let titlelessPosterURL = artwork?["titleless"] as? Bool == true
-                ? artwork?["url"] as? String
+                ? artworkURL
                 : nil
+            // The server's shared artwork contract carries the authoritative
+            // image URL, while legacy Browse cards consume TMDB poster/backdrop
+            // paths. Recover the matching TMDB path here so valid server artwork
+            // is not silently discarded by the older card model.
+            func tmdbImagePath(_ value: String?, sizes: Set<String>) -> String? {
+                guard let value,
+                      let components = URLComponents(string: value),
+                      components.scheme == "https",
+                      components.host == "image.tmdb.org" else { return nil }
+                let parts = components.path.split(separator: "/")
+                guard parts.count >= 5,
+                      parts[0] == "t",
+                      parts[1] == "p",
+                      sizes.contains(String(parts[2])) else { return nil }
+                return "/" + parts.dropFirst(3).joined(separator: "/")
+            }
+            let posterPath = string("posterPath", "poster_path")
+                ?? tmdbImagePath(artworkURL, sizes: ["w185", "w342", "w500"])
+            let backdropPath = string("backdropPath", "backdrop_path")
+                ?? tmdbImagePath(artworkURL, sizes: ["w780", "w1280"])
             return TMDBSearchResult(
                 id: id,
                 mediaType: mediaType,
@@ -737,8 +758,8 @@ actor EclipseServerCatalogService {
                 name: string("name") ?? (mediaType == "tv" ? string("title") : nil),
                 originalName: string("originalName", "original_name"),
                 overview: string("overview"),
-                posterPath: string("posterPath", "poster_path"),
-                backdropPath: string("backdropPath", "backdrop_path"),
+                posterPath: posterPath,
+                backdropPath: backdropPath,
                 releaseDate: string("releaseDate", "release_date") ?? (mediaType == "movie" ? releaseYear.map { String(format: "%04d-01-01", $0) } : nil),
                 firstAirDate: string("firstAirDate", "first_air_date") ?? (mediaType == "tv" ? releaseYear.map { String(format: "%04d-01-01", $0) } : nil),
                 voteAverage: double("voteAverage", "vote_average"),
