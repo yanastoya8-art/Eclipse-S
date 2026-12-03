@@ -3032,6 +3032,10 @@ struct MediaDetailContentView: View {
         }
 
         var artworkCacheComponents: [String] = []
+        // Bump the local artwork cache namespace with the landscape-only
+        // contract so an older cached portrait/title-bearing poster cannot
+        // reappear after this update.
+        artworkCacheComponents.append("landscape-v2")
         artworkCacheComponents.append(identity)
         artworkCacheComponents.append(resolvedIMDbID)
         artworkCacheComponents.append(resolvedTVDBID)
