@@ -2285,10 +2285,6 @@ struct BrowseMediaView: View {
                 .padding(.vertical, 12)
             }
 
-            if isLoading {
-                EclipseLoadingIndicator()
-                    .padding(.vertical, 18)
-            }
         }
         .padding(.top, 4)
     }
