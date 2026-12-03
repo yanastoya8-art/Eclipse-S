@@ -625,7 +625,6 @@ struct ExperimentalContentView: View {
     // Match the standard root: select the startup tab before rendering so
     // the initial TabView never animates across tabs during splash dismissal.
     @State private var selectedTab: ExperimentalMediaTab
-    @AppStorage("openAppInLibrary", store: ProfileSettingsStore.device) private var openAppInLibrary = false
     @StateObject private var tabConfiguration = MainTabConfiguration.shared
     @State private var showingSettings = false
     @State private var showingReleaseAlert = false
