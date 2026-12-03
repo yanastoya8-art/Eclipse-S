@@ -312,8 +312,6 @@ actor EclipseServerCatalogService {
         let preferences = await Self.currentPreferences()
         let preferencesData = try? JSONSerialization.data(withJSONObject: preferences, options: [.sortedKeys])
         let preferencesJSON = preferencesData.flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
-        let libraryAnimeJSON = libraryAnimeHints.isEmpty ? nil : (try? JSONEncoder().encode(Array(libraryAnimeHints.prefix(40))))
-            .flatMap { String(data: $0, encoding: .utf8) }
         let formatter = DateFormatter()
         formatter.calendar = Calendar(identifier: .gregorian)
         formatter.locale = Locale(identifier: "en_US_POSIX")
@@ -347,9 +345,6 @@ actor EclipseServerCatalogService {
                 URLQueryItem(name: "page", value: String(page)),
                 URLQueryItem(name: "pageSize", value: "100")
             ]
-            if let libraryAnimeJSON {
-                queryItems.append(URLQueryItem(name: "libraryAnime", value: libraryAnimeJSON))
-            }
             if let anilistID, anilistID > 0 {
                 queryItems.append(URLQueryItem(name: "anilistId", value: String(anilistID)))
             }
@@ -365,9 +360,13 @@ actor EclipseServerCatalogService {
             }
             do {
                 var request = URLRequest(url: url)
-                request.httpMethod = "GET"
+                request.httpMethod = libraryAnimeHints.isEmpty ? "GET" : "POST"
                 request.timeoutInterval = 45
                 request.setValue("application/json", forHTTPHeaderField: "Accept")
+                if !libraryAnimeHints.isEmpty {
+                    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                    request.httpBody = try JSONEncoder().encode(["libraryAnime": Array(libraryAnimeHints.prefix(40))])
+                }
                 let (data, response) = try await URLSession.shared.data(for: request)
                 guard let http = response as? HTTPURLResponse else {
                     Logger.shared.log("Server schedule \(dateKind) returned a non-HTTP response.", type: "Catalog")
