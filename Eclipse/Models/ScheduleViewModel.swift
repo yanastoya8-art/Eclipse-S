@@ -271,6 +271,8 @@ struct ScheduleEntry: Identifiable, Sendable {
     var isDubbedRelease = false
     var dubLanguage: String? = nil
     var dubReleaseStatus: String? = nil
+    /// Requested audio languages confirmed to air at this exact schedule date/time.
+    var airingLanguages: Set<String> = []
     /// Provider-confirmed number of dubbed episodes, when the schedule source reports it.
     var dubbedEpisodes: Int? = nil
     /// Exact episode numbers verified for the selected schedule audio option.
@@ -303,7 +305,10 @@ struct ScheduleEntry: Identifiable, Sendable {
 
     func isSameEpisode(as other: ScheduleEntry) -> Bool {
         guard source == other.source, episode == other.episode else { return false }
-        if source == .anime { return !animeMediaIDs.isDisjoint(with: other.animeMediaIDs) }
+        if source == .anime {
+            guard season == nil || other.season == nil || season == other.season else { return false }
+            return !animeMediaIDs.isDisjoint(with: other.animeMediaIDs)
+        }
         return id == other.id
     }
 
@@ -340,6 +345,7 @@ struct ScheduleEntry: Identifiable, Sendable {
         let release = row["originalRelease"] as? [String: Any] ?? [:]
         let display = row["displayDate"] as? [String: Any] ?? [:]
         let audio = row["audio"] as? [[String: Any]] ?? []
+        let airingLanguages = Set((row["airingLanguages"] as? [String] ?? []).map { $0.lowercased() })
         let sourceRows = row["sources"] as? [[String: Any]] ?? []
         let source = sourceRows.first ?? [:]
         let mediaType = (row["mediaType"] as? String ?? "series").lowercased()
@@ -363,12 +369,16 @@ struct ScheduleEntry: Identifiable, Sendable {
         } else {
             airingAt = dayFormatter.date(from: dateText) ?? Date()
         }
+        // The server may place a non-English/Spanish original-language title
+        // on its confirmed dub date even in the original-date query. Trust the
+        // actual displayDate basis, not the request name, when selecting audio.
+        let displayBasis = display["basis"] as? String ?? dateKind
+        let selectedKind = displayBasis == "dub" ? "dub" : "native"
         let selectedAudio = audio.first { option in
-            (option["kind"] as? String) == (dateKind == "dub" ? "dub" : "native")
-                && ((option["releaseDate"] as? String) == (display["date"] as? String)
-                    || (option["releaseDate"] as? String) == (release["date"] as? String))
+            (option["kind"] as? String) == selectedKind
+                && (option["releaseDate"] as? String) == (display["date"] as? String)
         } ?? audio.first { option in
-            (option["kind"] as? String) == (dateKind == "dub" ? "dub" : "native")
+            (option["kind"] as? String) == selectedKind
         }
         let sourceID = (selectedAudio?["source"] as? String ?? source["id"] as? String ?? "").lowercased()
         let audioLanguage = selectedAudio?["language"] as? String
@@ -400,8 +410,9 @@ struct ScheduleEntry: Identifiable, Sendable {
         format = mediaType == "movie" ? "MOVIE" : nil
         // A dub badge is valid only when the server row contains a selected
         // dub audio option. The dateKind query alone is not audio evidence.
-        isDubbedRelease = selectedAudio?["kind"] as? String == "dub"
-        dubLanguage = audioLanguage
+        isDubbedRelease = selectedKind == "dub" && (selectedAudio?["kind"] as? String == "dub")
+        dubLanguage = audioLanguage ?? airingLanguages.sorted().first
+        self.airingLanguages = airingLanguages
         dubReleaseStatus = selectedAudio?["releaseDateKnown"] as? Bool == true ? "confirmed" : nil
         dubbedEpisodes = selectedAudio?["dubbedEpisodes"] as? Int
         let verifiedEpisodeRows = audio.filter {
@@ -797,13 +808,27 @@ final class ScheduleViewModel: ObservableObject {
         // app-side schedule eligibility predicates over these returned rows.
         let serverEntries = (original?.rows ?? []).map { ScheduleEntry(serverRow: $0, dateKind: "original") }
             + (dubbed?.rows ?? []).map { ScheduleEntry(serverRow: $0, dateKind: "dub") }
-        // Verify rows attributed to the exact-feed providers against their
-        // actual episode-number records. Tsuzuki requires an exact, non-estimated
-        // dub airing; SeaDub requires verified + confirmed per-episode data.
-        // Provider-reported dubbed episode COUNTS are never used as proof.
+        // Both date-kind requests can legitimately return the same episode
+        // when the server selects a dub date for a non-English/Spanish native
+        // title. Collapse only identical anime episode + airing instants; keep
+        // separate later dates as separate schedule events.
+        var entries: [ScheduleEntry] = []
+        for candidate in serverEntries.sorted(by: { $0.airingAt < $1.airingAt }) {
+            if let index = entries.firstIndex(where: {
+                $0.isSameEpisode(as: candidate)
+                    && abs($0.airingAt.timeIntervalSince(candidate.airingAt)) < 1
+            }) {
+                var preferred = candidate.isDubbedRelease ? candidate : entries[index]
+                let other = candidate.isDubbedRelease ? entries[index] : candidate
+                preferred.airingLanguages.formUnion(other.airingLanguages)
+                if preferred.dubLanguage == nil { preferred.dubLanguage = other.dubLanguage }
+                entries[index] = preferred
+            } else {
+                entries.append(candidate)
+            }
+        }
         // Exact per-episode dub evidence is enforced by the server before
         // schedule pagination. The app accepts every returned schedule row.
-        let entries = serverEntries.sorted { $0.airingAt < $1.airingAt }
         let successfulSourceNames = (original?.successfulSources ?? []).union(dubbed?.successfulSources ?? [])
         // A source is safe to replace in notification state only when both
         // original-date and dub-date requests completed authoritatively.
