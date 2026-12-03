@@ -193,7 +193,6 @@ struct ContentView: View {
     // onAppear made SwiftUI animate from the default Schedule tab to Library
     // underneath the launch splash, producing a clipped/sliding first frame.
     @State private var selectedTab: AppTab
-    @AppStorage("openAppInLibrary", store: ProfileSettingsStore.device) private var openAppInLibrary = false
     @State private var showingSettings = false
     @State private var showingReleaseAlert = false
     @State private var showingAniListFallbackAlert = false
