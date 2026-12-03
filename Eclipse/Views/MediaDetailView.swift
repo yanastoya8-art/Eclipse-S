@@ -3364,7 +3364,7 @@ struct MediaDetailContentView: View {
             seededIdentity?.anilistId
         ].compactMap { $0 }.first(where: { $0 > 0 })
 
-        let anilistID: Int
+        let anilistID: Int?
         if let seededID {
             anilistID = seededID
         } else {
@@ -3377,10 +3377,19 @@ struct MediaDetailContentView: View {
                   animeAgeRatingRequestID == requestID,
                   searchResult.stableIdentity == requestIdentity,
                   selectedLanguage == requestLanguage else { return }
-            guard let resolvedID, resolvedID > 0 else { return }
-            // Exact, unambiguous title fallback also covers anime opened from
-            // Home before the catalog has attached an AniList identity.
-            anilistID = resolvedID
+            if let resolvedID, resolvedID > 0 {
+                // Exact, unambiguous title fallback also covers anime opened
+                // before the catalogue has attached an AniList identity.
+                anilistID = resolvedID
+            } else if (resolvedMALID ?? 0) > 0 {
+                // DubFinder may supply a verified MAL identity before an
+                // AniList crosswalk is available. The server can query Jikan
+                // directly with that MAL ID instead of incorrectly showing
+                // "Not rated" merely because AniList did not match.
+                anilistID = nil
+            } else {
+                return
+            }
         }
 
         let rating = await EclipseServerCatalogService.shared.fetchAnimeAgeRating(
