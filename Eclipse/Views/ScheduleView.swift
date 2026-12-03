@@ -1336,12 +1336,24 @@ struct ScheduleView: View {
     @ViewBuilder
     private func formatTypeBadge(for item: ScheduleEntry) -> some View {
         if item.isDubbedRelease {
+            let languages = item.airingLanguages.isEmpty
+                ? Set([item.dubLanguage].compactMap { $0 })
+                : item.airingLanguages
+            let hasSpanish = languages.contains("es")
+            let languageLabel: String = {
+                let names = languages.sorted().compactMap { code -> String? in
+                    switch code {
+                    case "en": return "English"
+                    case "es": return "Spanish"
+                    default: return nil
+                    }
+                }
+                return names.isEmpty ? (item.dubLanguage == "es" ? "Spanish" : "English")
+                    : names.joined(separator: " + ")
+            }()
             EclipseStatusBadge(
-                text: {
-                    let language = item.dubLanguage == "es" ? "Spanish" : "English"
-                    return item.dubReleaseStatus == "estimated" ? "Estimated \(language) dub" : "\(language) dub"
-                }(),
-                tint: item.dubLanguage == "es"
+                text: item.dubReleaseStatus == "estimated" ? "Estimated \(languageLabel) dub" : "\(languageLabel) dub",
+                tint: hasSpanish
                     ? Color(red: 0.72, green: 0.42, blue: 0.82)
                     : Color(red: 0.25, green: 0.62, blue: 0.82)
             )
