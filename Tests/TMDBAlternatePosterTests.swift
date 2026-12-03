@@ -105,6 +105,20 @@ final class TMDBAlternatePosterTests: XCTestCase {
         XCTAssertNil(aniListFallback.fullPosterURL, "Browse cover fallback must not become detail-page titleless artwork")
     }
 
+    func testVerifiedTVBrowseCardUsesBackdropWhenNoPosterExists() {
+        let show = TMDBSearchResult(
+            id: 301, mediaType: "tv", title: "Series", name: nil, overview: nil,
+            posterPath: nil, backdropPath: "/fallback-backdrop.jpg",
+            releaseDate: nil, firstAirDate: "2025-01-01", voteAverage: 7,
+            popularity: 10, adult: false, genreIds: [18], serverCatalogueVerified: true
+        )
+        XCTAssertEqual(
+            show.cataloguePosterURL,
+            TMDBImageRequestPolicy.urlString(for: "/fallback-backdrop.jpg", kind: .poster)
+        )
+        XCTAssertNil(show.fullPosterURL, "Browse fallback must not become detail-page titleless artwork")
+    }
+
     func testAnimePosterResolverRejectsTitleBearingAniListCoverFallback() {
         let anilistCover = TMDBSearchResult(
             id: 101,
