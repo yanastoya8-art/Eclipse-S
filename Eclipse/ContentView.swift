@@ -212,7 +212,7 @@ struct ContentView: View {
 
     private static func resolveInitialTab() -> AppTab {
         let availableTabs = MainTabConfiguration.shared.tabsForDisplay
-        if UserDefaults.standard.bool(forKey: "openAppInLibrary"),
+        if ProfileSettingsStore.device.bool(forKey: "openAppInLibrary"),
            availableTabs.contains(.library) {
             return .library
         }
@@ -366,10 +366,17 @@ struct ContentView: View {
         .onChange(of: selectedTab) { _ in
             updatePerformanceSurface()
         }
-        .onReceive(tabConfiguration.$visibleSections) { visible in
-            if !visible.contains(where: { AppTab(rawValue: $0.rawValue) == selectedTab }) {
-                selectedTab = visible.first.map { AppTab(rawValue: $0.rawValue) ?? .schedule } ?? .schedule
-            }
+        // Keep the selected tab synchronized with the rendered tab list.
+        // tabsForDisplay also depends on download state and ordering, not only
+        // visibleSections. Listening only to visibleSections left a stale
+        // Downloads selection when the empty-download tab disappeared after
+        // launch, which caused SwiftUI to jump/rebuild the TabView.
+        .onChange(of: tabConfiguration.tabsForDisplay) { available in
+            let availableTabs = available.compactMap { AppTab(rawValue: $0.rawValue) }
+            guard !availableTabs.contains(selectedTab) else { return }
+            let preferred = ProfileSettingsStore.device.bool(forKey: "openAppInLibrary")
+                ? AppTab.library : availableTabs.first ?? .schedule
+            selectedTab = availableTabs.contains(preferred) ? preferred : (availableTabs.first ?? .schedule)
         }
         .onChange(of: showingSettings) { _ in
             updatePerformanceSurface()
