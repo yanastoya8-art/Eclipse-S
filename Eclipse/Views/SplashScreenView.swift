@@ -62,9 +62,12 @@ struct SplashScreenView: View {
         .onChange(of: minimumTimeElapsed) { elapsed in
             if elapsed { tryDismiss() }
         }
+        // Fade only. Scaling and blurring the full-screen launch overlay
+        // during removal can expose a clipped/zoomed first frame of the TabView
+        // beneath it on some iPhone/iPad refresh rates.
         .opacity(dismissing ? 0 : 1)
-        .scaleEffect(dismissing ? 1.08 : 1)
-        .blur(radius: dismissing ? 12 : 0)
+        .scaleEffect(1)
+        .blur(radius: 0)
     }
 
     private var splashBackground: some View {

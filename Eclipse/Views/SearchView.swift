@@ -1413,7 +1413,7 @@ struct BrowseMediaView: View {
     @MainActor
     private final class BrowseSessionCache: ObservableObject {
         static let shared = BrowseSessionCache()
-        var sessions: [BrowseMediaType: BrowseSessionSnapshot] = [:]
+        @Published var sessions: [BrowseMediaType: BrowseSessionSnapshot] = [:]
     }
 
     private func browseSessionSignature(
@@ -1786,6 +1786,29 @@ struct BrowseMediaView: View {
             // finish so navigation does not cancel it (HTTP 499) and discard
             // a page the user was already waiting for.
             saveBrowseSession(for: mediaType)
+        }
+        .onReceive(browseSessionCache.$sessions) { sessions in
+            // A Browse view can be recreated while its previous instance is
+            // still finishing a request. Publish that completed page into the
+            // new view instead of leaving it stuck on the older cached batch.
+            let configuration = filterConfigurations[mediaType]
+                ?? Self.defaultConfiguration(for: mediaType)
+            guard let cached = sessions[mediaType],
+                  cached.signature == browseSessionSignature(for: mediaType, configuration: configuration),
+                  cached.results.count > results.count else { return }
+            loadTask?.cancel()
+            requestSerial += 1
+            loadTask = nil
+            activeBrowseLoadPage = nil
+            activeBrowseLoadReplacesResults = false
+            results = cached.results
+            unfilteredResults = cached.unfilteredResults
+            currentPage = cached.currentPage
+            hasMorePages = cached.hasMorePages
+            isLoading = false
+            errorMessage = nil
+            failedBrowseLoad = nil
+            interruptedBrowseLoad = nil
         }
         .onChangeComp(of: mediaType) { oldMediaType, newMediaType in
             if settingsOnly {
@@ -2230,11 +2253,11 @@ struct BrowseMediaView: View {
                 ForEach(results, id: \.stableIdentity) { result in
                     SearchResultCard(result: result)
                         .onAppear {
-                            // Small filtered grids are filled automatically by loadPage.
-                            // Once the grid is usable, this card and the trailing sentinel
-                            // continue pagination only as the user approaches the bottom.
+                            // Start the next server batch before the user reaches the
+                            // absolute end of a 100-title page. This avoids a dead pause
+                            // while the final row is on screen and re-arms after each page.
                             if results.count >= 12,
-                               result.stableIdentity == results.last?.stableIdentity {
+                               results.suffix(12).contains(where: { $0.stableIdentity == result.stableIdentity }) {
                                 loadNextPage()
                             }
                         }
@@ -2268,6 +2291,19 @@ struct BrowseMediaView: View {
                     .onAppear {
                         if !isLoading { loadNextPage() }
                     }
+            }
+
+            if isLoading && !results.isEmpty {
+                HStack(spacing: 10) {
+                    EclipseLoadingIndicator()
+                    Text("Loading more titles…")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 18)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("Loading more Browse titles")
             }
 
             if let errorMessage {
