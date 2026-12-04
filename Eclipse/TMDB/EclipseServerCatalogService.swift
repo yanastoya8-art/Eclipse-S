@@ -290,7 +290,9 @@ actor EclipseServerCatalogService {
             let mappedResults = Self.mapResults(rows, requestedMediaType: mediaType)
             let elapsedMs = Int((ProcessInfo.processInfo.systemUptime - browseStartedAt) * 1_000)
             Logger.shared.log(
-                "Server browse (mediaType) page=(page) mapped=(mappedResults.count)/(rows.count) elapsedMs=(elapsedMs) hasMore=(hasMore)",
+                "Server browse " + mediaType + " page=" + String(page)
+                    + " mapped=" + String(mappedResults.count) + "/" + String(rows.count)
+                    + " elapsedMs=" + String(elapsedMs) + " hasMore=" + String(hasMore),
                 type: "Catalog"
             )
             return EclipseServerBrowseResponse(
