@@ -1447,9 +1447,14 @@ struct ScheduleView: View {
         if item.hasKnownAiringTime {
             return formattedTime(item.airingAt)
         }
-        // A date-only provider entry has no verified clock time. Never invent
-        // an airing hour; show an explicit unknown-time label until a provider
-        // supplies an exact timestamp.
+        // Movie releases are commonly published as a calendar date, not a
+        // clock-time event. Show them as all-day releases instead of the
+        // misleading "Time TBA". If the server has an exact provider timestamp,
+        // the branch above still renders it in the selected local/UTC zone.
+        if item.isMovie {
+            return "All day"
+        }
+        // Episodic releases without a confirmed provider timestamp remain TBA.
         return "Time TBA"
     }
 }
