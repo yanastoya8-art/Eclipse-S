@@ -49,6 +49,7 @@ actor EclipseServerCatalogService {
     private var manifestFetchedAt: Date?
     private var manifestRefreshInFlight = false
     private var lastLaunchPreferenceSyncAt: Date?
+    private var launchGeneration = UUID().uuidString
     private var lastSearchSucceeded = false
     private var providerCursorsByRequest: [String: [String: String]] = [:]
     // A discover response can have more than 100 already-filtered rows from
@@ -92,7 +93,7 @@ actor EclipseServerCatalogService {
                             "page": 1,
                             "pageSize": 100,
                             "offset": 0,
-                            "preferenceVersion": "ios-settings",
+                            "preferenceVersion": "ios-settings-\(launchGeneration)",
                             "preferences": preferences
                         ]
                         request.httpBody = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
@@ -225,7 +226,7 @@ actor EclipseServerCatalogService {
                 "page": serverPage,
                 "pageSize": 100,
                 "offset": serverOffset,
-                "preferenceVersion": "ios-settings",
+                "preferenceVersion": "ios-settings-\(launchGeneration)",
                 "preferences": preferences,
                 "providerCursors": providerCursorsByRequest[cursorKey] ?? [:],
                 "browseFilters": filters
@@ -600,6 +601,7 @@ actor EclipseServerCatalogService {
             return
         }
         lastLaunchPreferenceSyncAt = now
+        launchGeneration = UUID().uuidString
         let manifestRefresh = Task { await self.refreshManifestIfNeeded(force: true) }
 
         let preferences = await Self.currentPreferences()
