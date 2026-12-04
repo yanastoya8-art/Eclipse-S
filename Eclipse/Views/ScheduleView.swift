@@ -1447,14 +1447,8 @@ struct ScheduleView: View {
         if item.hasKnownAiringTime {
             return formattedTime(item.airingAt)
         }
-        // Movie releases are commonly published as a calendar date, not a
-        // clock-time event. Show them as all-day releases instead of the
-        // misleading "Time TBA". If the server has an exact provider timestamp,
-        // the branch above still renders it in the selected local/UTC zone.
-        if item.isMovie {
-            return "All day"
-        }
-        // Episodic releases without a confirmed provider timestamp remain TBA.
-        return "Time TBA"
+        // A movie release can be confirmed to a calendar day without a
+        // published clock time. Do not label that confirmed release "TBA".
+        return ScheduleAiringTimePresentation.fallback(isMovie: item.isMovie) ?? "Time TBA"
     }
 }
