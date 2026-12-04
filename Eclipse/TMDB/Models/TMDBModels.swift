@@ -527,12 +527,6 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         if let posterPath, !posterPath.isEmpty {
             return TMDBImageRequestPolicy.urlString(for: posterPath, kind: .poster)
         }
-        // Anime browse responses carry AniList's dedicated cover URL separately
-        // from TMDB posterPath. Use it as the catalogue-card fallback only;
-        // the detail hero continues to use its own titleless-artwork pipeline.
-        if isAnimeHint == true, let animeArtworkURL, !animeArtworkURL.isEmpty {
-            return animeArtworkURL
-        }
         if !isMovie, let backdropPath, !backdropPath.isEmpty {
             // Some verified TV catalogue rows have a usable TMDB backdrop but
             // no portrait poster. The server deliberately exposes that as the
