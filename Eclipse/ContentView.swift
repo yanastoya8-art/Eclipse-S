@@ -670,9 +670,19 @@ struct ExperimentalContentView: View {
 
     private let onStartupReady: () -> Void
 
+    private static func resolveInitialTab() -> ExperimentalMediaTab {
+        let availableTabs = MainTabConfiguration.shared.tabsForDisplay
+            .compactMap { ExperimentalMediaTab(rawValue: $0.rawValue) }
+        if ProfileSettingsStore.device.bool(forKey: "openAppInLibrary"),
+           availableTabs.contains(.library) {
+            return .library
+        }
+        return availableTabs.first ?? .schedule
+    }
+
     init(onStartupReady: @escaping () -> Void = {}) {
         self.onStartupReady = onStartupReady
-        _selectedTab = State(initialValue: UserDefaults.standard.bool(forKey: "openAppInLibrary") ? .library : .schedule)
+        _selectedTab = State(initialValue: Self.resolveInitialTab())
         configureTabBarAppearance()
     }
 
@@ -751,7 +761,14 @@ struct ExperimentalContentView: View {
         .onChange(of: selectedTab) { _ in
             updatePerformanceSurface()
         }
-        .onReceive(tabConfiguration.$visibleSections, perform: synchronizeSelectedTab)
+        .onChange(of: tabConfiguration.tabsForDisplay) { available in
+            let visibleTabs = available.compactMap { ExperimentalMediaTab(rawValue: $0.rawValue) }
+            guard !visibleTabs.contains(selectedTab) else { return }
+            let preferred: ExperimentalMediaTab = ProfileSettingsStore.device.bool(forKey: "openAppInLibrary")
+                ? .library
+                : .schedule
+            selectedTab = visibleTabs.contains(preferred) ? preferred : (visibleTabs.first ?? .schedule)
+        }
         .onReceive(glassAppearance.$bottomBarColor.dropFirst()) { _ in
             configureTabBarAppearance()
         }
@@ -807,12 +824,6 @@ struct ExperimentalContentView: View {
         }
     }
 
-
-    private func synchronizeSelectedTab(with visible: [MainAppSection]) {
-        let visibleTabs = visible.map { ExperimentalMediaTab(rawValue: $0.rawValue) }
-        guard !visibleTabs.contains(where: { $0 == selectedTab }) else { return }
-        selectedTab = visibleTabs.compactMap { $0 }.first ?? .schedule
-    }
 
     private var experimentalTabView: some View {
         TabView(selection: $selectedTab) {
