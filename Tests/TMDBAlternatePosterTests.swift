@@ -101,7 +101,7 @@ final class TMDBAlternatePosterTests: XCTestCase {
             withTMDBPoster.cataloguePosterURL,
             TMDBImageRequestPolicy.urlString(for: "/title-bearing-tmdb.jpg", kind: .poster)
         )
-        XCTAssertEqual(aniListFallback.cataloguePosterURL, coverURL)
+        XCTAssertNil(aniListFallback.cataloguePosterURL, "Title-free AniList covers must not be used as Browse thumbnails")
         XCTAssertNil(aniListFallback.fullPosterURL, "Browse cover fallback must not become detail-page titleless artwork")
     }
 
@@ -137,14 +137,24 @@ final class TMDBAlternatePosterTests: XCTestCase {
             originalLanguage: "ja",
             originCountry: ["JP"],
             isAnimeHint: true,
-            animeArtworkURL: "https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/example.jpg"
+            animeArtworkURL: "https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/example.jpg",
+            serverCatalogueVerified: true
         )
         XCTAssertTrue(PosterArtworkURLResolver.candidates(for: anilistCover).isEmpty)
         XCTAssertEqual(
             PosterArtworkURLResolver.libraryCandidates(for: anilistCover),
-            ["https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/example.jpg"],
-            "Browse cards should use the server's AniList cover fallback even when it is not a clean detail-page poster"
+            [TMDBImageRequestPolicy.urlString(for: "/title-bearing-tmdb.jpg", kind: .poster)!],
+            "Verified Browse cards must prefer the title-bearing server poster over AniList cover artwork"
         )
+        let noTitleBearingPoster = TMDBSearchResult(
+            id: 103, mediaType: "tv", title: "Example Anime", name: nil, overview: nil,
+            posterPath: nil, backdropPath: nil, releaseDate: nil, firstAirDate: nil,
+            voteAverage: 8, popularity: 10, adult: false, genreIds: [16],
+            isAnimeHint: true, animeArtworkURL: "https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/example.jpg",
+            serverCatalogueVerified: true
+        )
+        XCTAssertTrue(PosterArtworkURLResolver.libraryCandidates(for: noTitleBearingPoster).isEmpty,
+                      "Do not substitute title-free AniList covers when no title-bearing catalogue artwork exists")
 
         let cleanTaizenCover = TMDBSearchResult(
             id: 102,
