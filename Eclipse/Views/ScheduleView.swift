@@ -1447,9 +1447,8 @@ struct ScheduleView: View {
         if item.hasKnownAiringTime {
             return formattedTime(item.airingAt)
         }
-        // A date-only provider entry has no verified clock time. Never invent
-        // an airing hour; show an explicit unknown-time label until a provider
-        // supplies an exact timestamp.
-        return "Time TBA"
+        // A movie release can be confirmed to a calendar day without a
+        // published clock time. Do not label that confirmed release "TBA".
+        return ScheduleAiringTimePresentation.fallback(isMovie: item.isMovie) ?? "Time TBA"
     }
 }

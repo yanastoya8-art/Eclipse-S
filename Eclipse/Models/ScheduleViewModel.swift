@@ -78,6 +78,13 @@ enum AnimeScheduleProviderLanguagePolicy {
     }
 }
 
+enum ScheduleAiringTimePresentation {
+    static func fallback(isMovie: Bool, hasKnownTime: Bool = false) -> String? {
+        guard !hasKnownTime else { return nil }
+        return isMovie ? "All day" : "Time TBA"
+    }
+}
+
 enum ScheduleMode: String, CaseIterable, Identifiable, Sendable {
     case anime
     case western

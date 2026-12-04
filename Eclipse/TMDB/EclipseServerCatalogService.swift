@@ -265,9 +265,17 @@ actor EclipseServerCatalogService {
             }
             let hasMore = root["hasMore"] as? Bool ?? false
             let nextOffset = root["nextOffset"] as? Int
+            let nextOffsetPage = root["nextOffsetPage"] as? Int
             let nextPage = root["nextPage"] as? Int
             let nextCursors = root["nextProviderCursors"] as? [String: String] ?? [:]
-            if let nextOffset {
+            if let nextOffset, let nextOffsetPage, nextOffsetPage > serverPage {
+                // The server filled this page with the tail of the current
+                // batch plus rows from the next batch. Resume at the supplied
+                // offset in that next batch and adopt its provider cursors.
+                providerPageByRequest[cursorKey] = nextOffsetPage
+                providerOffsetByRequest[cursorKey] = nextOffset
+                providerCursorsByRequest[cursorKey] = nextCursors
+            } else if let nextOffset {
                 // More results remain in the current provider batch. Continue
                 // with the same provider page/cursors and advance only offset.
                 providerOffsetByRequest[cursorKey] = nextOffset
