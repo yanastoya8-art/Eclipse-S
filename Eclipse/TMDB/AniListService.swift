@@ -15380,10 +15380,32 @@ final class MALMetadataService {
         var seenQueries = Set<String>()
         var seenIds = Set<Int>()
         var candidateIDs: [Int] = []
+        var firstSearchFailure: Error?
         searchLoop: for candidate in candidates.compactMap({ $0?.trimmingCharacters(in: .whitespacesAndNewlines) }) where !candidate.isEmpty {
             let key = normalized(candidate)
             guard seenQueries.insert(key).inserted else { continue }
-            let nodes = (try? await searchAnime(query: candidate, limit: 8)) ?? []
+            let nodes: [MALAnimeNode]
+            do {
+                nodes = try await searchAnime(query: candidate, limit: 8)
+            } catch {
+                // A transient MAL 429/5xx/network failure must not be reported
+                // as "no usable anime match". Retry only failed requests; a
+                // valid empty search result is not retried.
+                if Task.isCancelled { throw CancellationError() }
+                firstSearchFailure = firstSearchFailure ?? error
+                try? await Task.sleep(nanoseconds: 300_000_000)
+                do {
+                    nodes = try await searchAnime(query: candidate, limit: 8)
+                } catch {
+                    if Task.isCancelled { throw CancellationError() }
+                    firstSearchFailure = firstSearchFailure ?? error
+                    Logger.shared.log(
+                        "MALMetadata: search temporarily unavailable for an anime title candidate; continuing with alternate titles",
+                        type: "AniList"
+                    )
+                    continue
+                }
+            }
             for node in nodes where seenIds.insert(node.id).inserted {
                 try Task.checkCancellation()
                 candidateIDs.append(node.id)
@@ -15391,6 +15413,9 @@ final class MALMetadataService {
                     break searchLoop
                 }
             }
+        }
+        if candidateIDs.isEmpty, let firstSearchFailure {
+            throw firstSearchFailure
         }
 
         var details: [MALAnimeDetails] = []
