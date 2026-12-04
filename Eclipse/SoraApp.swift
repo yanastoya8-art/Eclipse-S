@@ -409,6 +409,9 @@ struct SoraApp: App {
 #endif
 #if os(iOS)
             .onAppear {
+                Task(priority: .utility) {
+                    await EclipseServerCatalogService.shared.refreshOnAppLaunch()
+                }
                 MediaStateSyncBootstrap.syncOnActivation()
                 ExperimentalCloudSyncManager.shared.syncOnActivationIfNeeded(reason: "launch")
                 Task {
@@ -418,6 +421,9 @@ struct SoraApp: App {
             .onChange(of: scenePhase) { newPhase in
                 if newPhase == .active {
                     trackerManager.checkForExpiredTrackerSessions()
+                    Task(priority: .utility) {
+                        await EclipseServerCatalogService.shared.refreshOnAppLaunch()
+                    }
                     MediaStateSyncBootstrap.syncOnActivation()
                     ExperimentalCloudSyncManager.shared.syncOnActivationIfNeeded(reason: "active")
                     Task {
