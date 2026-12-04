@@ -46,6 +46,8 @@ struct DiscoverDetailView: View {
     @State private var paginationCursor = DiscoverPaginationCursor()
     @State private var paginationError: String?
     @State private var isLoadingMore = false
+    @State private var isLoadingInitialServerPage = false
+    @State private var hasCompletedInitialServerPage = false
     @State private var paginationSentinelVisible = false
     @State private var activePaginationSentinelID: String?
     @State private var loadGeneration = UUID()
@@ -66,11 +68,14 @@ struct DiscoverDetailView: View {
     }
 
     private func loadServerInitialItems() {
-        guard let loadInitial else { return }
+        guard let loadInitial, !isLoadingInitialServerPage else { return }
         let generation = loadGeneration
+        isLoadingInitialServerPage = true
         Task { @MainActor in
             let serverItems = await loadInitial()
             guard generation == loadGeneration else { return }
+            isLoadingInitialServerPage = false
+            hasCompletedInitialServerPage = true
             if !serverItems.isEmpty {
                 var known = Set(items.map(\.stableIdentity))
                 let unique = serverItems.filter { known.insert($0.stableIdentity).inserted }
@@ -133,7 +138,7 @@ struct DiscoverDetailView: View {
 
                 // A dedicated sentinel keeps pagination moving when the last
                 // card's onAppear is not re-fired after a page append.
-                if loadMore != nil && paginationCursor.hasMorePages && paginationError == nil {
+                if loadMore != nil && hasCompletedInitialServerPage && paginationCursor.hasMorePages && paginationError == nil {
                     let sentinelID = "browse-pagination-\(items.count)-\(paginationCursor.currentPage)"
                     Color.clear
                         .frame(maxWidth: .infinity)
@@ -208,6 +213,8 @@ struct DiscoverDetailView: View {
             // request and discard the previous catalog's tail before loading
             // the new category.
             loadGeneration = UUID()
+            isLoadingInitialServerPage = false
+            hasCompletedInitialServerPage = false
             items = initialItems
             initialPageItemCount = initialItems.count
             paginationCursor.reset()
@@ -468,6 +475,7 @@ struct DiscoverDetailView: View {
 
     private func loadNextPage() {
         guard let loadMore = loadMore,
+              (loadInitial == nil || hasCompletedInitialServerPage),
               !isLoadingMore,
               paginationCursor.hasMorePages else { return }
         isLoadingMore = true
