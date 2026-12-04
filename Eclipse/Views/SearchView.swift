@@ -2230,11 +2230,11 @@ struct BrowseMediaView: View {
                 ForEach(results, id: \.stableIdentity) { result in
                     SearchResultCard(result: result)
                         .onAppear {
-                            // Small filtered grids are filled automatically by loadPage.
-                            // Once the grid is usable, this card and the trailing sentinel
-                            // continue pagination only as the user approaches the bottom.
+                            // Start the next server batch before the user reaches the
+                            // absolute end of a 100-title page. This avoids a dead pause
+                            // while the final row is on screen and re-arms after each page.
                             if results.count >= 12,
-                               result.stableIdentity == results.last?.stableIdentity {
+                               results.suffix(12).contains(where: { $0.stableIdentity == result.stableIdentity }) {
                                 loadNextPage()
                             }
                         }
@@ -2268,6 +2268,19 @@ struct BrowseMediaView: View {
                     .onAppear {
                         if !isLoading { loadNextPage() }
                     }
+            }
+
+            if isLoading && !results.isEmpty {
+                HStack(spacing: 10) {
+                    EclipseLoadingIndicator()
+                    Text("Loading more titles…")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 18)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("Loading more Browse titles")
             }
 
             if let errorMessage {
