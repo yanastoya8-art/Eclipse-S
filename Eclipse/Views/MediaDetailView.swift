@@ -3388,13 +3388,19 @@ struct MediaDetailContentView: View {
                 // "Not rated" merely because AniList did not match.
                 anilistID = nil
             } else {
-                return
+                // Keep the title-based lookup available when neither provider
+                // has supplied a numeric crosswalk yet. The server accepts only
+                // an exact Jikan title/alias match with a compatible release year.
+                anilistID = nil
             }
         }
 
+        let animeReleaseYear = searchResult.firstAirDate.flatMap { Int(String($0.prefix(4))) }
         let rating = await EclipseServerCatalogService.shared.fetchAnimeAgeRating(
             anilistID: anilistID,
-            malID: resolvedMALID
+            malID: resolvedMALID,
+            title: searchResult.displayTitle,
+            year: animeReleaseYear
         )
         guard !Task.isCancelled,
               animeAgeRatingRequestID == requestID,
