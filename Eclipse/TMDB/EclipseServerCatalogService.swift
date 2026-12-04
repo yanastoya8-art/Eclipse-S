@@ -472,8 +472,9 @@ actor EclipseServerCatalogService {
     }
 
     /// Resolves anime age certification through the server-owned provider chain.
-    func fetchAnimeAgeRating(anilistID: Int?, malID: Int?) async -> MaturityRating? {
-        guard (anilistID ?? 0) > 0 || (malID ?? 0) > 0 else { return nil }
+    func fetchAnimeAgeRating(anilistID: Int?, malID: Int?, title: String? = nil, year: Int? = nil) async -> MaturityRating? {
+        let titleQuery = title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard (anilistID ?? 0) > 0 || (malID ?? 0) > 0 || !titleQuery.isEmpty else { return nil }
         do {
             var request = URLRequest(url: baseURL.appendingPathComponent("/api/v1/provider/anime-age"))
             request.httpMethod = "POST"
@@ -483,6 +484,8 @@ actor EclipseServerCatalogService {
             var body: [String: Any] = [:]
             if let anilistID, anilistID > 0 { body["anilistID"] = anilistID }
             if let malID, malID > 0 { body["malID"] = malID }
+            if !titleQuery.isEmpty { body["title"] = titleQuery }
+            if let year, (1900...2100).contains(year) { body["year"] = year }
             request.httpBody = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
             let (data, response) = try await URLSession.shared.data(for: request)
             guard let http = response as? HTTPURLResponse,
