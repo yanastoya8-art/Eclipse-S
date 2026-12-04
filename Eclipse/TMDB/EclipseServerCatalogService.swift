@@ -600,7 +600,7 @@ actor EclipseServerCatalogService {
             return
         }
         lastLaunchPreferenceSyncAt = now
-        await refreshManifestIfNeeded(force: true)
+        let manifestRefresh = Task { await self.refreshManifestIfNeeded(force: true) }
 
         let preferences = await Self.currentPreferences()
         let browsingPreferences: [String: Any] = await MainActor.run {
@@ -642,6 +642,7 @@ actor EclipseServerCatalogService {
         } catch {
             Logger.shared.log("Server launch preference synchronization failed: \(error.localizedDescription)", type: "Catalog")
         }
+        await manifestRefresh.value
     }
 
     private func refreshManifestIfNeeded(force: Bool = false) async {
