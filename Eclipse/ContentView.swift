@@ -124,13 +124,18 @@ final class MainTabConfiguration: ObservableObject {
         let hasRelevantDownloads = DownloadManager.shared.downloads.contains {
             $0.status == .queued || $0.status == .downloading || $0.status == .paused || $0.status == .completed
         }
-        return orderedSections.filter { section in
+        let displayed = orderedSections.filter { section in
             guard visibleSections.contains(section) else { return false }
             if section == .downloads && hidesEmptyDownloads && !hasRelevantDownloads {
                 return false
             }
             return true
         }
+        // Never create a TabView with zero tabs. This can happen when Downloads
+        // is the only visible section and the user also hides the empty Downloads
+        // tab. Keep a stable fallback tab instead of letting SwiftUI render an
+        // invalid selection during the first launch frame.
+        return displayed.isEmpty ? [.schedule] : displayed
     }
 }
 
@@ -205,9 +210,22 @@ struct ContentView: View {
     @Namespace private var heroNamespace
     private let onStartupReady: () -> Void
 
+    private static func resolveInitialTab() -> AppTab {
+        let availableTabs = MainTabConfiguration.shared.tabsForDisplay
+        if UserDefaults.standard.bool(forKey: "openAppInLibrary"),
+           availableTabs.contains(.library) {
+            return .library
+        }
+        let firstAvailable = availableTabs.first ?? .schedule
+        return AppTab(rawValue: firstAvailable.rawValue) ?? .schedule
+    }
+
     init(onStartupReady: @escaping () -> Void = {}) {
         self.onStartupReady = onStartupReady
-        _selectedTab = State(initialValue: UserDefaults.standard.bool(forKey: "openAppInLibrary") ? .library : .schedule)
+        // The selection must match the actual profile-visible tab set before
+        // TabView is created. Starting on a hidden Schedule tab and correcting
+        // it in onReceive caused a visible tab/layout jump beneath the splash.
+        _selectedTab = State(initialValue: Self.resolveInitialTab())
         configureTabBarAppearance()
     }
 
