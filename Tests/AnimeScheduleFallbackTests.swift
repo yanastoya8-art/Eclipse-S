@@ -67,6 +67,21 @@ private final class AnimeScheduleURLProtocol: URLProtocol {
 }
 
 final class AnimeScheduleFallbackTests: XCTestCase {
+    func testDateOnlyMovieReleaseIsAllDayButUnscheduledEpisodeRemainsTBA() {
+        XCTAssertEqual(
+            ScheduleAiringTimePresentation.fallback(isMovie: true),
+            "All day"
+        )
+        XCTAssertEqual(
+            ScheduleAiringTimePresentation.fallback(isMovie: false),
+            "Time TBA"
+        )
+        XCTAssertNil(
+            ScheduleAiringTimePresentation.fallback(isMovie: true, hasKnownTime: true),
+            "An exact provider timestamp must be rendered as a local clock time"
+        )
+    }
+
     func testBothSelectedDubLanguagesKeepEnglishTimetableProvidersEligible() {
         let selected: Set<String> = [
             MyDubListLanguage.english.rawValue,
