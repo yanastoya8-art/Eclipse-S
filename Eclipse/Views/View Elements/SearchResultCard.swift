@@ -81,18 +81,16 @@ enum PosterArtworkURLResolver {
     }
 
     static func libraryCandidates(for result: TMDBSearchResult) -> [String] {
-        // Anime Browse results carry AniList's official cover independently
-        // of TMDB posterPath/serverCatalogueVerified. Use that cover directly;
-        // the older clean-art whitelist incorrectly discarded AniList URLs.
+        // Verified Browse results must use the server's ordinary title-bearing
+        // catalogue poster (or its explicit backdrop fallback). Never promote
+        // AniList's title-free cover image into a Browse thumbnail.
+        if result.isServerCatalogueVerified {
+            return result.cataloguePosterURL.map { [$0] } ?? []
+        }
         if result.isAnimeHint == true,
            let animeArtwork = result.animeArtworkURL,
            !animeArtwork.isEmpty {
             return [animeArtwork]
-        }
-        // Browse cards use ordinary title-bearing catalogue posters. The
-        // titleless image pipeline is reserved for detail-page hero artwork.
-        if result.isServerCatalogueVerified {
-            return result.cataloguePosterURL.map { [$0] } ?? []
         }
         var values = candidates(for: result)
         if let fallback = fallbackTMDBPosterURL(for: result) {
