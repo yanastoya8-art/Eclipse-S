@@ -47,6 +47,7 @@ actor EclipseServerCatalogService {
     private let baseURL = EclipseServerCatalogService.providerBaseURL
     private var manifest: Manifest?
     private var manifestFetchedAt: Date?
+    private var manifestRefreshInFlight = false
     private var lastSearchSucceeded = false
     private var providerCursorsByRequest: [String: [String: String]] = [:]
     // A discover response can have more than 100 already-filtered rows from
@@ -183,7 +184,12 @@ actor EclipseServerCatalogService {
     }
 
     func browse(mediaType: String, page: Int, filters: [String: Any]) async -> EclipseServerBrowseResponse? {
-        await refreshManifestIfNeeded()
+        // The manifest is advisory for Browse: the catalogue endpoint itself
+        // is server-owned and already versioned. Do not make the first visible
+        // page wait behind a cold manifest request (which can take 12 seconds
+        // during a Railway wake-up or transient manifest outage).
+        Task { await self.refreshManifestIfNeeded() }
+        let browseStartedAt = ProcessInfo.processInfo.systemUptime
         let preferences = await Self.currentPreferences()
         let profileScope = await MainActor.run {
             ProfileManager.shared.activeProfileID.uuidString.lowercased()
@@ -281,8 +287,16 @@ actor EclipseServerCatalogService {
                     providerPageByRequest[cursorKey] = serverPage + 1
                 }
             }
+            let mappedResults = Self.mapResults(rows, requestedMediaType: mediaType)
+            let elapsedMs = Int((ProcessInfo.processInfo.systemUptime - browseStartedAt) * 1_000)
+            Logger.shared.log(
+                "Server browse " + mediaType + " page=" + String(page)
+                    + " mapped=" + String(mappedResults.count) + "/" + String(rows.count)
+                    + " elapsedMs=" + String(elapsedMs) + " hasMore=" + String(hasMore),
+                type: "Catalog"
+            )
             return EclipseServerBrowseResponse(
-                results: Self.mapResults(rows, requestedMediaType: mediaType),
+                results: mappedResults,
                 hasMore: hasMore,
                 isPartial: isPartial,
                 warnings: warnings
@@ -460,8 +474,9 @@ actor EclipseServerCatalogService {
     }
 
     /// Resolves anime age certification through the server-owned provider chain.
-    func fetchAnimeAgeRating(anilistID: Int?, malID: Int?) async -> MaturityRating? {
-        guard (anilistID ?? 0) > 0 || (malID ?? 0) > 0 else { return nil }
+    func fetchAnimeAgeRating(anilistID: Int?, malID: Int?, title: String? = nil, year: Int? = nil) async -> MaturityRating? {
+        let titleQuery = title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard (anilistID ?? 0) > 0 || (malID ?? 0) > 0 || !titleQuery.isEmpty else { return nil }
         do {
             var request = URLRequest(url: baseURL.appendingPathComponent("/api/v1/provider/anime-age"))
             request.httpMethod = "POST"
@@ -471,6 +486,8 @@ actor EclipseServerCatalogService {
             var body: [String: Any] = [:]
             if let anilistID, anilistID > 0 { body["anilistID"] = anilistID }
             if let malID, malID > 0 { body["malID"] = malID }
+            if !titleQuery.isEmpty { body["title"] = titleQuery }
+            if let year, (1900...2100).contains(year) { body["year"] = year }
             request.httpBody = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
             let (data, response) = try await URLSession.shared.data(for: request)
             guard let http = response as? HTTPURLResponse,
@@ -566,9 +583,12 @@ actor EclipseServerCatalogService {
 
     private func refreshManifestIfNeeded() async {
         let interval = max(60, manifest?.refresh?.intervalSeconds ?? 300)
+        if manifestRefreshInFlight { return }
         if let manifestFetchedAt, Date().timeIntervalSince(manifestFetchedAt) < TimeInterval(interval), manifest != nil {
             return
         }
+        manifestRefreshInFlight = true
+        defer { manifestRefreshInFlight = false }
         do {
             var request = URLRequest(url: baseURL.appendingPathComponent("/api/v1/catalog/manifest"))
             request.httpMethod = "GET"
