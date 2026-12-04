@@ -629,16 +629,18 @@ actor EclipseServerCatalogService {
                   let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                   root["accepted"] as? Bool == true else {
                 let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-                Logger.shared.log("Server did not accept the launch preference snapshot (HTTP \\(status)).", type: "Catalog")
+                Logger.shared.log("Server did not accept the launch preference snapshot (HTTP \(status)).", type: "Catalog")
                 return
             }
             let received = root["received"] as? [String: Any] ?? [:]
+            let contentReceived = received["contentPreferences"] as? Bool == true
+            let browsingReceived = received["browsingPreferences"] as? Bool == true
             Logger.shared.log(
-                "Server synchronized launch preferences: content=\\(received[\"contentPreferences\"] as? Bool == true), browsing=\\(received[\"browsingPreferences\"] as? Bool == true).",
+                "Server synchronized launch preferences: content=\(contentReceived), browsing=\(browsingReceived).",
                 type: "Catalog"
             )
         } catch {
-            Logger.shared.log("Server launch preference synchronization failed: \\(error.localizedDescription)", type: "Catalog")
+            Logger.shared.log("Server launch preference synchronization failed: \(error.localizedDescription)", type: "Catalog")
         }
     }
 
