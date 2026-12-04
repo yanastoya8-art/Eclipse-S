@@ -1413,7 +1413,7 @@ struct BrowseMediaView: View {
     @MainActor
     private final class BrowseSessionCache: ObservableObject {
         static let shared = BrowseSessionCache()
-        var sessions: [BrowseMediaType: BrowseSessionSnapshot] = [:]
+        @Published var sessions: [BrowseMediaType: BrowseSessionSnapshot] = [:]
     }
 
     private func browseSessionSignature(
@@ -1786,6 +1786,29 @@ struct BrowseMediaView: View {
             // finish so navigation does not cancel it (HTTP 499) and discard
             // a page the user was already waiting for.
             saveBrowseSession(for: mediaType)
+        }
+        .onReceive(browseSessionCache.$sessions) { sessions in
+            // A Browse view can be recreated while its previous instance is
+            // still finishing a request. Publish that completed page into the
+            // new view instead of leaving it stuck on the older cached batch.
+            let configuration = filterConfigurations[mediaType]
+                ?? Self.defaultConfiguration(for: mediaType)
+            guard let cached = sessions[mediaType],
+                  cached.signature == browseSessionSignature(for: mediaType, configuration: configuration),
+                  cached.results.count > results.count else { return }
+            loadTask?.cancel()
+            requestSerial += 1
+            loadTask = nil
+            activeBrowseLoadPage = nil
+            activeBrowseLoadReplacesResults = false
+            results = cached.results
+            unfilteredResults = cached.unfilteredResults
+            currentPage = cached.currentPage
+            hasMorePages = cached.hasMorePages
+            isLoading = false
+            errorMessage = nil
+            failedBrowseLoad = nil
+            interruptedBrowseLoad = nil
         }
         .onChangeComp(of: mediaType) { oldMediaType, newMediaType in
             if settingsOnly {
