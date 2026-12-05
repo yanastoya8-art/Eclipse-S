@@ -208,3 +208,21 @@ final class BrowsePaginationPolicyTests: XCTestCase {
         ))
     }
 }
+
+
+final class VerifiedCatalogSourceDecodingTests: XCTestCase {
+    func testAnikotoProviderLabelDecodesAsEnglishDubSource() throws {
+        let data = Data("\"Anikoto\"".utf8)
+        let source = try JSONDecoder().decode(VerifiedCatalogSource.self, from: data)
+        XCTAssertEqual(source, .aniKoto)
+        XCTAssertTrue(source.coversEnglishDub)
+    }
+
+    func testAnimeDBSProviderLabelDecodesAsSpanishOnlyDubSource() throws {
+        let data = Data("\"Anime DBS\"".utf8)
+        let source = try JSONDecoder().decode(VerifiedCatalogSource.self, from: data)
+        XCTAssertEqual(source, .aniDubSpanish)
+        XCTAssertTrue(source.coversSpanishDub)
+        XCTAssertFalse(source.coversEnglishDub)
+    }
+}
