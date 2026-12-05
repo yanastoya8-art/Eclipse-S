@@ -2390,27 +2390,27 @@ final class MediaStateMergeTests: XCTestCase {
 
         defaults.removeObject(forKey: key)
         XCTAssertNotNil(
-            CatalogManager.shared.catalogsForMediaStateSync(forProfile: profileID),
+            CatalogManager.shared.catalogsForBackup(forProfile: profileID),
             "A missing store legitimately means the product baseline"
         )
 
         let corrupt = Data([0xff, 0x00, 0x7f])
         defaults.set(corrupt, forKey: key)
         XCTAssertNil(
-            CatalogManager.shared.catalogsForMediaStateSync(forProfile: profileID),
+            CatalogManager.shared.catalogsForBackup(forProfile: profileID),
             "Existing undecodable bytes must not become an authoritative baseline"
         )
         XCTAssertEqual(defaults.data(forKey: key), corrupt)
 
         defaults.set("wrong plist type", forKey: key)
         XCTAssertNil(
-            CatalogManager.shared.catalogsForMediaStateSync(forProfile: profileID),
+            CatalogManager.shared.catalogsForBackup(forProfile: profileID),
             "A present non-Data value is corruption, not an absent store"
         )
 
         defaults.set(try! JSONEncoder().encode([Catalog]()), forKey: key)
         XCTAssertFalse(
-            CatalogManager.shared.catalogsForMediaStateSync(forProfile: profileID)?.isEmpty ?? true,
+            CatalogManager.shared.catalogsForBackup(forProfile: profileID)?.isEmpty ?? true,
             "Inactive empty stores must normalize exactly like the active profile"
         )
         XCTAssertFalse(
@@ -3924,7 +3924,6 @@ final class MediaStateMergeTests: XCTestCase {
                 archiveOwner: "owner",
                 libraryRevision: 1,
                 ratingRevision: 2,
-                catalogRevision: 3,
                 rosterGeneration: 4,
                 activeProfileID: owner,
                 playbackLease: MediaStatePlaybackLeaseSnapshot(generation: 8, isActive: false)
@@ -3935,7 +3934,6 @@ final class MediaStateMergeTests: XCTestCase {
                 profileID: owner,
                 library: library,
                 ratings: nil,
-                catalogs: nil
             )],
             progress: ProgressManager.MediaStateSnapshot(
                 revision: 9,
