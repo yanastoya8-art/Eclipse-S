@@ -579,8 +579,23 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         return TMDBImageRequestPolicy.urlString(for: backdropPath, kind: .backdrop)
     }
 
+    var isProviderOwnedAnime: Bool {
+        guard isAnimeHint == true else { return false }
+        return catalogSource == .aniKoto
+            || catalogSource == .aniDubEnglish
+            || catalogSource == .aniDubSpanish
+            || catalogSource == .aniDubBoth
+    }
+
     var stableIdentity: String {
-        "\(mediaType)-\(id)"
+        guard isProviderOwnedAnime else { return "\(mediaType)-\(id)" }
+        if let aniListID = animeIdentitySeed?.anilistId, aniListID > 0 {
+            return "anime-anilist-\(aniListID)"
+        }
+        if let malID = animeIdentitySeed?.malId, malID > 0 {
+            return "anime-mal-\(malID)"
+        }
+        return "anime-provider-\(catalogSource?.rawValue ?? "verified")-\(id)"
     }
 
     /// User-controlled backups and peer/cloud payloads can persist this model
