@@ -6794,7 +6794,7 @@ struct MediaDetailContentView: View {
             let navigationSeed = exactAnimeNavigationSeedAniListId
                 ?? searchResult.animeIdentitySeed?.anilistId
             let detailSeedAniListID = navigationSeed.flatMap { seed in
-                seed < 0 || prefetchedSeedHasRegularMapping ? seed : nil
+                seed < 0 || prefetchedSeedHasRegularMapping || searchResult.isProviderOwnedAnime ? seed : nil
             }
 
             if let fresh = await AniListService.shared.cachedAnimeDetailsForImmediateReveal(
@@ -7664,8 +7664,43 @@ struct MediaDetailContentView: View {
                     }
 
                 } else {
-                    async let detailTask = tmdbService.getTVShowWithSeasons(id: searchResult.id)
-                    let detail = try await detailTask
+                    let detail: TMDBTVShowWithSeasons
+                    if searchResult.isProviderOwnedAnime {
+                        // Anikoto and Anime DBS IDs are provider/AniList identities,
+                        // not TMDB IDs. Build a lightweight detail shell and resolve
+                        // the actual anime structure from AniList/MAL below.
+                        detail = TMDBTVShowWithSeasons(
+                            id: searchResult.id,
+                            name: searchResult.displayTitle,
+                            overview: searchResult.overview,
+                            posterPath: searchResult.posterPath,
+                            backdropPath: searchResult.backdropPath,
+                            firstAirDate: searchResult.firstAirDate,
+                            lastAirDate: nil,
+                            voteAverage: searchResult.voteAverage ?? 0,
+                            popularity: searchResult.popularity,
+                            genres: [],
+                            tagline: nil,
+                            status: nil,
+                            originalLanguage: searchResult.originalLanguage,
+                            originalName: searchResult.originalName,
+                            adult: searchResult.adult ?? false,
+                            voteCount: searchResult.voteCount ?? 0,
+                            numberOfSeasons: nil,
+                            numberOfEpisodes: nil,
+                            episodeRunTime: nil,
+                            inProduction: nil,
+                            languages: nil,
+                            originCountry: nil,
+                            type: nil,
+                            seasons: [],
+                            contentRatings: nil,
+                            externalIds: nil
+                        )
+                    } else {
+                        async let detailTask = tmdbService.getTVShowWithSeasons(id: searchResult.id)
+                        detail = try await detailTask
+                    }
                     guard !Task.isCancelled else { return }
 
                     // Reveal the TMDB-backed page immediately. Anime/provider enrichment can
@@ -7708,7 +7743,7 @@ struct MediaDetailContentView: View {
                     let isAsianAnimation = detail.originCountry?.contains(where: { asianAnimationCountries.contains($0) }) ?? false
                     let isAnimation = detail.genres.contains { $0.id == 16 }
                     let hasExactAnimeIdentity = hasExactAnimeNavigationContext
-                    let detectedAsAnime = hasExactAnimeIdentity || (isAsianAnimation && isAnimation)
+                    let detectedAsAnime = searchResult.isProviderOwnedAnime || hasExactAnimeIdentity || (isAsianAnimation && isAnimation)
                     if detectedAsAnime {
                         await MainActor.run {
                             guard !Task.isCancelled, self.searchResult.stableIdentity == routeIdentity else { return }
