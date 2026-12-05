@@ -7626,7 +7626,53 @@ struct MediaDetailContentView: View {
 
         detailLoadTask = Task {
             do {
-                if searchResult.isMovie {
+                if searchResult.isMovie && searchResult.isProviderOwnedAnime {
+                    // Provider-owned anime movies are not TMDB movies. Build a
+                    // local movie-detail shell and keep the provider/AniList ID.
+                    let detail = TMDBMovieDetail(
+                        id: searchResult.id,
+                        title: searchResult.displayTitle,
+                        overview: searchResult.overview,
+                        posterPath: searchResult.posterPath,
+                        backdropPath: searchResult.backdropPath,
+                        releaseDate: searchResult.releaseDate ?? searchResult.firstAirDate,
+                        voteAverage: searchResult.voteAverage ?? 0,
+                        popularity: searchResult.popularity,
+                        runtime: nil,
+                        genres: [],
+                        tagline: nil,
+                        status: nil,
+                        budget: nil,
+                        revenue: nil,
+                        imdbId: nil,
+                        originalLanguage: searchResult.originalLanguage,
+                        originalTitle: searchResult.originalName,
+                        adult: searchResult.adult ?? false,
+                        voteCount: searchResult.voteCount ?? 0,
+                        releaseDates: nil,
+                        productionCompanies: nil
+                    )
+                    if Task.isCancelled { return }
+                    await MainActor.run {
+                        guard !Task.isCancelled,
+                              self.searchResult.stableIdentity == routeIdentity,
+                              self.selectedLanguage == detailLanguage else { return }
+                        self.movieDetail = detail
+                        self.synopsis = detail.overview ?? ""
+                        self.isAnimeShow = true
+                        self.isShowingSearchResultPreview = false
+                        self.detailLoadedIdentity = routeIdentity
+                        self.detailLoadedLanguage = detailLanguage
+                        self.isLoading = false
+                        self.hasLoadedContent = true
+                        self.startAnimeMALGenreLoad(
+                            malId: self.searchResult.animeIdentitySeed?.malId,
+                            routeIdentity: routeIdentity
+                        )
+                        self.resumeOptionalPresentationIfNeeded()
+                    }
+
+                } else if searchResult.isMovie {
                     async let detailTask = tmdbService.getMovieDetails(id: searchResult.id)
 
                     let detail = try await detailTask
