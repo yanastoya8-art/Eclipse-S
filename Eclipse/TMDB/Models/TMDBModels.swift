@@ -276,6 +276,36 @@ enum VerifiedCatalogSource: String, Codable, Sendable {
     case flixLatam
     case latamStream
 
+    init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let raw = try container.decode(String.self)
+        let normalized = raw.lowercased().filter { $0.isLetter || $0.isNumber }
+        switch normalized {
+        case "sololatino": self = .soloLatino
+        case "anikoto", "anikotodub", "anikotoenglish": self = .aniKoto
+        case "anidubenglish", "aniduben": self = .aniDubEnglish
+        case "anidubspanish", "anidubes419", "anidubeses", "animedbs", "animedbsspanish":
+            self = .aniDubSpanish
+        case "anidubboth": self = .aniDubBoth
+        case "flixlatam": self = .flixLatam
+        case "latamstream": self = .latamStream
+        default:
+            if let value = Self(rawValue: raw) {
+                self = value
+            } else {
+                throw DecodingError.dataCorruptedError(
+                    in: container,
+                    debugDescription: "Unknown verified catalogue source: \\(raw)"
+                )
+            }
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+
     var coversEnglishDub: Bool {
         self == .aniKoto || self == .aniDubEnglish || self == .aniDubBoth
     }
@@ -497,7 +527,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         tvMazePosterURL = Self.sanitizedTVMazePosterURL(try container.decodeIfPresent(String.self, forKey: .tvMazePosterURL))
         fanartTVPosterURL = Self.sanitizedFanartTVPosterURL(try container.decodeIfPresent(String.self, forKey: .fanartTVPosterURL))
         titlelessPosterURL = Self.sanitizedTitlelessPosterURL(try container.decodeIfPresent(String.self, forKey: .titlelessPosterURL))
-        catalogSource = try container.decodeIfPresent(VerifiedCatalogSource.self, forKey: .catalogSource)
+        catalogSource = (try? container.decodeIfPresent(VerifiedCatalogSource.self, forKey: .catalogSource)) ?? nil
         serverCatalogueVerified = try container.decodeIfPresent(Bool.self, forKey: .serverCatalogueVerified)
     }
 
