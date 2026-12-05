@@ -228,7 +228,7 @@ actor EclipseServerCatalogService {
                 "page": serverPage,
                 "pageSize": 100,
                 "offset": serverOffset,
-                "preferenceVersion": "ios-settings-\(launchGeneration)",
+                "preferenceVersion": "ios-settings-\(self.launchGeneration)",
                 "preferences": preferences,
                 "providerCursors": providerCursorsByRequest[cursorKey] ?? [:],
                 "browseFilters": filters
