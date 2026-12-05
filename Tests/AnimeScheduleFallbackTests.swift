@@ -258,6 +258,26 @@ final class AnimeScheduleFallbackTests: XCTestCase {
         )
     }
 
+    func testSpanishEpisodeEvidenceMatchesRegionalVariantFromServer() {
+        let selectedSpanishCodes: Set<String> = ["es-419", "es-ES"]
+
+        XCTAssertTrue(AnimeDubEpisodeEvidenceLanguagePolicy.matches(
+            language: "es", variant: "es-419", selectedCodes: selectedSpanishCodes
+        ))
+        XCTAssertTrue(AnimeDubEpisodeEvidenceLanguagePolicy.matches(
+            language: "es", variant: "es-ES", selectedCodes: selectedSpanishCodes
+        ))
+        XCTAssertTrue(AnimeDubEpisodeEvidenceLanguagePolicy.matches(
+            language: "es", variant: nil, selectedCodes: selectedSpanishCodes
+        ), "Generic Spanish evidence qualifies for the combined Spanish preference.")
+        XCTAssertFalse(AnimeDubEpisodeEvidenceLanguagePolicy.matches(
+            language: "en", variant: nil, selectedCodes: selectedSpanishCodes
+        ))
+        XCTAssertFalse(AnimeDubEpisodeEvidenceLanguagePolicy.matches(
+            language: "es", variant: "es-419", selectedCodes: ["en"]
+        ))
+    }
+
     func testDubLanguagePickerOnlyExposesEnglishAndSpanish() {
         XCTAssertEqual(
             Set(MyDubListLanguage.allCases.map(\.rawValue)),
