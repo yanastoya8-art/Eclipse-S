@@ -7737,7 +7737,9 @@ struct MediaDetailContentView: View {
                         )
                     }
 
-                    async let animeSnapshotTask: Bool = prefetchExactAnimeSnapshotIfNeeded(knownTMDBShowDetail: detail)
+                    async let animeSnapshotTask: Bool = searchResult.isProviderOwnedAnime
+                        ? true
+                        : prefetchExactAnimeSnapshotIfNeeded(knownTMDBShowDetail: detail)
 
                     let asianAnimationCountries: Set<String> = ["JP", "CN", "KR", "TW"]
                     let isAsianAnimation = detail.originCountry?.contains(where: { asianAnimationCountries.contains($0) }) ?? false
