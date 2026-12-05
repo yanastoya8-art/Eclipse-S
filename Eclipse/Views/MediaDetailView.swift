@@ -4815,7 +4815,7 @@ struct MediaDetailContentView: View {
         baseAniListIds: [Int] = [],
         detailCacheKey: String
     ) {
-        guard isAnimeShow, !searchResult.isMovie else {
+        guard isAnimeShow, !searchResult.isMovie, !searchResult.isProviderOwnedAnime else {
             animeSpecialEntries = []
             isLoadingAnimeSpecials = false
             selectedSpecialEpisodeContext = nil
@@ -6401,6 +6401,13 @@ struct MediaDetailContentView: View {
 
     private func startTraktFeatureLoad() {
         traktFeatureLoadTask?.cancel()
+        guard !searchResult.isProviderOwnedAnime else {
+            traktComments = []
+            traktRating = nil
+            isLoadingTraktComments = false
+            traktFeatureLoadTask = nil
+            return
+        }
 
         let shouldLoadComments = trackerManager.trackerState.traktCommentsEnabled
             && MediaDetailElement.isVisible(
@@ -6439,6 +6446,13 @@ struct MediaDetailContentView: View {
 
     private func startExperimentalExtrasLoadIfNeeded() {
         experimentalExtrasLoadTask?.cancel()
+        guard !searchResult.isProviderOwnedAnime else {
+            detailStills = []
+            detailTrailers = []
+            isLoadingExperimentalExtras = false
+            experimentalExtrasLoadTask = nil
+            return
+        }
 
         guard ExperimentalFeatureState.isEnabledAtLaunch else {
             detailStills = []
@@ -6527,6 +6541,13 @@ struct MediaDetailContentView: View {
 
     private func startSimilarTitlesLoadIfNeeded() {
         similarTitlesLoadTask?.cancel()
+        guard !searchResult.isProviderOwnedAnime else {
+            similarTitles = []
+            isLoadingSimilarTitles = false
+            similarTitlesLoadFailed = false
+            similarTitlesLoadTask = nil
+            return
+        }
 
         let similarElementVisible = mediaDetailSimilarTitlesEnabled && MediaDetailElement.isVisible(
             .similarTitles,
