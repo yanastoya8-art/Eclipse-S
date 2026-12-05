@@ -867,8 +867,14 @@ actor EclipseServerCatalogService {
                 overview: string("overview"),
                 posterPath: posterPath,
                 backdropPath: backdropPath,
-                releaseDate: string("releaseDate", "release_date") ?? (mediaType == "movie" ? releaseYear.map { String(format: "%04d-01-01", $0) } : nil),
-                firstAirDate: string("firstAirDate", "first_air_date") ?? (mediaType == "tv" ? releaseYear.map { String(format: "%04d-01-01", $0) } : nil),
+                releaseDate: string("releaseDate", "release_date") ?? (mediaType == "movie"
+                    ? (string("browseReleaseDate", "browse_release_date")
+                        ?? releaseYear.map { String(format: "%04d-01-01", $0) })
+                    : nil),
+                firstAirDate: string("firstAirDate", "first_air_date") ?? (mediaType == "tv"
+                    ? (string("browseReleaseDate", "browse_release_date")
+                        ?? releaseYear.map { String(format: "%04d-01-01", $0) })
+                    : nil),
                 voteAverage: double("voteAverage", "vote_average"),
                 popularity: double("popularity") ?? 0,
                 adult: row["adult"] as? Bool,
