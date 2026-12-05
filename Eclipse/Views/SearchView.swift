@@ -1649,9 +1649,10 @@ struct BrowseMediaView: View {
                 let raw = mediaType.tmdbValue == "tv" || mediaType.isAnime
                     ? (result.firstAirDate ?? result.releaseDate)
                     : (result.releaseDate ?? result.firstAirDate)
-                guard let raw, raw.count >= 10 else { return nil }
+                guard let raw, raw.count >= 4 else { return nil }
                 let key = String(raw.prefix(10))
-                return key.range(of: #"^\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) == nil ? nil : key
+                let pattern = key.count == 4 ? #"^\d{4}$"# : #"^\d{4}-\d{2}-\d{2}$"#
+                return key.range(of: pattern, options: .regularExpression) == nil ? nil : key
             }
             let leftDate = dateKey(left.element)
             let rightDate = dateKey(right.element)
