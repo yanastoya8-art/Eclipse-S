@@ -74,7 +74,7 @@ struct SearchView: View {
         // The server owns media classification and eligibility; never post-filter
         // its returned rows by local TMDB genre/language heuristics.
         _ = filterRefreshRevision
-        return chronologicallyOrderedResults
+        return cachedCatalogResults
     }
 
     private var columnsCount: Int {
