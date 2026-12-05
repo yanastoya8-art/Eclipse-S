@@ -295,7 +295,7 @@ enum VerifiedCatalogSource: String, Codable, Sendable {
             } else {
                 throw DecodingError.dataCorruptedError(
                     in: container,
-                    debugDescription: "Unknown verified catalogue source: \\(raw)"
+                    debugDescription: "Unknown verified catalogue source: \(raw)"
                 )
             }
         }
