@@ -41,7 +41,6 @@ enum ScheduleReleaseDatePolicy {
 }
 
 /// Matches the server's normalized language + regional variant pair.
-—
 /// The server reports Spanish as language "es" and puts the regional track
 /// ("es-419" or "es-ES") in "variant". Comparing only the language field
 /// drops every regional Spanish result when the selected preference is Spanish.
