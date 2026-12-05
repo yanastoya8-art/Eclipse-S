@@ -2294,8 +2294,8 @@ struct BrowseMediaView: View {
                             // Start the next server batch before the user reaches the
                             // absolute end of a 100-title page. This avoids a dead pause
                             // while the final row is on screen and re-arms after each page.
-                            if results.count >= 12,
-                               results.suffix(12).contains(where: { $0.stableIdentity == result.stableIdentity }) {
+                            if chronologicallyOrderedResults.count >= 12,
+                               chronologicallyOrderedResults.suffix(12).contains(where: { $0.stableIdentity == result.stableIdentity }) {
                                 loadNextPage()
                             }
                         }
