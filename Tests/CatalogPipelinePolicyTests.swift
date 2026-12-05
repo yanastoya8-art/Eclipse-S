@@ -225,4 +225,28 @@ final class VerifiedCatalogSourceDecodingTests: XCTestCase {
         XCTAssertTrue(source.coversSpanishDub)
         XCTAssertFalse(source.coversEnglishDub)
     }
+
+    func testProviderOwnedAnimeUsesNonTMDBIdentityForBothDubbingSources() {
+        for source in [VerifiedCatalogSource.aniKoto, .aniDubSpanish] {
+            let result = TMDBSearchResult(
+                id: 1_500_000_001,
+                mediaType: "anime",
+                title: "Provider Anime",
+                name: nil,
+                overview: nil,
+                posterPath: nil,
+                backdropPath: nil,
+                releaseDate: nil,
+                firstAirDate: nil,
+                voteAverage: nil,
+                popularity: 0,
+                adult: false,
+                genreIds: nil,
+                isAnimeHint: true,
+                catalogSource: source
+            )
+            XCTAssertTrue(result.isProviderOwnedAnime)
+            XCTAssertTrue(result.bypassesUnofficialProducerFilter)
+        }
+    }
 }
