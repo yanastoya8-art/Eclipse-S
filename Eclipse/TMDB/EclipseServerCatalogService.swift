@@ -809,6 +809,8 @@ actor EclipseServerCatalogService {
                 source = .latamStream
             } else if sourceText.contains("ani") && sourceText.contains("english") {
                 source = .aniDubEnglish
+            } else if sourceText.contains("anime dbs") || sourceText.contains("animedbs") {
+                source = .aniDubSpanish
             } else if sourceText.contains("ani") && sourceText.contains("spanish") {
                 source = .aniDubSpanish
             } else {
@@ -816,7 +818,10 @@ actor EclipseServerCatalogService {
             }
             let genres = (row["genreIds"] as? [Int]) ?? (row["genre_ids"] as? [Int])
             let animeSeed = identityRow.flatMap { identity -> AnimeMediaIdentitySeed? in
-                guard let anilistId = identity["anilistId"] as? Int else { return nil }
+                let malId = identity["malId"] as? Int
+                let anilistId = identity["anilistId"] as? Int
+                    ?? malId.flatMap { $0 > 0 ? -$0 : nil }
+                guard let anilistId else { return nil }
                 return AnimeMediaIdentitySeed(
                     anilistId: anilistId,
                     malId: identity["malId"] as? Int,
