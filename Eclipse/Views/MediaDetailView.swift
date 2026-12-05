@@ -7239,6 +7239,15 @@ struct MediaDetailContentView: View {
               optionalPresentationTask == nil,
               !optionalPresentationIsComplete else { return }
 
+        if searchResult.isProviderOwnedAnime {
+            // Provider-owned anime uses AniList/MAL metadata and artwork;
+            // querying TMDB credits/logos with its numeric provider ID causes 404s.
+            logoURL = nil
+            titleArtworkLookupComplete = true
+            optionalPresentationIsComplete = true
+            return
+        }
+
         let generation = UUID()
         optionalPresentationGeneration = generation
         let identity = searchResult.stableIdentity
