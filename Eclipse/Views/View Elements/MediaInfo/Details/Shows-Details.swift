@@ -1534,8 +1534,12 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
 
                 for evidence in verification.episodeEvidence {
                     let providerLanguage = (evidence["language"] as? String ?? "").lowercased()
-                    guard codes.contains(providerLanguage)
-                            || codes.contains(where: { providerLanguage.hasPrefix($0 + "-") }) else {
+                    let providerVariant = (evidence["variant"] as? String ?? "").lowercased()
+                    guard AnimeDubEpisodeEvidenceLanguagePolicy.matches(
+                        language: providerLanguage,
+                        variant: providerVariant,
+                        selectedCodes: Set(codes)
+                    ) else {
                         continue
                     }
                     guard let episodes = evidence["verifiedEpisodes"] as? [Int] else { continue }
