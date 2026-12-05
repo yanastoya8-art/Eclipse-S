@@ -13,6 +13,17 @@ enum SearchGridLayoutPolicy {
     }
 }
 
+enum BrowsePaginationPolicy {
+    static let targetPageSize = 100
+    static let maximumAutoFillBatches = 10
+
+    static func shouldAutoFill(resultCount: Int, hasMore: Bool, completedBatches: Int) -> Bool {
+        resultCount < targetPageSize
+            && hasMore
+            && completedBatches < maximumAutoFillBatches
+    }
+}
+
 struct SearchView: View {
     @AppStorage("mediaColumnsPortrait") private var mediaColumnsPortrait: Int = 3
     @AppStorage("mediaColumnsLandscape") private var mediaColumnsLandscape: Int = 5
@@ -2588,22 +2599,18 @@ struct BrowseMediaView: View {
                     isLoading = false
 
                     if failedPage == nil,
-                       hasMorePages,
-                       results.count < 12 {
-                        // A small but non-empty page is not a usable TV/Anime
-                        // browse result set. Continue fetching bounded batches
-                        // until the grid has enough titles or the server says
-                        // there are no more pages. Previously this only ran
-                        // when a page added zero cards, leaving Browse stuck
-                        // with a single title and a manual "Search More Titles"
-                        // button even though more provider pages were available.
-                        let maximumSmallResultAutoFillBatches = 4
-                        if emptyAutoFillBatches < maximumSmallResultAutoFillBatches {
-                            emptyAutoFillBatches += 1
-                            loadPage(currentPage + 1, replacing: false)
-                        } else {
-                            emptyAutoFillBatches = 0
-                        }
+                       BrowsePaginationPolicy.shouldAutoFill(
+                        resultCount: results.count,
+                        hasMore: hasMorePages,
+                        completedBatches: emptyAutoFillBatches
+                       ) {
+                        // Fill the server's 100-card Browse page progressively.
+                        // Publish every successful batch immediately, then fetch
+                        // the next one in the background while results remain
+                        // below the target. The server's hasMore flag is the
+                        // authoritative end-of-catalogue signal.
+                        emptyAutoFillBatches += 1
+                        loadPage(currentPage + 1, replacing: false)
                     } else {
                         emptyAutoFillBatches = 0
                     }

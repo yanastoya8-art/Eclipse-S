@@ -155,3 +155,56 @@ final class AniListCatalogPaginationTests: XCTestCase {
         ))
     }
 }
+
+final class DiscoverPaginationCursorTests: XCTestCase {
+    func testSparseBrowseCanScanBeyondFourEmptyBatches() {
+        var cursor = DiscoverPaginationCursor()
+        for _ in 0..<99 {
+            cursor.didLoadPage(hasUniqueItems: false)
+            XCTAssertTrue(cursor.hasMorePages)
+        }
+        XCTAssertEqual(cursor.consecutiveEmptyPages, 99)
+        cursor.didLoadPage(hasUniqueItems: false)
+        XCTAssertFalse(cursor.hasMorePages)
+        XCTAssertEqual(cursor.consecutiveEmptyPages, 100)
+    }
+
+    func testAFoundPageResetsTheEmptyBatchCounter() {
+        var cursor = DiscoverPaginationCursor()
+        for _ in 0..<49 {
+            cursor.didLoadPage(hasUniqueItems: false)
+        }
+        cursor.didLoadPage(hasUniqueItems: true)
+        XCTAssertTrue(cursor.hasMorePages)
+        XCTAssertEqual(cursor.consecutiveEmptyPages, 0)
+        cursor.didLoadPage(hasUniqueItems: false)
+        XCTAssertTrue(cursor.hasMorePages)
+        XCTAssertEqual(cursor.consecutiveEmptyPages, 1)
+    }
+}
+
+final class BrowsePaginationPolicyTests: XCTestCase {
+    func testPartiallyFilteredPageKeepsFillingToServerPageSize() {
+        XCTAssertTrue(BrowsePaginationPolicy.shouldAutoFill(
+            resultCount: 20, hasMore: true, completedBatches: 0
+        ))
+    }
+
+    func testFullPageDoesNotStartAnotherAutomaticBatch() {
+        XCTAssertFalse(BrowsePaginationPolicy.shouldAutoFill(
+            resultCount: 100, hasMore: true, completedBatches: 0
+        ))
+    }
+
+    func testExhaustedCatalogueDoesNotAutoFill() {
+        XCTAssertFalse(BrowsePaginationPolicy.shouldAutoFill(
+            resultCount: 20, hasMore: false, completedBatches: 0
+        ))
+    }
+
+    func testAutoFillIsBoundedPerScrollTrigger() {
+        XCTAssertFalse(BrowsePaginationPolicy.shouldAutoFill(
+            resultCount: 20, hasMore: true, completedBatches: 10
+        ))
+    }
+}
