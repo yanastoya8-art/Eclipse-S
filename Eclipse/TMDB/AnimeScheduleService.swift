@@ -40,6 +40,36 @@ enum ScheduleReleaseDatePolicy {
     }
 }
 
+/// Matches the server's normalized language + regional variant pair.
+—
+/// The server reports Spanish as language "es" and puts the regional track
+/// ("es-419" or "es-ES") in "variant". Comparing only the language field
+/// drops every regional Spanish result when the selected preference is Spanish.
+enum AnimeDubEpisodeEvidenceLanguagePolicy {
+    static func matches(language: String, variant: String?, selectedCodes: Set<String>) -> Bool {
+        let language = language.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let variant = variant?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+        let codes = Set(selectedCodes.map { $0.lowercased() })
+        guard !codes.isEmpty else { return false }
+
+        if codes.contains(language) || (!variant.isEmpty && codes.contains(variant)) {
+            return true
+        }
+        let evidenceCodes = [language, variant].filter { !$0.isEmpty }
+        if evidenceCodes.contains(where: { evidence in
+            codes.contains(where: { selected in
+                evidence.hasPrefix(selected + "-") || selected.hasPrefix(evidence + "-")
+            })
+        }) {
+            return true
+        }
+
+        // Eclipse treats Castilian and Latin-American Spanish as one language.
+        // Some providers expose only "es" and omit the regional variant.
+        return language == "es" && codes.contains(where: { $0 == "es" || $0.hasPrefix("es-") })
+    }
+}
+
 enum AnimeScheduleError: Error, LocalizedError {
     case unconfigured
     case invalidResponse
