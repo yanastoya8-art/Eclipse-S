@@ -279,7 +279,7 @@ enum VerifiedCatalogSource: String, Codable, Sendable {
     init(from decoder: Decoder) throws {
         let container = try decoder.singleValueContainer()
         let raw = try container.decode(String.self)
-        let normalized = raw.lowercased().filter { $0.isLetter || $0.isNumber }
+        let normalized = String(raw.lowercased().filter { $0.isLetter || $0.isNumber })
         switch normalized {
         case "sololatino": self = .soloLatino
         case "anikoto", "anikotodub", "anikotoenglish": self = .aniKoto
@@ -527,7 +527,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         tvMazePosterURL = Self.sanitizedTVMazePosterURL(try container.decodeIfPresent(String.self, forKey: .tvMazePosterURL))
         fanartTVPosterURL = Self.sanitizedFanartTVPosterURL(try container.decodeIfPresent(String.self, forKey: .fanartTVPosterURL))
         titlelessPosterURL = Self.sanitizedTitlelessPosterURL(try container.decodeIfPresent(String.self, forKey: .titlelessPosterURL))
-        catalogSource = (try? container.decodeIfPresent(VerifiedCatalogSource.self, forKey: .catalogSource)) ?? nil
+        catalogSource = try? container.decode(VerifiedCatalogSource.self, forKey: .catalogSource)
         serverCatalogueVerified = try container.decodeIfPresent(Bool.self, forKey: .serverCatalogueVerified)
     }
 
