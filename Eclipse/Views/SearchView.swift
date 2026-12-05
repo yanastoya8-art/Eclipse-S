@@ -1637,6 +1637,33 @@ struct BrowseMediaView: View {
     private var excludedYears: Set<Int> { Set(currentFilters.excludedYears) }
     private var selectedCountryCodes: Set<String> { Set(currentFilters.selectedCountryCodes) }
     private var sort: BrowseSort { BrowseSort(rawValue: currentFilters.sortRawValue) ?? .popularity }
+
+    /// Re-sort the complete set of pages already received by the client.
+    /// A later page may contain a newer release than an earlier page, so the
+    /// visible grid must not rely solely on provider page order.
+    private var chronologicallyOrderedResults: [TMDBSearchResult] {
+        guard sort == .newest || sort == .oldest else { return results }
+        let ascending = currentFilters.showsUpcomingOnly || sort == .oldest
+        return results.enumerated().sorted { left, right in
+            func dateKey(_ result: TMDBSearchResult) -> String? {
+                let raw = mediaType.tmdbValue == "tv" || mediaType.isAnime
+                    ? (result.firstAirDate ?? result.releaseDate)
+                    : (result.releaseDate ?? result.firstAirDate)
+                guard let raw, raw.count >= 10 else { return nil }
+                let key = String(raw.prefix(10))
+                return key.range(of: #"^\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) == nil ? nil : key
+            }
+            let leftDate = dateKey(left.element)
+            let rightDate = dateKey(right.element)
+            switch (leftDate, rightDate) {
+            case let (lhs?, rhs?) where lhs != rhs:
+                return ascending ? lhs < rhs : lhs > rhs
+            case (_?, nil): return true
+            case (nil, _?): return false
+            default: return left.offset < right.offset
+            }
+        }.map(\.element)
+    }
     private var minimumRating: Double { currentFilters.minimumRating }
     private var ageRating: BrowseAgeRating {
         BrowseAgeRating(rawValue: currentFilters.ageRatingRawValue) ?? .all
@@ -2261,7 +2288,7 @@ struct BrowseMediaView: View {
         // could leave it unrealized after the first TV/Anime page.
         VStack(spacing: 0) {
             LazyVGrid(columns: gridColumns, spacing: isIPad ? 24 : 16) {
-                ForEach(results, id: \.stableIdentity) { result in
+                ForEach(chronologicallyOrderedResults, id: \.stableIdentity) { result in
                     SearchResultCard(result: result)
                         .onAppear {
                             // Start the next server batch before the user reaches the
