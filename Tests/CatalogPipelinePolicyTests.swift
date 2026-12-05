@@ -159,11 +159,11 @@ final class AniListCatalogPaginationTests: XCTestCase {
 final class DiscoverPaginationCursorTests: XCTestCase {
     func testSparseBrowseCanScanBeyondFourEmptyBatches() {
         var cursor = DiscoverPaginationCursor()
-        for _ in 0..<49 {
+        for _ in 0..<99 {
             cursor.didLoadPage(hasUniqueItems: false)
             XCTAssertTrue(cursor.hasMorePages)
         }
-        XCTAssertEqual(cursor.consecutiveEmptyPages, 49)
+        XCTAssertEqual(cursor.consecutiveEmptyPages, 99)
         cursor.didLoadPage(hasUniqueItems: false)
         XCTAssertFalse(cursor.hasMorePages)
         XCTAssertEqual(cursor.consecutiveEmptyPages, 100)
