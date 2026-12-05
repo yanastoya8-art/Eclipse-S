@@ -1643,7 +1643,7 @@ struct BrowseMediaView: View {
     /// visible grid must not rely solely on provider page order.
     private var chronologicallyOrderedResults: [TMDBSearchResult] {
         guard sort == .newest || sort == .oldest else { return results }
-        let ascending = currentFilters.showsUpcomingOnly || sort == .oldest
+        let ascending = (currentFilters.showsUpcomingOnly ?? false) || sort == .oldest
         return results.enumerated().sorted { left, right in
             func dateKey(_ result: TMDBSearchResult) -> String? {
                 let raw = mediaType.tmdbValue == "tv" || mediaType.isAnime
