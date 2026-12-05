@@ -182,3 +182,29 @@ final class DiscoverPaginationCursorTests: XCTestCase {
         XCTAssertEqual(cursor.consecutiveEmptyPages, 1)
     }
 }
+
+final class BrowsePaginationPolicyTests: XCTestCase {
+    func testPartiallyFilteredPageKeepsFillingToServerPageSize() {
+        XCTAssertTrue(BrowsePaginationPolicy.shouldAutoFill(
+            resultCount: 20, hasMore: true, completedBatches: 0
+        ))
+    }
+
+    func testFullPageDoesNotStartAnotherAutomaticBatch() {
+        XCTAssertFalse(BrowsePaginationPolicy.shouldAutoFill(
+            resultCount: 100, hasMore: true, completedBatches: 0
+        ))
+    }
+
+    func testExhaustedCatalogueDoesNotAutoFill() {
+        XCTAssertFalse(BrowsePaginationPolicy.shouldAutoFill(
+            resultCount: 20, hasMore: false, completedBatches: 0
+        ))
+    }
+
+    func testAutoFillIsBoundedPerScrollTrigger() {
+        XCTAssertFalse(BrowsePaginationPolicy.shouldAutoFill(
+            resultCount: 20, hasMore: true, completedBatches: 10
+        ))
+    }
+}
