@@ -155,3 +155,30 @@ final class AniListCatalogPaginationTests: XCTestCase {
         ))
     }
 }
+
+final class DiscoverPaginationCursorTests: XCTestCase {
+    func testSparseBrowseCanScanBeyondFourEmptyBatches() {
+        var cursor = DiscoverPaginationCursor()
+        for _ in 0..<49 {
+            cursor.didLoadPage(hasUniqueItems: false)
+            XCTAssertTrue(cursor.hasMorePages)
+        }
+        XCTAssertEqual(cursor.consecutiveEmptyPages, 49)
+        cursor.didLoadPage(hasUniqueItems: false)
+        XCTAssertFalse(cursor.hasMorePages)
+        XCTAssertEqual(cursor.consecutiveEmptyPages, 100)
+    }
+
+    func testAFoundPageResetsTheEmptyBatchCounter() {
+        var cursor = DiscoverPaginationCursor()
+        for _ in 0..<49 {
+            cursor.didLoadPage(hasUniqueItems: false)
+        }
+        cursor.didLoadPage(hasUniqueItems: true)
+        XCTAssertTrue(cursor.hasMorePages)
+        XCTAssertEqual(cursor.consecutiveEmptyPages, 0)
+        cursor.didLoadPage(hasUniqueItems: false)
+        XCTAssertTrue(cursor.hasMorePages)
+        XCTAssertEqual(cursor.consecutiveEmptyPages, 1)
+    }
+}
