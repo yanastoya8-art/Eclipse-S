@@ -4,7 +4,11 @@ import Kingfisher
 /// Tracks only successfully fetched pages. A failed request leaves the cursor
 /// unchanged so Retry asks the provider for the same page again.
 struct DiscoverPaginationCursor: Equatable {
-    static let maximumConsecutiveEmptyPages = 4
+    // TMDB caps Discover at 500 upstream pages and the server batches eight
+    // pages at a time. Anime has its own AniList pagination. Keep scanning
+    // through sparse filtered batches instead of declaring the catalogue empty
+    // after four misses; the server's hasMore=false remains the real end signal.
+    static let maximumConsecutiveEmptyPages = 100
 
     private(set) var currentPage = 1
     private(set) var consecutiveEmptyPages = 0

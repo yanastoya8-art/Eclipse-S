@@ -201,9 +201,9 @@ actor SearchResultTitleLogoCache {
     }
 
     private func prefetchOne(_ result: TMDBSearchResult) async {
-        // Provider-supplied anime logo URLs do not expose a dependable language
-        // tag and can contain Japanese lettering. Resolve through the same
-        // English-first TMDB policy used for movies and live-action TV instead.
+        // Anikoto/Anime DBS IDs are not TMDB IDs. Do not query TMDB images
+        // or Fanart fallbacks using a provider-owned anime identifier.
+        guard !result.isProviderOwnedAnime else { return }
         let candidate = await logoURL(
             mediaType: result.isMovie ? "movie" : "tv",
             id: result.id

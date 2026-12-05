@@ -155,3 +155,98 @@ final class AniListCatalogPaginationTests: XCTestCase {
         ))
     }
 }
+
+final class DiscoverPaginationCursorTests: XCTestCase {
+    func testSparseBrowseCanScanBeyondFourEmptyBatches() {
+        var cursor = DiscoverPaginationCursor()
+        for _ in 0..<99 {
+            cursor.didLoadPage(hasUniqueItems: false)
+            XCTAssertTrue(cursor.hasMorePages)
+        }
+        XCTAssertEqual(cursor.consecutiveEmptyPages, 99)
+        cursor.didLoadPage(hasUniqueItems: false)
+        XCTAssertFalse(cursor.hasMorePages)
+        XCTAssertEqual(cursor.consecutiveEmptyPages, 100)
+    }
+
+    func testAFoundPageResetsTheEmptyBatchCounter() {
+        var cursor = DiscoverPaginationCursor()
+        for _ in 0..<49 {
+            cursor.didLoadPage(hasUniqueItems: false)
+        }
+        cursor.didLoadPage(hasUniqueItems: true)
+        XCTAssertTrue(cursor.hasMorePages)
+        XCTAssertEqual(cursor.consecutiveEmptyPages, 0)
+        cursor.didLoadPage(hasUniqueItems: false)
+        XCTAssertTrue(cursor.hasMorePages)
+        XCTAssertEqual(cursor.consecutiveEmptyPages, 1)
+    }
+}
+
+final class BrowsePaginationPolicyTests: XCTestCase {
+    func testPartiallyFilteredPageKeepsFillingToServerPageSize() {
+        XCTAssertTrue(BrowsePaginationPolicy.shouldAutoFill(
+            resultCount: 20, hasMore: true, completedBatches: 0
+        ))
+    }
+
+    func testFullPageDoesNotStartAnotherAutomaticBatch() {
+        XCTAssertFalse(BrowsePaginationPolicy.shouldAutoFill(
+            resultCount: 100, hasMore: true, completedBatches: 0
+        ))
+    }
+
+    func testExhaustedCatalogueDoesNotAutoFill() {
+        XCTAssertFalse(BrowsePaginationPolicy.shouldAutoFill(
+            resultCount: 20, hasMore: false, completedBatches: 0
+        ))
+    }
+
+    func testAutoFillIsBoundedPerScrollTrigger() {
+        XCTAssertFalse(BrowsePaginationPolicy.shouldAutoFill(
+            resultCount: 20, hasMore: true, completedBatches: 10
+        ))
+    }
+}
+
+
+final class VerifiedCatalogSourceDecodingTests: XCTestCase {
+    func testAnikotoProviderLabelDecodesAsEnglishDubSource() throws {
+        let data = Data("\"Anikoto\"".utf8)
+        let source = try JSONDecoder().decode(VerifiedCatalogSource.self, from: data)
+        XCTAssertEqual(source, .aniKoto)
+        XCTAssertTrue(source.coversEnglishDub)
+    }
+
+    func testAnimeDBSProviderLabelDecodesAsSpanishOnlyDubSource() throws {
+        let data = Data("\"Anime DBS\"".utf8)
+        let source = try JSONDecoder().decode(VerifiedCatalogSource.self, from: data)
+        XCTAssertEqual(source, .aniDubSpanish)
+        XCTAssertTrue(source.coversSpanishDub)
+        XCTAssertFalse(source.coversEnglishDub)
+    }
+
+    func testProviderOwnedAnimeUsesNonTMDBIdentityForBothDubbingSources() {
+        for source in [VerifiedCatalogSource.aniKoto, .aniDubSpanish] {
+            let result = TMDBSearchResult(
+                id: 1_500_000_001,
+                mediaType: "anime",
+                title: "Provider Anime",
+                name: nil,
+                overview: nil,
+                posterPath: nil,
+                backdropPath: nil,
+                releaseDate: nil,
+                firstAirDate: nil,
+                voteAverage: nil,
+                popularity: 0,
+                adult: false,
+                genreIds: nil,
+                isAnimeHint: true,
+                catalogSource: source
+            )
+            XCTAssertTrue(result.isProviderOwnedAnime)
+            XCTAssertTrue(result.bypassesUnofficialProducerFilter)
+        }
+    }
+}

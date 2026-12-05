@@ -228,7 +228,7 @@ actor EclipseServerCatalogService {
                 "page": serverPage,
                 "pageSize": 100,
                 "offset": serverOffset,
-                "preferenceVersion": "ios-settings-\(launchGeneration)",
+                "preferenceVersion": "ios-settings-\(self.launchGeneration)",
                 "preferences": preferences,
                 "providerCursors": providerCursorsByRequest[cursorKey] ?? [:],
                 "browseFilters": filters
@@ -809,6 +809,8 @@ actor EclipseServerCatalogService {
                 source = .latamStream
             } else if sourceText.contains("ani") && sourceText.contains("english") {
                 source = .aniDubEnglish
+            } else if sourceText.contains("anime dbs") || sourceText.contains("animedbs") {
+                source = .aniDubSpanish
             } else if sourceText.contains("ani") && sourceText.contains("spanish") {
                 source = .aniDubSpanish
             } else {
@@ -816,7 +818,10 @@ actor EclipseServerCatalogService {
             }
             let genres = (row["genreIds"] as? [Int]) ?? (row["genre_ids"] as? [Int])
             let animeSeed = identityRow.flatMap { identity -> AnimeMediaIdentitySeed? in
-                guard let anilistId = identity["anilistId"] as? Int else { return nil }
+                let malId = identity["malId"] as? Int
+                let anilistId = identity["anilistId"] as? Int
+                    ?? malId.flatMap { $0 > 0 ? -$0 : nil }
+                guard let anilistId else { return nil }
                 return AnimeMediaIdentitySeed(
                     anilistId: anilistId,
                     malId: identity["malId"] as? Int,
@@ -862,8 +867,14 @@ actor EclipseServerCatalogService {
                 overview: string("overview"),
                 posterPath: posterPath,
                 backdropPath: backdropPath,
-                releaseDate: string("releaseDate", "release_date") ?? (mediaType == "movie" ? releaseYear.map { String(format: "%04d-01-01", $0) } : nil),
-                firstAirDate: string("firstAirDate", "first_air_date") ?? (mediaType == "tv" ? releaseYear.map { String(format: "%04d-01-01", $0) } : nil),
+                releaseDate: string("releaseDate", "release_date") ?? (mediaType == "movie"
+                    ? (string("browseReleaseDate", "browse_release_date")
+                        ?? releaseYear.map { String(format: "%04d-01-01", $0) })
+                    : nil),
+                firstAirDate: string("firstAirDate", "first_air_date") ?? (mediaType == "tv"
+                    ? (string("browseReleaseDate", "browse_release_date")
+                        ?? releaseYear.map { String(format: "%04d-01-01", $0) })
+                    : nil),
                 voteAverage: double("voteAverage", "vote_average"),
                 popularity: double("popularity") ?? 0,
                 adult: row["adult"] as? Bool,

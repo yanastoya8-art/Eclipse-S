@@ -4815,7 +4815,7 @@ struct MediaDetailContentView: View {
         baseAniListIds: [Int] = [],
         detailCacheKey: String
     ) {
-        guard isAnimeShow, !searchResult.isMovie else {
+        guard isAnimeShow, !searchResult.isMovie, !searchResult.isProviderOwnedAnime else {
             animeSpecialEntries = []
             isLoadingAnimeSpecials = false
             selectedSpecialEpisodeContext = nil
@@ -6401,6 +6401,13 @@ struct MediaDetailContentView: View {
 
     private func startTraktFeatureLoad() {
         traktFeatureLoadTask?.cancel()
+        guard !searchResult.isProviderOwnedAnime else {
+            traktComments = []
+            traktRating = nil
+            isLoadingTraktComments = false
+            traktFeatureLoadTask = nil
+            return
+        }
 
         let shouldLoadComments = trackerManager.trackerState.traktCommentsEnabled
             && MediaDetailElement.isVisible(
@@ -6439,6 +6446,13 @@ struct MediaDetailContentView: View {
 
     private func startExperimentalExtrasLoadIfNeeded() {
         experimentalExtrasLoadTask?.cancel()
+        guard !searchResult.isProviderOwnedAnime else {
+            detailStills = []
+            detailTrailers = []
+            isLoadingExperimentalExtras = false
+            experimentalExtrasLoadTask = nil
+            return
+        }
 
         guard ExperimentalFeatureState.isEnabledAtLaunch else {
             detailStills = []
@@ -6527,6 +6541,13 @@ struct MediaDetailContentView: View {
 
     private func startSimilarTitlesLoadIfNeeded() {
         similarTitlesLoadTask?.cancel()
+        guard !searchResult.isProviderOwnedAnime else {
+            similarTitles = []
+            isLoadingSimilarTitles = false
+            similarTitlesLoadFailed = false
+            similarTitlesLoadTask = nil
+            return
+        }
 
         let similarElementVisible = mediaDetailSimilarTitlesEnabled && MediaDetailElement.isVisible(
             .similarTitles,
@@ -6794,7 +6815,7 @@ struct MediaDetailContentView: View {
             let navigationSeed = exactAnimeNavigationSeedAniListId
                 ?? searchResult.animeIdentitySeed?.anilistId
             let detailSeedAniListID = navigationSeed.flatMap { seed in
-                seed < 0 || prefetchedSeedHasRegularMapping ? seed : nil
+                seed < 0 || prefetchedSeedHasRegularMapping || searchResult.isProviderOwnedAnime ? seed : nil
             }
 
             if let fresh = await AniListService.shared.cachedAnimeDetailsForImmediateReveal(
@@ -7239,6 +7260,15 @@ struct MediaDetailContentView: View {
               optionalPresentationTask == nil,
               !optionalPresentationIsComplete else { return }
 
+        if searchResult.isProviderOwnedAnime {
+            // Provider-owned anime uses AniList/MAL metadata and artwork;
+            // querying TMDB credits/logos with its numeric provider ID causes 404s.
+            logoURL = nil
+            titleArtworkLookupComplete = true
+            optionalPresentationIsComplete = true
+            return
+        }
+
         let generation = UUID()
         optionalPresentationGeneration = generation
         let identity = searchResult.stableIdentity
@@ -7596,7 +7626,53 @@ struct MediaDetailContentView: View {
 
         detailLoadTask = Task {
             do {
-                if searchResult.isMovie {
+                if searchResult.isMovie && searchResult.isProviderOwnedAnime {
+                    // Provider-owned anime movies are not TMDB movies. Build a
+                    // local movie-detail shell and keep the provider/AniList ID.
+                    let detail = TMDBMovieDetail(
+                        id: searchResult.id,
+                        title: searchResult.displayTitle,
+                        overview: searchResult.overview,
+                        posterPath: searchResult.posterPath,
+                        backdropPath: searchResult.backdropPath,
+                        releaseDate: searchResult.releaseDate ?? searchResult.firstAirDate,
+                        voteAverage: searchResult.voteAverage ?? 0,
+                        popularity: searchResult.popularity,
+                        runtime: nil,
+                        genres: [],
+                        tagline: nil,
+                        status: nil,
+                        budget: nil,
+                        revenue: nil,
+                        imdbId: nil,
+                        originalLanguage: searchResult.originalLanguage,
+                        originalTitle: searchResult.originalName,
+                        adult: searchResult.adult ?? false,
+                        voteCount: searchResult.voteCount ?? 0,
+                        releaseDates: nil,
+                        productionCompanies: nil
+                    )
+                    if Task.isCancelled { return }
+                    await MainActor.run {
+                        guard !Task.isCancelled,
+                              self.searchResult.stableIdentity == routeIdentity,
+                              self.selectedLanguage == detailLanguage else { return }
+                        self.movieDetail = detail
+                        self.synopsis = detail.overview ?? ""
+                        self.isAnimeShow = true
+                        self.isShowingSearchResultPreview = false
+                        self.detailLoadedIdentity = routeIdentity
+                        self.detailLoadedLanguage = detailLanguage
+                        self.isLoading = false
+                        self.hasLoadedContent = true
+                        self.startAnimeMALGenreLoad(
+                            malId: self.searchResult.animeIdentitySeed?.malId,
+                            routeIdentity: routeIdentity
+                        )
+                        self.resumeOptionalPresentationIfNeeded()
+                    }
+
+                } else if searchResult.isMovie {
                     async let detailTask = tmdbService.getMovieDetails(id: searchResult.id)
 
                     let detail = try await detailTask
@@ -7664,8 +7740,43 @@ struct MediaDetailContentView: View {
                     }
 
                 } else {
-                    async let detailTask = tmdbService.getTVShowWithSeasons(id: searchResult.id)
-                    let detail = try await detailTask
+                    let detail: TMDBTVShowWithSeasons
+                    if searchResult.isProviderOwnedAnime {
+                        // Anikoto and Anime DBS IDs are provider/AniList identities,
+                        // not TMDB IDs. Build a lightweight detail shell and resolve
+                        // the actual anime structure from AniList/MAL below.
+                        detail = TMDBTVShowWithSeasons(
+                            id: searchResult.id,
+                            name: searchResult.displayTitle,
+                            overview: searchResult.overview,
+                            posterPath: searchResult.posterPath,
+                            backdropPath: searchResult.backdropPath,
+                            firstAirDate: searchResult.firstAirDate,
+                            lastAirDate: nil,
+                            voteAverage: searchResult.voteAverage ?? 0,
+                            popularity: searchResult.popularity,
+                            genres: [],
+                            tagline: nil,
+                            status: nil,
+                            originalLanguage: searchResult.originalLanguage,
+                            originalName: searchResult.originalName,
+                            adult: searchResult.adult ?? false,
+                            voteCount: searchResult.voteCount ?? 0,
+                            numberOfSeasons: nil,
+                            numberOfEpisodes: nil,
+                            episodeRunTime: nil,
+                            inProduction: nil,
+                            languages: nil,
+                            originCountry: nil,
+                            type: nil,
+                            seasons: [],
+                            contentRatings: nil,
+                            externalIds: nil
+                        )
+                    } else {
+                        async let detailTask = tmdbService.getTVShowWithSeasons(id: searchResult.id)
+                        detail = try await detailTask
+                    }
                     guard !Task.isCancelled else { return }
 
                     // Reveal the TMDB-backed page immediately. Anime/provider enrichment can
@@ -7702,13 +7813,15 @@ struct MediaDetailContentView: View {
                         )
                     }
 
-                    async let animeSnapshotTask: Bool = prefetchExactAnimeSnapshotIfNeeded(knownTMDBShowDetail: detail)
+                    async let animeSnapshotTask: Bool = searchResult.isProviderOwnedAnime
+                        ? true
+                        : prefetchExactAnimeSnapshotIfNeeded(knownTMDBShowDetail: detail)
 
                     let asianAnimationCountries: Set<String> = ["JP", "CN", "KR", "TW"]
                     let isAsianAnimation = detail.originCountry?.contains(where: { asianAnimationCountries.contains($0) }) ?? false
                     let isAnimation = detail.genres.contains { $0.id == 16 }
                     let hasExactAnimeIdentity = hasExactAnimeNavigationContext
-                    let detectedAsAnime = hasExactAnimeIdentity || (isAsianAnimation && isAnimation)
+                    let detectedAsAnime = searchResult.isProviderOwnedAnime || hasExactAnimeIdentity || (isAsianAnimation && isAnimation)
                     if detectedAsAnime {
                         await MainActor.run {
                             guard !Task.isCancelled, self.searchResult.stableIdentity == routeIdentity else { return }

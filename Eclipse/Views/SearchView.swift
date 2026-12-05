@@ -13,6 +13,17 @@ enum SearchGridLayoutPolicy {
     }
 }
 
+enum BrowsePaginationPolicy {
+    static let targetPageSize = 100
+    static let maximumAutoFillBatches = 10
+
+    static func shouldAutoFill(resultCount: Int, hasMore: Bool, completedBatches: Int) -> Bool {
+        resultCount < targetPageSize
+            && hasMore
+            && completedBatches < maximumAutoFillBatches
+    }
+}
+
 struct SearchView: View {
     @AppStorage("mediaColumnsPortrait") private var mediaColumnsPortrait: Int = 3
     @AppStorage("mediaColumnsLandscape") private var mediaColumnsLandscape: Int = 5
@@ -1626,6 +1637,34 @@ struct BrowseMediaView: View {
     private var excludedYears: Set<Int> { Set(currentFilters.excludedYears) }
     private var selectedCountryCodes: Set<String> { Set(currentFilters.selectedCountryCodes) }
     private var sort: BrowseSort { BrowseSort(rawValue: currentFilters.sortRawValue) ?? .popularity }
+
+    /// Re-sort the complete set of pages already received by the client.
+    /// A later page may contain a newer release than an earlier page, so the
+    /// visible grid must not rely solely on provider page order.
+    private var chronologicallyOrderedResults: [TMDBSearchResult] {
+        guard sort == .newest || sort == .oldest else { return results }
+        let ascending = currentFilters.showsUpcomingOnly || sort == .oldest
+        return results.enumerated().sorted { left, right in
+            func dateKey(_ result: TMDBSearchResult) -> String? {
+                let raw = mediaType.tmdbValue == "tv" || mediaType.isAnime
+                    ? (result.firstAirDate ?? result.releaseDate)
+                    : (result.releaseDate ?? result.firstAirDate)
+                guard let raw, raw.count >= 4 else { return nil }
+                let key = String(raw.prefix(10))
+                let pattern = key.count == 4 ? #"^\d{4}$"# : #"^\d{4}-\d{2}-\d{2}$"#
+                return key.range(of: pattern, options: .regularExpression) == nil ? nil : key
+            }
+            let leftDate = dateKey(left.element)
+            let rightDate = dateKey(right.element)
+            switch (leftDate, rightDate) {
+            case let (lhs?, rhs?) where lhs != rhs:
+                return ascending ? lhs < rhs : lhs > rhs
+            case (_?, nil): return true
+            case (nil, _?): return false
+            default: return left.offset < right.offset
+            }
+        }.map(\.element)
+    }
     private var minimumRating: Double { currentFilters.minimumRating }
     private var ageRating: BrowseAgeRating {
         BrowseAgeRating(rawValue: currentFilters.ageRatingRawValue) ?? .all
@@ -2250,14 +2289,14 @@ struct BrowseMediaView: View {
         // could leave it unrealized after the first TV/Anime page.
         VStack(spacing: 0) {
             LazyVGrid(columns: gridColumns, spacing: isIPad ? 24 : 16) {
-                ForEach(results, id: \.stableIdentity) { result in
+                ForEach(chronologicallyOrderedResults, id: \.stableIdentity) { result in
                     SearchResultCard(result: result)
                         .onAppear {
                             // Start the next server batch before the user reaches the
                             // absolute end of a 100-title page. This avoids a dead pause
                             // while the final row is on screen and re-arms after each page.
-                            if results.count >= 12,
-                               results.suffix(12).contains(where: { $0.stableIdentity == result.stableIdentity }) {
+                            if chronologicallyOrderedResults.count >= 12,
+                               chronologicallyOrderedResults.suffix(12).contains(where: { $0.stableIdentity == result.stableIdentity }) {
                                 loadNextPage()
                             }
                         }
@@ -2588,22 +2627,18 @@ struct BrowseMediaView: View {
                     isLoading = false
 
                     if failedPage == nil,
-                       hasMorePages,
-                       results.count < 12 {
-                        // A small but non-empty page is not a usable TV/Anime
-                        // browse result set. Continue fetching bounded batches
-                        // until the grid has enough titles or the server says
-                        // there are no more pages. Previously this only ran
-                        // when a page added zero cards, leaving Browse stuck
-                        // with a single title and a manual "Search More Titles"
-                        // button even though more provider pages were available.
-                        let maximumSmallResultAutoFillBatches = 4
-                        if emptyAutoFillBatches < maximumSmallResultAutoFillBatches {
-                            emptyAutoFillBatches += 1
-                            loadPage(currentPage + 1, replacing: false)
-                        } else {
-                            emptyAutoFillBatches = 0
-                        }
+                       BrowsePaginationPolicy.shouldAutoFill(
+                        resultCount: results.count,
+                        hasMore: hasMorePages,
+                        completedBatches: emptyAutoFillBatches
+                       ) {
+                        // Fill the server's 100-card Browse page progressively.
+                        // Publish every successful batch immediately, then fetch
+                        // the next one in the background while results remain
+                        // below the target. The server's hasMore flag is the
+                        // authoritative end-of-catalogue signal.
+                        emptyAutoFillBatches += 1
+                        loadPage(currentPage + 1, replacing: false)
                     } else {
                         emptyAutoFillBatches = 0
                     }
