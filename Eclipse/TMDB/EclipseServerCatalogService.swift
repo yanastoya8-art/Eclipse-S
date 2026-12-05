@@ -73,6 +73,8 @@ actor EclipseServerCatalogService {
 
         let preferences = await Self.currentPreferences()
         let uniqueTypes = Array(Set(mediaTypes)).filter { ["movie", "series", "anime"].contains($0) }
+        // Capture actor-isolated launch state before entering the concurrent task group.
+        let preferenceVersion = "ios-settings-\(launchGeneration)"
         guard !uniqueTypes.isEmpty else {
             lastSearchSucceeded = true
             return EclipseServerSearchResponse(results: [], succeeded: true, isPartial: false, warnings: [], failedMediaTypes: [])
@@ -93,7 +95,7 @@ actor EclipseServerCatalogService {
                             "page": 1,
                             "pageSize": 100,
                             "offset": 0,
-                            "preferenceVersion": "ios-settings-\(launchGeneration)",
+                            "preferenceVersion": preferenceVersion,
                             "preferences": preferences
                         ]
                         request.httpBody = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
