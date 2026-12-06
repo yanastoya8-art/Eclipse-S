@@ -557,6 +557,15 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         if let posterPath, !posterPath.isEmpty {
             return TMDBImageRequestPolicy.urlString(for: posterPath, kind: .poster)
         }
+        // Anikoto and FlixLatam are the authoritative anime Dub catalogues.
+        // Their own card images are valid Browse posters when TMDB has no
+        // poster; keep AniList cover art excluded and keep detail heroes on
+        // the separate titleless-artwork pipeline.
+        if isAnime, isServerCatalogueVerified,
+           catalogSource == .aniKoto || catalogSource == .flixLatam,
+           let animeArtworkURL, !animeArtworkURL.isEmpty {
+            return animeArtworkURL
+        }
         if !isMovie, let backdropPath, !backdropPath.isEmpty {
             // Some verified TV catalogue rows have a usable TMDB backdrop but
             // no portrait poster. The server deliberately exposes that as the
