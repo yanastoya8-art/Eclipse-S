@@ -1503,7 +1503,20 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
             async let snapshotTask = ScheduleViewModel.shared.notificationScheduleSnapshot(
                 dayCount: 30, requiredSources: [.anime]
             )
-            let (verification, snapshot) = await (verificationTask, snapshotTask)
+            let (initialVerification, snapshot) = await (verificationTask, snapshotTask)
+            var verification = initialVerification
+            // Cold exact episode audits may outlive the first server response.
+            // Retry while the server says work is still pending; the server's
+            // single-flight cache lets these requests join the original audit.
+            // Never interpret an unfinished empty evidence array as "no dub".
+            for _ in 0..<3 where verification?.verificationPending == true {
+                try Task.checkCancellation()
+                try await Task.sleep(nanoseconds: 1_500_000_000)
+                verification = await EclipseServerCatalogService.shared.schedule(
+                    mediaTypes: ["anime"], dayCount: 1, timezone: TimeZone.current.identifier,
+                    dateKind: "original", anilistID: canonicalID, malID: malID
+                )
+            }
             guard let verification else {
                 animeDubEpisodeMetadataFailuresBySeason[seasonNumber] =
                     "Dub episode verification could not reach the catalogue server. Check your connection and retry."
@@ -1512,6 +1525,12 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
             try Task.checkCancellation()
             guard selectedSeason?.seasonNumber == seasonNumber,
                   animeSeasonAniListIds[seasonNumber] == providerID else { return }
+
+            if verification.verificationPending && verification.episodeEvidence.isEmpty {
+                animeDubEpisodeMetadataFailuresBySeason[seasonNumber] =
+                    "Dub episode verification is still running. No negative result has been recorded; try again shortly."
+                return
+            }
 
             let matchingRows = snapshot.entries.filter { entry in
                 guard entry.source == .anime else { return false }
