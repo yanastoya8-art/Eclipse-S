@@ -713,7 +713,8 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
                 || host == "taizen.moe" || host.hasSuffix(".taizen.moe")
                 || host == "anikoto.cz" || host.hasSuffix(".anikoto.cz")
                 || host == "anikoto.to" || host.hasSuffix(".anikoto.to")
-                || host == "flixlatam.com" || host.hasSuffix(".flixlatam.com"),
+                || host == "flixlatam.com" || host.hasSuffix(".flixlatam.com")
+                || host == "image.tmdb.org",
               components.user == nil, components.password == nil else { return nil }
         return components.url?.absoluteString
     }
