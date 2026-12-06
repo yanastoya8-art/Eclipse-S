@@ -702,11 +702,12 @@ struct SearchView: View {
         // invalidates the in-memory Browse session and sends a fresh request.
         let filterHorror = TMDBContentFilter.shared.filterHorror
         let kidsMode = ProfileManager.shared.isKidsModeActive
+        let profileID = ProfileManager.shared.activeProfileID
         let browsePreferences = BrowseFilterPreferences.load(profile: ProfileManager.shared.activeProfileID)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         let browseFilterData = (try? encoder.encode(browsePreferences))?.base64EncodedString() ?? ""
-        return "\(catalogValues)|filterHorror=\(filterHorror)|kidsMode=\(kidsMode)|myDubListSelectedLanguages=\(dubLanguages)|browseFilters=\(browseFilterData)"
+        return "\(profileID)|\(catalogValues)|filterHorror=\(filterHorror)|kidsMode=\(kidsMode)|myDubListSelectedLanguages=\(dubLanguages)|browseFilters=\(browseFilterData)"
     }
 
     private func handleCatalogFilterSettingsChange() {
