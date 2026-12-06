@@ -1493,11 +1493,16 @@ struct BrowseMediaView: View {
             "\(key)=\(String(describing: defaults.object(forKey: key) ?? "<unset>"))"
         }.joined(separator: "|")
         let dubLanguages = MyDubListDubFilter.shared.selectedLanguages.sorted().joined(separator: ",")
+        // These profile content settings are read by currentPreferences but
+        // live outside the catalog* key namespace. Include them so changing
+        // them invalidates the saved Browse session and forces a new request.
+        let filterHorror = TMDBContentFilter.shared.filterHorror
+        let kidsMode = ProfileManager.shared.isKidsModeActive
         let browsePreferences = BrowseFilterPreferences.load(profile: ProfileManager.shared.activeProfileID)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         let browseFilterData = (try? encoder.encode(browsePreferences))?.base64EncodedString() ?? ""
-        return "\(catalogValues)|myDubListSelectedLanguages=\(dubLanguages)|browseFilters=\(browseFilterData)"
+        return "\(catalogValues)|filterHorror=\(filterHorror)|kidsMode=\(kidsMode)|myDubListSelectedLanguages=\(dubLanguages)|browseFilters=\(browseFilterData)"
     }
 
     private func handleBrowseCatalogSettingsChange() {
