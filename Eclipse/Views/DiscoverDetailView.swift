@@ -71,6 +71,31 @@ struct DiscoverDetailView: View {
         return displayedItems[triggerIndex].stableIdentity
     }
 
+    private func reloadAfterCataloguePreferenceChange() {
+        guard let loadInitial else { return }
+        loadGeneration = UUID()
+        let generation = loadGeneration
+        isLoadingInitialServerPage = true
+        hasCompletedInitialServerPage = false
+        isLoadingMore = false
+        paginationCursor.reset()
+        paginationError = nil
+        paginationSentinelVisible = false
+        activePaginationSentinelID = nil
+
+        Task { @MainActor in
+            let serverItems = await loadInitial()
+            guard generation == loadGeneration else { return }
+            items = serverItems
+            initialPageItemCount = serverItems.count
+            isLoadingInitialServerPage = false
+            hasCompletedInitialServerPage = true
+            if items.isEmpty && paginationCursor.hasMorePages {
+                loadNextPage()
+            }
+        }
+    }
+
     private func loadServerInitialItems() {
         guard let loadInitial, !isLoadingInitialServerPage else { return }
         let generation = loadGeneration
@@ -210,6 +235,13 @@ struct DiscoverDetailView: View {
                 }
             }
             loadServerInitialItems()
+        }
+        // Content and per-media Browse settings post this notification when
+        // their persisted values change. Reload page one from the server with
+        // the updated request body; keeping the old detail-page snapshot here
+        // left titles visible after users changed their eligibility filters.
+        .onReceive(NotificationCenter.default.publisher(for: TMDBContentFilter.catalogFiltersDidChangeNotification)) { _ in
+            reloadAfterCataloguePreferenceChange()
         }
         .onChangeComp(of: sectionIdentity) { _, _ in
             // The same navigation destination can be reused while switching
