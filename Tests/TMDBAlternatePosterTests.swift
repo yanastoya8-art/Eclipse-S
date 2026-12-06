@@ -108,6 +108,7 @@ final class TMDBAlternatePosterTests: XCTestCase {
     func testVerifiedAnikotoAndFlixLatamAnimeUseTheirOwnBrowsePosters() {
         let cases: [(VerifiedCatalogSource, String)] = [
             (.aniKoto, "https://anikoto.cz/images/one-piece-poster.jpg"),
+            (.aniKoto, "https://cdn.anipixcdn.co/thumbnail/aoashi.jpg"),
             (.flixLatam, "https://flixlatam.com/images/demon-slayer-poster.jpg")
         ]
         for (source, posterURL) in cases {
