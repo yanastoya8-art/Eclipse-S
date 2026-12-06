@@ -710,7 +710,10 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
               components.scheme?.lowercased() == "https",
               let host = components.host?.lowercased(),
               host == "anilist.co" || host.hasSuffix(".anilist.co")
-                || host == "taizen.moe" || host.hasSuffix(".taizen.moe"),
+                || host == "taizen.moe" || host.hasSuffix(".taizen.moe")
+                || host == "anikoto.cz" || host.hasSuffix(".anikoto.cz")
+                || host == "anikoto.to" || host.hasSuffix(".anikoto.to")
+                || host == "flixlatam.com" || host.hasSuffix(".flixlatam.com"),
               components.user == nil, components.password == nil else { return nil }
         return components.url?.absoluteString
     }
