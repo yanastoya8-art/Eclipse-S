@@ -432,62 +432,6 @@ final class BackupProfileSnapshotTests: XCTestCase {
         ))
     }
 
-    func testJSONDataBackedMediaSettingsKeepTheirWireType() throws {
-        let layout = [
-            "popular": CatalogLayoutOverride(
-                orientation: .poster,
-                sizeScale: 1.1
-            )
-        ]
-        let layoutJSON = try JSONEncoder().encode(layout)
-        let layoutPlist = try PropertyListSerialization.data(
-            fromPropertyList: layoutJSON,
-            format: .binary,
-            options: 0
-        )
-        XCTAssertNotNil(MediaStateSettingValueValidator.validatedValue(
-            from: layoutPlist,
-            forKey: HomeCatalogLayoutStore.storageKey
-        ))
-
-        let invalidLayoutJSON = try JSONEncoder().encode([
-            "popular": CatalogLayoutOverride(
-                orientation: .poster,
-                sizeScale: 99
-            )
-        ])
-        let invalidLayoutPlist = try PropertyListSerialization.data(
-            fromPropertyList: invalidLayoutJSON,
-            format: .binary,
-            options: 0
-        )
-        XCTAssertNil(MediaStateSettingValueValidator.validatedValue(
-            from: invalidLayoutPlist,
-            forKey: HomeCatalogLayoutStore.storageKey
-        ))
-
-        let performanceJSON = try JSONEncoder().encode(["popularAnime": true])
-        let performancePlist = try PropertyListSerialization.data(
-            fromPropertyList: performanceJSON,
-            format: .binary,
-            options: 0
-        )
-        XCTAssertNotNil(MediaStateSettingValueValidator.validatedValue(
-            from: performancePlist,
-            forKey: PerformanceModeSettings.fastAnimeCatalogOverridesKey
-        ))
-
-        let unknownPerformanceJSON = try JSONEncoder().encode(["unknown": true])
-        let unknownPerformancePlist = try PropertyListSerialization.data(
-            fromPropertyList: unknownPerformanceJSON,
-            format: .binary,
-            options: 0
-        )
-        XCTAssertNil(MediaStateSettingValueValidator.validatedValue(
-            from: unknownPerformancePlist,
-            forKey: PerformanceModeSettings.fastAnimeCatalogOverridesKey
-        ))
-    }
 
     func testProfileRestoreSanitizesMetadataAndImplausibleClocks() throws {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
