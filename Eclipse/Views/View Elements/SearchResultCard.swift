@@ -116,6 +116,9 @@ struct CenteredPosterTitleOverlay: View {
     let logoURL: String?
     var fontSize: CGFloat = 16
     var verticalPosition: Double = MediaDetailTitleLogoPositionSettings.defaultVerticalPosition
+    /// Anime catalogue providers often have no transparent title logo. Browse
+    /// still needs a visible title, so only anime cards opt into this fallback.
+    var showsTextFallback: Bool = false
 
     private let logoSize = MediaDetailTitleLogoAppearanceSettings.defaultSize
     private let logoWeight = MediaDetailTitleLogoAppearanceSettings.defaultWeight
@@ -123,8 +126,6 @@ struct CenteredPosterTitleOverlay: View {
     var body: some View {
         GeometryReader { geometry in
             ZStack {
-                // Never replace missing transparent artwork with ordinary text:
-                // that creates a visibly different title treatment between cards.
                 if let logoURL, !logoURL.isEmpty {
                     logoImage
                         .frame(
@@ -132,6 +133,27 @@ struct CenteredPosterTitleOverlay: View {
                             maxHeight: min(geometry.size.height * 0.34 * CGFloat(logoSize), 260)
                         )
                         .padding(.horizontal, 8)
+                } else if showsTextFallback {
+                    VStack(spacing: 0) {
+                        Spacer(minLength: 0)
+                        Text(title)
+                            .font(.system(size: fontSize, weight: .bold, design: .rounded))
+                            .foregroundStyle(.white)
+                            .multilineTextAlignment(.center)
+                            .lineLimit(3)
+                            .minimumScaleFactor(0.72)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 12)
+                            .frame(maxWidth: .infinity)
+                            .background(
+                                LinearGradient(
+                                    colors: [.clear, .black.opacity(0.84)],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                )
+                            )
+                    }
+                    .frame(width: geometry.size.width, height: geometry.size.height)
                 }
             }
             .frame(width: geometry.size.width, height: geometry.size.height)
@@ -356,16 +378,30 @@ struct SearchResultCard: View {
     }
 
     private var posterImage: some View {
-        ResilientArtworkImage(
-            urls: PosterArtworkURLResolver.libraryCandidates(for: result),
-            decodeSize: CGSize(width: posterDecodeWidth, height: posterDecodeWidth * 1.5),
-            contentMode: .fill
-        ) {
-            FallbackImageView(
-                isMovie: result.isMovie,
-                size: CGSize(width: posterDecodeWidth, height: posterDecodeWidth * 1.5),
-                expandsToFillContainer: true
-            )
+        ZStack {
+            ResilientArtworkImage(
+                urls: PosterArtworkURLResolver.libraryCandidates(for: result),
+                decodeSize: CGSize(width: posterDecodeWidth, height: posterDecodeWidth * 1.5),
+                contentMode: .fill
+            ) {
+                FallbackImageView(
+                    isMovie: result.isMovie,
+                    size: CGSize(width: posterDecodeWidth, height: posterDecodeWidth * 1.5),
+                    expandsToFillContainer: true
+                )
+            }
+
+            // Provider-owned anime IDs must never be sent to TMDB for logo
+            // lookup. Use a server-provided transparent logo when available;
+            // otherwise render the title directly so Browse artwork is never
+            // left as a titleless thumbnail.
+            if result.isAnimeHint == true || result.animeIdentitySeed != nil {
+                CenteredPosterTitleOverlay(
+                    title: result.displayTitle,
+                    logoURL: result.animeLogoURL,
+                    showsTextFallback: true
+                )
+            }
         }
     }
 }
