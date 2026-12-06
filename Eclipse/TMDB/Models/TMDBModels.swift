@@ -547,6 +547,18 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         return mediaType == "tv"
     }
 
+    /// Shared anime classification for catalogue presentation and filtering.
+    /// Keep the same identity, explicit hint, and Asian-animation fallback used by detail artwork.
+    var isAnime: Bool {
+        let language = originalLanguage?.lowercased() ?? ""
+        let asianAnimationCountries: Set<String> = ["JP", "CN", "KR", "TW"]
+        return animeIdentitySeed != nil
+            || isAnimeHint == true
+            || (genreIds?.contains(16) == true
+                && (["ja", "zh", "ko"].contains(language)
+                    || originCountry?.contains(where: { asianAnimationCountries.contains($0) }) == true))
+    }
+
     /// Poster used only by catalogue/browse cards. These cards intentionally
     /// use the regular title-bearing TMDB poster; detail pages continue to use
     /// the separately validated titleless artwork pipeline.
