@@ -105,6 +105,25 @@ final class TMDBAlternatePosterTests: XCTestCase {
         XCTAssertNil(aniListFallback.fullPosterURL, "Browse cover fallback must not become detail-page titleless artwork")
     }
 
+    func testVerifiedAnikotoAndFlixLatamAnimeUseTheirOwnBrowsePosters() {
+        let cases: [(VerifiedCatalogSource, String)] = [
+            (.aniKoto, "https://anikoto.cz/images/one-piece-poster.jpg"),
+            (.flixLatam, "https://flixlatam.com/images/demon-slayer-poster.jpg")
+        ]
+        for (source, posterURL) in cases {
+            let anime = TMDBSearchResult(
+                id: 501, mediaType: "tv", title: "Dubbed Anime", name: nil, overview: nil,
+                posterPath: nil, backdropPath: nil, releaseDate: nil, firstAirDate: "2025-01-01",
+                voteAverage: 8, popularity: 10, adult: false, genreIds: [16],
+                isAnimeHint: true, animeArtworkURL: posterURL,
+                catalogSource: source, serverCatalogueVerified: true
+            )
+            XCTAssertEqual(anime.cataloguePosterURL, posterURL)
+            XCTAssertEqual(PosterArtworkURLResolver.libraryCandidates(for: anime), [posterURL])
+            XCTAssertNil(anime.fullPosterURL, "Browse poster must not become titleless detail-hero artwork")
+        }
+    }
+
     func testVerifiedTVBrowseCardUsesBackdropWhenNoPosterExists() {
         let show = TMDBSearchResult(
             id: 301, mediaType: "tv", title: "Series", name: nil, overview: nil,
