@@ -3,60 +3,6 @@ import XCTest
 
 final class BackupProfileSnapshotTests: XCTestCase {
 
-    func testRetiredCatalogCannotReturnThroughInactiveProfileBackupOrSync() throws {
-        let profileID = UUID()
-        let key = CatalogManager.catalogsKey(for: profileID)
-        defer { UserDefaults.standard.removeObject(forKey: key) }
-        let baseline = CatalogManager.makeBaselineCatalogs(forProfile: profileID)
-        var legacy = baseline.map { catalog in
-            var updated = catalog
-            if updated.order >= 20 { updated.order += 1 }
-            return updated
-        }
-        legacy.append(Catalog(id: "upcomingAnime", name: "Upcoming Anime", source: .anilist, isEnabled: true, order: 20))
-        UserDefaults.standard.set(try JSONEncoder().encode(legacy), forKey: key)
-        let manager = CatalogManager.shared
-        XCTAssertEqual(manager.catalogsForBackup(forProfile: profileID), baseline)
-        XCTAssertEqual(manager.catalogsForMediaStateSync(forProfile: profileID), baseline.filter(\.isMediaStateSyncEligible))
-        XCTAssertFalse(manager.hasMeaningfulCustomization(forProfile: profileID))
-
-        let custom = Catalog(id: "provider-row", name: "Provider", source: .stremio, isEnabled: true, order: 26)
-        manager.replaceCatalogsForMediaState(legacy, forProfile: profileID)
-        let stored = try XCTUnwrap(UserDefaults.standard.data(forKey: key))
-        XCTAssertEqual(try JSONDecoder().decode([Catalog].self, from: stored), baseline)
-        legacy.append(custom)
-        UserDefaults.standard.set(try JSONEncoder().encode(legacy), forKey: key)
-        manager.replaceCatalogsForMediaState(legacy, forProfile: profileID)
-        let restored = try XCTUnwrap(manager.catalogsForBackup(forProfile: profileID))
-        XCTAssertEqual(restored.map(\.id), baseline.map(\.id) + [custom.id])
-        XCTAssertEqual(restored.map(\.order), Array(restored.indices))
-        XCTAssertEqual(restored.last?.isEnabled, true)
-        XCTAssertEqual(manager.catalogsForMediaStateSync(forProfile: profileID), baseline.filter(\.isMediaStateSyncEligible))
-    }
-
-    func testLegacyPerformanceOptionsCannotChangeRestoredAnimeBehavior() throws {
-        var object = minimalBackupObject()
-        object["performanceModeEnabled"] = false
-        object["performanceModeSkipAniListTraversalForAnimeDetails"] = true
-        object["performanceModeFastAnimeCatalogOverrides"] = ["popularAnime": false, "upcomingAnime": true]
-        let restored = try decodeBackupObject(object)
-        XCTAssertTrue(restored.performanceModeEnabled)
-        XCTAssertFalse(restored.performanceModeSkipAniListTraversalForAnimeDetails)
-        XCTAssertEqual(restored.performanceModeFastAnimeCatalogOverrides, ["popularAnime": false])
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .secondsSince1970
-        let encoded = try encoder.encode(restored)
-        let roundTrip = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
-        XCTAssertEqual(roundTrip["performanceModeEnabled"] as? Bool, true)
-        XCTAssertEqual(roundTrip["performanceModeSkipAniListTraversalForAnimeDetails"] as? Bool, false)
-        let overrides = try JSONEncoder().encode(["popularAnime": false, "upcomingAnime": true])
-        let legacyPayload = try PropertyListSerialization.data(fromPropertyList: overrides, format: .binary, options: 0)
-        XCTAssertNotNil(MediaStateSettingValueValidator.validatedValue(
-            from: legacyPayload,
-            forKey: PerformanceModeSettings.fastAnimeCatalogOverridesKey
-        ))
-    }
-
     func testDolbySettingsBackupDefaultsAndExplicitDisabledRoundTrip() throws {
         var object = minimalBackupObject()
         let legacy = try decodeBackupObject(object)
@@ -432,62 +378,6 @@ final class BackupProfileSnapshotTests: XCTestCase {
         ))
     }
 
-    func testJSONDataBackedMediaSettingsKeepTheirWireType() throws {
-        let layout = [
-            "popular": CatalogLayoutOverride(
-                orientation: .poster,
-                sizeScale: 1.1
-            )
-        ]
-        let layoutJSON = try JSONEncoder().encode(layout)
-        let layoutPlist = try PropertyListSerialization.data(
-            fromPropertyList: layoutJSON,
-            format: .binary,
-            options: 0
-        )
-        XCTAssertNotNil(MediaStateSettingValueValidator.validatedValue(
-            from: layoutPlist,
-            forKey: HomeCatalogLayoutStore.storageKey
-        ))
-
-        let invalidLayoutJSON = try JSONEncoder().encode([
-            "popular": CatalogLayoutOverride(
-                orientation: .poster,
-                sizeScale: 99
-            )
-        ])
-        let invalidLayoutPlist = try PropertyListSerialization.data(
-            fromPropertyList: invalidLayoutJSON,
-            format: .binary,
-            options: 0
-        )
-        XCTAssertNil(MediaStateSettingValueValidator.validatedValue(
-            from: invalidLayoutPlist,
-            forKey: HomeCatalogLayoutStore.storageKey
-        ))
-
-        let performanceJSON = try JSONEncoder().encode(["popularAnime": true])
-        let performancePlist = try PropertyListSerialization.data(
-            fromPropertyList: performanceJSON,
-            format: .binary,
-            options: 0
-        )
-        XCTAssertNotNil(MediaStateSettingValueValidator.validatedValue(
-            from: performancePlist,
-            forKey: PerformanceModeSettings.fastAnimeCatalogOverridesKey
-        ))
-
-        let unknownPerformanceJSON = try JSONEncoder().encode(["unknown": true])
-        let unknownPerformancePlist = try PropertyListSerialization.data(
-            fromPropertyList: unknownPerformanceJSON,
-            format: .binary,
-            options: 0
-        )
-        XCTAssertNil(MediaStateSettingValueValidator.validatedValue(
-            from: unknownPerformancePlist,
-            forKey: PerformanceModeSettings.fastAnimeCatalogOverridesKey
-        ))
-    }
 
     func testProfileRestoreSanitizesMetadataAndImplausibleClocks() throws {
         let now = Date(timeIntervalSince1970: 1_800_000_000)

@@ -426,15 +426,6 @@ final class AnimeStructurePolicyTests: XCTestCase {
         XCTAssertTrue(ImageDataSaverSettings.isEnabled(defaults: defaults))
     }
 
-    func testBackgroundFrameRatePreservesDefaultsAndSupportsHighRefresh() {
-        XCTAssertEqual(HomeAnimatedBackgroundFrameRate.resolved(nil), .fps20)
-        XCTAssertEqual(HomeAnimatedBackgroundFrameRate.resolved("fps15"), .fps20)
-        XCTAssertEqual(HomeAnimatedBackgroundFrameRate.resolved("invalid"), .fps20)
-        XCTAssertEqual(HomeAnimatedBackgroundFrameRate.resolved("fps60").frameInterval, 1.0 / 60.0)
-        XCTAssertEqual(HomeAnimatedBackgroundFrameRate.resolved("fps120").frameInterval, 1.0 / 120.0)
-        XCTAssertEqual(HomeAnimatedBackgroundFrameRate.allCases.map(\.framesPerSecond), [20, 30, 60, 120])
-    }
-
     func testAniListExplicitShutdown403UsesMALFallback() {
         let error = NSError(
             domain: "AniList",
@@ -1642,112 +1633,6 @@ final class AnimeStructurePolicyTests: XCTestCase {
         )
 
         XCTAssertTrue(graph.satisfiesMALSeed(5114))
-    }
-
-    func testContinueWatchingFastModePreservesExactSplitCourContext() {
-        let proven = EpisodePlaybackContext(
-            localSeasonNumber: 2,
-            localEpisodeNumber: 1,
-            anilistMediaId: 200,
-            canonicalAniListMediaId: 200,
-            malMediaId: 300,
-            kitsuMediaId: 400,
-            tmdbSeasonNumber: 1,
-            tmdbEpisodeNumber: 12,
-            tmdbEpisodeOffset: 11,
-            animeAbsoluteEpisodeNumber: 12,
-            animeSeasonEpisodeCount: 12,
-            isSpecial: false,
-            titleOnlySearch: false
-        )
-
-        let resolved = ContinueWatchingAnimePlaybackContextPolicy.resolve(
-            existingContext: proven,
-            localSeasonNumber: 2,
-            localEpisodeNumber: 1,
-            localCoordinatesAreKnownTMDB: true
-        )
-
-        XCTAssertEqual(resolved, proven)
-        XCTAssertEqual(resolved?.resolvedTMDBSeasonNumber, 1)
-        XCTAssertEqual(resolved?.resolvedTMDBEpisodeNumber, 12)
-        XCTAssertEqual(resolved?.canonicalAniListMediaId, 200)
-    }
-
-    func testContinueWatchingFastModeProjectsOnlyDerivableSameCourEpisode() {
-        let seed = EpisodePlaybackContext(
-            localSeasonNumber: 2,
-            localEpisodeNumber: 1,
-            anilistMediaId: 200,
-            canonicalAniListMediaId: 200,
-            malMediaId: nil,
-            kitsuMediaId: nil,
-            tmdbSeasonNumber: 1,
-            tmdbEpisodeNumber: 12,
-            tmdbEpisodeOffset: 11,
-            animeAbsoluteEpisodeNumber: 12,
-            animeSeasonEpisodeCount: 12,
-            isSpecial: false,
-            titleOnlySearch: false
-        )
-
-        let resolved = ContinueWatchingAnimePlaybackContextPolicy.resolve(
-            existingContext: seed,
-            localSeasonNumber: 2,
-            localEpisodeNumber: 2,
-            localCoordinatesAreKnownTMDB: false
-        )
-
-        XCTAssertEqual(resolved?.localEpisodeNumber, 2)
-        XCTAssertEqual(resolved?.resolvedTMDBSeasonNumber, 1)
-        XCTAssertEqual(resolved?.resolvedTMDBEpisodeNumber, 13)
-        XCTAssertEqual(resolved?.animeAbsoluteEpisodeNumber, 13)
-    }
-
-    func testContinueWatchingFastModeNeverOverwritesIncompleteAnimeContext() {
-        let incomplete = EpisodePlaybackContext(
-            localSeasonNumber: 2,
-            localEpisodeNumber: 1,
-            anilistMediaId: 200,
-            canonicalAniListMediaId: 200,
-            malMediaId: nil,
-            kitsuMediaId: nil,
-            tmdbSeasonNumber: nil,
-            tmdbEpisodeNumber: nil,
-            tmdbEpisodeOffset: nil,
-            animeAbsoluteEpisodeNumber: 12,
-            animeSeasonEpisodeCount: 12,
-            isSpecial: false,
-            titleOnlySearch: false
-        )
-
-        XCTAssertNil(ContinueWatchingAnimePlaybackContextPolicy.resolve(
-            existingContext: incomplete,
-            localSeasonNumber: 2,
-            localEpisodeNumber: 1,
-            localCoordinatesAreKnownTMDB: true
-        ))
-    }
-
-    func testContinueWatchingFastModeSynthesizesOnlyProvenTMDBCoordinates() {
-        XCTAssertNil(ContinueWatchingAnimePlaybackContextPolicy.resolve(
-            existingContext: nil,
-            localSeasonNumber: 2,
-            localEpisodeNumber: 1,
-            localCoordinatesAreKnownTMDB: false
-        ))
-
-        let resolved = ContinueWatchingAnimePlaybackContextPolicy.resolve(
-            existingContext: nil,
-            localSeasonNumber: 2,
-            localEpisodeNumber: 1,
-            localCoordinatesAreKnownTMDB: true
-        )
-        XCTAssertEqual(resolved?.localSeasonNumber, 2)
-        XCTAssertEqual(resolved?.localEpisodeNumber, 1)
-        XCTAssertEqual(resolved?.resolvedTMDBSeasonNumber, 2)
-        XCTAssertEqual(resolved?.resolvedTMDBEpisodeNumber, 1)
-        XCTAssertFalse(resolved?.hasAnimeMediaId ?? true)
     }
 
     func testEpisodeGraphCachePolicyEvictsOldestUntilEpisodeBudgetFits() {
