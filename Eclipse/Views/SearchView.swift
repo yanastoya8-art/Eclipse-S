@@ -1806,12 +1806,22 @@ struct BrowseMediaView: View {
 #endif
         .eclipseBackground()
         .onAppear {
-            lastBrowseCatalogSettingsSignature = browseCatalogSettingsSignature
+            let currentSignature = browseCatalogSettingsSignature
+            let settingsChangedWhileAway = !lastBrowseCatalogSettingsSignature.isEmpty
+                && lastBrowseCatalogSettingsSignature != currentSignature
+            lastBrowseCatalogSettingsSignature = currentSignature
             if !settingsOnly, hideMoviesBrowsingSection, mediaType == .movie {
                 mediaType = .tv
             }
             guard !settingsOnly else { return }
-            if let interrupted = interruptedBrowseLoad {
+            // Content/production/age/runtime settings can be edited in another
+            // Settings screen while Browse is off-screen. Some of those
+            // profile-scoped UserDefaults writes do not emit the notification
+            // observed below, so compare the saved signature on reappearance
+            // before restoring the old Browse session.
+            if settingsChangedWhileAway {
+                reloadResults()
+            } else if let interrupted = interruptedBrowseLoad {
                 interruptedBrowseLoad = nil
                 loadPage(interrupted.page, replacing: interrupted.replacing)
             } else if results.isEmpty && !isLoading {
