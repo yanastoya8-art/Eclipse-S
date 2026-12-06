@@ -17,6 +17,9 @@ struct EclipseServerScheduleResponse {
     let successfulSources: Set<String>
     let authoritativeSources: Set<String>
     let episodeEvidence: [[String: Any]]
+    /// True when one or more exact per-episode providers are still auditing.
+    /// An empty evidence array in this state is not a confirmed no-dub result.
+    let verificationPending: Bool
 }
 
 struct EclipseServerSearchResponse {
@@ -333,7 +336,7 @@ actor EclipseServerCatalogService {
     ) async -> EclipseServerScheduleResponse? {
         await refreshManifestIfNeeded()
         guard !mediaTypes.isEmpty else {
-            return EclipseServerScheduleResponse(rows: [], isPartial: false, warnings: [], pagesFetched: 0, successfulSources: [], authoritativeSources: [], episodeEvidence: [])
+            return EclipseServerScheduleResponse(rows: [], isPartial: false, warnings: [], pagesFetched: 0, successfulSources: [], authoritativeSources: [], episodeEvidence: [], verificationPending: false)
         }
         let preferences = await Self.currentPreferences()
         let preferencesData = try? JSONSerialization.data(withJSONObject: preferences, options: [.sortedKeys])
@@ -352,6 +355,7 @@ actor EclipseServerCatalogService {
         var page = 1
         var output: [[String: Any]] = []
         var episodeEvidence: [[String: Any]] = []
+        var verificationPending = false
         var isPartial = false
         var warnings = Set<String>()
         var pagesFetched = 0
@@ -424,6 +428,7 @@ actor EclipseServerCatalogService {
                 pagesFetched += 1
                 output.append(contentsOf: rows)
                 episodeEvidence.append(contentsOf: root["episodeEvidence"] as? [[String: Any]] ?? [])
+                verificationPending = verificationPending || root["verificationPending"] as? Bool == true
                 successfulSourceNames.formUnion(root["successfulSources"] as? [String] ?? [])
                 authoritativeSourceNames.formUnion(root["authoritativeSources"] as? [String] ?? [])
                 if root["partial"] as? Bool == true { isPartial = true }
@@ -456,7 +461,8 @@ actor EclipseServerCatalogService {
             pagesFetched: pagesFetched,
             successfulSources: successfulSourceNames,
             authoritativeSources: authoritativeSourceNames,
-            episodeEvidence: episodeEvidence
+            episodeEvidence: episodeEvidence,
+            verificationPending: verificationPending
         )
     }
 
