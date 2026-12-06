@@ -697,11 +697,16 @@ struct SearchView: View {
             "\(key)=\(String(describing: defaults.object(forKey: key) ?? "<unset>"))"
         }.joined(separator: "|")
         let dubLanguages = MyDubListDubFilter.shared.selectedLanguages.sorted().joined(separator: ",")
+        // filterHorror is a content preference stored outside the catalog*
+        // key namespace. Include it in the signature so a setting change
+        // invalidates the in-memory Browse session and sends a fresh request.
+        let filterHorror = TMDBContentFilter.shared.filterHorror
+        let kidsMode = ProfileManager.shared.isKidsModeActive
         let browsePreferences = BrowseFilterPreferences.load(profile: ProfileManager.shared.activeProfileID)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         let browseFilterData = (try? encoder.encode(browsePreferences))?.base64EncodedString() ?? ""
-        return "\(catalogValues)|myDubListSelectedLanguages=\(dubLanguages)|browseFilters=\(browseFilterData)"
+        return "\(catalogValues)|filterHorror=\(filterHorror)|kidsMode=\(kidsMode)|myDubListSelectedLanguages=\(dubLanguages)|browseFilters=\(browseFilterData)"
     }
 
     private func handleCatalogFilterSettingsChange() {
