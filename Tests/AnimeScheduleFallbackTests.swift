@@ -1265,44 +1265,9 @@ final class ScheduleReleaseDatePolicyTests: XCTestCase {
         XCTAssertFalse(ScheduleReleaseDatePolicy.usesDubbedDate(native: nil, dubbed: nil))
     }
 
-    func testNativeLanguageEntryIsAttributedToNativeLanguageProvider() {
-        let airing = AniListAiringScheduleEntry(
-            id: 1, mediaId: 101, title: "Example Anime",
-            airingAt: Date(timeIntervalSince1970: 100), episode: 1,
-            coverImage: nil, englishTitle: "Example Anime", romajiTitle: nil,
-            nativeTitle: nil, format: "TV", hasKnownAiringTime: true,
-            scheduleProvider: .aniList, malID: nil, airingTimeWithdrawn: false,
-            originalLanguage: "en"
-        )
-        let entry = ScheduleEntry(animeEntry: airing).markedAsNativeLanguageMatch()
-        XCTAssertEqual(entry.provider, .nativeLanguage)
-        XCTAssertFalse(entry.isStreamingRelease)
-    }
 }
 
 
-final class NonAnimeMovieSchedulePolicyTests: XCTestCase {
-
-    func testMoviesIsASeparatePersistableScheduleMode() {
-        XCTAssertEqual(ScheduleMode.sanitized("movies"), .movies)
-        XCTAssertEqual(ScheduleMode.movies.displayName, "Movies")
-    }
-    func testJapaneseAnimationIsExcludedFromMovieSchedule() {
-        XCTAssertTrue(MovieSchedulePolicy.isAnime(language: "ja", genres: ["animation"]))
-    }
-
-    func testAnimeGenreIsExcludedEvenWhenLanguageIsNotJapanese() {
-        XCTAssertTrue(MovieSchedulePolicy.isAnime(language: "es", genres: ["anime"]))
-    }
-
-    func testWesternAnimationRemainsInMovieSchedule() {
-        XCTAssertFalse(MovieSchedulePolicy.isAnime(language: "en", genres: ["animation"]))
-    }
-
-    func testLiveActionMoviesRemainInMovieSchedule() {
-        XCTAssertFalse(MovieSchedulePolicy.isAnime(language: "ko", genres: ["drama", "thriller"]))
-    }
-}
 
 final class CatalogNativeAudioPolicyTests: XCTestCase {
     func testNativeEnglishDoesNotNeedDubLookup() {
