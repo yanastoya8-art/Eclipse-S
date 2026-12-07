@@ -300,9 +300,9 @@ struct ScheduleEntry: Identifiable, Sendable {
     var productionCompanyNames: [String] = []
     var productionMetadataChecked = false
     var metadataPending: [String] = []
-    var ageRating: String?
-    var voteAverage: Double?
-    var minimumVoteAverage: Double?
+    var ageRating: String? = nil
+    var voteAverage: Double? = nil
+    var minimumVoteAverage: Double? = nil
     let animeMALID: Int?
     let airingTimeWithdrawn: Bool
     let isMovie: Bool
@@ -886,8 +886,74 @@ final class ScheduleViewModel: ObservableObject {
                 entries.append(candidate)
             }
         }
-        // Exact per-episode dub evidence is enforced by the server before
-        // schedule pagination. The app accepts every returned schedule row.
+        // The server owns audio eligibility, dates, genres and provider rules.
+        // Recheck only its explicitly pending production/age/rating/runtime
+        // fields; never apply an app-side language filter to schedule rows.
+        let pendingRows = entries.filter { !$0.metadataPending.isEmpty }
+        if !pendingRows.isEmpty {
+            func makeMetadataResult(_ entry: ScheduleEntry) -> TMDBSearchResult? {
+                let mediaType: String = entry.source == .anime ? "anime" : (entry.isMovie ? "movie" : "tv")
+                let identifier: Int
+                if entry.source == .anime {
+                    identifier = entry.sourceMediaId != 0
+                        ? entry.sourceMediaId
+                        : (entry.animeMALID.map { -$0 } ?? 0)
+                } else {
+                    identifier = entry.tmdbId ?? entry.sourceMediaId
+                }
+                guard identifier != 0 else { return nil }
+                let malID = entry.animeMALID
+                let anilistID: Int? = entry.source == .anime
+                    ? (entry.sourceMediaId > 0 ? entry.sourceMediaId : malID.map { -$0 })
+                    : nil
+                let identitySeed: AnimeMediaIdentitySeed? = entry.source == .anime
+                    ? AnimeMediaIdentitySeed(anilistId: anilistID, malId: malID)
+                    : nil
+                return TMDBSearchResult(
+                    id: identifier,
+                    mediaType: mediaType,
+                    title: entry.isMovie ? entry.title : nil,
+                    name: entry.isMovie ? nil : entry.title,
+                    originalName: entry.nativeTitle,
+                    overview: entry.overview,
+                    posterPath: entry.coverImage,
+                    backdropPath: nil,
+                    releaseDate: nil,
+                    firstAirDate: nil,
+                    voteAverage: entry.voteAverage,
+                    popularity: 0,
+                    adult: nil,
+                    genreIds: nil,
+                    originalLanguage: entry.originalLanguage,
+                    originCountry: entry.originCountryCodes,
+                    minimumVoteAverage: entry.minimumVoteAverage,
+                    isAnimeHint: entry.source == .anime ? true : nil,
+                    animeIdentitySeed: identitySeed,
+                    serverCatalogueVerified: true,
+                    metadataPending: entry.metadataPending
+                )
+            }
+            func metadataKey(_ result: TMDBSearchResult) -> String {
+                "\(result.mediaType.lowercased())|\(result.id)"
+            }
+            var resultsByKey: [String: TMDBSearchResult] = [:]
+            for entry in pendingRows {
+                guard let result = makeMetadataResult(entry) else { continue }
+                resultsByKey[metadataKey(result)] = result
+            }
+            let metadataResults = Array(resultsByKey.values)
+            if !metadataResults.isEmpty {
+                await TMDBContentFilter.shared.resolveBrowseFilterMetadata(for: metadataResults)
+                let retainedKeys = Set(
+                    TMDBContentFilter.shared.filterSearchResults(metadataResults).map(metadataKey)
+                )
+                entries = entries.filter { entry in
+                    guard !entry.metadataPending.isEmpty,
+                          let result = makeMetadataResult(entry) else { return true }
+                    return retainedKeys.contains(metadataKey(result))
+                }
+            }
+        }
         let successfulSourceNames = (original?.successfulSources ?? []).union(dubbed?.successfulSources ?? [])
         // A source is safe to replace in notification state only when both
         // original-date and dub-date requests completed authoritatively.
