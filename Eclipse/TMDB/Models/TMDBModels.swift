@@ -447,7 +447,6 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         originCountry: [String]? = nil,
         voteCount: Int? = nil,
         minimumVoteAverage: Double? = nil,
-        minimumVoteAverage: minimumVoteAverage,
         isAnimeHint: Bool? = nil,
         animeIdentitySeed: AnimeMediaIdentitySeed? = nil,
         animeArtworkURL: String? = nil,
