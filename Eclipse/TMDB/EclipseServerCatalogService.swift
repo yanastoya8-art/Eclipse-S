@@ -936,7 +936,16 @@ actor EclipseServerCatalogService {
                 productionFilterExempt: (row["productionFilterExempt"] as? Bool)
                     ?? (row["production_filter_exempt"] as? Bool),
                 metadataPending: (row["metadataPending"] as? [String])
-                    ?? (row["metadata_pending"] as? [String])
+                    ?? (row["metadata_pending"] as? [String]),
+                ageRating: string("ageRating", "age_rating"),
+                runtimeMinutes: integer("runtimeMinutes", "runtime_minutes"),
+                runtimeMinMinutes: integer("runtimeMinMinutes", "runtime_min_minutes"),
+                runtimeMaxMinutes: integer("runtimeMaxMinutes", "runtime_max_minutes"),
+                productionCompanies: (row["productionCompanies"] as? [String]) ?? (row["production_companies"] as? [String]),
+                productionNetworks: (row["productionNetworks"] as? [String]) ?? (row["production_networks"] as? [String]),
+                productionCreators: (row["productionCreators"] as? [String]) ?? (row["production_creators"] as? [String]),
+                productionStudios: (row["productionStudios"] as? [String]) ?? (row["production_studios"] as? [String]),
+                productionMetadataChecked: (row["productionMetadataChecked"] as? Bool) ?? (row["production_metadata_checked"] as? Bool)
             )
         }
     }
