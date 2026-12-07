@@ -343,6 +343,9 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
     let originalLanguage: String?
     let originCountry: [String]?
     let voteCount: Int?
+    /// Minimum score required by the active server-side Browse request, echoed
+    /// only when rating metadata is pending and the client must recheck it.
+    let minimumVoteAverage: Double?
 
     let isAnimeHint: Bool?
 
@@ -386,6 +389,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         case originalLanguage = "original_language"
         case originCountry = "origin_country"
         case voteCount = "vote_count"
+        case minimumVoteAverage = "minimum_vote_average"
         case isAnimeHint = "is_anime_hint"
         case animeIdentitySeed = "anime_identity_seed"
         case animeArtworkURL = "anime_artwork_url"
@@ -417,6 +421,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         originalLanguage: String? = nil,
         originCountry: [String]? = nil,
         voteCount: Int? = nil,
+        minimumVoteAverage: Double? = nil,
         isAnimeHint: Bool? = nil,
         animeIdentitySeed: AnimeMediaIdentitySeed? = nil,
         animeArtworkURL: String? = nil,
@@ -446,6 +451,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         self.originalLanguage = originalLanguage
         self.originCountry = originCountry
         self.voteCount = voteCount
+        self.minimumVoteAverage = minimumVoteAverage.flatMap { $0.isFinite && (0...10).contains($0) ? $0 : nil }
         self.isAnimeHint = isAnimeHint
         self.animeIdentitySeed = animeIdentitySeed?.sanitizedForPersistence
         self.animeArtworkURL = Self.sanitizedAnimeArtworkURL(animeArtworkURL)
@@ -525,6 +531,15 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             )
         }
         voteCount = decodedVoteCount
+        let decodedMinimumVoteAverage = try container.decodeIfPresent(Double.self, forKey: .minimumVoteAverage)
+        guard decodedMinimumVoteAverage.map({ $0.isFinite && (0...10).contains($0) }) ?? true else {
+            throw DecodingError.dataCorruptedError(
+                forKey: .minimumVoteAverage,
+                in: container,
+                debugDescription: "Catalogue minimum score is outside the supported range."
+            )
+        }
+        minimumVoteAverage = decodedMinimumVoteAverage
         isAnimeHint = try container.decodeIfPresent(Bool.self, forKey: .isAnimeHint)
         animeIdentitySeed = try container
             .decodeIfPresent(AnimeMediaIdentitySeed.self, forKey: .animeIdentitySeed)?
