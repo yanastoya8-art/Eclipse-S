@@ -844,9 +844,18 @@ class TMDBContentFilter: ObservableObject {
         resolveMetadataInBackground: Bool = true,
         allowUnresolvedOptionalMetadata: Bool = false
     ) -> [TMDBSearchResult] {
-        // The server owns language and primary catalogue eligibility. Apply
-        // only locally rechecked fields explicitly marked incomplete by it.
-        results.filter { shouldIncludeServerPendingMetadata($0, allowUnresolved: allowUnresolvedOptionalMetadata) }
+        // The server owns language and primary catalogue eligibility. Start
+        // the device-side fallback for explicitly pending metadata, then keep
+        // unresolved rows out until the local check actually completes.
+        if resolveMetadataInBackground {
+            Task { [weak self] in
+                guard let self else { return }
+                await self.resolveBrowseFilterMetadata(for: results)
+            }
+        }
+        return results.filter {
+            shouldIncludeServerPendingMetadata($0, allowUnresolved: allowUnresolvedOptionalMetadata)
+        }
     }
 
     func filterFastAnimeSearchResults(_ results: [TMDBSearchResult]) -> [TMDBSearchResult] {
