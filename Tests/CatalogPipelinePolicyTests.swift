@@ -392,3 +392,85 @@ final class KitsuAnimeIdentityTests: XCTestCase {
         XCTAssertEqual(result.stableIdentity, "anime-kitsu-98765")
     }
 }
+
+
+final class BrowseHybridEligibilityRegressionTests: XCTestCase {
+    private func withProfileSettings(_ changes: [String: Any], run: () -> Void) {
+        let defaults = ProfileSettingsStore.active
+        let previous = Dictionary(uniqueKeysWithValues: changes.keys.map { ($0, defaults.object(forKey: $0) as Any?) })
+        for (key, value) in changes { defaults.set(value, forKey: key) }
+        defer {
+            for (key, value) in previous {
+                if let value { defaults.set(value, forKey: key) }
+                else { defaults.removeObject(forKey: key) }
+            }
+        }
+        run()
+    }
+
+    private func serverRow(
+        id: Int,
+        ageRating: String,
+        runtime: Int,
+        producer: String = "Studio Ghibli"
+    ) -> TMDBSearchResult {
+        TMDBSearchResult(
+            id: id,
+            mediaType: "tv",
+            title: "Server Catalogue Fixture \(id)",
+            name: nil,
+            overview: nil,
+            posterPath: nil,
+            backdropPath: nil,
+            releaseDate: nil,
+            firstAirDate: "2026-01-01",
+            voteAverage: 7,
+            popularity: 10,
+            adult: false,
+            genreIds: [],
+            serverCatalogueVerified: true,
+            metadataPending: [],
+            ageRating: ageRating,
+            runtimeMinutes: runtime,
+            runtimeMinMinutes: runtime,
+            runtimeMaxMinutes: runtime,
+            productionCompanies: [producer],
+            productionMetadataChecked: true
+        )
+    }
+
+    func testBrowseRechecksKnownRuntimeAndAgeMismatchesEvenWhenServerPendingIsEmpty() {
+        withProfileSettings([
+            "catalogHideUnder20MinuteContent": true,
+            "catalogHideBelowTV14Shows": true,
+            "catalogHideAllAgesSeries": false,
+            "catalogHideUnofficialContent": false
+        ]) {
+            let tooShort = serverRow(id: 9101, ageRating: "TV-14", runtime: 18)
+            let tooYoung = serverRow(id: 9102, ageRating: "TV-Y7", runtime: 25)
+            let result = TMDBContentFilter.shared.filterSearchResults(
+                [tooShort, tooYoung],
+                resolveMetadataInBackground: false,
+                allowUnresolvedOptionalMetadata: false
+            )
+            XCTAssertTrue(result.isEmpty, "Known runtime and age mismatches must be filtered locally even without metadata_pending markers")
+        }
+    }
+
+    func testBrowseRechecksKnownUnofficialProductionCompanyNames() {
+        withProfileSettings([
+            "catalogHideUnder20MinuteContent": false,
+            "catalogHideBelowTV14Shows": false,
+            "catalogHideAllAgesSeries": false,
+            "catalogHideUnofficialContent": true
+        ]) {
+            let unofficial = serverRow(id: 9103, ageRating: "TV-14", runtime: 25, producer: "Fan Made Studio")
+            let result = TMDBContentFilter.shared.filterSearchResults(
+                [unofficial],
+                resolveMetadataInBackground: false,
+                allowUnresolvedOptionalMetadata: false
+            )
+            XCTAssertTrue(result.isEmpty, "Known unofficial producer metadata must be filtered locally")
+        }
+    }
+}
