@@ -489,6 +489,7 @@ enum ScheduleEntryMergePolicy {
 
                 var preferred = merged[targetIndex]
                 if shouldPrefer(entry, over: preferred) { preferred = entry }
+                mergeMetadata(&preferred, from: entry)
 
                 // An entry carrying both AniList and MAL IDs can bridge two
                 // earlier rows that were initially known under only one ID.
@@ -496,6 +497,7 @@ enum ScheduleEntryMergePolicy {
                 for removedIndex in matchingIndices.sorted(by: >) where removedIndex != targetIndex {
                     let existing = merged[removedIndex]
                     if shouldPrefer(existing, over: preferred) { preferred = existing }
+                    mergeMetadata(&preferred, from: existing)
                     merged.remove(at: removedIndex)
 
                     for key in Array(animeAliasIndices.keys) {
@@ -522,7 +524,11 @@ enum ScheduleEntryMergePolicy {
                     String(entry.episode)
                 ].joined(separator: "|")
                 if let index = nonAnimeIndices[key] {
-                    if shouldPrefer(entry, over: merged[index]) { merged[index] = entry }
+                    let existing = merged[index]
+                    var preferred = shouldPrefer(entry, over: existing) ? entry : existing
+                    mergeMetadata(&preferred, from: entry)
+                    mergeMetadata(&preferred, from: existing)
+                    merged[index] = preferred
                 } else {
                     let index = merged.count
                     merged.append(entry)
@@ -532,6 +538,15 @@ enum ScheduleEntryMergePolicy {
         }
 
         return merged.sorted { $0.airingAt < $1.airingAt }
+    }
+
+    private static func mergeMetadata(_ preferred: inout ScheduleEntry, from other: ScheduleEntry) {
+        preferred.metadataPending = Array(Set(preferred.metadataPending + other.metadataPending)).sorted()
+        preferred.productionCompanyNames = Array(Set(preferred.productionCompanyNames + other.productionCompanyNames)).sorted()
+        preferred.productionMetadataChecked = preferred.productionMetadataChecked || other.productionMetadataChecked
+        if preferred.ageRating == nil { preferred.ageRating = other.ageRating }
+        if preferred.voteAverage == nil { preferred.voteAverage = other.voteAverage }
+        if preferred.minimumVoteAverage == nil { preferred.minimumVoteAverage = other.minimumVoteAverage }
     }
 
     private static func shouldPrefer(_ candidate: ScheduleEntry, over existing: ScheduleEntry) -> Bool {
