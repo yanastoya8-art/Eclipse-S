@@ -809,37 +809,50 @@ final class ScheduleViewModel: ObservableObject {
         }
         let libraryAnimeHints = Array(libraryHintsByIdentity.values.prefix(40))
         let timezone = TimeZone.current.identifier
-        async let originalRows = EclipseServerCatalogService.shared.schedule(
-            mediaTypes: mediaTypes,
-            dayCount: dayCount,
-            timezone: timezone,
-            dateKind: "original",
-            libraryAnimeHints: libraryAnimeHints
-        )
-        async let dubRows = EclipseServerCatalogService.shared.schedule(
-            mediaTypes: mediaTypes,
-            dayCount: dayCount,
-            timezone: timezone,
-            dateKind: "dub",
-            libraryAnimeHints: libraryAnimeHints
-        )
+        // Fetch each media type independently so a large anime timetable cannot
+        // occupy the first 50 combined results and hide movies/TV behind many
+        // sequential pages. Every endpoint response is capped at 50 titles.
+        let mediaTypeGroups = mediaTypes.count > 1 ? mediaTypes.map { [$0] } : [mediaTypes]
+        func loadDateKind(_ dateKind: String) async -> [EclipseServerScheduleResponse] {
+            await withTaskGroup(of: EclipseServerScheduleResponse?.self) { group in
+                for groupTypes in mediaTypeGroups {
+                    group.addTask {
+                        await EclipseServerCatalogService.shared.schedule(
+                            mediaTypes: groupTypes,
+                            dayCount: dayCount,
+                            timezone: timezone,
+                            dateKind: dateKind,
+                            libraryAnimeHints: groupTypes.contains("anime") ? libraryAnimeHints : [],
+                            maxPages: 1
+                        )
+                    }
+                }
+                var responses: [EclipseServerScheduleResponse] = []
+                for await response in group {
+                    if let response { responses.append(response) }
+                }
+                return responses
+            }
+        }
+        async let originalRows = loadDateKind("original")
+        async let dubRows = loadDateKind("dub")
         let (original, dubbed) = await (originalRows, dubRows)
-        // Each date-kind request is independent. Keep all rows from a healthy
-        // response if the other endpoint call or a later page fails.
-        guard original != nil || dubbed != nil else {
+        // Each media type and date-kind request is independent. Keep all rows
+        // from every healthy first page; never wait for every continuation page.
+        guard !original.isEmpty || !dubbed.isEmpty else {
             throw URLError(.badServerResponse)
         }
-        for response in [original, dubbed].compactMap({ $0 }) where response.isPartial {
+        for response in original + dubbed where response.isPartial {
             Logger.shared.log(
-                "Server schedule returned partial data after \(response.pagesFetched) page(s): \(response.warnings.joined(separator: ", "))",
+                "Server schedule returned a partial first page after \(response.pagesFetched) page(s): \(response.warnings.joined(separator: ", "))",
                 type: "Anime"
             )
         }
         // Server filtering has already applied the requested languages, date
         // window, year floor, genres and provider eligibility. Do not run any
         // app-side schedule eligibility predicates over these returned rows.
-        let serverEntries = (original?.rows ?? []).map { ScheduleEntry(serverRow: $0, dateKind: "original") }
-            + (dubbed?.rows ?? []).map { ScheduleEntry(serverRow: $0, dateKind: "dub") }
+        let serverEntries = original.flatMap { $0.rows }.map { ScheduleEntry(serverRow: $0, dateKind: "original") }
+            + dubbed.flatMap { $0.rows }.map { ScheduleEntry(serverRow: $0, dateKind: "dub") }
         // Both date-kind requests can legitimately return the same episode
         // when the server selects a dub date for a non-English/Spanish native
         // title. Collapse only identical anime episode + airing instants; keep
@@ -861,12 +874,15 @@ final class ScheduleViewModel: ObservableObject {
         }
         // Exact per-episode dub evidence is enforced by the server before
         // schedule pagination. The app accepts every returned schedule row.
-        let successfulSourceNames = (original?.successfulSources ?? []).union(dubbed?.successfulSources ?? [])
+        let originalSuccessfulSources = original.reduce(into: Set<String>()) { $0.formUnion($1.successfulSources) }
+        let dubbedSuccessfulSources = dubbed.reduce(into: Set<String>()) { $0.formUnion($1.successfulSources) }
+        let successfulSourceNames = originalSuccessfulSources.union(dubbedSuccessfulSources)
         // A source is safe to replace in notification state only when both
         // original-date and dub-date requests completed authoritatively.
         // If either response is partial/missing, keep prior notifications.
-        let authoritativeSourceNames = (original?.authoritativeSources ?? [])
-            .intersection(dubbed?.authoritativeSources ?? [])
+        let originalAuthoritativeSources = original.reduce(into: Set<String>()) { $0.formUnion($1.authoritativeSources) }
+        let dubbedAuthoritativeSources = dubbed.reduce(into: Set<String>()) { $0.formUnion($1.authoritativeSources) }
+        let authoritativeSourceNames = originalAuthoritativeSources.intersection(dubbedAuthoritativeSources)
         func scheduleSources(_ names: Set<String>) -> Set<ScheduleSource> {
             Set(names.compactMap { name in
                 switch name {
