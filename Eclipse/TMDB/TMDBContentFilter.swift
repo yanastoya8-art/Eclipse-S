@@ -1677,8 +1677,9 @@ class TMDBContentFilter: ObservableObject {
             allowUpcomingContent: allowUpcomingContent
         ) { return false }
 
-        // Audio-language eligibility is exclusively server-owned. No local
-        // native-language, dub-catalogue or per-episode audio gate is applied.
+        // Catalogue audio eligibility is exclusively server-owned. This
+        // does not change the separate detail-page per-episode dub verification
+        // policy in ScheduleEpisodeDubVerificationPolicy / AnimeScheduleService.
 
         return true
     }
