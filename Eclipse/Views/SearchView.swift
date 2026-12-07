@@ -14,7 +14,7 @@ enum SearchGridLayoutPolicy {
 }
 
 enum BrowsePaginationPolicy {
-    static let targetPageSize = 100
+    static let targetPageSize = 50
     static let maximumAutoFillBatches = 10
 
     static func shouldAutoFill(resultCount: Int, hasMore: Bool, completedBatches: Int) -> Bool {
@@ -2315,7 +2315,7 @@ struct BrowseMediaView: View {
                     SearchResultCard(result: result)
                         .onAppear {
                             // Start the next server batch before the user reaches the
-                            // absolute end of a 100-title page. This avoids a dead pause
+                            // absolute end of a 50-title page. This avoids a dead pause
                             // while the final row is on screen and re-arms after each page.
                             if chronologicallyOrderedResults.count >= 12,
                                chronologicallyOrderedResults.suffix(12).contains(where: { $0.stableIdentity == result.stableIdentity }) {
@@ -2654,7 +2654,7 @@ struct BrowseMediaView: View {
                         hasMore: hasMorePages,
                         completedBatches: emptyAutoFillBatches
                        ) {
-                        // Fill the server's 100-card Browse page progressively.
+                        // Fill the server's 50-card Browse page progressively.
                         // Publish every successful batch immediately, then fetch
                         // the next one in the background while results remain
                         // below the target. The server's hasMore flag is the
