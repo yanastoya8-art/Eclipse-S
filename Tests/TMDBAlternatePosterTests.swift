@@ -105,10 +105,11 @@ final class TMDBAlternatePosterTests: XCTestCase {
         XCTAssertNil(aniListFallback.fullPosterURL, "Browse cover fallback must not become detail-page titleless artwork")
     }
 
-    func testVerifiedAnikotoAndFlixLatamAnimeUseTheirOwnBrowsePosters() {
+    func testVerifiedAnikotoAnimeDBSAndFlixLatamUseTheirOwnBrowsePosters() {
         let cases: [(VerifiedCatalogSource, String)] = [
             (.aniKoto, "https://anikoto.cz/images/one-piece-poster.jpg"),
-            (.aniKoto, "https://cdn.anipixcdn.co/thumbnail/aoashi.jpg"),
+            (.aniKoto, "https://cdn.anipixcdn/thumbnail/aoashi.jpg"),
+            (.aniDubSpanish, "https://www.animedbs.online/images/one-piece-poster.jpg"),
             (.flixLatam, "https://flixlatam.com/images/demon-slayer-poster.jpg")
         ]
         for (source, posterURL) in cases {
