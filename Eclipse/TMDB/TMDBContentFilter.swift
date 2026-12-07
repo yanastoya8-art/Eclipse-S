@@ -985,9 +985,17 @@ class TMDBContentFilter: ObservableObject {
             }
         }
 
-        // Rating metadata is refreshed into the cache by the same pending
-        // metadata pass. The server remains authoritative for the active
-        // minimum-score threshold and keeps unknown scores pending.
+        if pending.contains("rating"), let minimum = result.minimumVoteAverage {
+            runtimeMetadataLock.lock()
+            let cachedRating = ratingByKey[key]
+            runtimeMetadataLock.unlock()
+            if let rating = cachedRating ?? result.voteAverage {
+                if rating < minimum { return false }
+            } else if !allowUnresolved {
+                return false
+            }
+        }
+
         return true
     }
 
