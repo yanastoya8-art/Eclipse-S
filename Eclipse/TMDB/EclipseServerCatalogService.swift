@@ -197,8 +197,8 @@ actor EclipseServerCatalogService {
                         voteCount: mergedVoteCount,
                         minimumVoteAverage: mergedMinimumVoteAverage,
                         isAnimeHint: mergedAnimeHint,
-                        metadataPending: mergedMetadataPending,
                         titlelessPosterURL: mergedTitlelessPosterURL,
+                        metadataPending: mergedMetadataPending,
                         catalogSource: combinedSource,
                         serverCatalogueVerified: mergedServerVerified
                     )
