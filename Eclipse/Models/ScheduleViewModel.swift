@@ -862,9 +862,9 @@ final class ScheduleViewModel: ObservableObject {
                 type: "Anime"
             )
         }
-        // Server filtering has already applied the requested languages, date
-        // window, year floor, genres and provider eligibility. Do not run any
-        // app-side schedule eligibility predicates over these returned rows.
+        // The server already enforces audio eligibility, date window, year
+        // floor, genres and provider rules. The app never filters schedule rows
+        // by audio language; only explicitly pending policy metadata is rechecked below.
         let serverEntries = (original?.rows ?? []).map { ScheduleEntry(serverRow: $0, dateKind: "original") }
             + (dubbed?.rows ?? []).map { ScheduleEntry(serverRow: $0, dateKind: "dub") }
         // Both date-kind requests can legitimately return the same episode
