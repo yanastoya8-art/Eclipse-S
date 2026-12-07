@@ -285,7 +285,7 @@ final class BrowsePaginationPolicyTests: XCTestCase {
 
     func testFullPageDoesNotStartAnotherAutomaticBatch() {
         XCTAssertFalse(BrowsePaginationPolicy.shouldAutoFill(
-            resultCount: 100, hasMore: true, completedBatches: 0
+            resultCount: 50, hasMore: true, completedBatches: 0
         ))
     }
 
