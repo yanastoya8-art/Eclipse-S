@@ -7446,7 +7446,7 @@ final class AniListService {
               let payload = root["data"] as? [String: Any],
               let media = payload["Media"] as? [String: Any],
               (media["id"] as? Int) == anilistID else {
-            throw AniListGraphQLError.invalidResponse
+            throw URLError(.cannotParseResponse)
         }
         guard let duration = media["duration"] as? Int, (1...1_000).contains(duration) else {
             return nil
