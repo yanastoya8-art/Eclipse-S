@@ -773,7 +773,6 @@ class TMDBContentFilter: ObservableObject {
                 .compactMap { $0 }.flatMap { $0 }.contains { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
             let missingProduction = result.productionMetadataChecked != true || !hasProducerNames
             let needsRuntime = defaults.bool(forKey: "catalogHideUnder20MinuteContent")
-                && result.isAnimeHint != true
                 && result.runtimeMinMinutes == nil && result.runtimeMinutes == nil
             let ageEnabled = result.isAnimeHint == true
                 ? (defaults.bool(forKey: "catalogHideAllAgesAnime") || defaults.bool(forKey: "catalogHideBelowPG13Anime"))
@@ -798,7 +797,13 @@ class TMDBContentFilter: ObservableObject {
         let runtimeRows = pendingRows.filter {
             ($0.metadataPending?.contains("runtime") == true
                 || ($0.isServerCatalogueVerified && $0.runtimeMinMinutes == nil && $0.runtimeMinutes == nil))
-                && $0.isAnimeHint != true
+                && !Self.isAnimeResult($0)
+        }
+        let animeRuntimeRows = pendingRows.filter {
+            ($0.metadataPending?.contains("runtime") == true
+                || ($0.isServerCatalogueVerified && $0.runtimeMinMinutes == nil && $0.runtimeMinutes == nil))
+                && Self.isAnimeResult($0)
+                && ($0.animeIdentitySeed?.anilistId ?? 0) > 0
         }
         let ageRows = pendingRows.filter {
             $0.metadataPending?.contains("ageRating") == true
@@ -818,6 +823,9 @@ class TMDBContentFilter: ObservableObject {
                 }
                 if !runtimeRows.isEmpty {
                     group.addTask { await self.resolveRuntimeMetadata(for: runtimeRows) }
+                }
+                if !animeRuntimeRows.isEmpty {
+                    group.addTask { await self.resolveAnimeRuntimeMetadata(for: animeRuntimeRows) }
                 }
                 if !ageRows.isEmpty {
                     let tmdbRows = ageRows.filter { $0.isAnimeHint != true }
@@ -1566,6 +1574,63 @@ class TMDBContentFilter: ObservableObject {
         runtimeMetadataLock.lock()
         defer { runtimeMetadataLock.unlock() }
         return runtimeMinutesByKey[key]
+    }
+
+    private func resolveAnimeRuntimeMetadata(for results: [TMDBSearchResult]) async {
+        let candidates = results.filter { Self.isAnimeResult($0) && ($0.animeIdentitySeed?.anilistId ?? 0) > 0 }
+        var pending: [(result: TMDBSearchResult, key: String, anilistID: Int)] = []
+        runtimeMetadataLock.lock()
+        for result in candidates {
+            let key = Self.runtimeCacheKey(for: result)
+            guard !runtimeCheckedKeys.contains(key), !runtimeLoadingKeys.contains(key),
+                  let anilistID = result.animeIdentitySeed?.anilistId else { continue }
+            runtimeLoadingKeys.insert(key)
+            pending.append((result, key, anilistID))
+        }
+        runtimeMetadataLock.unlock()
+        guard !pending.isEmpty else { return }
+
+        await withTaskGroup(of: (String, Int?, Bool).self) { group in
+            var iterator = pending.makeIterator()
+            for _ in 0..<min(6, pending.count) {
+                guard let item = iterator.next() else { continue }
+                group.addTask {
+                    do {
+                        let runtime = try await AniListService.shared.fetchAnimeRuntimeMinutes(anilistID: item.anilistID)
+                        return (item.key, runtime, true)
+                    } catch {
+                        return (item.key, nil, false)
+                    }
+                }
+            }
+            var didResolveAny = false
+            while let (key, runtime, succeeded) = await group.next() {
+                runtimeMetadataLock.lock()
+                runtimeLoadingKeys.remove(key)
+                if succeeded {
+                    runtimeCheckedKeys.insert(key)
+                    if let runtime, runtime > 0 { runtimeMinutesByKey[key] = runtime }
+                    didResolveAny = true
+                }
+                runtimeMetadataLock.unlock()
+                if let next = iterator.next() {
+                    group.addTask {
+                        do {
+                            let runtime = try await AniListService.shared.fetchAnimeRuntimeMinutes(anilistID: next.anilistID)
+                            return (next.key, runtime, true)
+                        } catch {
+                            return (next.key, nil, false)
+                        }
+                    }
+                }
+            }
+            if didResolveAny {
+                NotificationCenter.default.post(
+                    name: TMDBContentFilter.catalogFiltersDidChangeNotification,
+                    object: nil
+                )
+            }
+        }
     }
 
     private func resolveRuntimeMetadata(for results: [TMDBSearchResult]) async {
