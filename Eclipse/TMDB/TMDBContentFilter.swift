@@ -859,34 +859,9 @@ class TMDBContentFilter: ObservableObject {
         _ result: TMDBSearchResult,
         allowUnresolvedOptionalMetadata: Bool = false
     ) -> Bool {
-        // Dub-language requirements apply only to anime.
-        guard Self.isAnimeResult(result) else { return true }
-        let selectedLanguages = MyDubListDubFilter.shared.selectedLanguagesIncludingCatalogAudioRequirement
-        // Anikoto "Dub" is the verified English anime catalogue.
-
-        if result.catalogSource == .aniKoto,
-           selectedLanguages.contains(MyDubListLanguage.english.rawValue) { return true }
-        if result.catalogSource == .aniDubEnglish,
-           selectedLanguages.contains(MyDubListLanguage.english.rawValue) { return true }
-        if result.catalogSource == .aniDubSpanish,
-           selectedLanguages.contains(MyDubListLanguage.spanish.rawValue) { return true }
-        if result.catalogSource == .aniDubBoth,
-           !selectedLanguages.isEmpty { return true }
-        if MyDubListDubFilter.shared.shouldInclude(result) { return true }
-        guard let anilistID = result.animeIdentitySeed?.anilistId, anilistID > 0 else { return false }
-        guard !selectedLanguages.isEmpty else { return true }
-
-        animeEligibilityLock.lock()
-        defer { animeEligibilityLock.unlock() }
-        guard animeAudioEligibilityLanguages == selectedLanguages,
-              animeAudioCheckedIDs.contains(anilistID) else {
-            // Search may display a title while its verified dub lookup is
-            // pending. The resolver posts a filter-refresh notification when
-            // it completes, at which point confirmed non-matches are removed.
-            // Browse passes false and remains strict before publishing a page.
-            return allowUnresolvedOptionalMetadata
-        }
-        return animeAudioEligibleIDs.contains(anilistID)
+        // Audio-language eligibility is enforced by Eclipse Server Catalogue.
+        // The iOS client must never apply a second native/dub language filter.
+        true
     }
 
     private func shouldIncludeCatalogResult(
@@ -1121,10 +1096,7 @@ class TMDBContentFilter: ObservableObject {
     }
 
     private func scheduleCatalogAudioAvailabilityResolutionIfNeeded(for results: [TMDBSearchResult]) {
-        guard !MyDubListDubFilter.shared.selectedLanguagesIncludingCatalogAudioRequirement.isEmpty else { return }
-        Task(priority: .utility) {
-            await self.resolveCatalogAudioAvailability(for: results)
-        }
+        // Audio-language verification is server-owned; do not start client lookups.
     }
 
     /// Resolve non-anime native/dub audio eligibility before Browse publishes
@@ -1134,85 +1106,7 @@ class TMDBContentFilter: ObservableObject {
     /// every non-native-language movie/TV result was rejected before its dub
     /// availability could ever be checked.
     private func resolveCatalogAudioAvailability(for results: [TMDBSearchResult]) async {
-        let selectedLanguages = MyDubListDubFilter.shared.selectedLanguagesIncludingCatalogAudioRequirement
-        guard !selectedLanguages.isEmpty else { return }
-        let candidates = results.filter { result in
-            guard !Self.isAnimeResult(result),
-                  !result.bypassesUnofficialProducerFilter,
-                  (result.isMovie || result.isTVShow),
-                  result.id > 0 else { return false }
-            let hasSelectedNativeAudio = result.originalLanguage.map {
-                ScheduleAudioLanguagePolicy.matches(
-                    originalLanguage: $0.lowercased(),
-                    selectedLanguages: selectedLanguages
-                )
-            } ?? false
-            guard !hasSelectedNativeAudio else { return false }
-            let key = catalogAudioAvailabilityKey(for: result)
-            animeEligibilityLock.lock()
-            defer { animeEligibilityLock.unlock() }
-            guard !catalogAudioCheckedKeys.contains(key),
-                  !catalogAudioLoadingKeys.contains(key),
-                  Date() >= (catalogAudioRetryAfterByKey[key] ?? .distantPast) else { return false }
-            catalogAudioLoadingKeys.insert(key)
-            return true
-        }
-        guard !candidates.isEmpty else { return }
-
-        await withTaskGroup(of: (String, Bool?).self) { group in
-            var iterator = candidates.makeIterator()
-            let concurrencyLimit = 4
-            for _ in 0..<min(concurrencyLimit, candidates.count) {
-                guard let result = iterator.next() else { continue }
-                let key = self.catalogAudioAvailabilityKey(for: result)
-                group.addTask {
-                    let available = await self.catalogAudioMatch(
-                        for: result,
-                        selectedLanguages: selectedLanguages
-                    )
-                    return (key, available)
-                }
-            }
-
-            var didResolveAny = false
-            while let (key, available) = await group.next() {
-                animeEligibilityLock.lock()
-                catalogAudioLoadingKeys.remove(key)
-                if let available {
-                    catalogAudioCheckedKeys.insert(key)
-                    catalogAudioRetryAfterByKey.removeValue(forKey: key)
-                    if available {
-                        catalogAudioEligibleKeys.insert(key)
-                    } else {
-                        catalogAudioEligibleKeys.remove(key)
-                    }
-                    didResolveAny = true
-                } else {
-                    catalogAudioRetryAfterByKey[key] = Date().addingTimeInterval(10 * 60)
-                    didResolveAny = true
-                }
-                animeEligibilityLock.unlock()
-
-                if let result = iterator.next() {
-                    let nextKey = self.catalogAudioAvailabilityKey(for: result)
-                    group.addTask {
-                        let available = await self.catalogAudioMatch(
-                            for: result,
-                            selectedLanguages: selectedLanguages
-                        )
-                        return (nextKey, available)
-                    }
-                }
-            }
-        }
-
-        await MainActor.run {
-            self.catalogAudioRevision &+= 1
-            NotificationCenter.default.post(
-                name: Self.catalogFiltersDidChangeNotification,
-                object: nil
-            )
-        }
+        // Native/dub language checks and their provider lookups belong to the server.
     }
 
     private func catalogAudioMatch(
@@ -1580,38 +1474,8 @@ class TMDBContentFilter: ObservableObject {
             allowUpcomingContent: allowUpcomingContent
         ) { return false }
 
-        let selectedLanguages = MyDubListDubFilter.shared.selectedLanguagesIncludingCatalogAudioRequirement
-        // Curated catalogue membership already guarantees the requested dub.
-        // Do not invoke MyDubList/Taizen audio verification a second time for
-        // Anikoto; retain the app-side age/runtime checks above.
-        // Server-owned catalogue rows have already passed the mandatory
-        // English OR Spanish native/dub check. Do not send AniList-sourced
-        // server rows through the device's MyDubList/Taizen cache again.
-        if result.catalogSource == nil, !result.isServerCatalogueVerified, !selectedLanguages.isEmpty {
-            let hasSelectedNativeAudio = result.originalLanguage.map {
-                ScheduleAudioLanguagePolicy.matches(
-                    originalLanguage: $0.lowercased(),
-                    selectedLanguages: selectedLanguages
-                )
-            } ?? false
-            let hasSelectedVerifiedCatalogueAudio =
-                result.catalogSource == .aniKoto
-                    && selectedLanguages.contains(MyDubListLanguage.english.rawValue)
-            if !hasSelectedNativeAudio && !hasSelectedVerifiedCatalogueAudio {
-                if isAnime {
-                    guard let anilistID = result.animeIdentitySeed?.anilistId,
-                          anilistID > 0 else { return false }
-                    animeEligibilityLock.lock()
-                    let hasVerifiedDub = animeAudioEligibleIDs.contains(anilistID)
-                    animeEligibilityLock.unlock()
-                    guard hasVerifiedDub else { return false }
-                } else if !hasVerifiedCatalogAudio(for: result) {
-                    guard allowUnresolvedOptionalMetadata && !hasResolvedCatalogAudio(for: result) else {
-                        return false
-                    }
-                }
-            }
-        }
+        // Audio-language eligibility is exclusively server-owned. No local
+        // native-language, dub-catalogue or per-episode audio gate is applied.
 
         return true
     }
