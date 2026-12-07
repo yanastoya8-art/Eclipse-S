@@ -1539,6 +1539,15 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                   animeSeasonAniListIds[seasonNumber] == providerID else { return }
 
             if verification.verificationPending && verification.episodeEvidence.isEmpty {
+                // An unfinished empty response is unresolved, not a confirmed
+                // no-dub result. Keep the aired episodes visible until the
+                // single-flight provider audit completes.
+                animeDubEpisodeCountsBySeason[seasonNumber] = [:]
+                animeDubCheckedEpisodesBySeason[seasonNumber] = [:]
+                animeDubCompleteLanguagesBySeason[seasonNumber] = []
+                animeDubEvidenceLanguagesBySeason[seasonNumber] = selectedLanguages.reduce(into: Set<String>()) {
+                    $0.formUnion(AnimeDubEpisodeVisibilityPolicy.languageCodes(for: $1))
+                }
                 animeDubEpisodeMetadataFailuresBySeason[seasonNumber] =
                     "Dub episode verification is still running. No negative result has been recorded; try again shortly."
                 return
