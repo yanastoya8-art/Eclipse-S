@@ -357,6 +357,9 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
     /// Set only when a result was actually supplied by a verified dub catalogue.
     let catalogSource: VerifiedCatalogSource?
     let serverCatalogueVerified: Bool?
+    /// Metadata fields the server could not fully resolve within its response budget.
+    /// The client may recheck only these optional policy fields; it never rechecks audio language.
+    let metadataPending: [String]?
 
     var isServerCatalogueVerified: Bool { serverCatalogueVerified == true }
 
@@ -393,6 +396,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         case titlelessPosterURL = "titleless_poster_url"
         case catalogSource = "catalog_source"
         case serverCatalogueVerified = "server_catalogue_verified"
+        case metadataPending = "metadata_pending"
     }
 
     init(
@@ -422,7 +426,8 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         fanartTVPosterURL: String? = nil,
         titlelessPosterURL: String? = nil,
         catalogSource: VerifiedCatalogSource? = nil,
-        serverCatalogueVerified: Bool? = nil
+        serverCatalogueVerified: Bool? = nil,
+        metadataPending: [String]? = nil
     ) {
         self.id = id
         self.mediaType = mediaType
@@ -451,6 +456,9 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         self.titlelessPosterURL = Self.sanitizedTitlelessPosterURL(titlelessPosterURL)
         self.catalogSource = catalogSource
         self.serverCatalogueVerified = serverCatalogueVerified
+        let allowedPendingFields: Set<String> = ["production", "ageRating", "rating", "runtime"]
+        let pendingFields = (metadataPending ?? []).filter { allowedPendingFields.contains($0) }
+        self.metadataPending = pendingFields.isEmpty ? nil : Array(Set(pendingFields)).sorted()
     }
 
     init(from decoder: Decoder) throws {
@@ -529,6 +537,16 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         titlelessPosterURL = Self.sanitizedTitlelessPosterURL(try container.decodeIfPresent(String.self, forKey: .titlelessPosterURL))
         catalogSource = try? container.decode(VerifiedCatalogSource.self, forKey: .catalogSource)
         serverCatalogueVerified = try container.decodeIfPresent(Bool.self, forKey: .serverCatalogueVerified)
+        let allowedPendingFields: Set<String> = ["production", "ageRating", "rating", "runtime"]
+        let decodedPendingFields = try container.decodeIfPresent([String].self, forKey: .metadataPending) ?? []
+        metadataPending = Array(Set(decodedPendingFields.filter { allowedPendingFields.contains($0) })).sorted()
+        guard decodedPendingFields.count <= 4 else {
+            throw DecodingError.dataCorruptedError(
+                forKey: .metadataPending,
+                in: container,
+                debugDescription: "Catalogue metadata-pending list exceeds the supported field count."
+            )
+        }
     }
 
     var displayTitle: String {
