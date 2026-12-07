@@ -805,7 +805,9 @@ class TMDBContentFilter: ObservableObject {
         // Once a result misses its local deadline, repeated rendering or
         // duplicate filter calls must not restart its two-second allowance.
         // A later server response with no pending marker will be trusted.
-        let productionRows = pendingRows.filter { $0.metadataPending?.contains("production") == true }
+        let productionRows = pendingRows.filter {
+            $0.metadataPending?.contains("production") == true && !$0.bypassesUnofficialProducerFilter
+        }
         let runtimeRows = pendingRows.filter {
             $0.metadataPending?.contains("runtime") == true && !Self.isAnimeResult($0)
         }
@@ -988,7 +990,7 @@ class TMDBContentFilter: ObservableObject {
         let defaults = ProfileSettingsStore.active
         let isAnime = Self.isAnimeResult(result)
 
-        if pending.contains("production") {
+        if pending.contains("production"), !result.bypassesUnofficialProducerFilter {
             let serverCompanies = [
                 result.productionCompanies ?? [],
                 result.productionNetworks ?? [],
