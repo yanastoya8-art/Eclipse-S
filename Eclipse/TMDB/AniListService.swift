@@ -14091,13 +14091,9 @@ final class MALMetadataService {
         ProfileSettingsStore.active.string(forKey: "tmdbLanguage") ?? "en-US"
     }
 
-    private var clientID: String {
-        let raw = Bundle.main.object(forInfoDictionaryKey: "MALClientID") as? String ?? ""
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.contains("$(") ? "" : trimmed
-    }
-
-    var isConfigured: Bool { !clientID.isEmpty }
+    /// MAL credentials are held by Railway. The app always talks to the
+    /// catalogue proxy and never reads or embeds a MAL client ID in the IPA.
+    var isConfigured: Bool { true }
 
     static func parseMaturityRating(_ rawRating: String) -> MaturityRating? {
         // MAL sends labels such as "PG-13 - Teens 13 or older". Keep the
@@ -15921,17 +15917,37 @@ final class MALMetadataService {
     }
 
     private func fetch<T: Decodable>(_ url: URL) async throws -> T {
-        guard !clientID.isEmpty else {
-            throw NSError(domain: "MALMetadata", code: -2, userInfo: [NSLocalizedDescriptionKey: "MAL_CLIENT_ID is not configured."])
-        }
         let wallClockTimeout: TimeInterval = AniListRequestContext.isDetailReadyPath ? 8 : 20
-        var request = URLRequest(url: url)
+        guard let upstreamComponents = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
+            throw ServiceError.invalidURL
+        }
+        let proxyURL = EclipseServerCatalogService.providerBaseURL
+            .appendingPathComponent("/api/v1/provider/mal")
+        var parameters: [String: Any] = [:]
+        for item in upstreamComponents.queryItems ?? [] {
+            guard let value = item.value else { continue }
+            if let current = parameters[item.name] as? String {
+                parameters[item.name] = [current, value]
+            } else if var current = parameters[item.name] as? [String] {
+                current.append(value)
+                parameters[item.name] = current
+            } else {
+                parameters[item.name] = value
+            }
+        }
+        var request = URLRequest(url: proxyURL)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.httpBody = try JSONSerialization.data(withJSONObject: [
+            "path": upstreamComponents.path,
+            "parameters": parameters
+        ], options: [.sortedKeys])
 #if DEBUG
         if Self.isLiveRegressionValidation {
             request.cachePolicy = .reloadIgnoringLocalCacheData
         }
 #endif
-        request.setValue(clientID, forHTTPHeaderField: "X-MAL-CLIENT-ID")
         request.timeoutInterval = wallClockTimeout
         let timeoutNanoseconds = UInt64(wallClockTimeout * 1_000_000_000)
 #if DEBUG
