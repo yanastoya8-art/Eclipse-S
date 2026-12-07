@@ -250,3 +250,32 @@ final class VerifiedCatalogSourceDecodingTests: XCTestCase {
         }
     }
 }
+
+
+final class ServerPendingMetadataContractTests: XCTestCase {
+    func testOnlySupportedPendingMetadataFieldsAreRetained() throws {
+        let data = Data("""
+        {
+          "id": 123,
+          "media_type": "movie",
+          "metadata_pending": ["production", "ageRating", "rating", "runtime", "language", "unknown"],
+          "minimum_vote_average": 6.5
+        }
+        """.utf8)
+        let result = try JSONDecoder().decode(TMDBSearchResult.self, from: data)
+        XCTAssertEqual(result.metadataPending, ["ageRating", "production", "rating", "runtime"])
+        XCTAssertEqual(result.minimumVoteAverage, 6.5)
+    }
+
+    func testEmptyPendingMetadataDoesNotCreateAClientSideGate() throws {
+        let data = Data("""
+        {
+          "id": 456,
+          "media_type": "tv",
+          "metadata_pending": ["language", "dub"]
+        }
+        """.utf8)
+        let result = try JSONDecoder().decode(TMDBSearchResult.self, from: data)
+        XCTAssertNil(result.metadataPending)
+    }
+}
