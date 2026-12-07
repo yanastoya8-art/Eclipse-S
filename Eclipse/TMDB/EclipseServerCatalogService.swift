@@ -902,7 +902,9 @@ actor EclipseServerCatalogService {
                 fanartTVPosterURL: string("fanartTVPosterURL", "fanart_tv_poster_url"),
                 titlelessPosterURL: titlelessPosterURL,
                 catalogSource: source,
-                serverCatalogueVerified: true
+                serverCatalogueVerified: true,
+                metadataPending: (row["metadataPending"] as? [String])
+                    ?? (row["metadata_pending"] as? [String])
             )
         }
     }
