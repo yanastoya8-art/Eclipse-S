@@ -96,7 +96,7 @@ actor EclipseServerCatalogService {
                             "mediaType": mediaType,
                             "query": query,
                             "page": 1,
-                            "pageSize": 100,
+                            "pageSize": 50,
                             "offset": 0,
                             "preferenceVersion": preferenceVersion,
                             "preferences": preferences
@@ -107,7 +107,7 @@ actor EclipseServerCatalogService {
                               let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                               root["mediaType"] as? String == mediaType,
                               (root["page"] as? Int) == 1,
-                              (root["pageSize"] as? Int) == 100,
+                              (root["pageSize"] as? Int) == 50,
                               (root["offset"] as? Int) == 0,
                               let rows = root["results"] as? [[String: Any]] else {
                             return (mediaType, false, [], true, ["invalid_response"])
@@ -274,7 +274,7 @@ actor EclipseServerCatalogService {
                 "mediaType": mediaType,
                 "query": "",
                 "page": serverPage,
-                "pageSize": 100,
+                "pageSize": 50,
                 "offset": serverOffset,
                 "preferenceVersion": "ios-settings-\(self.launchGeneration)",
                 "preferences": preferences,
@@ -297,7 +297,7 @@ actor EclipseServerCatalogService {
             guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                   root["mediaType"] as? String == mediaType,
                   ((root["page"] as? Int).map { $0 == serverPage } ?? true),
-                  ((root["pageSize"] as? Int).map { (1...100).contains($0) } ?? true),
+                  ((root["pageSize"] as? Int).map { (1...50).contains($0) } ?? true),
                   ((root["offset"] as? Int).map { $0 == serverOffset } ?? true),
                   let rows = root["results"] as? [[String: Any]] else {
                 lastSearchSucceeded = false
@@ -420,7 +420,7 @@ actor EclipseServerCatalogService {
                 URLQueryItem(name: "minYear", value: "1994"),
                 URLQueryItem(name: "preferences", value: preferencesJSON),
                 URLQueryItem(name: "page", value: String(page)),
-                URLQueryItem(name: "pageSize", value: "100")
+                URLQueryItem(name: "pageSize", value: "50")
             ]
             if let anilistID, anilistID > 0 {
                 queryItems.append(URLQueryItem(name: "anilistId", value: String(anilistID)))
@@ -464,7 +464,7 @@ actor EclipseServerCatalogService {
                       let rows = root["results"] as? [[String: Any]],
                       let pagination = root["pagination"] as? [String: Any],
                       ((pagination["page"] as? Int).map { $0 == page } ?? true),
-                      ((pagination["pageSize"] as? Int).map { (1...100).contains($0) } ?? true) else {
+                      ((pagination["pageSize"] as? Int).map { (1...50).contains($0) } ?? true) else {
                     let version = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["serverVersion"] as? String ?? "unknown"
                     Logger.shared.log("Server schedule \(dateKind) response contract mismatch on page \(page), version \(version).", type: "Catalog")
                     if page == 1 { return nil }
