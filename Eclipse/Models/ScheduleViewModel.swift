@@ -540,7 +540,7 @@ enum ScheduleEntryMergePolicy {
         return merged.sorted { $0.airingAt < $1.airingAt }
     }
 
-    private static func mergeMetadata(_ preferred: inout ScheduleEntry, from other: ScheduleEntry) {
+    static func mergeMetadata(_ preferred: inout ScheduleEntry, from other: ScheduleEntry) {
         preferred.metadataPending = Array(Set(preferred.metadataPending + other.metadataPending)).sorted()
         preferred.productionCompanyNames = Array(Set(preferred.productionCompanyNames + other.productionCompanyNames)).sorted()
         preferred.productionMetadataChecked = preferred.productionMetadataChecked || other.productionMetadataChecked
@@ -881,6 +881,7 @@ final class ScheduleViewModel: ObservableObject {
                 let other = candidate.isDubbedRelease ? entries[index] : candidate
                 preferred.airingLanguages.formUnion(other.airingLanguages)
                 if preferred.dubLanguage == nil { preferred.dubLanguage = other.dubLanguage }
+                ScheduleEntryMergePolicy.mergeMetadata(&preferred, from: other)
                 entries[index] = preferred
             } else {
                 entries.append(candidate)
