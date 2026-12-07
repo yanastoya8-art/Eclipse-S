@@ -199,8 +199,8 @@ actor EclipseServerCatalogService {
                         isAnimeHint: mergedAnimeHint,
                         titlelessPosterURL: mergedTitlelessPosterURL,
                         catalogSource: combinedSource,
-                        metadataPending: mergedMetadataPending,
-                        serverCatalogueVerified: mergedServerVerified
+                        serverCatalogueVerified: mergedServerVerified,
+                        metadataPending: mergedMetadataPending
                     )
                     merged[key] = mergedResult
                 } else {
