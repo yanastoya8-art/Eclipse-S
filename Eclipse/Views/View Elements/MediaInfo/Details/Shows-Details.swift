@@ -1636,7 +1636,8 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                 selectedLanguages: selectedLanguages,
                 completeLanguages: completeLanguages
             )
-            guard hasAnyVerifiedEpisode || hasAnyCheckedEpisode || hasCompleteLanguageEvidence else {
+            guard hasAnyVerifiedEpisode || hasAnyCheckedEpisode || hasCompleteLanguageEvidence
+                    || verification.verificationPending else {
                 animeDubEpisodeMetadataFailuresBySeason[seasonNumber] =
                     "Some selected-language episode verification is not available yet. Retry when the catalogue server has refreshed."
                 return
