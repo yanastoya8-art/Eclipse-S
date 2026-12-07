@@ -279,3 +279,23 @@ final class ServerPendingMetadataContractTests: XCTestCase {
         XCTAssertNil(result.metadataPending)
     }
 }
+
+
+final class KitsuAnimeIdentityTests: XCTestCase {
+    func testKitsuOnlyAnimeUsesKitsuStableIdentity() throws {
+        let data = Data("""
+        {
+          "id": 987,
+          "media_type": "tv",
+          "is_anime_hint": true,
+          "anime_identity_seed": {
+            "anilistId": -98765,
+            "kitsuId": 98765
+          }
+        }
+        """.utf8)
+        let result = try JSONDecoder().decode(TMDBSearchResult.self, from: data)
+        XCTAssertEqual(result.animeIdentitySeed?.kitsuId, 98765)
+        XCTAssertEqual(result.stableIdentity, "anime-kitsu-98765")
+    }
+}
