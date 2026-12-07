@@ -159,28 +159,46 @@ actor EclipseServerCatalogService {
                     let mergedAnimeHint = existing.isAnimeHint == true || row.isAnimeHint == true
                     let mergedServerVerified = existing.isServerCatalogueVerified || row.isServerCatalogueVerified
 
+                    let mergedID: Int = existing.id
+                    let mergedMediaType: String = existing.mediaType
+                    let mergedTitle: String? = existing.title ?? row.title
+                    let mergedName: String? = existing.name ?? row.name
+                    let mergedOriginalName: String? = existing.originalName ?? row.originalName
+                    let mergedOverview: String? = existing.overview ?? row.overview
+                    let mergedPosterPath: String? = existing.posterPath ?? row.posterPath
+                    let mergedBackdropPath: String? = existing.backdropPath ?? row.backdropPath
+                    let mergedReleaseDate: String? = existing.releaseDate ?? row.releaseDate
+                    let mergedFirstAirDate: String? = existing.firstAirDate ?? row.firstAirDate
+                    let mergedVoteAverage: Double? = existing.voteAverage ?? row.voteAverage
+                    let mergedAdult: Bool? = existing.adult ?? row.adult
+                    let mergedOriginalLanguage: String? = existing.originalLanguage ?? row.originalLanguage
+                    let mergedOriginCountry: [String]? = existing.originCountry ?? row.originCountry
+                    let mergedVoteCount: Int? = existing.voteCount ?? row.voteCount
+                    let mergedMinimumVoteAverage: Double? = existing.minimumVoteAverage ?? row.minimumVoteAverage
+                    let mergedTitlelessPosterURL: String? = existing.titlelessPosterURL ?? row.titlelessPosterURL
+
                     let mergedResult = TMDBSearchResult(
-                        id: existing.id,
-                        mediaType: existing.mediaType,
-                        title: existing.title ?? row.title,
-                        name: existing.name ?? row.name,
-                        originalName: existing.originalName ?? row.originalName,
-                        overview: existing.overview ?? row.overview,
-                        posterPath: existing.posterPath ?? row.posterPath,
-                        backdropPath: existing.backdropPath ?? row.backdropPath,
-                        releaseDate: existing.releaseDate ?? row.releaseDate,
-                        firstAirDate: existing.firstAirDate ?? row.firstAirDate,
-                        voteAverage: existing.voteAverage ?? row.voteAverage,
+                        id: mergedID,
+                        mediaType: mergedMediaType,
+                        title: mergedTitle,
+                        name: mergedName,
+                        originalName: mergedOriginalName,
+                        overview: mergedOverview,
+                        posterPath: mergedPosterPath,
+                        backdropPath: mergedBackdropPath,
+                        releaseDate: mergedReleaseDate,
+                        firstAirDate: mergedFirstAirDate,
+                        voteAverage: mergedVoteAverage,
                         popularity: mergedPopularity,
-                        adult: existing.adult ?? row.adult,
+                        adult: mergedAdult,
                         genreIds: mergedGenreIDs,
-                        originalLanguage: existing.originalLanguage ?? row.originalLanguage,
-                        originCountry: existing.originCountry ?? row.originCountry,
-                        voteCount: existing.voteCount ?? row.voteCount,
-                        minimumVoteAverage: existing.minimumVoteAverage ?? row.minimumVoteAverage,
+                        originalLanguage: mergedOriginalLanguage,
+                        originCountry: mergedOriginCountry,
+                        voteCount: mergedVoteCount,
+                        minimumVoteAverage: mergedMinimumVoteAverage,
                         isAnimeHint: mergedAnimeHint,
                         metadataPending: mergedMetadataPending,
-                        titlelessPosterURL: existing.titlelessPosterURL ?? row.titlelessPosterURL,
+                        titlelessPosterURL: mergedTitlelessPosterURL,
                         catalogSource: combinedSource,
                         serverCatalogueVerified: mergedServerVerified
                     )
