@@ -989,7 +989,13 @@ final class AnimeDubEpisodeVisibilityTests: XCTestCase {
             MyDubListLanguage.spanish.rawValue
         ]
         let verified = ["en": Set([1, 2, 3]), "es": Set([1, 4, 7])]
-        let checked = ["en": Set([1, 2, 3, 8]), "es": Set([1, 4, 7, 8])]
+        let spanishChecked = Set([1, 4, 7, 8])
+        let checked = [
+            "en": Set([1, 2, 3, 8]),
+            "es": spanishChecked,
+            "es-419": spanishChecked,
+            "es-es": spanishChecked
+        ]
         let complete: Set<String> = ["en", "es", "es-419", "es-es"]
 
         XCTAssertTrue(AnimeDubEpisodeVisibilityPolicy.includes(
