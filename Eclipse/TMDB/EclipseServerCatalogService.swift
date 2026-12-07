@@ -377,7 +377,8 @@ actor EclipseServerCatalogService {
         dateKind: String,
         anilistID: Int? = nil,
         malID: Int? = nil,
-        libraryAnimeHints: [EclipseServerLibraryAnimeHint] = []
+        libraryAnimeHints: [EclipseServerLibraryAnimeHint] = [],
+        maxPages: Int = 1
     ) async -> EclipseServerScheduleResponse? {
         // Schedule uses a versioned endpoint contract and does not depend on
         // the advisory manifest. Never block its first response on the cold
@@ -481,6 +482,14 @@ actor EclipseServerCatalogService {
                 if root["partial"] as? Bool == true { isPartial = true }
                 for warning in (root["warnings"] as? [String] ?? []) { warnings.insert(warning) }
                 guard pagination["hasMore"] as? Bool == true else { break }
+                // Schedule renders the first 50 results for each media type
+                // immediately. Do not block the calendar while chasing an
+                // expanding provider total across many sequential pages.
+                if pagesFetched >= max(1, min(maxPages, 10)) {
+                    isPartial = true
+                    warnings.insert("pagination_deferred")
+                    break
+                }
                 guard page < 100, !rows.isEmpty else {
                     isPartial = true
                     warnings.insert("pagination_incomplete")
