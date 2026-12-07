@@ -989,21 +989,28 @@ class TMDBContentFilter: ObservableObject {
                 // regardless of the longest episode in its runtime range.
                 if let knownMaximum, knownMaximum <= 0 { return false }
             }
-            if let rawAge = result.ageRating, !rawAge.isEmpty {
-                let rating = MaturityRating.ratingForFiltering(certification: rawAge)
-                if rating != .unknown {
-                    if result.isAnimeHint == true {
-                        if defaults.bool(forKey: "catalogHideAllAgesAnime") && rating == .general { return false }
-                        if defaults.bool(forKey: "catalogHideBelowPG13Anime") && rating < .teen { return false }
-                    } else {
-                        let hideAll = defaults.bool(forKey: result.isMovie ? "catalogHideAllAgesMovies" : "catalogHideAllAgesSeries")
-                        let hideBelow = Self.ageFilterEnabled(
-                            result.isMovie ? "catalogHideBelowPG13Movies" : "catalogHideBelowTV14Shows",
-                            defaults: defaults
-                        )
-                        if hideAll && rating == .general { return false }
-                        if hideBelow && rating < (result.isMovie ? .teen : .age14) { return false }
+            let hideAllAge = result.isAnimeHint == true
+                ? defaults.bool(forKey: "catalogHideAllAgesAnime")
+                : defaults.bool(forKey: result.isMovie ? "catalogHideAllAgesMovies" : "catalogHideAllAgesSeries")
+            let hideBelowAge = result.isAnimeHint == true
+                ? defaults.bool(forKey: "catalogHideBelowPG13Anime")
+                : Self.ageFilterEnabled(
+                    result.isMovie ? "catalogHideBelowPG13Movies" : "catalogHideBelowTV14Shows",
+                    defaults: defaults
+                )
+            if hideAllAge || hideBelowAge {
+                let rawRating = result.ageRating.map { MaturityRating.ratingForFiltering(certification: $0) }
+                let cachedRating: MaturityRating? = result.isAnimeHint == true
+                    ? cachedAnimeAgeRating(for: result)
+                    : TMDBMaturityRatingStore.shared.rating(isMovie: result.isMovie, id: result.id)
+                let rating = rawRating.flatMap { $0 == .unknown ? nil : $0 } ?? cachedRating
+                if let rating, rating != .unknown {
+                    if hideAllAge && rating == .general { return false }
+                    if hideBelowAge && rating < (result.isAnimeHint == true ? .teen : (result.isMovie ? .teen : .age14)) {
+                        return false
                     }
+                } else if !allowUnresolved {
+                    return false
                 }
             }
         }
