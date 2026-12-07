@@ -171,7 +171,9 @@ actor EclipseServerCatalogService {
                         originalLanguage: existing.originalLanguage ?? row.originalLanguage,
                         originCountry: existing.originCountry ?? row.originCountry,
                         voteCount: existing.voteCount ?? row.voteCount,
+                        minimumVoteAverage: existing.minimumVoteAverage ?? row.minimumVoteAverage,
                         isAnimeHint: existing.isAnimeHint == true || row.isAnimeHint == true,
+                        metadataPending: Array(Set((existing.metadataPending ?? []) + (row.metadataPending ?? []))).sorted(),
                         titlelessPosterURL: existing.titlelessPosterURL ?? row.titlelessPosterURL,
                         catalogSource: combinedSource,
                         serverCatalogueVerified: existing.isServerCatalogueVerified || row.isServerCatalogueVerified
@@ -893,6 +895,7 @@ actor EclipseServerCatalogService {
                 originalLanguage: string("originalLanguage", "original_language"),
                 originCountry: countries,
                 voteCount: integer("voteCount", "vote_count"),
+                minimumVoteAverage: double("minimumVoteAverage", "minimum_vote_average"),
                 isAnimeHint: isAnime ? true : nil,
                 animeIdentitySeed: animeSeed,
                 animeArtworkURL: string("animeArtworkURL", "anime_artwork_url"),
