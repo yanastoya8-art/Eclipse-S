@@ -965,7 +965,16 @@ class TMDBContentFilter: ObservableObject {
             return false
         }
         let pending = CatalogServerPendingMetadataPolicy.fields(result.metadataPending)
-        guard !pending.isEmpty else { return true }
+        guard !pending.isEmpty else {
+            // A fresh server-approved row has completed its pending checks;
+            // clear its old local deadline so a future, newly marked response
+            // can receive a new bounded completion attempt.
+            let completedKey = Self.runtimeCacheKey(for: result)
+            runtimeMetadataLock.lock()
+            localMetadataExpiredKeys.remove(completedKey)
+            runtimeMetadataLock.unlock()
+            return true
+        }
 
         let key = Self.runtimeCacheKey(for: result)
         runtimeMetadataLock.lock()
