@@ -1898,27 +1898,48 @@ enum AnimeDubEpisodeVisibilityPolicy {
 
     static func hasCompleteLanguageEvidence(
         selectedLanguages: Set<String>,
-        verifiedEpisodesByLanguage: [String: Set<Int>]
+        completeLanguages: Set<String>
     ) -> Bool {
         guard !selectedLanguages.isEmpty else { return true }
         return selectedLanguages.allSatisfy { language in
-            languageCodes(for: language).allSatisfy { verifiedEpisodesByLanguage[$0] != nil }
+            languageCodes(for: language).allSatisfy { completeLanguages.contains($0) }
         }
     }
 
+    /// Keep an episode visible when an exact provider has not checked it yet.
+    /// Only an explicit negative flag, or a complete audit through that episode,
+    /// may hide it. Positive exact evidence always wins across selected languages.
     static func includes(
         episodeNumber: Int,
         selectedLanguages: Set<String>,
-        verifiedEpisodesByLanguage: [String: Set<Int>]
+        verifiedEpisodesByLanguage: [String: Set<Int>],
+        checkedEpisodesByLanguage: [String: Set<Int>] = [:],
+        completeLanguages: Set<String> = [],
+        evidenceLanguages: Set<String>? = nil
     ) -> Bool {
         guard episodeNumber > 0 else { return false }
         guard !selectedLanguages.isEmpty else { return true }
         let selectedCodes = selectedLanguages.reduce(into: Set<String>()) { result, rawValue in
             result.formUnion(languageCodes(for: rawValue))
         }
-        return selectedCodes.contains { code in
-            verifiedEpisodesByLanguage[code]?.contains(episodeNumber) == true
+        if selectedCodes.contains(where: { verifiedEpisodesByLanguage[$0]?.contains(episodeNumber) == true }) {
+            return true
         }
+
+        let languagesWithEvidence = evidenceLanguages
+            ?? Set(verifiedEpisodesByLanguage.keys).union(checkedEpisodesByLanguage.keys)
+        for code in selectedCodes where languagesWithEvidence.contains(code) {
+            let checked = checkedEpisodesByLanguage[code] ?? []
+            if completeLanguages.contains(code) {
+                let auditedThrough = checked.max() ?? 0
+                if episodeNumber > auditedThrough { return true }
+                continue
+            }
+            if !checked.contains(episodeNumber) {
+                return true
+            }
+        }
+        return false
     }
 }
 
