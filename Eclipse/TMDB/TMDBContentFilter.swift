@@ -626,6 +626,9 @@ class TMDBContentFilter: ObservableObject {
     private var productionMetadataCheckedKeys = Set<String>()
     private var productionMetadataLoadingKeys = Set<String>()
     private var productionMetadataRetryAfterByKey: [String: Date] = [:]
+    /// Pending rows that missed the local two-second completion deadline.
+    /// Late background results must not make those same rows reappear.
+    private var localMetadataExpiredKeys = Set<String>()
 
     private var cancellables = Set<AnyCancellable>()
 
@@ -791,6 +794,11 @@ class TMDBContentFilter: ObservableObject {
             CatalogServerPendingMetadataPolicy.shouldResolve($0.metadataPending)
         }
         guard !pendingRows.isEmpty else { return }
+        runtimeMetadataLock.lock()
+        for row in pendingRows {
+            localMetadataExpiredKeys.remove(Self.runtimeCacheKey(for: row))
+        }
+        runtimeMetadataLock.unlock()
 
         let productionRows = pendingRows.filter { $0.metadataPending?.contains("production") == true }
         let runtimeRows = pendingRows.filter {
@@ -850,6 +858,15 @@ class TMDBContentFilter: ObservableObject {
         }
 
         try? await Task.sleep(nanoseconds: 2_000_000_000)
+        // Freeze eligibility at the two-second deadline. Lookups may continue
+        // warming caches, but a result that missed this window stays excluded
+        // until a fresh server response starts a new completion attempt.
+        let expiredKeys = pendingRows
+            .filter { !shouldIncludeServerPendingMetadata($0, allowUnresolved: false) }
+            .map { Self.runtimeCacheKey(for: $0) }
+        runtimeMetadataLock.lock()
+        localMetadataExpiredKeys.formUnion(expiredKeys)
+        runtimeMetadataLock.unlock()
     }
 
     func filterSearchResultsResolvingRatings(
@@ -939,6 +956,11 @@ class TMDBContentFilter: ObservableObject {
         guard result.isServerCatalogueVerified else { return false }
 
         let key = Self.runtimeCacheKey(for: result)
+        runtimeMetadataLock.lock()
+        let missedLocalDeadline = localMetadataExpiredKeys.contains(key)
+        runtimeMetadataLock.unlock()
+        if missedLocalDeadline { return false }
+
         let defaults = ProfileSettingsStore.active
         let isAnime = Self.isAnimeResult(result)
 
