@@ -153,7 +153,13 @@ actor EclipseServerCatalogService {
                     let combinedSource: VerifiedCatalogSource?
                     if let source, let nextSource { combinedSource = source.merged(with: nextSource) }
                     else { combinedSource = source ?? nextSource }
-                    merged[key] = TMDBSearchResult(
+                    let mergedGenreIDs = Set(existing.genreIds ?? []).union(Set(row.genreIds ?? [])).sorted()
+                    let mergedMetadataPending = Set(existing.metadataPending ?? []).union(Set(row.metadataPending ?? [])).sorted()
+                    let mergedPopularity = max(existing.popularity, row.popularity)
+                    let mergedAnimeHint = existing.isAnimeHint == true || row.isAnimeHint == true
+                    let mergedServerVerified = existing.isServerCatalogueVerified || row.isServerCatalogueVerified
+
+                    let mergedResult = TMDBSearchResult(
                         id: existing.id,
                         mediaType: existing.mediaType,
                         title: existing.title ?? row.title,
@@ -165,19 +171,20 @@ actor EclipseServerCatalogService {
                         releaseDate: existing.releaseDate ?? row.releaseDate,
                         firstAirDate: existing.firstAirDate ?? row.firstAirDate,
                         voteAverage: existing.voteAverage ?? row.voteAverage,
-                        popularity: max(existing.popularity, row.popularity),
+                        popularity: mergedPopularity,
                         adult: existing.adult ?? row.adult,
-                        genreIds: Array(Set((existing.genreIds ?? []) + (row.genreIds ?? []))).sorted(),
+                        genreIds: mergedGenreIDs,
                         originalLanguage: existing.originalLanguage ?? row.originalLanguage,
                         originCountry: existing.originCountry ?? row.originCountry,
                         voteCount: existing.voteCount ?? row.voteCount,
                         minimumVoteAverage: existing.minimumVoteAverage ?? row.minimumVoteAverage,
-                        isAnimeHint: existing.isAnimeHint == true || row.isAnimeHint == true,
-                        metadataPending: Array(Set((existing.metadataPending ?? []) + (row.metadataPending ?? []))).sorted(),
+                        isAnimeHint: mergedAnimeHint,
+                        metadataPending: mergedMetadataPending,
                         titlelessPosterURL: existing.titlelessPosterURL ?? row.titlelessPosterURL,
                         catalogSource: combinedSource,
-                        serverCatalogueVerified: existing.isServerCatalogueVerified || row.isServerCatalogueVerified
+                        serverCatalogueVerified: mergedServerVerified
                     )
+                    merged[key] = mergedResult
                 } else {
                     merged[key] = row
                 }
