@@ -429,49 +429,13 @@ final class MyDubListDubFilter: @unchecked Sendable {
     }
 
     func shouldInclude(_ result: TMDBSearchResult) -> Bool {
-        // Reject stale cached rows from the retired SoloLatino provider.
-        if result.catalogSource == .soloLatino { return false }
-        let languages = selectedLanguagesIncludingCatalogAudioRequirement
-
-        // Catalogue rows must remain tied to the currently selected language.
-        if result.catalogSource == .aniKoto {
-            return languages.contains(MyDubListLanguage.english.rawValue)
-        }
-        if result.catalogSource == .aniDubEnglish {
-            return languages.contains(MyDubListLanguage.english.rawValue)
-        }
-        if result.catalogSource == .aniDubSpanish {
-            return languages.contains(MyDubListLanguage.spanish.rawValue)
-        }
-        if result.catalogSource == .aniDubBoth {
-            return languages.contains(MyDubListLanguage.english.rawValue)
-                || languages.contains(MyDubListLanguage.spanish.rawValue)
-        }
-        guard !languages.isEmpty else { return true }
-        let animeCountries: Set<String> = ["JP", "CN", "KR", "TW"]
-        let animeLanguages: Set<String> = ["ja", "zh", "ko"]
-        let isLikelyAnime = result.animeIdentitySeed != nil
-            || result.isAnimeHint == true
-            || (result.genreIds?.contains(16) == true
-                && (animeLanguages.contains(result.originalLanguage?.lowercased() ?? "")
-                    || result.originCountry?.contains(where: { animeCountries.contains($0) }) == true))
-        guard isLikelyAnime else { return true }
-        if let originalLanguage = result.originalLanguage?.lowercased(),
-           languages.contains(where: { rawLanguage in
-               guard let language = MyDubListLanguage(rawValue: rawLanguage) else { return false }
-               let code = language.taizenLanguageCode
-               return originalLanguage == code || originalLanguage.hasPrefix(code + "-")
-           }) {
-            return true
-        }
-        guard let seed = result.animeIdentitySeed else { return false }
-
-        lock.lock()
-        defer { lock.unlock() }
-        guard isLoaded, loadedLanguages == languages else { return false }
-        if allowedAniListIDs.contains(seed.anilistId) { return true }
-        if let malID = seed.malId, allowedMALIDs.contains(malID) { return true }
-        return false
+        // Audio-language eligibility is server-owned for every catalogue type.
+        // Do not reject titles by original language, provider tag, or a local
+        // MyDubList snapshot: the server has already applied English OR Spanish
+        // audio eligibility and may use Kitsu identities without MAL/AniList
+        // crosswalks. Keep this compatibility method permissive for older
+        // catalogue call sites.
+        true
     }
 
     func shouldIncludeEnglishSchedule(anilistID: Int?, malID: Int?) -> Bool {
