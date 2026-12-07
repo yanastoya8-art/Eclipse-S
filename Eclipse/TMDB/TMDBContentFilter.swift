@@ -804,7 +804,7 @@ class TMDBContentFilter: ObservableObject {
         let pendingRows = results.filter { !($0.metadataPending ?? []).isEmpty }
         guard !pendingRows.isEmpty else { return }
 
-        let productionRows = pendingRows.filter { $0.metadataPending?.contains("production") == true && $0.isAnimeHint != true }
+        let productionRows = pendingRows.filter { $0.metadataPending?.contains("production") == true }
         let runtimeRows = pendingRows.filter { $0.metadataPending?.contains("runtime") == true && $0.isAnimeHint != true }
         let ageRows = pendingRows.filter { $0.metadataPending?.contains("ageRating") == true }
         let ratingRows = pendingRows.filter { $0.metadataPending?.contains("rating") == true && $0.isAnimeHint != true }
@@ -1382,9 +1382,11 @@ class TMDBContentFilter: ObservableObject {
     /// falls back from AniList to Jikan/MyAnimeList, so a temporary failure in
     /// one catalogue does not silently mark the title as fully checked.
     private static func fetchProductionMetadata(for result: TMDBSearchResult) async throws -> (names: [String], complete: Bool) {
-        async let tmdbNamesTask = Self.fetchTMDBProductionNames(for: result)
         async let aniListNamesTask = Self.fetchAniListStudioNames(for: result)
-        var names = try await tmdbNamesTask
+        var names: [String] = []
+        if !Self.isAnimeResult(result) {
+            names = try await Self.fetchTMDBProductionNames(for: result)
+        }
         var animeStudioMetadataResolved = false
 
         if let studios = await aniListNamesTask, !studios.isEmpty {
@@ -1404,7 +1406,10 @@ class TMDBContentFilter: ObservableObject {
     }
 
     private func resolveProductionMetadata(for results: [TMDBSearchResult]) async {
-        let candidates = results.filter { $0.id > 0 && ($0.isMovie || $0.isTVShow) }
+        let candidates = results.filter { result in
+            if Self.isAnimeResult(result) { return result.animeIdentitySeed != nil }
+            return result.id > 0 && (result.isMovie || result.isTVShow)
+        }
         var pending: [TMDBSearchResult] = []
         runtimeMetadataLock.lock()
         for result in candidates {
