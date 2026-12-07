@@ -804,10 +804,10 @@ class TMDBContentFilter: ObservableObject {
         let pendingRows = results.filter { !($0.metadataPending ?? []).isEmpty }
         guard !pendingRows.isEmpty else { return }
 
-        let productionRows = pendingRows.filter { $0.metadataPending?.contains("production") == true && !$0.isAnimeHint.orFalse }
-        let runtimeRows = pendingRows.filter { $0.metadataPending?.contains("runtime") == true && !$0.isAnimeHint.orFalse }
+        let productionRows = pendingRows.filter { $0.metadataPending?.contains("production") == true && $0.isAnimeHint != true }
+        let runtimeRows = pendingRows.filter { $0.metadataPending?.contains("runtime") == true && $0.isAnimeHint != true }
         let ageRows = pendingRows.filter { $0.metadataPending?.contains("ageRating") == true }
-        let ratingRows = pendingRows.filter { $0.metadataPending?.contains("rating") == true && !$0.isAnimeHint.orFalse }
+        let ratingRows = pendingRows.filter { $0.metadataPending?.contains("rating") == true && $0.isAnimeHint != true }
 
         // Start each independent metadata family immediately. The UI waits no
         // longer than two seconds; any lookup still unresolved continues in
@@ -822,7 +822,7 @@ class TMDBContentFilter: ObservableObject {
                     group.addTask { await self.resolveRuntimeMetadata(for: runtimeRows) }
                 }
                 if !ageRows.isEmpty {
-                    let tmdbRows = ageRows.filter { !$0.isAnimeHint.orFalse }
+                    let tmdbRows = ageRows.filter { $0.isAnimeHint != true }
                     if !tmdbRows.isEmpty {
                         group.addTask {
                             await TMDBMaturityRatingStore.shared.resolve(
@@ -834,12 +834,12 @@ class TMDBContentFilter: ObservableObject {
                     for row in animeRows {
                         group.addTask {
                             guard let identity = row.animeIdentitySeed else { return }
-                            if identity.anilistId > 0,
-                               let rating = try? await TaizenAnimeAgeRatingService.shared.rating(anilistID: identity.anilistId) {
+                            if let malID = identity.malId, malID > 0,
+                               let rating = try? await JikanAnimeAgeRatingService.shared.rating(malID: malID) {
                                 self.storeAnimeAgeRating(rating, for: identity.anilistId)
-                            } else if let malID = identity.malId, malID > 0,
-                                      let rating = try? await JikanAnimeAgeRatingService.shared.rating(malID: malID) {
-                                self.storeAnimeAgeRating(rating, for: -malID)
+                            } else if identity.anilistId > 0,
+                                      let rating = try? await TaizenAnimeAgeRatingService.shared.rating(anilistID: identity.anilistId) {
+                                self.storeAnimeAgeRating(rating, for: identity.anilistId)
                             }
                         }
                     }
@@ -1211,7 +1211,7 @@ class TMDBContentFilter: ObservableObject {
     }
 
     private func cachedAnimeAgeRating(for result: TMDBSearchResult) -> MaturityRating? {
-        guard let anilistID = result.animeIdentitySeed?.anilistId, anilistID > 0 else { return nil }
+        guard let anilistID = result.animeIdentitySeed?.anilistId, anilistID != 0 else { return nil }
         animeEligibilityLock.lock()
         defer { animeEligibilityLock.unlock() }
         return animeAgeRatingsByID[anilistID]
