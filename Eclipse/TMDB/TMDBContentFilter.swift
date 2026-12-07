@@ -32,6 +32,10 @@ enum CatalogServerPendingMetadataPolicy {
     static func shouldResolve(_ raw: [String]?) -> Bool {
         !fields(raw).isEmpty
     }
+
+    static func containsUnsupportedFields(_ raw: [String]?) -> Bool {
+        (raw ?? []).contains { !allowedFields.contains($0) }
+    }
 }
 
 enum CatalogNativeAudioPolicy {
@@ -948,9 +952,16 @@ class TMDBContentFilter: ObservableObject {
         // An empty marker list means the server completed every required
         // eligibility check. Trust that decision; the client must not
         // independently reinterpret unmarked fields or run fallback checks.
+        // Browse eligibility is server-owned. Never allow an unverified
+        // provider row to bypass the server contract just because it has no
+        // pending markers. Unknown pending fields also fail closed: the app
+        // must not silently treat an unsupported server check as complete.
+        guard result.isServerCatalogueVerified else { return false }
+        guard !CatalogServerPendingMetadataPolicy.containsUnsupportedFields(result.metadataPending) else {
+            return false
+        }
         let pending = CatalogServerPendingMetadataPolicy.fields(result.metadataPending)
         guard !pending.isEmpty else { return true }
-        guard result.isServerCatalogueVerified else { return false }
 
         let key = Self.runtimeCacheKey(for: result)
         runtimeMetadataLock.lock()
