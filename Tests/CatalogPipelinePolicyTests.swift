@@ -299,3 +299,23 @@ final class KitsuAnimeIdentityTests: XCTestCase {
         XCTAssertEqual(result.stableIdentity, "anime-kitsu-98765")
     }
 }
+
+
+final class SchedulePendingMetadataContractTests: XCTestCase {
+    func testScheduleRowsExposeOnlyTheFourClientRecheckFields() {
+        let row: [String: Any] = [
+            "key": "series:42",
+            "mediaType": "series",
+            "title": "Pending Series",
+            "ids": ["tmdb": 42],
+            "originalRelease": ["date": "2026-12-05"],
+            "displayDate": ["date": "2026-12-05"],
+            "metadataPending": ["production", "ageRating", "rating", "runtime", "language", "dub"],
+            "productionMetadataChecked": false
+        ]
+        let entry = ScheduleEntry(serverRow: row, dateKind: "original")
+        XCTAssertEqual(entry.metadataPending, ["production", "ageRating", "rating", "runtime"])
+        XCTAssertFalse(entry.productionMetadataChecked)
+        XCTAssertEqual(entry.tmdbId, 42)
+    }
+}
