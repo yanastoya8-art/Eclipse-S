@@ -1004,11 +1004,16 @@ class TMDBContentFilter: ObservableObject {
                ) { return false }
         }
 
-        if pending.contains("runtime"), defaults.bool(forKey: "catalogHideUnder20MinuteContent") {
+        if pending.contains("runtime") {
+            // A server marker requires a completed runtime lookup even if the
+            // user changes the runtime toggle while the Browse response is in
+            // flight. Apply the threshold only when that preference is active.
             let runtime = result.runtimeMinMinutes
                 ?? result.runtimeMinutes
                 ?? cachedRuntimeMinutes(for: key)
-            guard CatalogRuntimeFilterPolicy.shouldInclude(runtimeMinutes: runtime) else { return false }
+            guard let runtime, runtime > 0 else { return false }
+            if defaults.bool(forKey: "catalogHideUnder20MinuteContent"),
+               !CatalogRuntimeFilterPolicy.shouldInclude(runtimeMinutes: runtime) { return false }
         }
 
         if pending.contains("ageRating") {
@@ -1021,17 +1026,15 @@ class TMDBContentFilter: ObservableObject {
                     result.isMovie ? "catalogHideBelowPG13Movies" : "catalogHideBelowTV14Shows",
                     defaults: defaults
                 )
-            if hideAllAge || hideBelowAge {
-                let rawRating = result.ageRating.map { MaturityRating.ratingForFiltering(certification: $0) }
-                let cachedRating: MaturityRating? = isAnime
-                    ? cachedAnimeAgeRating(for: result)
-                    : TMDBMaturityRatingStore.shared.rating(isMovie: result.isMovie, id: result.id)
-                guard let rating = rawRating.flatMap({ $0 == .unknown ? nil : $0 }) ?? cachedRating,
-                      rating != .unknown else { return false }
-                if hideAllAge && rating == .general { return false }
-                if hideBelowAge && rating < (isAnime ? .teen : (result.isMovie ? .teen : .age14)) {
-                    return false
-                }
+            let rawRating = result.ageRating.map { MaturityRating.ratingForFiltering(certification: $0) }
+            let cachedRating: MaturityRating? = isAnime
+                ? cachedAnimeAgeRating(for: result)
+                : TMDBMaturityRatingStore.shared.rating(isMovie: result.isMovie, id: result.id)
+            guard let rating = rawRating.flatMap({ $0 == .unknown ? nil : $0 }) ?? cachedRating,
+                  rating != .unknown else { return false }
+            if hideAllAge && rating == .general { return false }
+            if hideBelowAge && rating < (isAnime ? .teen : (result.isMovie ? .teen : .age14)) {
+                return false
             }
         }
 
