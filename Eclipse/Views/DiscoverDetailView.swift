@@ -46,6 +46,9 @@ struct DiscoverDetailView: View {
     var allowsUpcomingContent: Bool = false
 
     @State private var items: [TMDBSearchResult] = []
+    /// Keep the raw server snapshot so locally-pending rows can be re-evaluated
+    /// when their device-side metadata lookup finishes, without restarting pagination.
+    @State private var serverItemsSnapshot: [TMDBSearchResult] = []
     @State private var initialPageItemCount = 0
     @State private var paginationCursor = DiscoverPaginationCursor()
     @State private var paginationError: String?
@@ -95,10 +98,11 @@ struct DiscoverDetailView: View {
         activePaginationSentinelID = nil
 
         Task { @MainActor in
-            let serverItems = locallyEligible(await loadInitial())
+            let fetchedItems = await loadInitial()
             guard generation == loadGeneration else { return }
-            items = serverItems
-            initialPageItemCount = serverItems.count
+            serverItemsSnapshot = fetchedItems
+            items = locallyEligible(fetchedItems)
+            initialPageItemCount = fetchedItems.count
             isLoadingInitialServerPage = false
             hasCompletedInitialServerPage = true
             if items.isEmpty && paginationCursor.hasMorePages {
@@ -112,18 +116,17 @@ struct DiscoverDetailView: View {
         let generation = loadGeneration
         isLoadingInitialServerPage = true
         Task { @MainActor in
-            let serverItems = locallyEligible(await loadInitial())
+            let fetchedItems = await loadInitial()
             guard generation == loadGeneration else { return }
+            var known = Set(serverItemsSnapshot.map(\.stableIdentity))
+            let uniqueRaw = fetchedItems.filter { known.insert($0.stableIdentity).inserted }
+            if !uniqueRaw.isEmpty {
+                serverItemsSnapshot.insert(contentsOf: uniqueRaw, at: 0)
+            }
+            items = locallyEligible(serverItemsSnapshot)
+            initialPageItemCount = serverItemsSnapshot.count
             isLoadingInitialServerPage = false
             hasCompletedInitialServerPage = true
-            if !serverItems.isEmpty {
-                var known = Set(items.map(\.stableIdentity))
-                let unique = serverItems.filter { known.insert($0.stableIdentity).inserted }
-                if !unique.isEmpty {
-                    items.insert(contentsOf: unique, at: 0)
-                    guard generation == loadGeneration else { return }
-                }
-            }
             if items.isEmpty && paginationCursor.hasMorePages {
                 loadNextPage()
             }
@@ -239,9 +242,12 @@ struct DiscoverDetailView: View {
         .eclipseHideTabBar()
 #endif
         .onAppear {
+            if serverItemsSnapshot.isEmpty {
+                serverItemsSnapshot = initialItems
+            }
             if items.isEmpty {
-                items = locallyEligible(initialItems)
-                initialPageItemCount = items.count
+                items = locallyEligible(serverItemsSnapshot)
+                initialPageItemCount = serverItemsSnapshot.count
                 if items.isEmpty && loadInitial == nil {
                     loadNextPage()
                 }
@@ -252,8 +258,14 @@ struct DiscoverDetailView: View {
         // their persisted values change. Reload page one from the server with
         // the updated request body; keeping the old detail-page snapshot here
         // left titles visible after users changed their eligibility filters.
-        .onReceive(NotificationCenter.default.publisher(for: TMDBContentFilter.catalogFiltersDidChangeNotification)) { _ in
-            reloadAfterCataloguePreferenceChange()
+        .onReceive(NotificationCenter.default.publisher(for: TMDBContentFilter.catalogFiltersDidChangeNotification)) { notification in
+            if notification.userInfo?["metadataOnly"] as? Bool == true {
+                // Metadata completion is not a preference change. Re-filter the
+                // retained raw pages locally so pagination and scroll position stay intact.
+                items = locallyEligible(serverItemsSnapshot)
+            } else {
+                reloadAfterCataloguePreferenceChange()
+            }
         }
         .onChangeComp(of: sectionIdentity) { _, _ in
             // The same navigation destination can be reused while switching
@@ -263,8 +275,9 @@ struct DiscoverDetailView: View {
             loadGeneration = UUID()
             isLoadingInitialServerPage = false
             hasCompletedInitialServerPage = false
-            items = locallyEligible(initialItems)
-            initialPageItemCount = items.count
+            serverItemsSnapshot = initialItems
+            items = locallyEligible(serverItemsSnapshot)
+            initialPageItemCount = serverItemsSnapshot.count
             paginationCursor.reset()
             paginationError = nil
             isLoadingMore = false
@@ -277,14 +290,13 @@ struct DiscoverDetailView: View {
             // The first-page snapshot may refresh after asynchronous maturity
             // metadata resolves. Replace only that page and keep already-loaded
             // pages/currentPage so the visible grid does not jump while browsing.
-            let existingTail = initialPageItemCount < items.count
-                ? Array(items.dropFirst(initialPageItemCount))
+            let existingTail = initialPageItemCount < serverItemsSnapshot.count
+                ? Array(serverItemsSnapshot.dropFirst(initialPageItemCount))
                 : []
-            let eligibleInitialItems = locallyEligible(initialItems)
-            let eligibleTail = locallyEligible(existingTail)
-            let firstPageIDs = Set(eligibleInitialItems.map(\.stableIdentity))
-            items = eligibleInitialItems + eligibleTail.filter { !firstPageIDs.contains($0.stableIdentity) }
-            initialPageItemCount = eligibleInitialItems.count
+            var known = Set(initialItems.map(\.stableIdentity))
+            serverItemsSnapshot = initialItems + existingTail.filter { known.insert($0.stableIdentity).inserted }
+            items = locallyEligible(serverItemsSnapshot)
+            initialPageItemCount = initialItems.count
             paginationCursor.refreshFirstPage()
             paginationError = nil
             if items.isEmpty {
@@ -550,15 +562,17 @@ struct DiscoverDetailView: View {
                 do {
                     let newItems = try await loadMore(requestedPage)
                     guard generation == loadGeneration else { return }
-                    var seenRawIDs = Set(items.map { $0.stableIdentity })
+                    var seenRawIDs = Set(serverItemsSnapshot.map { $0.stableIdentity })
                     let uniqueRaw = newItems.filter { seenRawIDs.insert($0.stableIdentity).inserted }
-                    let eligibleRaw = locallyEligible(uniqueRaw)
-                    var seenVisibleIDs = Set(items.map { $0.stableIdentity })
-                    let unique = eligibleRaw.filter { seenVisibleIDs.insert($0.stableIdentity).inserted }
-
-                    if !unique.isEmpty {
-                        items.append(contentsOf: unique)
-                        visibleItemsAdded += unique.count
+                    if !uniqueRaw.isEmpty {
+                        serverItemsSnapshot.append(contentsOf: uniqueRaw)
+                        let eligibleRaw = locallyEligible(uniqueRaw)
+                        var seenVisibleIDs = Set(items.map { $0.stableIdentity })
+                        let unique = eligibleRaw.filter { seenVisibleIDs.insert($0.stableIdentity).inserted }
+                        if !unique.isEmpty {
+                            items.append(contentsOf: unique)
+                            visibleItemsAdded += unique.count
+                        }
                     }
                     // Pagination progress is based on unique provider rows, not
                     // visible rows. Strict filters can legitimately empty several
