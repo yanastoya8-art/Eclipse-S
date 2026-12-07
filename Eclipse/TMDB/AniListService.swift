@@ -7430,6 +7430,30 @@ final class AniListService {
     /// studio graph is an independent source from TMDB production companies,
     /// which are frequently absent on anime titles discovered directly by
     /// AniList.
+    func fetchAnimeRuntimeMinutes(anilistID: Int) async throws -> Int? {
+        guard (1...1_000_000_000).contains(anilistID) else { throw AniListReadGateError.cooldown }
+        let query = """
+        query {
+            Media(id: \(anilistID), type: ANIME) {
+                id
+                duration
+            }
+        }
+        """
+        let data = try await executeGraphQLQuery(query, token: nil)
+        guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              (root["errors"] as? [Any])?.isEmpty != false,
+              let payload = root["data"] as? [String: Any],
+              let media = payload["Media"] as? [String: Any],
+              (media["id"] as? Int) == anilistID else {
+            throw AniListGraphQLError.invalidResponse
+        }
+        guard let duration = media["duration"] as? Int, (1...1_000).contains(duration) else {
+            return nil
+        }
+        return duration
+    }
+
     func fetchAnimeStudioNames(anilistID: Int) async -> [String]? {
         guard (1...1_000_000_000).contains(anilistID) else { return nil }
         let query = """
