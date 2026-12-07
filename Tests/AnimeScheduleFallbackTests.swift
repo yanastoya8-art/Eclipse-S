@@ -162,8 +162,8 @@ final class AnimeScheduleFallbackTests: XCTestCase {
         )
     }
 
-    func testUnknownAnimeRuntimeDoesNotEraseDubScheduleWhenShortRuntimeFilterIsEnabled() {
-        XCTAssertTrue(AnimeScheduleRuntimeFilterPolicy.shouldInclude(
+    func testUnknownAnimeRuntimeIsExcludedWhenShortRuntimeFilterIsEnabled() {
+        XCTAssertFalse(AnimeScheduleRuntimeFilterPolicy.shouldInclude(
             runtimeMinutes: nil,
             enabled: true
         ))
