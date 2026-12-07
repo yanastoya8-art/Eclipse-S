@@ -336,7 +336,9 @@ actor EclipseServerCatalogService {
         malID: Int? = nil,
         libraryAnimeHints: [EclipseServerLibraryAnimeHint] = []
     ) async -> EclipseServerScheduleResponse? {
-        await refreshManifestIfNeeded()
+        // Schedule uses a versioned endpoint contract and does not depend on
+        // the advisory manifest. Never block its first response on the cold
+        // manifest request (which has a 12-second timeout).
         guard !mediaTypes.isEmpty else {
             return EclipseServerScheduleResponse(rows: [], isPartial: false, warnings: [], pagesFetched: 0, successfulSources: [], authoritativeSources: [], episodeEvidence: [], verificationPending: false)
         }
