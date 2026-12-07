@@ -663,12 +663,18 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
             // Invalidate stale counts synchronously with the language change so
             // the previous filter can never briefly render the wrong episode list.
             animeDubEpisodeCountsBySeason.removeAll()
+            animeDubCheckedEpisodesBySeason.removeAll()
+            animeDubCompleteLanguagesBySeason.removeAll()
+            animeDubEvidenceLanguagesBySeason.removeAll()
             animeDubEpisodeMetadataFailuresBySeason.removeAll()
             animeDubPremiereDatesBySeason.removeAll()
             animeDubFilterRevision += 1
         }
         .onReceive(NotificationCenter.default.publisher(for: .activeProfileDidChange)) { _ in
             animeDubEpisodeCountsBySeason.removeAll()
+            animeDubCheckedEpisodesBySeason.removeAll()
+            animeDubCompleteLanguagesBySeason.removeAll()
+            animeDubEvidenceLanguagesBySeason.removeAll()
             animeDubEpisodeMetadataFailuresBySeason.removeAll()
             animeDubPremiereDatesBySeason.removeAll()
             animeDubFilterRevision += 1
