@@ -779,7 +779,8 @@ class TMDBContentFilter: ObservableObject {
                 ? (defaults.bool(forKey: "catalogHideAllAgesAnime") || defaults.bool(forKey: "catalogHideBelowPG13Anime"))
                 : (defaults.bool(forKey: result.isMovie ? "catalogHideAllAgesMovies" : "catalogHideAllAgesSeries")
                     || Self.ageFilterEnabled(result.isMovie ? "catalogHideBelowPG13Movies" : "catalogHideBelowTV14Shows", defaults: defaults))
-            let needsAge = ageEnabled && (result.ageRating == nil || result.ageRating?.isEmpty == true)
+            let decodedAge = result.ageRating.map { MaturityRating.ratingForFiltering(certification: $0) }
+            let needsAge = ageEnabled && (decodedAge == nil || decodedAge == .unknown)
             return missingProduction || needsRuntime || needsAge
         }
         let pendingRows = Array(Dictionary(
@@ -801,7 +802,8 @@ class TMDBContentFilter: ObservableObject {
         }
         let ageRows = pendingRows.filter {
             $0.metadataPending?.contains("ageRating") == true
-                || ($0.isServerCatalogueVerified && $0.ageRating == nil)
+                || ($0.isServerCatalogueVerified && ($0.ageRating == nil
+                    || MaturityRating.ratingForFiltering(certification: $0.ageRating ?? "") == .unknown))
         }
         let ratingRows = pendingRows.filter { $0.metadataPending?.contains("rating") == true && $0.isAnimeHint != true }
 
