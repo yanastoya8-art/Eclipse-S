@@ -399,9 +399,10 @@ struct SearchResultCard: View {
     }
 
     private var posterImage: some View {
+        let posterURLs = PosterArtworkURLResolver.libraryCandidates(for: result)
         ZStack {
             ResilientArtworkImage(
-                urls: PosterArtworkURLResolver.libraryCandidates(for: result),
+                urls: posterURLs,
                 decodeSize: CGSize(width: posterDecodeWidth, height: posterDecodeWidth * 1.5),
                 contentMode: .fill
             ) {
@@ -412,11 +413,12 @@ struct SearchResultCard: View {
                 )
             }
 
-            // TMDB posters already include their title. Anime identity rows
-            // without a TMDB poster use provider cover art, so supply a title
-            // logo/text overlay to keep those catalogue thumbnails identifiable.
+            // Catalogue artwork from Anikoto/Anime DBS is already title-bearing.
+            // Never overlay a second title on those posters or on TMDB posters.
+            // If no approved title-bearing poster exists, keep the fallback tile
+            // identifiable with text rather than displaying titleless cover art.
             if (result.isAnimeHint == true || result.animeIdentitySeed != nil),
-               result.posterPath?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != false {
+               posterURLs.isEmpty {
                 CenteredPosterTitleOverlay(
                     title: result.displayTitle,
                     logoURL: result.animeLogoURL,
