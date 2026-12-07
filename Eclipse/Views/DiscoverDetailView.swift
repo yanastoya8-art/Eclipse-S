@@ -262,7 +262,9 @@ struct DiscoverDetailView: View {
             if notification.userInfo?["metadataOnly"] as? Bool == true {
                 // Metadata completion is not a preference change. Re-filter the
                 // retained raw pages locally so pagination and scroll position stay intact.
-                items = locallyEligible(serverItemsSnapshot)
+                Task { @MainActor in
+                    items = locallyEligible(serverItemsSnapshot)
+                }
             } else {
                 reloadAfterCataloguePreferenceChange()
             }
