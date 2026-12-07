@@ -85,7 +85,18 @@ enum PosterArtworkURLResolver {
         // catalogue poster (or its explicit backdrop fallback). Never promote
         // AniList's title-free cover image into a Browse thumbnail.
         if result.isServerCatalogueVerified {
-            return result.cataloguePosterURL.map { [$0] } ?? []
+            if let cataloguePoster = result.cataloguePosterURL, !cataloguePoster.isEmpty {
+                return [cataloguePoster]
+            }
+            // Anime Browse must use its ordinary title-bearing catalogue poster.
+            // If the server's normalized URL is absent but TMDB supplied a poster
+            // path, recover that poster rather than showing the generic TV tile.
+            if (result.isAnimeHint == true || result.animeIdentitySeed != nil),
+               let path = result.posterPath?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !path.isEmpty {
+                return [TMDBImageRequestPolicy.urlString(for: path, kind: .poster)]
+            }
+            return []
         }
         if result.isAnimeHint == true,
            let animeArtwork = result.animeArtworkURL,
@@ -391,17 +402,10 @@ struct SearchResultCard: View {
                 )
             }
 
-            // Provider-owned anime IDs must never be sent to TMDB for logo
-            // lookup. Use a server-provided transparent logo when available;
-            // otherwise render the title directly so Browse artwork is never
-            // left as a titleless thumbnail.
-            if result.isAnimeHint == true || result.animeIdentitySeed != nil {
-                CenteredPosterTitleOverlay(
-                    title: result.displayTitle,
-                    logoURL: result.animeLogoURL,
-                    showsTextFallback: true
-                )
-            }
+            // Browse thumbnails use title-bearing poster artwork. Do not draw
+            // a second white title over the image; titleless artwork is reserved
+            // for the detail-page hero.
+
         }
     }
 }
