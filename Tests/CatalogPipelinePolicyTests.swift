@@ -474,3 +474,27 @@ final class BrowseHybridEligibilityRegressionTests: XCTestCase {
         }
     }
 }
+
+final class CatalogServerPendingMetadataPolicyTests: XCTestCase {
+    func testLocalMetadataChecksRequireExplicitServerMarkers() {
+        XCTAssertFalse(CatalogServerPendingMetadataPolicy.shouldResolve(nil))
+        XCTAssertFalse(CatalogServerPendingMetadataPolicy.shouldResolve([]))
+        XCTAssertFalse(CatalogServerPendingMetadataPolicy.shouldResolve(["audioLanguage"]))
+        XCTAssertTrue(CatalogServerPendingMetadataPolicy.shouldResolve(["runtime"]))
+        XCTAssertTrue(CatalogServerPendingMetadataPolicy.shouldResolve(["production", "ageRating"]))
+    }
+
+    func testOnlySupportedServerMetadataFieldsCanTriggerLocalChecks() {
+        XCTAssertEqual(
+            CatalogServerPendingMetadataPolicy.fields(["production", "runtime", "ageRating", "rating", "audioLanguage", "genres"]),
+            ["production", "runtime", "ageRating", "rating"]
+        )
+    }
+
+    func testPendingMetadataAllowlistMatchesTheFourClientCheckableFields() {
+        XCTAssertEqual(
+            CatalogServerPendingMetadataPolicy.allowedFields,
+            Set(["production", "runtime", "ageRating", "rating"])
+        )
+    }
+}
