@@ -37,11 +37,8 @@ enum AnimeScheduleLanguageLookupPolicy {
     }
 }
 
-/// Schedule providers often supply a confirmed dub date without episode
-/// runtime metadata. Unknown runtime must not erase the entire dubbed calendar
-/// when the optional under-20-minute catalogue filter is enabled. Known short
-/// episodes are still excluded; unknown values remain visible until metadata
-/// can be resolved.
+/// Schedule runtime eligibility mirrors the server's strict numeric gate.
+/// Unknown runtime is not evidence that an episode satisfies the minimum.
 enum AnimeScheduleRuntimeFilterPolicy {
     static func resolvedRuntime(providerRuntimeMinutes: Int?, nativeRuntimeMinutes: Int?) -> Int? {
         providerRuntimeMinutes ?? nativeRuntimeMinutes
@@ -49,7 +46,7 @@ enum AnimeScheduleRuntimeFilterPolicy {
 
     static func shouldInclude(runtimeMinutes: Int?, enabled: Bool) -> Bool {
         guard enabled else { return true }
-        guard let runtimeMinutes, runtimeMinutes > 0 else { return true }
+        guard let runtimeMinutes, runtimeMinutes > 0 else { return false }
         return runtimeMinutes >= 20
     }
 }
