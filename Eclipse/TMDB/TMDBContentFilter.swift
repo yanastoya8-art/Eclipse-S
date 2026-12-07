@@ -628,6 +628,8 @@ class TMDBContentFilter: ObservableObject {
     @Published private(set) var catalogAudioRevision = 0
     private let runtimeMetadataLock = NSLock()
     private var runtimeMinutesByKey: [String: Int] = [:]
+    private var ratingByKey: [String: Double] = [:]
+    private var ratingCheckedKeys = Set<String>()
     private var runtimeCheckedKeys = Set<String>()
     private var runtimeLoadingKeys = Set<String>()
     private var productionCompaniesByKey: [String: [String]] = [:]
@@ -796,8 +798,60 @@ class TMDBContentFilter: ObservableObject {
         for results: [TMDBSearchResult],
         requiresAnimeAgeRating: Bool = false
     ) async {
-        // Browse rows are already metadata-enriched and eligibility-filtered by
-        // Eclipse Server Catalogue. The app must not re-resolve or reject them.
+        // The server identifies only fields it could not finish within its
+        // response budget. Recheck those optional policy fields on-device,
+        // but never repeat audio-language verification here.
+        let pendingRows = results.filter { !($0.metadataPending ?? []).isEmpty }
+        guard !pendingRows.isEmpty else { return }
+
+        let productionRows = pendingRows.filter { $0.metadataPending?.contains("production") == true && !$0.isAnimeHint.orFalse }
+        let runtimeRows = pendingRows.filter { $0.metadataPending?.contains("runtime") == true && !$0.isAnimeHint.orFalse }
+        let ageRows = pendingRows.filter { $0.metadataPending?.contains("ageRating") == true }
+        let ratingRows = pendingRows.filter { $0.metadataPending?.contains("rating") == true && !$0.isAnimeHint.orFalse }
+
+        // Start each independent metadata family immediately. The UI waits no
+        // longer than two seconds; any lookup still unresolved continues in
+        // the background and is retried after the metadata-change notification.
+        Task { [weak self] in
+            guard let self else { return }
+            await withTaskGroup(of: Void.self) { group in
+                if !productionRows.isEmpty {
+                    group.addTask { await self.resolveProductionMetadata(for: productionRows) }
+                }
+                if !runtimeRows.isEmpty {
+                    group.addTask { await self.resolveRuntimeMetadata(for: runtimeRows) }
+                }
+                if !ageRows.isEmpty {
+                    let tmdbRows = ageRows.filter { !$0.isAnimeHint.orFalse }
+                    if !tmdbRows.isEmpty {
+                        group.addTask {
+                            await TMDBMaturityRatingStore.shared.resolve(
+                                tmdbRows.map { (isMovie: $0.isMovie, id: $0.id) }
+                            )
+                        }
+                    }
+                    let animeRows = ageRows.filter { $0.isAnimeHint == true }
+                    for row in animeRows {
+                        group.addTask {
+                            guard let identity = row.animeIdentitySeed else { return }
+                            if identity.anilistId > 0,
+                               let rating = try? await TaizenAnimeAgeRatingService.shared.rating(anilistID: identity.anilistId) {
+                                self.storeAnimeAgeRating(rating, for: identity.anilistId)
+                            } else if let malID = identity.malId, malID > 0,
+                                      let rating = try? await JikanAnimeAgeRatingService.shared.rating(malID: malID) {
+                                self.storeAnimeAgeRating(rating, for: -malID)
+                            }
+                        }
+                    }
+                }
+                if !ratingRows.isEmpty {
+                    group.addTask { await self.resolveRatingMetadata(for: ratingRows) }
+                }
+                for await _ in group {}
+            }
+        }
+
+        try? await Task.sleep(nanoseconds: 2_000_000_000)
     }
 
     func filterSearchResultsResolvingRatings(
@@ -1409,6 +1463,44 @@ class TMDBContentFilter: ObservableObject {
             return (key, shortestReportedEpisode, true)
         } catch {
             return (key, nil, false)
+        }
+    }
+
+    private func resolveRatingMetadata(for results: [TMDBSearchResult]) async {
+        let candidates = results.filter { $0.id > 0 && ($0.isMovie || $0.isTVShow) }
+        await withTaskGroup(of: (String, Double?).self) { group in
+            for result in candidates {
+                let key = Self.runtimeCacheKey(for: result)
+                runtimeMetadataLock.lock()
+                let alreadyChecked = ratingCheckedKeys.contains(key)
+                runtimeMetadataLock.unlock()
+                guard !alreadyChecked else { continue }
+                group.addTask {
+                    if result.isMovie {
+                        guard let detail = try? await TMDBService.shared.getMovieDetails(id: result.id) else {
+                            return (key, nil)
+                        }
+                        return (key, detail.voteAverage)
+                    }
+                    guard let detail = try? await TMDBService.shared.getTVShowDetails(id: result.id) else {
+                        return (key, nil)
+                    }
+                    return (key, detail.voteAverage)
+                }
+            }
+            var resolvedAny = false
+            for await (key, rating) in group {
+                runtimeMetadataLock.lock()
+                if let rating, rating.isFinite, (0...10).contains(rating) {
+                    ratingByKey[key] = rating
+                    ratingCheckedKeys.insert(key)
+                    resolvedAny = true
+                }
+                runtimeMetadataLock.unlock()
+            }
+            if resolvedAny {
+                NotificationCenter.default.post(name: Self.catalogFiltersDidChangeNotification, object: nil)
+            }
         }
     }
 
