@@ -19,6 +19,29 @@ enum CatalogRuntimeFilterPolicy {
     }
 }
 
+/// The server is the sole authority for deciding which catalogue metadata
+/// fields need a device-side completion check. Missing markers are not a
+/// reason for the app to start speculative metadata lookups.
+enum CatalogServerPendingMetadataPolicy {
+    static let allowedFields: Set<String> = ["production", "runtime", "ageRating", "rating"]
+
+    static func fields(_ raw: [String]?) -> Set<String> {
+        Set((raw ?? []).filter { allowedFields.contains($0) })
+    }
+
+    static func shouldResolve(_ raw: [String]?) -> Bool {
+        !fields(raw).isEmpty
+    }
+
+    static func shouldInclude(fields: Set<String>, deadlineExpired: Bool) -> Bool {
+        fields.isEmpty || !deadlineExpired
+    }
+
+    static func containsUnsupportedFields(_ raw: [String]?) -> Bool {
+        (raw ?? []).contains { !allowedFields.contains($0) }
+    }
+}
+
 enum CatalogNativeAudioPolicy {
     /// Only skip a dub lookup when the title's native language already
     /// satisfies the user's selected audio languages. An English or Spanish
@@ -611,6 +634,9 @@ class TMDBContentFilter: ObservableObject {
     private var productionMetadataCheckedKeys = Set<String>()
     private var productionMetadataLoadingKeys = Set<String>()
     private var productionMetadataRetryAfterByKey: [String: Date] = [:]
+    /// Pending rows that missed the local two-second completion deadline.
+    /// Late background results must not make those same rows reappear.
+    private var localMetadataExpiredKeys = Set<String>()
 
     private var cancellables = Set<AnyCancellable>()
 
@@ -770,54 +796,25 @@ class TMDBContentFilter: ObservableObject {
         for results: [TMDBSearchResult],
         requiresAnimeAgeRating: Bool = false
     ) async {
-        // Server pending markers are advisory, not the sole trigger for
-        // fallback enrichment. Older server responses omitted the marker and
-        // the actual metadata fields, which made the client trust rows it had
-        // never independently checked.
-        let defaults = ProfileSettingsStore.active
-        let fallbackRows = results.filter { result in
-            guard result.isServerCatalogueVerified else { return false }
-            let hasProducerNames = [result.productionCompanies, result.productionNetworks, result.productionCreators, result.productionStudios]
-                .compactMap { $0 }.flatMap { $0 }.contains { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-            let missingProduction = result.productionMetadataChecked != true || !hasProducerNames
-            let needsRuntime = defaults.bool(forKey: "catalogHideUnder20MinuteContent")
-                && result.runtimeMinMinutes == nil && result.runtimeMinutes == nil
-            let ageEnabled = Self.isAnimeResult(result)
-                ? (defaults.bool(forKey: "catalogHideAllAgesAnime") || defaults.bool(forKey: "catalogHideBelowPG13Anime"))
-                : (defaults.bool(forKey: result.isMovie ? "catalogHideAllAgesMovies" : "catalogHideAllAgesSeries")
-                    || Self.ageFilterEnabled(result.isMovie ? "catalogHideBelowPG13Movies" : "catalogHideBelowTV14Shows", defaults: defaults))
-            let decodedAge = result.ageRating.map { MaturityRating.ratingForFiltering(certification: $0) }
-            let needsAge = ageEnabled && (decodedAge == nil || decodedAge == .unknown)
-            return missingProduction || needsRuntime || needsAge
+        // Only the server may request a local metadata check. Do not infer
+        // missing fields from old/incomplete rows or launch speculative lookups.
+        let pendingRows = results.filter {
+            CatalogServerPendingMetadataPolicy.shouldResolve($0.metadataPending)
         }
-        let pendingRows = Array(Dictionary(
-            (results.filter { !($0.metadataPending ?? []).isEmpty } + fallbackRows).map { (Self.runtimeCacheKey(for: $0), $0) },
-            uniquingKeysWith: { first, _ in first }
-        ).values)
         guard !pendingRows.isEmpty else { return }
-
-        let productionRows = pendingRows.filter {
-            $0.metadataPending?.contains("production") == true
-                || ($0.isServerCatalogueVerified && ($0.productionMetadataChecked != true
-                    || [ $0.productionCompanies, $0.productionNetworks, $0.productionCreators, $0.productionStudios ]
-                        .compactMap { $0 }.flatMap { $0 }.isEmpty))
-        }
+        // Once a result misses its local deadline, repeated rendering or
+        // duplicate filter calls must not restart its two-second allowance.
+        // A later server response with no pending marker will be trusted.
+        let productionRows = pendingRows.filter { $0.metadataPending?.contains("production") == true }
         let runtimeRows = pendingRows.filter {
-            ($0.metadataPending?.contains("runtime") == true
-                || ($0.isServerCatalogueVerified && $0.runtimeMinMinutes == nil && $0.runtimeMinutes == nil))
-                && !Self.isAnimeResult($0)
+            $0.metadataPending?.contains("runtime") == true && !Self.isAnimeResult($0)
         }
         let animeRuntimeRows = pendingRows.filter {
-            ($0.metadataPending?.contains("runtime") == true
-                || ($0.isServerCatalogueVerified && $0.runtimeMinMinutes == nil && $0.runtimeMinutes == nil))
+            $0.metadataPending?.contains("runtime") == true
                 && Self.isAnimeResult($0)
                 && ($0.animeIdentitySeed?.anilistId ?? 0) > 0
         }
-        let ageRows = pendingRows.filter {
-            $0.metadataPending?.contains("ageRating") == true
-                || ($0.isServerCatalogueVerified && ($0.ageRating == nil
-                    || MaturityRating.ratingForFiltering(certification: $0.ageRating ?? "") == .unknown))
-        }
+        let ageRows = pendingRows.filter { $0.metadataPending?.contains("ageRating") == true }
         let ratingRows = pendingRows.filter { $0.metadataPending?.contains("rating") == true && !Self.isAnimeResult($0) }
 
         // Start each independent metadata family immediately. The UI waits no
@@ -866,6 +863,15 @@ class TMDBContentFilter: ObservableObject {
         }
 
         try? await Task.sleep(nanoseconds: 2_000_000_000)
+        // Freeze eligibility at the two-second deadline. Lookups may continue
+        // warming caches, but a result that missed this window stays excluded
+        // until a fresh server response starts a new completion attempt.
+        let expiredKeys = pendingRows
+            .filter { !shouldIncludeServerPendingMetadata($0, allowUnresolved: false) }
+            .map { Self.runtimeCacheKey(for: $0) }
+        runtimeMetadataLock.lock()
+        localMetadataExpiredKeys.formUnion(expiredKeys)
+        runtimeMetadataLock.unlock()
     }
 
     func filterSearchResultsResolvingRatings(
@@ -947,16 +953,33 @@ class TMDBContentFilter: ObservableObject {
         _ result: TMDBSearchResult,
         allowUnresolved: Bool
     ) -> Bool {
-        let pending = Set(result.metadataPending ?? [])
+        // An empty marker list means the server completed every required
+        // eligibility check. Trust that decision; the client must not
+        // independently reinterpret unmarked fields or run fallback checks.
+        // Browse eligibility is server-owned. Never allow an unverified
+        // provider row to bypass the server contract just because it has no
+        // pending markers. Unknown pending fields also fail closed: the app
+        // must not silently treat an unsupported server check as complete.
+        guard result.isServerCatalogueVerified else { return false }
+        guard !CatalogServerPendingMetadataPolicy.containsUnsupportedFields(result.metadataPending) else {
+            return false
+        }
+        let pending = CatalogServerPendingMetadataPolicy.fields(result.metadataPending)
+        guard !pending.isEmpty else { return true }
+
         let key = Self.runtimeCacheKey(for: result)
+        runtimeMetadataLock.lock()
+        let missedLocalDeadline = localMetadataExpiredKeys.contains(key)
+        runtimeMetadataLock.unlock()
+        guard CatalogServerPendingMetadataPolicy.shouldInclude(
+            fields: pending,
+            deadlineExpired: missedLocalDeadline
+        ) else { return false }
+
         let defaults = ProfileSettingsStore.active
         let isAnime = Self.isAnimeResult(result)
 
-        // Re-check the actual metadata carried by the server row even when the
-        // server forgot to mark the field pending. Previously the app returned
-        // true immediately for an empty metadata_pending array, so it never
-        // compared known runtimes, age certifications or production records.
-        if result.isServerCatalogueVerified {
+        if pending.contains("production") {
             let serverCompanies = [
                 result.productionCompanies ?? [],
                 result.productionNetworks ?? [],
@@ -967,37 +990,28 @@ class TMDBContentFilter: ObservableObject {
             let locallyChecked = productionMetadataCheckedKeys.contains(key)
             let localCompanies = productionCompaniesByKey[key] ?? []
             runtimeMetadataLock.unlock()
-            let companies = serverCompanies.isEmpty && locallyChecked ? localCompanies : serverCompanies
+            let companies = serverCompanies.isEmpty ? localCompanies : serverCompanies
             let metadataChecked = result.productionMetadataChecked == true || locallyChecked
-            if metadataChecked {
-                if companies.isEmpty { return false }
-                if defaults.bool(forKey: "catalogHideUnofficialContent"),
-                   !result.bypassesUnofficialProducerFilter,
-                   Self.isUnofficialCreatorContent(
-                        title: result.displayTitle,
-                        overview: result.overview,
-                        productionCompanies: companies
-                   ) { return false }
-            } else if !allowUnresolved {
-                return false
-            }
+            // A completed lookup without a verified producer record is still
+            // unresolved and therefore fails closed after the 2-second budget.
+            guard metadataChecked, !companies.isEmpty else { return false }
+            if defaults.bool(forKey: "catalogHideUnofficialContent"),
+               !result.bypassesUnofficialProducerFilter,
+               Self.isUnofficialCreatorContent(
+                    title: result.displayTitle,
+                    overview: result.overview,
+                    productionCompanies: companies
+               ) { return false }
         }
 
-        if result.isServerCatalogueVerified {
-            let minimumRuntime = defaults.bool(forKey: "catalogHideUnder20MinuteContent") ? 20 : nil
-            if let minimumRuntime {
-                let knownMinimum = result.runtimeMinMinutes ?? result.runtimeMinutes
-                let knownMaximum = result.runtimeMaxMinutes ?? result.runtimeMinutes
-                if let knownMinimum, knownMinimum < minimumRuntime { return false }
-                if knownMinimum == nil {
-                    if let cached = cachedRuntimeMinutes(for: key) {
-                        if !CatalogRuntimeFilterPolicy.shouldInclude(runtimeMinutes: cached, minimumMinutes: minimumRuntime) { return false }
-                    } else if !allowUnresolved { return false }
-                }
-                // A series with episodes shorter than the minimum is excluded,
-                // regardless of the longest episode in its runtime range.
-                if let knownMaximum, knownMaximum <= 0 { return false }
-            }
+        if pending.contains("runtime"), defaults.bool(forKey: "catalogHideUnder20MinuteContent") {
+            let runtime = result.runtimeMinMinutes
+                ?? result.runtimeMinutes
+                ?? cachedRuntimeMinutes(for: key)
+            guard CatalogRuntimeFilterPolicy.shouldInclude(runtimeMinutes: runtime) else { return false }
+        }
+
+        if pending.contains("ageRating") {
             let hideAllAge = isAnime
                 ? defaults.bool(forKey: "catalogHideAllAgesAnime")
                 : defaults.bool(forKey: result.isMovie ? "catalogHideAllAgesMovies" : "catalogHideAllAgesSeries")
@@ -1012,92 +1026,27 @@ class TMDBContentFilter: ObservableObject {
                 let cachedRating: MaturityRating? = isAnime
                     ? cachedAnimeAgeRating(for: result)
                     : TMDBMaturityRatingStore.shared.rating(isMovie: result.isMovie, id: result.id)
-                let rating = rawRating.flatMap { $0 == .unknown ? nil : $0 } ?? cachedRating
-                if let rating, rating != .unknown {
-                    if hideAllAge && rating == .general { return false }
-                    if hideBelowAge && rating < (isAnime ? .teen : (result.isMovie ? .teen : .age14)) {
-                        return false
-                    }
-                } else if !allowUnresolved {
+                guard let rating = rawRating.flatMap({ $0 == .unknown ? nil : $0 }) ?? cachedRating,
+                      rating != .unknown else { return false }
+                if hideAllAge && rating == .general { return false }
+                if hideBelowAge && rating < (isAnime ? .teen : (result.isMovie ? .teen : .age14)) {
                     return false
                 }
             }
         }
 
-        if pending.isEmpty { return true }
-
-        if pending.contains("production") {
-            runtimeMetadataLock.lock()
-            let checked = productionMetadataCheckedKeys.contains(key)
-            let companies = productionCompaniesByKey[key] ?? []
-            runtimeMetadataLock.unlock()
-            // A completed lookup with no production record is still
-            // incomplete for catalogue eligibility. Curated-source exemptions
-            // do not waive this mandatory metadata-completeness requirement.
-            if checked && companies.isEmpty { return false }
-            if checked, defaults.bool(forKey: "catalogHideUnofficialContent"),
-               !result.bypassesUnofficialProducerFilter,
-               Self.isUnofficialCreatorContent(
-                    title: result.displayTitle,
-                    overview: result.overview,
-                    productionCompanies: companies
-               ) {
-                return false
-            }
-            if !checked && !allowUnresolved { return false }
-        }
-
-        if pending.contains("runtime"), defaults.bool(forKey: "catalogHideUnder20MinuteContent") {
-            if let runtime = cachedRuntimeMinutes(for: key) {
-                if !CatalogRuntimeFilterPolicy.shouldInclude(runtimeMinutes: runtime) { return false }
-            } else if !allowUnresolved {
-                return false
-            }
-        }
-
-        if pending.contains("ageRating") {
-            if result.isAnimeHint == true {
-                if let rating = cachedAnimeAgeRating(for: result), rating != .unknown {
-                    let hideAllAges = defaults.bool(forKey: "catalogHideAllAgesAnime")
-                    let hideBelow = defaults.bool(forKey: "catalogHideBelowPG13Anime")
-                    if hideAllAges && rating == .general { return false }
-                    if hideBelow && rating < .teen { return false }
-                } else if !allowUnresolved {
-                    return false
-                }
-            } else {
-                let hideAllAges = defaults.bool(forKey: result.isMovie
-                    ? "catalogHideAllAgesMovies" : "catalogHideAllAgesSeries")
-                let hideBelow = Self.ageFilterEnabled(
-                    result.isMovie ? "catalogHideBelowPG13Movies" : "catalogHideBelowTV14Shows",
-                    defaults: defaults
-                )
-                if hideAllAges || hideBelow {
-                    if let rating = TMDBMaturityRatingStore.shared.rating(isMovie: result.isMovie, id: result.id) {
-                        let minimum: MaturityRating? = hideBelow ? (result.isMovie ? .teen : .age14) : nil
-                        if !CatalogAgeRatingFilterPolicy.shouldInclude(
-                            rating: rating,
-                            minimum: minimum,
-                            hideAllAges: hideAllAges
-                        ) { return false }
-                    } else if !allowUnresolved {
-                        return false
-                    }
-                }
-            }
-        }
-
-        if pending.contains("rating"), let minimum = result.minimumVoteAverage {
+        if pending.contains("rating") {
+            guard let minimum = result.minimumVoteAverage else { return false }
             runtimeMetadataLock.lock()
             let cachedRating = ratingByKey[key]
             runtimeMetadataLock.unlock()
-            if let rating = cachedRating ?? result.voteAverage {
-                if rating < minimum { return false }
-            } else if !allowUnresolved {
-                return false
-            }
+            guard let rating = cachedRating ?? result.voteAverage else { return false }
+            if rating < minimum { return false }
         }
 
+        // The parameter remains for source compatibility, but unresolved
+        // metadata is never permitted to pass the final Browse eligibility gate.
+        _ = allowUnresolved
         return true
     }
 
