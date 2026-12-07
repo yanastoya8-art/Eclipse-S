@@ -366,6 +366,17 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
     /// Metadata fields the server could not fully resolve within its response budget.
     /// The client may recheck only these optional policy fields; it never rechecks audio language.
     let metadataPending: [String]?
+    // Raw policy metadata is retained so the client can independently re-check
+    // server catalogue rows instead of trusting a missing pending marker.
+    let ageRating: String?
+    let runtimeMinutes: Int?
+    let runtimeMinMinutes: Int?
+    let runtimeMaxMinutes: Int?
+    let productionCompanies: [String]?
+    let productionNetworks: [String]?
+    let productionCreators: [String]?
+    let productionStudios: [String]?
+    let productionMetadataChecked: Bool?
 
     var isServerCatalogueVerified: Bool { serverCatalogueVerified == true }
 
@@ -406,6 +417,15 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         case serverCatalogueVerified = "server_catalogue_verified"
         case productionFilterExempt = "production_filter_exempt"
         case metadataPending = "metadata_pending"
+        case ageRating = "age_rating"
+        case runtimeMinutes = "runtime_minutes"
+        case runtimeMinMinutes = "runtime_min_minutes"
+        case runtimeMaxMinutes = "runtime_max_minutes"
+        case productionCompanies = "production_companies"
+        case productionNetworks = "production_networks"
+        case productionCreators = "production_creators"
+        case productionStudios = "production_studios"
+        case productionMetadataChecked = "production_metadata_checked"
     }
 
     init(
@@ -438,7 +458,16 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         catalogSource: VerifiedCatalogSource? = nil,
         serverCatalogueVerified: Bool? = nil,
         productionFilterExempt: Bool? = nil,
-        metadataPending: [String]? = nil
+        metadataPending: [String]? = nil,
+        ageRating: String? = nil,
+        runtimeMinutes: Int? = nil,
+        runtimeMinMinutes: Int? = nil,
+        runtimeMaxMinutes: Int? = nil,
+        productionCompanies: [String]? = nil,
+        productionNetworks: [String]? = nil,
+        productionCreators: [String]? = nil,
+        productionStudios: [String]? = nil,
+        productionMetadataChecked: Bool? = nil
     ) {
         self.id = id
         self.mediaType = mediaType
@@ -472,6 +501,15 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         let allowedPendingFields: Set<String> = ["production", "ageRating", "rating", "runtime"]
         let pendingFields = (metadataPending ?? []).filter { allowedPendingFields.contains($0) }
         self.metadataPending = pendingFields.isEmpty ? nil : Array(Set(pendingFields)).sorted()
+        self.ageRating = ageRating
+        self.runtimeMinutes = runtimeMinutes.flatMap { $0 > 0 && $0 <= 1_000 ? $0 : nil }
+        self.runtimeMinMinutes = runtimeMinMinutes.flatMap { $0 > 0 && $0 <= 1_000 ? $0 : nil }
+        self.runtimeMaxMinutes = runtimeMaxMinutes.flatMap { $0 > 0 && $0 <= 1_000 ? $0 : nil }
+        self.productionCompanies = productionCompanies
+        self.productionNetworks = productionNetworks
+        self.productionCreators = productionCreators
+        self.productionStudios = productionStudios
+        self.productionMetadataChecked = productionMetadataChecked
     }
 
     init(from decoder: Decoder) throws {
@@ -563,6 +601,15 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         let allowedPendingFields: Set<String> = ["production", "ageRating", "rating", "runtime"]
         let decodedPendingFields = try container.decodeIfPresent([String].self, forKey: .metadataPending) ?? []
         metadataPending = Array(Set(decodedPendingFields.filter { allowedPendingFields.contains($0) })).sorted()
+        ageRating = try container.decodeIfPresent(String.self, forKey: .ageRating)
+        runtimeMinutes = try container.decodeIfPresent(Int.self, forKey: .runtimeMinutes).flatMap { $0 > 0 && $0 <= 1_000 ? $0 : nil }
+        runtimeMinMinutes = try container.decodeIfPresent(Int.self, forKey: .runtimeMinMinutes).flatMap { $0 > 0 && $0 <= 1_000 ? $0 : nil }
+        runtimeMaxMinutes = try container.decodeIfPresent(Int.self, forKey: .runtimeMaxMinutes).flatMap { $0 > 0 && $0 <= 1_000 ? $0 : nil }
+        productionCompanies = try container.decodeIfPresent([String].self, forKey: .productionCompanies)
+        productionNetworks = try container.decodeIfPresent([String].self, forKey: .productionNetworks)
+        productionCreators = try container.decodeIfPresent([String].self, forKey: .productionCreators)
+        productionStudios = try container.decodeIfPresent([String].self, forKey: .productionStudios)
+        productionMetadataChecked = try container.decodeIfPresent(Bool.self, forKey: .productionMetadataChecked)
         guard decodedPendingFields.count <= 16 else {
             throw DecodingError.dataCorruptedError(
                 forKey: .metadataPending,
@@ -745,7 +792,16 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             serverCatalogueVerified: serverCatalogueVerified,
             productionFilterExempt: productionFilterExempt,
             minimumVoteAverage: minimumVoteAverage,
-            metadataPending: metadataPending
+            metadataPending: metadataPending,
+            ageRating: ageRating,
+            runtimeMinutes: runtimeMinutes,
+            runtimeMinMinutes: runtimeMinMinutes,
+            runtimeMaxMinutes: runtimeMaxMinutes,
+            productionCompanies: productionCompanies,
+            productionNetworks: productionNetworks,
+            productionCreators: productionCreators,
+            productionStudios: productionStudios,
+            productionMetadataChecked: productionMetadataChecked
         )
     }
 
@@ -846,7 +902,16 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             serverCatalogueVerified: serverCatalogueVerified,
             productionFilterExempt: productionFilterExempt,
             minimumVoteAverage: minimumVoteAverage,
-            metadataPending: metadataPending
+            metadataPending: metadataPending,
+            ageRating: ageRating,
+            runtimeMinutes: runtimeMinutes,
+            runtimeMinMinutes: runtimeMinMinutes,
+            runtimeMaxMinutes: runtimeMaxMinutes,
+            productionCompanies: productionCompanies,
+            productionNetworks: productionNetworks,
+            productionCreators: productionCreators,
+            productionStudios: productionStudios,
+            productionMetadataChecked: productionMetadataChecked
         )
     }
 
@@ -881,7 +946,16 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             serverCatalogueVerified: serverCatalogueVerified,
             productionFilterExempt: productionFilterExempt,
             minimumVoteAverage: minimumVoteAverage,
-            metadataPending: metadataPending
+            metadataPending: metadataPending,
+            ageRating: ageRating,
+            runtimeMinutes: runtimeMinutes,
+            runtimeMinMinutes: runtimeMinMinutes,
+            runtimeMaxMinutes: runtimeMaxMinutes,
+            productionCompanies: productionCompanies,
+            productionNetworks: productionNetworks,
+            productionCreators: productionCreators,
+            productionStudios: productionStudios,
+            productionMetadataChecked: productionMetadataChecked
         )
     }
 
@@ -916,7 +990,16 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             serverCatalogueVerified: serverCatalogueVerified,
             productionFilterExempt: productionFilterExempt,
             minimumVoteAverage: minimumVoteAverage,
-            metadataPending: metadataPending
+            metadataPending: metadataPending,
+            ageRating: ageRating,
+            runtimeMinutes: runtimeMinutes,
+            runtimeMinMinutes: runtimeMinMinutes,
+            runtimeMaxMinutes: runtimeMaxMinutes,
+            productionCompanies: productionCompanies,
+            productionNetworks: productionNetworks,
+            productionCreators: productionCreators,
+            productionStudios: productionStudios,
+            productionMetadataChecked: productionMetadataChecked
         )
     }
 
@@ -951,7 +1034,16 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             serverCatalogueVerified: serverCatalogueVerified,
             productionFilterExempt: productionFilterExempt,
             minimumVoteAverage: minimumVoteAverage,
-            metadataPending: metadataPending
+            metadataPending: metadataPending,
+            ageRating: ageRating,
+            runtimeMinutes: runtimeMinutes,
+            runtimeMinMinutes: runtimeMinMinutes,
+            runtimeMaxMinutes: runtimeMaxMinutes,
+            productionCompanies: productionCompanies,
+            productionNetworks: productionNetworks,
+            productionCreators: productionCreators,
+            productionStudios: productionStudios,
+            productionMetadataChecked: productionMetadataChecked
         )
     }
 
@@ -986,7 +1078,16 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             serverCatalogueVerified: serverCatalogueVerified,
             productionFilterExempt: productionFilterExempt,
             minimumVoteAverage: minimumVoteAverage,
-            metadataPending: metadataPending
+            metadataPending: metadataPending,
+            ageRating: ageRating,
+            runtimeMinutes: runtimeMinutes,
+            runtimeMinMinutes: runtimeMinMinutes,
+            runtimeMaxMinutes: runtimeMaxMinutes,
+            productionCompanies: productionCompanies,
+            productionNetworks: productionNetworks,
+            productionCreators: productionCreators,
+            productionStudios: productionStudios,
+            productionMetadataChecked: productionMetadataChecked
         )
     }
 
@@ -1021,7 +1122,16 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             serverCatalogueVerified: serverCatalogueVerified,
             productionFilterExempt: productionFilterExempt,
             minimumVoteAverage: minimumVoteAverage,
-            metadataPending: metadataPending
+            metadataPending: metadataPending,
+            ageRating: ageRating,
+            runtimeMinutes: runtimeMinutes,
+            runtimeMinMinutes: runtimeMinMinutes,
+            runtimeMaxMinutes: runtimeMaxMinutes,
+            productionCompanies: productionCompanies,
+            productionNetworks: productionNetworks,
+            productionCreators: productionCreators,
+            productionStudios: productionStudios,
+            productionMetadataChecked: productionMetadataChecked
         )
     }
 
@@ -1056,7 +1166,16 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             serverCatalogueVerified: serverCatalogueVerified,
             productionFilterExempt: productionFilterExempt,
             minimumVoteAverage: minimumVoteAverage,
-            metadataPending: metadataPending
+            metadataPending: metadataPending,
+            ageRating: ageRating,
+            runtimeMinutes: runtimeMinutes,
+            runtimeMinMinutes: runtimeMinMinutes,
+            runtimeMaxMinutes: runtimeMaxMinutes,
+            productionCompanies: productionCompanies,
+            productionNetworks: productionNetworks,
+            productionCreators: productionCreators,
+            productionStudios: productionStudios,
+            productionMetadataChecked: productionMetadataChecked
         )
     }
 
@@ -1091,7 +1210,16 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             serverCatalogueVerified: serverCatalogueVerified,
             productionFilterExempt: productionFilterExempt,
             minimumVoteAverage: minimumVoteAverage,
-            metadataPending: metadataPending
+            metadataPending: metadataPending,
+            ageRating: ageRating,
+            runtimeMinutes: runtimeMinutes,
+            runtimeMinMinutes: runtimeMinMinutes,
+            runtimeMaxMinutes: runtimeMaxMinutes,
+            productionCompanies: productionCompanies,
+            productionNetworks: productionNetworks,
+            productionCreators: productionCreators,
+            productionStudios: productionStudios,
+            productionMetadataChecked: productionMetadataChecked
         )
     }
 }
