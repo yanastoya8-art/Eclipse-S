@@ -2046,8 +2046,7 @@ enum AnimeDubEpisodeVisibilityPolicy {
         for code in selectedCodes where languagesWithEvidence.contains(code) {
             let checked = checkedEpisodesByLanguage[code] ?? []
             if completeLanguages.contains(code) {
-                let auditedThrough = checked.max() ?? 0
-                if episodeNumber > auditedThrough { return true }
+                if !checked.contains(episodeNumber) { return true }
                 continue
             }
             if !checked.contains(episodeNumber) {
