@@ -662,7 +662,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         // poster; keep AniList cover art excluded and keep detail heroes on
         // the separate titleless-artwork pipeline.
         if isAnime, isServerCatalogueVerified,
-           (catalogSource == .aniKoto || catalogSource == .flixLatam),
+           (catalogSource == .aniKoto || catalogSource == .aniDubSpanish || catalogSource == .aniDubBoth || catalogSource == .flixLatam),
            let animeArtworkURL, !animeArtworkURL.isEmpty {
             return animeArtworkURL
         }
