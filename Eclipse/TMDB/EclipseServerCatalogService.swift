@@ -153,8 +153,8 @@ actor EclipseServerCatalogService {
                     let combinedSource: VerifiedCatalogSource?
                     if let source, let nextSource { combinedSource = source.merged(with: nextSource) }
                     else { combinedSource = source ?? nextSource }
-                    let mergedGenreIDs = Set((existing.genreIds ?? []).unioning(row.genreIds ?? [])).sorted()
-                    let mergedMetadataPending = Set((existing.metadataPending ?? []).unioning(row.metadataPending ?? [])).sorted()
+                    let mergedGenreIDs = Set(existing.genreIds ?? []).union(Set(row.genreIds ?? [])).sorted()
+                    let mergedMetadataPending = Set(existing.metadataPending ?? []).union(Set(row.metadataPending ?? [])).sorted()
                     let mergedPopularity = max(existing.popularity, row.popularity)
                     let mergedAnimeHint = existing.isAnimeHint == true || row.isAnimeHint == true
                     let mergedServerVerified = existing.isServerCatalogueVerified || row.isServerCatalogueVerified
