@@ -906,8 +906,9 @@ final class ScheduleViewModel: ObservableObject {
                 let anilistID: Int? = entry.source == .anime
                     ? (entry.sourceMediaId > 0 ? entry.sourceMediaId : malID.map { -$0 })
                     : nil
-                let identitySeed: AnimeMediaIdentitySeed? = entry.source == .anime
-                    ? AnimeMediaIdentitySeed(anilistId: anilistID, malId: malID)
+                let identityID = anilistID ?? 0
+                let identitySeed: AnimeMediaIdentitySeed? = entry.source == .anime && identityID != 0
+                    ? AnimeMediaIdentitySeed(anilistId: identityID, malId: malID)
                     : nil
                 return TMDBSearchResult(
                     id: identifier,
