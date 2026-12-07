@@ -56,6 +56,17 @@ struct DiscoverDetailView: View {
     @State private var activePaginationSentinelID: String?
     @State private var loadGeneration = UUID()
     private var displayedItems: [TMDBSearchResult] { items }
+    /// Apply the device-side half of the hybrid catalogue policy before a
+    /// server page is published. This rechecks known runtime, age and producer
+    /// values and starts bounded local enrichment for explicitly pending fields.
+    private func locallyEligible(_ results: [TMDBSearchResult]) -> [TMDBSearchResult] {
+        TMDBContentFilter.shared.filterSearchResults(
+            results,
+            allowUpcomingContent: allowsUpcomingContent,
+            resolveMetadataInBackground: true,
+            allowUnresolvedOptionalMetadata: false
+        )
+    }
     @Environment(\.heroNamespace) private var heroNamespace
 
     private var sectionIdentity: String {
@@ -84,7 +95,7 @@ struct DiscoverDetailView: View {
         activePaginationSentinelID = nil
 
         Task { @MainActor in
-            let serverItems = await loadInitial()
+            let serverItems = locallyEligible(await loadInitial())
             guard generation == loadGeneration else { return }
             items = serverItems
             initialPageItemCount = serverItems.count
@@ -101,7 +112,7 @@ struct DiscoverDetailView: View {
         let generation = loadGeneration
         isLoadingInitialServerPage = true
         Task { @MainActor in
-            let serverItems = await loadInitial()
+            let serverItems = locallyEligible(await loadInitial())
             guard generation == loadGeneration else { return }
             isLoadingInitialServerPage = false
             hasCompletedInitialServerPage = true
@@ -228,8 +239,8 @@ struct DiscoverDetailView: View {
 #endif
         .onAppear {
             if items.isEmpty {
-                items = initialItems
-                initialPageItemCount = initialItems.count
+                items = locallyEligible(initialItems)
+                initialPageItemCount = items.count
                 if items.isEmpty && loadInitial == nil {
                     loadNextPage()
                 }
@@ -251,8 +262,8 @@ struct DiscoverDetailView: View {
             loadGeneration = UUID()
             isLoadingInitialServerPage = false
             hasCompletedInitialServerPage = false
-            items = initialItems
-            initialPageItemCount = initialItems.count
+            items = locallyEligible(initialItems)
+            initialPageItemCount = items.count
             paginationCursor.reset()
             paginationError = nil
             isLoadingMore = false
@@ -268,9 +279,10 @@ struct DiscoverDetailView: View {
             let existingTail = initialPageItemCount < items.count
                 ? Array(items.dropFirst(initialPageItemCount))
                 : []
-            let firstPageIDs = Set(initialItems.map(\.stableIdentity))
-            items = initialItems + existingTail.filter { !firstPageIDs.contains($0.stableIdentity) }
-            initialPageItemCount = initialItems.count
+            let eligibleInitialItems = locallyEligible(initialItems)
+            let firstPageIDs = Set(eligibleInitialItems.map(\.stableIdentity))
+            items = eligibleInitialItems + existingTail.filter { !firstPageIDs.contains($0.stableIdentity) }
+            initialPageItemCount = eligibleInitialItems.count
             paginationCursor.refreshFirstPage()
             paginationError = nil
             if items.isEmpty {
@@ -519,8 +531,10 @@ struct DiscoverDetailView: View {
         let generation = UUID()
         loadGeneration = generation
         Task { @MainActor in
-            // Server results are rendered as received. Fetch a bounded number
-            // of pages to fill the grid without running any local eligibility checks.
+            // The server applies the primary catalogue filters. Recheck every
+            // returned row locally as well: known runtime, age and production
+            // mismatches must be removed before they enter the visible grid.
+            // Pending metadata starts a local fallback and stays hidden until verified.
             let targetVisibleItems = 12
             let maximumPagesPerTrigger = 6
             var scannedPages = 0
@@ -534,20 +548,20 @@ struct DiscoverDetailView: View {
                 do {
                     let newItems = try await loadMore(requestedPage)
                     guard generation == loadGeneration else { return }
-                    var seenIDs = Set(items.map { $0.stableIdentity })
-                    let unique = newItems.filter { seenIDs.insert($0.stableIdentity).inserted }
+                    var seenRawIDs = Set(items.map { $0.stableIdentity })
+                    let uniqueRaw = newItems.filter { seenRawIDs.insert($0.stableIdentity).inserted }
+                    let eligibleRaw = locallyEligible(uniqueRaw)
+                    var seenVisibleIDs = Set(items.map { $0.stableIdentity })
+                    let unique = eligibleRaw.filter { seenVisibleIDs.insert($0.stableIdentity).inserted }
 
                     if !unique.isEmpty {
-                        // Publish the raw page before waiting on provider metadata.
-                        // This keeps Browse responsive when strict age, production,
-                        // runtime or dub filters need network lookups; the filter
-                        // refresh below reveals eligible rows as soon as metadata lands.
                         items.append(contentsOf: unique)
-                        paginationCursor.didLoadPage(hasUniqueItems: true)
                         visibleItemsAdded += unique.count
-                    } else {
-                        paginationCursor.didLoadPage(hasUniqueItems: false)
                     }
+                    // Pagination progress is based on unique provider rows, not
+                    // visible rows. Strict filters can legitimately empty several
+                    // pages; they must not be mistaken for an exhausted catalogue.
+                    paginationCursor.didLoadPage(hasUniqueItems: !uniqueRaw.isEmpty)
                 } catch {
                     guard generation == loadGeneration else { return }
                     Logger.shared.log("DiscoverDetailView: page \(requestedPage) failed: \(error.localizedDescription)", type: "Browse")
