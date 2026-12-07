@@ -345,6 +345,26 @@ final class VerifiedCatalogSourceDecodingTests: XCTestCase {
 }
 
 
+final class BrowsePendingAgeRatingPolicyTests: XCTestCase {
+    func testPendingAgeCheckMatchesTheSelectedBrowseAgeCeiling() {
+        XCTAssertTrue(BrowsePendingAgeRatingPolicy.shouldInclude(
+            rating: .mature, isAdult: false, selected: .mature
+        ))
+        XCTAssertFalse(BrowsePendingAgeRatingPolicy.shouldInclude(
+            rating: .adult, isAdult: false, selected: .mature
+        ))
+        XCTAssertFalse(BrowsePendingAgeRatingPolicy.shouldInclude(
+            rating: .mature, isAdult: false, selected: .teen
+        ))
+        XCTAssertTrue(BrowsePendingAgeRatingPolicy.shouldInclude(
+            rating: .adult, isAdult: true, selected: .adult
+        ))
+        XCTAssertFalse(BrowsePendingAgeRatingPolicy.shouldInclude(
+            rating: .adult, isAdult: true, selected: .mature
+        ))
+    }
+}
+
 final class ServerPendingMetadataContractTests: XCTestCase {
     func testOnlySupportedPendingMetadataFieldsAreRetained() throws {
         let data = Data("""
