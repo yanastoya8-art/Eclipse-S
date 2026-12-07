@@ -825,8 +825,13 @@ actor EclipseServerCatalogService {
             let genres = (row["genreIds"] as? [Int]) ?? (row["genre_ids"] as? [Int])
             let animeSeed = identityRow.flatMap { identity -> AnimeMediaIdentitySeed? in
                 let malId = identity["malId"] as? Int
+                let kitsuId = identity["kitsuId"] as? Int
+                // Negative IDs are reserved sentinels for non-AniList anime
+                // identities; retain Kitsu-only titles instead of dropping
+                // them when no AniList/MAL crosswalk is available.
                 let anilistId = identity["anilistId"] as? Int
                     ?? malId.flatMap { $0 > 0 ? -$0 : nil }
+                    ?? kitsuId.flatMap { $0 > 0 ? -$0 : nil }
                 guard let anilistId else { return nil }
                 return AnimeMediaIdentitySeed(
                     anilistId: anilistId,
