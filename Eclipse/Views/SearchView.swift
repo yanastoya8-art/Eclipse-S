@@ -2621,14 +2621,21 @@ struct BrowseMediaView: View {
 
                 try Task.checkCancellation()
                 let serverResults = deduplicatedServerResults(existingRawResults + accumulatedPageResults)
+                // The server decides primary eligibility and explicitly marks
+                // only production/runtime/age/rating fields it could not verify
+                // inside its four-second metadata budget. Resolve just those
+                // markers locally, then fail closed after the two-second device
+                // deadline; never reinterpret unmarked server-approved fields.
+                let eligibleServerResults = await TMDBContentFilter.shared
+                    .filterSearchResultsResolvingRatings(serverResults)
 
                 await MainActor.run {
                     guard serial == requestSerial else { return }
                     loadTask = nil
                     activeBrowseLoadPage = nil
 
-                    unfilteredResults = serverResults
-                    results = serverResults
+                    unfilteredResults = eligibleServerResults
+                    results = eligibleServerResults
 
                     Task(priority: .utility) {
                         await SearchResultTitleLogoCache.shared.prefetch(results: accumulatedPageResults)
@@ -2665,8 +2672,8 @@ struct BrowseMediaView: View {
                         emptyAutoFillBatches = 0
                     }
 
-                    // The server response already contains canonical identity and artwork metadata.
-                    // Do not perform client-side provider lookups or mutate server-returned catalogue rows.
+                    // Canonical identity and artwork remain server-owned. The only local work
+                    // above is the bounded completion of server-marked metadata fields.
 
                 }
             } catch {
