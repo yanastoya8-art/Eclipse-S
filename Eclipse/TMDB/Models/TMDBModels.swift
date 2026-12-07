@@ -555,11 +555,11 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         let allowedPendingFields: Set<String> = ["production", "ageRating", "rating", "runtime"]
         let decodedPendingFields = try container.decodeIfPresent([String].self, forKey: .metadataPending) ?? []
         metadataPending = Array(Set(decodedPendingFields.filter { allowedPendingFields.contains($0) })).sorted()
-        guard decodedPendingFields.count <= 4 else {
+        guard decodedPendingFields.count <= 16 else {
             throw DecodingError.dataCorruptedError(
                 forKey: .metadataPending,
                 in: container,
-                debugDescription: "Catalogue metadata-pending list exceeds the supported field count."
+                debugDescription: "Catalogue metadata-pending list exceeds the supported safety limit."
             )
         }
     }
