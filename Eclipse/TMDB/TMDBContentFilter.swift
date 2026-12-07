@@ -33,6 +33,10 @@ enum CatalogServerPendingMetadataPolicy {
         !fields(raw).isEmpty
     }
 
+    static func shouldInclude(fields: Set<String>, deadlineExpired: Bool) -> Bool {
+        fields.isEmpty || !deadlineExpired
+    }
+
     static func containsUnsupportedFields(_ raw: [String]?) -> Bool {
         (raw ?? []).contains { !allowedFields.contains($0) }
     }
@@ -967,7 +971,10 @@ class TMDBContentFilter: ObservableObject {
         runtimeMetadataLock.lock()
         let missedLocalDeadline = localMetadataExpiredKeys.contains(key)
         runtimeMetadataLock.unlock()
-        if missedLocalDeadline { return false }
+        guard CatalogServerPendingMetadataPolicy.shouldInclude(
+            fields: pending,
+            deadlineExpired: missedLocalDeadline
+        ) else { return false }
 
         let defaults = ProfileSettingsStore.active
         let isAnime = Self.isAnimeResult(result)
