@@ -933,6 +933,8 @@ actor EclipseServerCatalogService {
                 titlelessPosterURL: titlelessPosterURL,
                 catalogSource: source,
                 serverCatalogueVerified: true,
+                productionFilterExempt: (row["productionFilterExempt"] as? Bool)
+                    ?? (row["production_filter_exempt"] as? Bool),
                 metadataPending: (row["metadataPending"] as? [String])
                     ?? (row["metadata_pending"] as? [String])
             )
