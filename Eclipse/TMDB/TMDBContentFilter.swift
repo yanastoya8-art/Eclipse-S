@@ -792,28 +792,16 @@ class TMDBContentFilter: ObservableObject {
         }
         guard !pendingRows.isEmpty else { return }
 
-        let productionRows = pendingRows.filter {
-            $0.metadataPending?.contains("production") == true
-                || ($0.isServerCatalogueVerified && ($0.productionMetadataChecked != true
-                    || [ $0.productionCompanies, $0.productionNetworks, $0.productionCreators, $0.productionStudios ]
-                        .compactMap { $0 }.flatMap { $0 }.isEmpty))
-        }
+        let productionRows = pendingRows.filter { $0.metadataPending?.contains("production") == true }
         let runtimeRows = pendingRows.filter {
-            ($0.metadataPending?.contains("runtime") == true
-                || ($0.isServerCatalogueVerified && $0.runtimeMinMinutes == nil && $0.runtimeMinutes == nil))
-                && !Self.isAnimeResult($0)
+            $0.metadataPending?.contains("runtime") == true && !Self.isAnimeResult($0)
         }
         let animeRuntimeRows = pendingRows.filter {
-            ($0.metadataPending?.contains("runtime") == true
-                || ($0.isServerCatalogueVerified && $0.runtimeMinMinutes == nil && $0.runtimeMinutes == nil))
+            $0.metadataPending?.contains("runtime") == true
                 && Self.isAnimeResult($0)
                 && ($0.animeIdentitySeed?.anilistId ?? 0) > 0
         }
-        let ageRows = pendingRows.filter {
-            $0.metadataPending?.contains("ageRating") == true
-                || ($0.isServerCatalogueVerified && ($0.ageRating == nil
-                    || MaturityRating.ratingForFiltering(certification: $0.ageRating ?? "") == .unknown))
-        }
+        let ageRows = pendingRows.filter { $0.metadataPending?.contains("ageRating") == true }
         let ratingRows = pendingRows.filter { $0.metadataPending?.contains("rating") == true && !Self.isAnimeResult($0) }
 
         // Start each independent metadata family immediately. The UI waits no
