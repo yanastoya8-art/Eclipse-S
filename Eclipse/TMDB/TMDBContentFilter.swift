@@ -912,6 +912,7 @@ class TMDBContentFilter: ObservableObject {
             // do not waive this mandatory metadata-completeness requirement.
             if checked && companies.isEmpty { return false }
             if checked, defaults.bool(forKey: "catalogHideUnofficialContent"),
+               !result.bypassesUnofficialProducerFilter,
                Self.isUnofficialCreatorContent(
                     title: result.displayTitle,
                     overview: result.overview,
