@@ -150,7 +150,8 @@ struct DiscoverDetailView: View {
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(spacing: 0) {
-                if let hero = heroItem {
+                if let hero = heroItem,
+                   displayedItems.contains(where: { $0.stableIdentity == hero.stableIdentity }) {
                     heroHeader(hero)
                 }
 
@@ -280,8 +281,9 @@ struct DiscoverDetailView: View {
                 ? Array(items.dropFirst(initialPageItemCount))
                 : []
             let eligibleInitialItems = locallyEligible(initialItems)
+            let eligibleTail = locallyEligible(existingTail)
             let firstPageIDs = Set(eligibleInitialItems.map(\.stableIdentity))
-            items = eligibleInitialItems + existingTail.filter { !firstPageIDs.contains($0.stableIdentity) }
+            items = eligibleInitialItems + eligibleTail.filter { !firstPageIDs.contains($0.stableIdentity) }
             initialPageItemCount = eligibleInitialItems.count
             paginationCursor.refreshFirstPage()
             paginationError = nil
