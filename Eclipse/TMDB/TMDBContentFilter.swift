@@ -547,6 +547,17 @@ class TMDBContentFilter: ObservableObject {
     static let shared = TMDBContentFilter()
     static let catalogFiltersDidChangeNotification = Notification.Name("catalogFiltersDidChange")
 
+    /// Metadata completion changes local eligibility, not the user's saved
+    /// preferences. Browse can re-filter its retained raw pages without
+    /// issuing a new server request or resetting pagination.
+    static func postCatalogMetadataDidResolve() {
+        NotificationCenter.default.post(
+            name: catalogFiltersDidChangeNotification,
+            object: nil,
+            userInfo: ["metadataOnly": true]
+        )
+    }
+
     @Published private(set) var maturityRatingRevision = 0
 
     private let animeEligibilityLock = NSLock()
@@ -719,10 +730,7 @@ class TMDBContentFilter: ObservableObject {
                 // Kids-profile ratings are resolved asynchronously. Reapply
                 // the updated safety filter to the retained catalog snapshot
                 // instead of forcing HomeView to reload and replace its rows.
-                NotificationCenter.default.post(
-                    name: Self.catalogFiltersDidChangeNotification,
-                    object: nil
-                )
+                TMDBContentFilter.postCatalogMetadataDidResolve()
             }
             .store(in: &cancellables)
     }
@@ -1561,10 +1569,7 @@ class TMDBContentFilter: ObservableObject {
                 }
             }
             if didResolveAny {
-                NotificationCenter.default.post(
-                    name: TMDBContentFilter.catalogFiltersDidChangeNotification,
-                    object: nil
-                )
+                TMDBContentFilter.postCatalogMetadataDidResolve()
             }
         }
     }
@@ -1625,10 +1630,7 @@ class TMDBContentFilter: ObservableObject {
                 }
             }
             if didResolveAny {
-                NotificationCenter.default.post(
-                    name: TMDBContentFilter.catalogFiltersDidChangeNotification,
-                    object: nil
-                )
+                TMDBContentFilter.postCatalogMetadataDidResolve()
             }
         }
     }
@@ -1675,10 +1677,7 @@ class TMDBContentFilter: ObservableObject {
                 }
             }
             if didResolveAny {
-                NotificationCenter.default.post(
-                    name: TMDBContentFilter.catalogFiltersDidChangeNotification,
-                    object: nil
-                )
+                TMDBContentFilter.postCatalogMetadataDidResolve()
             }
         }
     }
@@ -1760,7 +1759,7 @@ class TMDBContentFilter: ObservableObject {
                 }
             }
             if resolvedAny {
-                NotificationCenter.default.post(name: Self.catalogFiltersDidChangeNotification, object: nil)
+                TMDBContentFilter.postCatalogMetadataDidResolve()
             }
         }
     }
