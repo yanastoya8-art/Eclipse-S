@@ -91,10 +91,20 @@ enum PosterArtworkURLResolver {
             // Anime Browse must use its ordinary title-bearing catalogue poster.
             // If the server's normalized URL is absent but TMDB supplied a poster
             // path, recover that poster rather than showing the generic TV tile.
-            if (result.isAnimeHint == true || result.animeIdentitySeed != nil),
-               let path = result.posterPath?.trimmingCharacters(in: .whitespacesAndNewlines),
-               !path.isEmpty {
-                return [TMDBImageRequestPolicy.urlString(for: path, kind: .poster)]
+            if (result.isAnimeHint == true || result.animeIdentitySeed != nil) {
+                if let path = result.posterPath?.trimmingCharacters(in: .whitespacesAndNewlines),
+                   !path.isEmpty {
+                    return [TMDBImageRequestPolicy.urlString(for: path, kind: .poster)]
+                }
+                // AniList/Kitsu/MAL identity rows do not always have a TMDB
+                // poster path. Use their ordinary catalogue cover as the
+                // thumbnail fallback, but never reuse the separate titleless
+                // detail-page artwork URL here.
+                if let artwork = result.animeArtworkURL,
+                   !artwork.isEmpty,
+                   artwork != result.titlelessPosterURL {
+                    return [artwork]
+                }
             }
             return []
         }
@@ -402,9 +412,18 @@ struct SearchResultCard: View {
                 )
             }
 
-            // Browse thumbnails use title-bearing poster artwork. Do not draw
-            // a second white title over the image; titleless artwork is reserved
-            // for the detail-page hero.
+            // TMDB posters already include their title. Anime identity rows
+            // without a TMDB poster use provider cover art, so supply a title
+            // logo/text overlay to keep those catalogue thumbnails identifiable.
+            if (result.isAnimeHint == true || result.animeIdentitySeed != nil),
+               result.posterPath?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != false {
+                CenteredPosterTitleOverlay(
+                    title: result.displayTitle,
+                    logoURL: result.animeLogoURL,
+                    fontSize: 15,
+                    showsTextFallback: true
+                )
+            }
 
         }
     }
