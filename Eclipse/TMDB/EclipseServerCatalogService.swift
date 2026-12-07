@@ -198,8 +198,8 @@ actor EclipseServerCatalogService {
                         minimumVoteAverage: mergedMinimumVoteAverage,
                         isAnimeHint: mergedAnimeHint,
                         titlelessPosterURL: mergedTitlelessPosterURL,
-                        metadataPending: mergedMetadataPending,
                         catalogSource: combinedSource,
+                        metadataPending: mergedMetadataPending,
                         serverCatalogueVerified: mergedServerVerified
                     )
                     merged[key] = mergedResult
