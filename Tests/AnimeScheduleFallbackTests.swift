@@ -989,16 +989,22 @@ final class AnimeDubEpisodeVisibilityTests: XCTestCase {
             MyDubListLanguage.spanish.rawValue
         ]
         let verified = ["en": Set([1, 2, 3]), "es": Set([1, 4, 7])]
+        let checked = ["en": Set([1, 2, 3, 8]), "es": Set([1, 4, 7, 8])]
+        let complete: Set<String> = ["en", "es", "es-419", "es-es"]
 
         XCTAssertTrue(AnimeDubEpisodeVisibilityPolicy.includes(
             episodeNumber: 7,
             selectedLanguages: selected,
-            verifiedEpisodesByLanguage: verified
+            verifiedEpisodesByLanguage: verified,
+            checkedEpisodesByLanguage: checked,
+            completeLanguages: complete
         ))
         XCTAssertFalse(AnimeDubEpisodeVisibilityPolicy.includes(
             episodeNumber: 8,
             selectedLanguages: selected,
-            verifiedEpisodesByLanguage: verified
+            verifiedEpisodesByLanguage: verified,
+            checkedEpisodesByLanguage: checked,
+            completeLanguages: complete
         ))
     }
 
@@ -1040,12 +1046,66 @@ final class AnimeDubEpisodeVisibilityTests: XCTestCase {
         XCTAssertTrue(AnimeDubEpisodeVisibilityPolicy.includes(
             episodeNumber: 8,
             selectedLanguages: [MyDubListLanguage.spanish.rawValue],
-            verifiedEpisodesByLanguage: verified
+            verifiedEpisodesByLanguage: verified,
+            checkedEpisodesByLanguage: ["es-419": [5, 8, 9], "es-es": [5, 8, 9], "es": [5, 8, 9]],
+            completeLanguages: codes
         ))
         XCTAssertFalse(AnimeDubEpisodeVisibilityPolicy.includes(
             episodeNumber: 9,
             selectedLanguages: [MyDubListLanguage.spanish.rawValue],
-            verifiedEpisodesByLanguage: verified
+            verifiedEpisodesByLanguage: verified,
+            checkedEpisodesByLanguage: ["es-419": [5, 8, 9], "es-es": [5, 8, 9], "es": [5, 8, 9]],
+            completeLanguages: codes
+        ))
+    }
+
+
+    func testPartialAiringSeasonKeepsUncheckedEpisodesVisibleButHidesExplicitNegatives() {
+        let selected: Set<String> = [MyDubListLanguage.english.rawValue]
+        let verified = ["en": Set([1, 3])]
+        let checked = ["en": Set([1, 2, 3])]
+        let evidence: Set<String> = ["en"]
+
+        XCTAssertTrue(AnimeDubEpisodeVisibilityPolicy.includes(
+            episodeNumber: 1, selectedLanguages: selected,
+            verifiedEpisodesByLanguage: verified,
+            checkedEpisodesByLanguage: checked,
+            evidenceLanguages: evidence
+        ))
+        XCTAssertFalse(AnimeDubEpisodeVisibilityPolicy.includes(
+            episodeNumber: 2, selectedLanguages: selected,
+            verifiedEpisodesByLanguage: verified,
+            checkedEpisodesByLanguage: checked,
+            evidenceLanguages: evidence
+        ))
+        XCTAssertTrue(AnimeDubEpisodeVisibilityPolicy.includes(
+            episodeNumber: 4, selectedLanguages: selected,
+            verifiedEpisodesByLanguage: verified,
+            checkedEpisodesByLanguage: checked,
+            evidenceLanguages: evidence
+        ))
+    }
+
+    func testCompleteAuditHidesCheckedNegativeEpisodesButKeepsFutureEpisodesVisible() {
+        let selected: Set<String> = [MyDubListLanguage.english.rawValue]
+        let verified = ["en": Set([1, 3])]
+        let checked = ["en": Set([1, 2, 3])]
+        let complete: Set<String> = ["en"]
+        let evidence: Set<String> = ["en"]
+
+        XCTAssertFalse(AnimeDubEpisodeVisibilityPolicy.includes(
+            episodeNumber: 2, selectedLanguages: selected,
+            verifiedEpisodesByLanguage: verified,
+            checkedEpisodesByLanguage: checked,
+            completeLanguages: complete,
+            evidenceLanguages: evidence
+        ))
+        XCTAssertTrue(AnimeDubEpisodeVisibilityPolicy.includes(
+            episodeNumber: 4, selectedLanguages: selected,
+            verifiedEpisodesByLanguage: verified,
+            checkedEpisodesByLanguage: checked,
+            completeLanguages: complete,
+            evidenceLanguages: evidence
         ))
     }
 
@@ -1059,17 +1119,25 @@ final class AnimeDubEpisodeVisibilityTests: XCTestCase {
             verified[code] = []
         }
 
+        var completeLanguages = Set<String>()
         XCTAssertFalse(AnimeDubEpisodeVisibilityPolicy.hasCompleteLanguageEvidence(
             selectedLanguages: selected,
-            verifiedEpisodesByLanguage: verified
+            completeLanguages: completeLanguages
         ))
 
+        for code in AnimeDubEpisodeVisibilityPolicy.languageCodes(for: MyDubListLanguage.english.rawValue) {
+            completeLanguages.insert(code)
+        }
+        XCTAssertFalse(AnimeDubEpisodeVisibilityPolicy.hasCompleteLanguageEvidence(
+            selectedLanguages: selected,
+            completeLanguages: completeLanguages
+        ))
         for code in AnimeDubEpisodeVisibilityPolicy.languageCodes(for: MyDubListLanguage.spanish.rawValue) {
-            verified[code] = []
+            completeLanguages.insert(code)
         }
         XCTAssertTrue(AnimeDubEpisodeVisibilityPolicy.hasCompleteLanguageEvidence(
             selectedLanguages: selected,
-            verifiedEpisodesByLanguage: verified
+            completeLanguages: completeLanguages
         ))
     }
 }
