@@ -458,6 +458,41 @@ final class BrowseHybridEligibilityRegressionTests: XCTestCase {
         }
     }
 
+    func testBrowseTrustsServerForFieldsThatHaveNoPendingMarker() {
+        withProfileSettings([
+            "catalogHideUnder20MinuteContent": true,
+            "catalogHideBelowTV14Shows": true,
+            "catalogHideAllAgesSeries": false,
+            "catalogHideUnofficialContent": true
+        ]) {
+            let serverApproved = serverRow(
+                id: 9104,
+                ageRating: "TV-Y7",
+                runtime: 18,
+                producer: "Fan Made Studio"
+            )
+            let result = TMDBContentFilter.shared.filterSearchResults(
+                [serverApproved],
+                resolveMetadataInBackground: false,
+                allowUnresolvedOptionalMetadata: false
+            )
+            XCTAssertEqual(result.count, 1, "Unmarked fields are server-owned and must not trigger speculative local checks")
+        }
+    }
+
+    func testPendingRatingMismatchIsFilteredLocally() {
+        var lowRated = serverRow(id: 9105, ageRating: "TV-14", runtime: 25)
+        lowRated.metadataPending = ["rating"]
+        lowRated.minimumVoteAverage = 8
+        lowRated.voteAverage = 7
+        let result = TMDBContentFilter.shared.filterSearchResults(
+            [lowRated],
+            resolveMetadataInBackground: false,
+            allowUnresolvedOptionalMetadata: false
+        )
+        XCTAssertTrue(result.isEmpty, "A server-marked rating below the required floor must be excluded")
+    }
+
     func testBrowseRechecksKnownUnofficialProductionCompanyNames() {
         withProfileSettings([
             "catalogHideUnder20MinuteContent": false,
