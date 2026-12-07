@@ -22,6 +22,16 @@ enum CatalogRuntimeFilterPolicy {
 /// The server is the sole authority for deciding which catalogue metadata
 /// fields need a device-side completion check. Missing markers are not a
 /// reason for the app to start speculative metadata lookups.
+enum BrowsePendingAgeRatingPolicy {
+    static func shouldInclude(
+        rating: MaturityRating,
+        isAdult: Bool,
+        selected: BrowseAgeRating
+    ) -> Bool {
+        selected.includes(rating, hasExplicitContent: isAdult)
+    }
+}
+
 enum CatalogServerPendingMetadataPolicy {
     static let allowedFields: Set<String> = ["production", "runtime", "ageRating", "rating"]
 
@@ -1047,6 +1057,19 @@ class TMDBContentFilter: ObservableObject {
             if hideBelowAge && rating < (isAnime ? .teen : (result.isMovie ? .teen : .age14)) {
                 return false
             }
+            // Mirror the selected Browse age ceiling when the server explicitly
+            // marks age metadata pending. Legacy safety toggles above remain an
+            // additional minimum-age floor, exactly as they are on the server.
+            let mediaTypeKey = isAnime ? "anime" : (result.isMovie ? "movie" : "series")
+            let storedBrowseAge = BrowseFilterPreferences.load(
+                profile: ProfileManager.shared.activeProfileID
+            )?.configurationsByMediaType[mediaTypeKey]?.ageRatingRawValue
+            let selectedBrowseAge = BrowseAgeRating(rawValue: storedBrowseAge ?? "") ?? .all
+            guard BrowsePendingAgeRatingPolicy.shouldInclude(
+                rating: rating,
+                isAdult: result.adult == true,
+                selected: selectedBrowseAge
+            ) else { return false }
         }
 
         if pending.contains("rating") {
