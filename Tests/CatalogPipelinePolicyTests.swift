@@ -498,4 +498,10 @@ final class CatalogServerPendingMetadataPolicyTests: XCTestCase {
             Set(["production", "runtime", "ageRating", "rating"])
         )
     }
+
+    func testUnknownServerPendingFieldsFailClosed() {
+        XCTAssertTrue(CatalogServerPendingMetadataPolicy.containsUnsupportedFields(["runtime", "audioLanguage"]))
+        XCTAssertFalse(CatalogServerPendingMetadataPolicy.containsUnsupportedFields(["production", "runtime", "ageRating", "rating"]))
+        XCTAssertFalse(CatalogServerPendingMetadataPolicy.containsUnsupportedFields(nil))
+    }
 }
