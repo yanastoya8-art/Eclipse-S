@@ -769,9 +769,9 @@ class TMDBContentFilter: ObservableObject {
         let defaults = ProfileSettingsStore.active
         let fallbackRows = results.filter { result in
             guard result.isServerCatalogueVerified else { return false }
-            let missingProduction = result.productionMetadataChecked != true
-                || ([result.productionCompanies, result.productionNetworks, result.productionCreators, result.productionStudios]
-                    .compactMap { $0 }.flatMap { $0 }.isEmpty)
+            let hasProducerNames = [result.productionCompanies, result.productionNetworks, result.productionCreators, result.productionStudios]
+                .compactMap { $0 }.flatMap { $0 }.contains { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+            let missingProduction = result.productionMetadataChecked != true || !hasProducerNames
             let needsRuntime = defaults.bool(forKey: "catalogHideUnder20MinuteContent")
                 && result.isAnimeHint != true
                 && result.runtimeMinMinutes == nil && result.runtimeMinutes == nil
@@ -790,7 +790,9 @@ class TMDBContentFilter: ObservableObject {
 
         let productionRows = pendingRows.filter {
             $0.metadataPending?.contains("production") == true
-                || ($0.isServerCatalogueVerified && $0.productionMetadataChecked != true)
+                || ($0.isServerCatalogueVerified && ($0.productionMetadataChecked != true
+                    || [ $0.productionCompanies, $0.productionNetworks, $0.productionCreators, $0.productionStudios ]
+                        .compactMap { $0 }.flatMap { $0 }.isEmpty))
         }
         let runtimeRows = pendingRows.filter {
             ($0.metadataPending?.contains("runtime") == true
@@ -936,13 +938,19 @@ class TMDBContentFilter: ObservableObject {
         // true immediately for an empty metadata_pending array, so it never
         // compared known runtimes, age certifications or production records.
         if result.isServerCatalogueVerified {
-            let companies = [
+            let serverCompanies = [
                 result.productionCompanies ?? [],
                 result.productionNetworks ?? [],
                 result.productionCreators ?? [],
                 result.productionStudios ?? []
             ].flatMap { $0 }
-            if result.productionMetadataChecked == true {
+            runtimeMetadataLock.lock()
+            let locallyChecked = productionMetadataCheckedKeys.contains(key)
+            let localCompanies = productionCompaniesByKey[key] ?? []
+            runtimeMetadataLock.unlock()
+            let companies = serverCompanies.isEmpty && locallyChecked ? localCompanies : serverCompanies
+            let metadataChecked = result.productionMetadataChecked == true || locallyChecked
+            if metadataChecked {
                 if companies.isEmpty { return false }
                 if defaults.bool(forKey: "catalogHideUnofficialContent"),
                    !result.bypassesUnofficialProducerFilter,
@@ -951,25 +959,7 @@ class TMDBContentFilter: ObservableObject {
                         overview: result.overview,
                         productionCompanies: companies
                    ) { return false }
-            } else if pending.contains("production") {
-                runtimeMetadataLock.lock()
-                let locallyChecked = productionMetadataCheckedKeys.contains(key)
-                let localCompanies = productionCompaniesByKey[key] ?? []
-                runtimeMetadataLock.unlock()
-                if locallyChecked {
-                    if localCompanies.isEmpty { return false }
-                    if defaults.bool(forKey: "catalogHideUnofficialContent"),
-                       !result.bypassesUnofficialProducerFilter,
-                       Self.isUnofficialCreatorContent(
-                            title: result.displayTitle,
-                            overview: result.overview,
-                            productionCompanies: localCompanies
-                       ) { return false }
-                } else if !allowUnresolved {
-                    return false
-                }
-            } else if result.productionMetadataChecked == false || companies.isEmpty {
-                // A missing producer record is not proof of an official title.
+            } else if !allowUnresolved {
                 return false
             }
         }
