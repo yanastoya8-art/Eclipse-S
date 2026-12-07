@@ -176,6 +176,15 @@ actor EclipseServerCatalogService {
                     let mergedVoteCount: Int? = existing.voteCount ?? row.voteCount
                     let mergedMinimumVoteAverage: Double? = existing.minimumVoteAverage ?? row.minimumVoteAverage
                     let mergedTitlelessPosterURL: String? = existing.titlelessPosterURL ?? row.titlelessPosterURL
+                    let mergedAgeRating: String? = existing.ageRating ?? row.ageRating
+                    let mergedRuntimeMinutes: Int? = existing.runtimeMinutes ?? row.runtimeMinutes
+                    let mergedRuntimeMinMinutes: Int? = existing.runtimeMinMinutes ?? row.runtimeMinMinutes
+                    let mergedRuntimeMaxMinutes: Int? = existing.runtimeMaxMinutes ?? row.runtimeMaxMinutes
+                    let mergedProductionCompanies = Array(Set((existing.productionCompanies ?? []) + (row.productionCompanies ?? [])))
+                    let mergedProductionNetworks = Array(Set((existing.productionNetworks ?? []) + (row.productionNetworks ?? [])))
+                    let mergedProductionCreators = Array(Set((existing.productionCreators ?? []) + (row.productionCreators ?? [])))
+                    let mergedProductionStudios = Array(Set((existing.productionStudios ?? []) + (row.productionStudios ?? [])))
+                    let mergedProductionChecked = existing.productionMetadataChecked == true || row.productionMetadataChecked == true
 
                     let mergedResult = TMDBSearchResult(
                         id: mergedID,
@@ -200,7 +209,16 @@ actor EclipseServerCatalogService {
                         titlelessPosterURL: mergedTitlelessPosterURL,
                         catalogSource: combinedSource,
                         serverCatalogueVerified: mergedServerVerified,
-                        metadataPending: mergedMetadataPending
+                        metadataPending: mergedMetadataPending,
+                        ageRating: mergedAgeRating,
+                        runtimeMinutes: mergedRuntimeMinutes,
+                        runtimeMinMinutes: mergedRuntimeMinMinutes,
+                        runtimeMaxMinutes: mergedRuntimeMaxMinutes,
+                        productionCompanies: mergedProductionCompanies,
+                        productionNetworks: mergedProductionNetworks,
+                        productionCreators: mergedProductionCreators,
+                        productionStudios: mergedProductionStudios,
+                        productionMetadataChecked: mergedProductionChecked
                     )
                     merged[key] = mergedResult
                 } else {
