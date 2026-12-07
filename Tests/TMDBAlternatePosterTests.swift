@@ -163,7 +163,7 @@ final class TMDBAlternatePosterTests: XCTestCase {
         XCTAssertTrue(PosterArtworkURLResolver.candidates(for: anilistCover).isEmpty)
         XCTAssertEqual(
             PosterArtworkURLResolver.libraryCandidates(for: anilistCover),
-            [TMDBImageRequestPolicy.urlString(for: "/title-bearing-tmdb.jpg", kind: .poster)!],
+            [TMDBImageRequestPolicy.urlString(for: "/title-bearing-tmdb.jpg", kind: .poster)],
             "Verified Browse cards must prefer the title-bearing server poster over AniList cover artwork"
         )
         let noTitleBearingPoster = TMDBSearchResult(
