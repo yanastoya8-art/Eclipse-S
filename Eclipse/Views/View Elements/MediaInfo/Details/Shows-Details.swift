@@ -1216,6 +1216,9 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                         Button("Retry") {
                             animeDubEpisodeMetadataFailuresBySeason.removeValue(forKey: detail.seasonNumber)
                             animeDubEpisodeCountsBySeason.removeValue(forKey: detail.seasonNumber)
+                            animeDubCheckedEpisodesBySeason.removeValue(forKey: detail.seasonNumber)
+                            animeDubCompleteLanguagesBySeason.removeValue(forKey: detail.seasonNumber)
+                            animeDubEvidenceLanguagesBySeason.removeValue(forKey: detail.seasonNumber)
                             animeDubFilterRevision += 1
                         }
                         .buttonStyle(.bordered)
@@ -1429,9 +1432,10 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
         let selectedLanguages = MyDubListDubFilter.shared.selectedLanguagesIncludingCatalogAudioRequirement
         guard !selectedLanguages.isEmpty else { return false }
         guard let counts = animeDubEpisodeCountsBySeason[seasonNumber] else { return false }
+        let completeLanguages = animeDubCompleteLanguagesBySeason[seasonNumber] ?? []
         guard AnimeDubEpisodeVisibilityPolicy.hasCompleteLanguageEvidence(
             selectedLanguages: selectedLanguages,
-            verifiedEpisodesByLanguage: counts
+            completeLanguages: completeLanguages
         ) else { return false }
         return selectedLanguages.allSatisfy { language in
             AnimeDubEpisodeVisibilityPolicy.languageCodes(for: language).allSatisfy { counts[$0]?.isEmpty == true }
