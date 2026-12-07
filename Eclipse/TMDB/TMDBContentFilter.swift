@@ -794,12 +794,9 @@ class TMDBContentFilter: ObservableObject {
             CatalogServerPendingMetadataPolicy.shouldResolve($0.metadataPending)
         }
         guard !pendingRows.isEmpty else { return }
-        runtimeMetadataLock.lock()
-        for row in pendingRows {
-            localMetadataExpiredKeys.remove(Self.runtimeCacheKey(for: row))
-        }
-        runtimeMetadataLock.unlock()
-
+        // Once a result misses its local deadline, repeated rendering or
+        // duplicate filter calls must not restart its two-second allowance.
+        // A later server response with no pending marker will be trusted.
         let productionRows = pendingRows.filter { $0.metadataPending?.contains("production") == true }
         let runtimeRows = pendingRows.filter {
             $0.metadataPending?.contains("runtime") == true && !Self.isAnimeResult($0)
