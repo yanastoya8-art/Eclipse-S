@@ -743,7 +743,9 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             titlelessPosterURL: titlelessPosterURL,
             catalogSource: catalogSource,
             serverCatalogueVerified: serverCatalogueVerified,
-            productionFilterExempt: productionFilterExempt
+            productionFilterExempt: productionFilterExempt,
+            minimumVoteAverage: minimumVoteAverage,
+            metadataPending: metadataPending
         )
     }
 
@@ -842,7 +844,9 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             titlelessPosterURL: titlelessPosterURL,
             catalogSource: source,
             serverCatalogueVerified: serverCatalogueVerified,
-            productionFilterExempt: productionFilterExempt
+            productionFilterExempt: productionFilterExempt,
+            minimumVoteAverage: minimumVoteAverage,
+            metadataPending: metadataPending
         )
     }
 
@@ -875,7 +879,9 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             titlelessPosterURL: titlelessPosterURL,
             catalogSource: catalogSource,
             serverCatalogueVerified: serverCatalogueVerified,
-            productionFilterExempt: productionFilterExempt
+            productionFilterExempt: productionFilterExempt,
+            minimumVoteAverage: minimumVoteAverage,
+            metadataPending: metadataPending
         )
     }
 
@@ -908,7 +914,9 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             titlelessPosterURL: titlelessPosterURL,
             catalogSource: catalogSource,
             serverCatalogueVerified: serverCatalogueVerified,
-            productionFilterExempt: productionFilterExempt
+            productionFilterExempt: productionFilterExempt,
+            minimumVoteAverage: minimumVoteAverage,
+            metadataPending: metadataPending
         )
     }
 
@@ -941,7 +949,9 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             titlelessPosterURL: titlelessPosterURL,
             catalogSource: catalogSource,
             serverCatalogueVerified: serverCatalogueVerified,
-            productionFilterExempt: productionFilterExempt
+            productionFilterExempt: productionFilterExempt,
+            minimumVoteAverage: minimumVoteAverage,
+            metadataPending: metadataPending
         )
     }
 
@@ -974,7 +984,9 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             titlelessPosterURL: titlelessPosterURL,
             catalogSource: catalogSource,
             serverCatalogueVerified: serverCatalogueVerified,
-            productionFilterExempt: productionFilterExempt
+            productionFilterExempt: productionFilterExempt,
+            minimumVoteAverage: minimumVoteAverage,
+            metadataPending: metadataPending
         )
     }
 
@@ -1007,7 +1019,9 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             titlelessPosterURL: titlelessPosterURL,
             catalogSource: catalogSource,
             serverCatalogueVerified: serverCatalogueVerified,
-            productionFilterExempt: productionFilterExempt
+            productionFilterExempt: productionFilterExempt,
+            minimumVoteAverage: minimumVoteAverage,
+            metadataPending: metadataPending
         )
     }
 
@@ -1040,7 +1054,9 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             titlelessPosterURL: titlelessPosterURL,
             catalogSource: catalogSource,
             serverCatalogueVerified: serverCatalogueVerified,
-            productionFilterExempt: productionFilterExempt
+            productionFilterExempt: productionFilterExempt,
+            minimumVoteAverage: minimumVoteAverage,
+            metadataPending: metadataPending
         )
     }
 
@@ -1073,7 +1089,9 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             titlelessPosterURL: titlelessPosterURL,
             catalogSource: catalogSource,
             serverCatalogueVerified: serverCatalogueVerified,
-            productionFilterExempt: productionFilterExempt
+            productionFilterExempt: productionFilterExempt,
+            minimumVoteAverage: minimumVoteAverage,
+            metadataPending: metadataPending
         )
     }
 }
