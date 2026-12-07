@@ -3480,6 +3480,19 @@ final class MediaStateMergeTests: XCTestCase {
             ExperimentalCanonicalRemoteAuthorityPolicy.permitsAccountBoundaryUse(incomplete)
         )
         XCTAssertTrue(
+            ExperimentalCanonicalRemoteAuthorityPolicy.shouldFallbackToValidatedSnapshot(incomplete),
+            "Incomplete canonical salvage must fall back to the separately validated full backup, never become account-boundary authority"
+        )
+        XCTAssertFalse(
+            ExperimentalCanonicalRemoteAuthorityPolicy.shouldFallbackToValidatedSnapshot(
+                MediaStateRemoteRevision(isComplete: true)
+            )
+        )
+        XCTAssertFalse(
+            ExperimentalCanonicalRemoteAuthorityPolicy.shouldFallbackToValidatedSnapshot(nil),
+            "A missing revision is not evidence of incomplete salvage"
+        )
+        XCTAssertTrue(
             ExperimentalCanonicalRemoteAuthorityPolicy.permitsAccountBoundaryUse(nil)
         )
         XCTAssertFalse(
