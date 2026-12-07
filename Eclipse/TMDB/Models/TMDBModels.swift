@@ -360,6 +360,9 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
     /// Set only when a result was actually supplied by a verified dub catalogue.
     let catalogSource: VerifiedCatalogSource?
     let serverCatalogueVerified: Bool?
+    /// Server-side provider exemption from the unofficial-producer heuristic.
+    /// This never waives the requirement for a verified production record.
+    let productionFilterExempt: Bool?
     /// Metadata fields the server could not fully resolve within its response budget.
     /// The client may recheck only these optional policy fields; it never rechecks audio language.
     let metadataPending: [String]?
@@ -367,7 +370,8 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
     var isServerCatalogueVerified: Bool { serverCatalogueVerified == true }
 
     var bypassesUnofficialProducerFilter: Bool {
-        catalogSource == .aniKoto
+        productionFilterExempt == true
+            || catalogSource == .aniKoto
             || catalogSource == .aniDubEnglish
             || catalogSource == .aniDubSpanish
             || catalogSource == .aniDubBoth
@@ -400,6 +404,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         case titlelessPosterURL = "titleless_poster_url"
         case catalogSource = "catalog_source"
         case serverCatalogueVerified = "server_catalogue_verified"
+        case productionFilterExempt = "production_filter_exempt"
         case metadataPending = "metadata_pending"
     }
 
@@ -432,6 +437,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         titlelessPosterURL: String? = nil,
         catalogSource: VerifiedCatalogSource? = nil,
         serverCatalogueVerified: Bool? = nil,
+        productionFilterExempt: Bool? = nil,
         metadataPending: [String]? = nil
     ) {
         self.id = id
@@ -462,6 +468,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         self.titlelessPosterURL = Self.sanitizedTitlelessPosterURL(titlelessPosterURL)
         self.catalogSource = catalogSource
         self.serverCatalogueVerified = serverCatalogueVerified
+        self.productionFilterExempt = productionFilterExempt
         let allowedPendingFields: Set<String> = ["production", "ageRating", "rating", "runtime"]
         let pendingFields = (metadataPending ?? []).filter { allowedPendingFields.contains($0) }
         self.metadataPending = pendingFields.isEmpty ? nil : Array(Set(pendingFields)).sorted()
@@ -552,6 +559,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         titlelessPosterURL = Self.sanitizedTitlelessPosterURL(try container.decodeIfPresent(String.self, forKey: .titlelessPosterURL))
         catalogSource = try? container.decode(VerifiedCatalogSource.self, forKey: .catalogSource)
         serverCatalogueVerified = try container.decodeIfPresent(Bool.self, forKey: .serverCatalogueVerified)
+        productionFilterExempt = try container.decodeIfPresent(Bool.self, forKey: .productionFilterExempt)
         let allowedPendingFields: Set<String> = ["production", "ageRating", "rating", "runtime"]
         let decodedPendingFields = try container.decodeIfPresent([String].self, forKey: .metadataPending) ?? []
         metadataPending = Array(Set(decodedPendingFields.filter { allowedPendingFields.contains($0) })).sorted()
@@ -734,7 +742,8 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             fanartTVPosterURL: fanartTVPosterURL,
             titlelessPosterURL: titlelessPosterURL,
             catalogSource: catalogSource,
-            serverCatalogueVerified: serverCatalogueVerified
+            serverCatalogueVerified: serverCatalogueVerified,
+            productionFilterExempt: productionFilterExempt
         )
     }
 
@@ -832,7 +841,8 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             fanartTVPosterURL: fanartTVPosterURL,
             titlelessPosterURL: titlelessPosterURL,
             catalogSource: source,
-            serverCatalogueVerified: serverCatalogueVerified
+            serverCatalogueVerified: serverCatalogueVerified,
+            productionFilterExempt: productionFilterExempt
         )
     }
 
@@ -864,7 +874,8 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             fanartTVPosterURL: url,
             titlelessPosterURL: titlelessPosterURL,
             catalogSource: catalogSource,
-            serverCatalogueVerified: serverCatalogueVerified
+            serverCatalogueVerified: serverCatalogueVerified,
+            productionFilterExempt: productionFilterExempt
         )
     }
 
@@ -896,7 +907,8 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             fanartTVPosterURL: fanartTVPosterURL,
             titlelessPosterURL: titlelessPosterURL,
             catalogSource: catalogSource,
-            serverCatalogueVerified: serverCatalogueVerified
+            serverCatalogueVerified: serverCatalogueVerified,
+            productionFilterExempt: productionFilterExempt
         )
     }
 
@@ -928,7 +940,8 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             fanartTVPosterURL: fanartTVPosterURL,
             titlelessPosterURL: titlelessPosterURL,
             catalogSource: catalogSource,
-            serverCatalogueVerified: serverCatalogueVerified
+            serverCatalogueVerified: serverCatalogueVerified,
+            productionFilterExempt: productionFilterExempt
         )
     }
 
@@ -960,7 +973,8 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             fanartTVPosterURL: fanartTVPosterURL,
             titlelessPosterURL: titlelessPosterURL,
             catalogSource: catalogSource,
-            serverCatalogueVerified: serverCatalogueVerified
+            serverCatalogueVerified: serverCatalogueVerified,
+            productionFilterExempt: productionFilterExempt
         )
     }
 
@@ -992,7 +1006,8 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             fanartTVPosterURL: fanartTVPosterURL,
             titlelessPosterURL: titlelessPosterURL,
             catalogSource: catalogSource,
-            serverCatalogueVerified: serverCatalogueVerified
+            serverCatalogueVerified: serverCatalogueVerified,
+            productionFilterExempt: productionFilterExempt
         )
     }
 
@@ -1024,7 +1039,8 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             fanartTVPosterURL: fanartTVPosterURL,
             titlelessPosterURL: titlelessPosterURL,
             catalogSource: catalogSource,
-            serverCatalogueVerified: serverCatalogueVerified
+            serverCatalogueVerified: serverCatalogueVerified,
+            productionFilterExempt: productionFilterExempt
         )
     }
 
@@ -1056,7 +1072,8 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             fanartTVPosterURL: fanartTVPosterURL,
             titlelessPosterURL: titlelessPosterURL,
             catalogSource: catalogSource,
-            serverCatalogueVerified: serverCatalogueVerified
+            serverCatalogueVerified: serverCatalogueVerified,
+            productionFilterExempt: productionFilterExempt
         )
     }
 }
