@@ -1066,6 +1066,17 @@ final class AnimeDubEpisodeVisibilityTests: XCTestCase {
     }
 
 
+    func testEmptyPendingAuditDoesNotHideEpisodesAsConfirmedNoDub() {
+        let selected: Set<String> = [MyDubListLanguage.english.rawValue]
+        XCTAssertTrue(AnimeDubEpisodeVisibilityPolicy.includes(
+            episodeNumber: 4,
+            selectedLanguages: selected,
+            verifiedEpisodesByLanguage: [:],
+            checkedEpisodesByLanguage: [:],
+            evidenceLanguages: ["en"]
+        ))
+    }
+
     func testPartialAiringSeasonKeepsUncheckedEpisodesVisibleButHidesExplicitNegatives() {
         let selected: Set<String> = [MyDubListLanguage.english.rawValue]
         let verified = ["en": Set([1, 3])]
