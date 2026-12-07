@@ -299,6 +299,10 @@ struct ScheduleEntry: Identifiable, Sendable {
     var runtimeMinutes: Int?
     var productionCompanyNames: [String] = []
     var productionMetadataChecked = false
+    var metadataPending: [String] = []
+    var ageRating: String?
+    var voteAverage: Double?
+    var minimumVoteAverage: Double?
     let animeMALID: Int?
     let airingTimeWithdrawn: Bool
     let isMovie: Bool
@@ -453,7 +457,12 @@ struct ScheduleEntry: Identifiable, Sendable {
         releaseYear = row["releaseYear"] as? Int
         runtimeMinutes = row["runtimeMinutes"] as? Int
         productionCompanyNames = row["productionCompanyNames"] as? [String] ?? []
-        productionMetadataChecked = true
+        productionMetadataChecked = row["productionMetadataChecked"] as? Bool ?? false
+        metadataPending = (row["metadataPending"] as? [String] ?? [])
+            .filter { ["production", "ageRating", "rating", "runtime"].contains($0) }
+        ageRating = row["ageRating"] as? String
+        voteAverage = row["voteAverage"] as? Double
+        minimumVoteAverage = row["minimumVoteAverage"] as? Double
         animeMALID = mal
         airingTimeWithdrawn = false
         isMovie = mediaType == "movie"
