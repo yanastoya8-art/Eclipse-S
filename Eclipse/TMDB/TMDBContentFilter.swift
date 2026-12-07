@@ -429,49 +429,13 @@ final class MyDubListDubFilter: @unchecked Sendable {
     }
 
     func shouldInclude(_ result: TMDBSearchResult) -> Bool {
-        // Reject stale cached rows from the retired SoloLatino provider.
-        if result.catalogSource == .soloLatino { return false }
-        let languages = selectedLanguagesIncludingCatalogAudioRequirement
-
-        // Catalogue rows must remain tied to the currently selected language.
-        if result.catalogSource == .aniKoto {
-            return languages.contains(MyDubListLanguage.english.rawValue)
-        }
-        if result.catalogSource == .aniDubEnglish {
-            return languages.contains(MyDubListLanguage.english.rawValue)
-        }
-        if result.catalogSource == .aniDubSpanish {
-            return languages.contains(MyDubListLanguage.spanish.rawValue)
-        }
-        if result.catalogSource == .aniDubBoth {
-            return languages.contains(MyDubListLanguage.english.rawValue)
-                || languages.contains(MyDubListLanguage.spanish.rawValue)
-        }
-        guard !languages.isEmpty else { return true }
-        let animeCountries: Set<String> = ["JP", "CN", "KR", "TW"]
-        let animeLanguages: Set<String> = ["ja", "zh", "ko"]
-        let isLikelyAnime = result.animeIdentitySeed != nil
-            || result.isAnimeHint == true
-            || (result.genreIds?.contains(16) == true
-                && (animeLanguages.contains(result.originalLanguage?.lowercased() ?? "")
-                    || result.originCountry?.contains(where: { animeCountries.contains($0) }) == true))
-        guard isLikelyAnime else { return true }
-        if let originalLanguage = result.originalLanguage?.lowercased(),
-           languages.contains(where: { rawLanguage in
-               guard let language = MyDubListLanguage(rawValue: rawLanguage) else { return false }
-               let code = language.taizenLanguageCode
-               return originalLanguage == code || originalLanguage.hasPrefix(code + "-")
-           }) {
-            return true
-        }
-        guard let seed = result.animeIdentitySeed else { return false }
-
-        lock.lock()
-        defer { lock.unlock() }
-        guard isLoaded, loadedLanguages == languages else { return false }
-        if allowedAniListIDs.contains(seed.anilistId) { return true }
-        if let malID = seed.malId, allowedMALIDs.contains(malID) { return true }
-        return false
+        // Audio-language eligibility is server-owned for every catalogue type.
+        // Do not reject titles by original language, provider tag, or a local
+        // MyDubList snapshot: the server has already applied English OR Spanish
+        // audio eligibility and may use Kitsu identities without MAL/AniList
+        // crosswalks. Keep this compatibility method permissive for older
+        // catalogue call sites.
+        true
     }
 
     func shouldIncludeEnglishSchedule(anilistID: Int?, malID: Int?) -> Bool {
@@ -628,6 +592,8 @@ class TMDBContentFilter: ObservableObject {
     @Published private(set) var catalogAudioRevision = 0
     private let runtimeMetadataLock = NSLock()
     private var runtimeMinutesByKey: [String: Int] = [:]
+    private var ratingByKey: [String: Double] = [:]
+    private var ratingCheckedKeys = Set<String>()
     private var runtimeCheckedKeys = Set<String>()
     private var runtimeLoadingKeys = Set<String>()
     private var productionCompaniesByKey: [String: [String]] = [:]
@@ -796,15 +762,68 @@ class TMDBContentFilter: ObservableObject {
         for results: [TMDBSearchResult],
         requiresAnimeAgeRating: Bool = false
     ) async {
-        // Browse rows are already metadata-enriched and eligibility-filtered by
-        // Eclipse Server Catalogue. The app must not re-resolve or reject them.
+        // The server identifies only fields it could not finish within its
+        // response budget. Recheck those optional policy fields on-device,
+        // but never repeat audio-language verification here.
+        let pendingRows = results.filter { !($0.metadataPending ?? []).isEmpty }
+        guard !pendingRows.isEmpty else { return }
+
+        let productionRows = pendingRows.filter { $0.metadataPending?.contains("production") == true }
+        let runtimeRows = pendingRows.filter { $0.metadataPending?.contains("runtime") == true && $0.isAnimeHint != true }
+        let ageRows = pendingRows.filter { $0.metadataPending?.contains("ageRating") == true }
+        let ratingRows = pendingRows.filter { $0.metadataPending?.contains("rating") == true && $0.isAnimeHint != true }
+
+        // Start each independent metadata family immediately. The UI waits no
+        // longer than two seconds; any lookup still unresolved continues in
+        // the background and is retried after the metadata-change notification.
+        Task { [weak self] in
+            guard let self else { return }
+            await withTaskGroup(of: Void.self) { group in
+                if !productionRows.isEmpty {
+                    group.addTask { await self.resolveProductionMetadata(for: productionRows) }
+                }
+                if !runtimeRows.isEmpty {
+                    group.addTask { await self.resolveRuntimeMetadata(for: runtimeRows) }
+                }
+                if !ageRows.isEmpty {
+                    let tmdbRows = ageRows.filter { $0.isAnimeHint != true }
+                    if !tmdbRows.isEmpty {
+                        group.addTask {
+                            await TMDBMaturityRatingStore.shared.resolve(
+                                tmdbRows.map { (isMovie: $0.isMovie, id: $0.id) }
+                            )
+                        }
+                    }
+                    let animeRows = ageRows.filter { $0.isAnimeHint == true }
+                    for row in animeRows {
+                        group.addTask {
+                            guard let identity = row.animeIdentitySeed else { return }
+                            if let malID = identity.malId, malID > 0,
+                               let rating = try? await JikanAnimeAgeRatingService.shared.rating(malID: malID) {
+                                self.storeAnimeAgeRating(rating, for: identity.anilistId)
+                            } else if identity.anilistId > 0,
+                                      let rating = try? await TaizenAnimeAgeRatingService.shared.rating(anilistID: identity.anilistId) {
+                                self.storeAnimeAgeRating(rating, for: identity.anilistId)
+                            }
+                        }
+                    }
+                }
+                if !ratingRows.isEmpty {
+                    group.addTask { await self.resolveRatingMetadata(for: ratingRows) }
+                }
+                for await _ in group {}
+            }
+        }
+
+        try? await Task.sleep(nanoseconds: 2_000_000_000)
     }
 
     func filterSearchResultsResolvingRatings(
         _ results: [TMDBSearchResult],
         allowUpcomingContent: Bool = false
     ) async -> [TMDBSearchResult] {
-        results
+        await resolveBrowseFilterMetadata(for: results)
+        return results.filter { shouldIncludeServerPendingMetadata($0, allowUnresolved: true) }
     }
 
     func filterFastAnimeSearchResultsResolvingRatings(_ results: [TMDBSearchResult]) async -> [TMDBSearchResult] {
@@ -825,8 +844,9 @@ class TMDBContentFilter: ObservableObject {
         resolveMetadataInBackground: Bool = true,
         allowUnresolvedOptionalMetadata: Bool = false
     ) -> [TMDBSearchResult] {
-        // Search/Browse eligibility is authoritative on the server.
-        results
+        // The server owns language and primary catalogue eligibility. Apply
+        // only locally rechecked fields explicitly marked incomplete by it.
+        results.filter { shouldIncludeServerPendingMetadata($0, allowUnresolved: true) }
     }
 
     func filterFastAnimeSearchResults(_ results: [TMDBSearchResult]) -> [TMDBSearchResult] {
@@ -859,34 +879,88 @@ class TMDBContentFilter: ObservableObject {
         _ result: TMDBSearchResult,
         allowUnresolvedOptionalMetadata: Bool = false
     ) -> Bool {
-        // Dub-language requirements apply only to anime.
-        guard Self.isAnimeResult(result) else { return true }
-        let selectedLanguages = MyDubListDubFilter.shared.selectedLanguagesIncludingCatalogAudioRequirement
-        // Anikoto "Dub" is the verified English anime catalogue.
+        // Audio-language eligibility is enforced by Eclipse Server Catalogue.
+        // The iOS client must never apply a second native/dub language filter.
+        true
+    }
 
-        if result.catalogSource == .aniKoto,
-           selectedLanguages.contains(MyDubListLanguage.english.rawValue) { return true }
-        if result.catalogSource == .aniDubEnglish,
-           selectedLanguages.contains(MyDubListLanguage.english.rawValue) { return true }
-        if result.catalogSource == .aniDubSpanish,
-           selectedLanguages.contains(MyDubListLanguage.spanish.rawValue) { return true }
-        if result.catalogSource == .aniDubBoth,
-           !selectedLanguages.isEmpty { return true }
-        if MyDubListDubFilter.shared.shouldInclude(result) { return true }
-        guard let anilistID = result.animeIdentitySeed?.anilistId, anilistID > 0 else { return false }
-        guard !selectedLanguages.isEmpty else { return true }
+    private func shouldIncludeServerPendingMetadata(
+        _ result: TMDBSearchResult,
+        allowUnresolved: Bool
+    ) -> Bool {
+        let pending = Set(result.metadataPending ?? [])
+        guard !pending.isEmpty else { return true }
+        let key = Self.runtimeCacheKey(for: result)
+        let defaults = ProfileSettingsStore.active
 
-        animeEligibilityLock.lock()
-        defer { animeEligibilityLock.unlock() }
-        guard animeAudioEligibilityLanguages == selectedLanguages,
-              animeAudioCheckedIDs.contains(anilistID) else {
-            // Search may display a title while its verified dub lookup is
-            // pending. The resolver posts a filter-refresh notification when
-            // it completes, at which point confirmed non-matches are removed.
-            // Browse passes false and remains strict before publishing a page.
-            return allowUnresolvedOptionalMetadata
+        if pending.contains("production"), defaults.bool(forKey: "catalogHideUnofficialContent") {
+            runtimeMetadataLock.lock()
+            let checked = productionMetadataCheckedKeys.contains(key)
+            let companies = productionCompaniesByKey[key] ?? []
+            runtimeMetadataLock.unlock()
+            if checked,
+               Self.isUnofficialCreatorContent(
+                    title: result.displayTitle,
+                    overview: result.overview,
+                    productionCompanies: companies
+               ) {
+                return false
+            }
+            if !checked && !allowUnresolved { return false }
         }
-        return animeAudioEligibleIDs.contains(anilistID)
+
+        if pending.contains("runtime"), defaults.bool(forKey: "catalogHideUnder20MinuteContent") {
+            if let runtime = cachedRuntimeMinutes(for: key) {
+                if !CatalogRuntimeFilterPolicy.shouldInclude(runtimeMinutes: runtime) { return false }
+            } else if !allowUnresolved {
+                return false
+            }
+        }
+
+        if pending.contains("ageRating") {
+            if result.isAnimeHint == true {
+                if let rating = cachedAnimeAgeRating(for: result), rating != .unknown {
+                    let hideAllAges = defaults.bool(forKey: "catalogHideAllAgesAnime")
+                    let hideBelow = defaults.bool(forKey: "catalogHideBelowPG13Anime")
+                    if hideAllAges && rating == .general { return false }
+                    if hideBelow && rating < .teen { return false }
+                } else if !allowUnresolved {
+                    return false
+                }
+            } else {
+                let hideAllAges = defaults.bool(forKey: result.isMovie
+                    ? "catalogHideAllAgesMovies" : "catalogHideAllAgesSeries")
+                let hideBelow = Self.ageFilterEnabled(
+                    result.isMovie ? "catalogHideBelowPG13Movies" : "catalogHideBelowTV14Shows",
+                    defaults: defaults
+                )
+                if hideAllAges || hideBelow {
+                    if let rating = TMDBMaturityRatingStore.shared.rating(isMovie: result.isMovie, id: result.id) {
+                        let minimum: MaturityRating? = hideBelow ? (result.isMovie ? .teen : .age14) : nil
+                        if !CatalogAgeRatingFilterPolicy.shouldInclude(
+                            rating: rating,
+                            minimum: minimum,
+                            hideAllAges: hideAllAges
+                        ) { return false }
+                    } else if !allowUnresolved {
+                        return false
+                    }
+                }
+            }
+        }
+
+        if pending.contains("rating"), let minimum = result.minimumVoteAverage {
+            runtimeMetadataLock.lock()
+            let cachedRating = ratingByKey[key]
+            runtimeMetadataLock.unlock()
+            if let rating = cachedRating ?? result.voteAverage {
+                if rating < minimum { return false }
+            } else if !allowUnresolved {
+                return false
+            }
+        }
+
+        return true
     }
 
     private func shouldIncludeCatalogResult(
@@ -894,11 +968,14 @@ class TMDBContentFilter: ObservableObject {
         allowUpcomingContent: Bool = false,
         allowUnresolvedOptionalMetadata: Bool = false
     ) -> Bool {
-        // A server-catalogue row has already passed the active profile's full
-        // eligibility policy (audio, age, runtime, year, genres, origin,
-        // unofficial-production and provider exemptions) before pagination.
-        // Do not let legacy client predicates silently remove it afterwards.
-        if result.isServerCatalogueVerified { return true }
+        // Server-owned rows are never checked for audio language locally.
+        // Only fields explicitly returned as metadataPending may be rechecked.
+        if result.isServerCatalogueVerified {
+            return shouldIncludeServerPendingMetadata(
+                result,
+                allowUnresolved: true
+            )
+        }
         guard result.catalogSource != .soloLatino else { return false }
         guard !shouldExcludeAnimeSpecialOrOVA(result) else { return false }
         // Anikoto is itself the verified English anime catalogue, so it
@@ -1121,10 +1198,7 @@ class TMDBContentFilter: ObservableObject {
     }
 
     private func scheduleCatalogAudioAvailabilityResolutionIfNeeded(for results: [TMDBSearchResult]) {
-        guard !MyDubListDubFilter.shared.selectedLanguagesIncludingCatalogAudioRequirement.isEmpty else { return }
-        Task(priority: .utility) {
-            await self.resolveCatalogAudioAvailability(for: results)
-        }
+        // Audio-language verification is server-owned; do not start client lookups.
     }
 
     /// Resolve non-anime native/dub audio eligibility before Browse publishes
@@ -1134,85 +1208,7 @@ class TMDBContentFilter: ObservableObject {
     /// every non-native-language movie/TV result was rejected before its dub
     /// availability could ever be checked.
     private func resolveCatalogAudioAvailability(for results: [TMDBSearchResult]) async {
-        let selectedLanguages = MyDubListDubFilter.shared.selectedLanguagesIncludingCatalogAudioRequirement
-        guard !selectedLanguages.isEmpty else { return }
-        let candidates = results.filter { result in
-            guard !Self.isAnimeResult(result),
-                  !result.bypassesUnofficialProducerFilter,
-                  (result.isMovie || result.isTVShow),
-                  result.id > 0 else { return false }
-            let hasSelectedNativeAudio = result.originalLanguage.map {
-                ScheduleAudioLanguagePolicy.matches(
-                    originalLanguage: $0.lowercased(),
-                    selectedLanguages: selectedLanguages
-                )
-            } ?? false
-            guard !hasSelectedNativeAudio else { return false }
-            let key = catalogAudioAvailabilityKey(for: result)
-            animeEligibilityLock.lock()
-            defer { animeEligibilityLock.unlock() }
-            guard !catalogAudioCheckedKeys.contains(key),
-                  !catalogAudioLoadingKeys.contains(key),
-                  Date() >= (catalogAudioRetryAfterByKey[key] ?? .distantPast) else { return false }
-            catalogAudioLoadingKeys.insert(key)
-            return true
-        }
-        guard !candidates.isEmpty else { return }
-
-        await withTaskGroup(of: (String, Bool?).self) { group in
-            var iterator = candidates.makeIterator()
-            let concurrencyLimit = 4
-            for _ in 0..<min(concurrencyLimit, candidates.count) {
-                guard let result = iterator.next() else { continue }
-                let key = self.catalogAudioAvailabilityKey(for: result)
-                group.addTask {
-                    let available = await self.catalogAudioMatch(
-                        for: result,
-                        selectedLanguages: selectedLanguages
-                    )
-                    return (key, available)
-                }
-            }
-
-            var didResolveAny = false
-            while let (key, available) = await group.next() {
-                animeEligibilityLock.lock()
-                catalogAudioLoadingKeys.remove(key)
-                if let available {
-                    catalogAudioCheckedKeys.insert(key)
-                    catalogAudioRetryAfterByKey.removeValue(forKey: key)
-                    if available {
-                        catalogAudioEligibleKeys.insert(key)
-                    } else {
-                        catalogAudioEligibleKeys.remove(key)
-                    }
-                    didResolveAny = true
-                } else {
-                    catalogAudioRetryAfterByKey[key] = Date().addingTimeInterval(10 * 60)
-                    didResolveAny = true
-                }
-                animeEligibilityLock.unlock()
-
-                if let result = iterator.next() {
-                    let nextKey = self.catalogAudioAvailabilityKey(for: result)
-                    group.addTask {
-                        let available = await self.catalogAudioMatch(
-                            for: result,
-                            selectedLanguages: selectedLanguages
-                        )
-                        return (nextKey, available)
-                    }
-                }
-            }
-        }
-
-        await MainActor.run {
-            self.catalogAudioRevision &+= 1
-            NotificationCenter.default.post(
-                name: Self.catalogFiltersDidChangeNotification,
-                object: nil
-            )
-        }
+        // Native/dub language checks and their provider lookups belong to the server.
     }
 
     private func catalogAudioMatch(
@@ -1263,7 +1259,7 @@ class TMDBContentFilter: ObservableObject {
     }
 
     private func cachedAnimeAgeRating(for result: TMDBSearchResult) -> MaturityRating? {
-        guard let anilistID = result.animeIdentitySeed?.anilistId, anilistID > 0 else { return nil }
+        guard let anilistID = result.animeIdentitySeed?.anilistId, anilistID != 0 else { return nil }
         animeEligibilityLock.lock()
         defer { animeEligibilityLock.unlock() }
         return animeAgeRatingsByID[anilistID]
@@ -1350,9 +1346,11 @@ class TMDBContentFilter: ObservableObject {
     /// falls back from AniList to Jikan/MyAnimeList, so a temporary failure in
     /// one catalogue does not silently mark the title as fully checked.
     private static func fetchProductionMetadata(for result: TMDBSearchResult) async throws -> (names: [String], complete: Bool) {
-        async let tmdbNamesTask = Self.fetchTMDBProductionNames(for: result)
         async let aniListNamesTask = Self.fetchAniListStudioNames(for: result)
-        var names = try await tmdbNamesTask
+        var names: [String] = []
+        if !Self.isAnimeResult(result) {
+            names = try await Self.fetchTMDBProductionNames(for: result)
+        }
         var animeStudioMetadataResolved = false
 
         if let studios = await aniListNamesTask, !studios.isEmpty {
@@ -1372,7 +1370,10 @@ class TMDBContentFilter: ObservableObject {
     }
 
     private func resolveProductionMetadata(for results: [TMDBSearchResult]) async {
-        let candidates = results.filter { $0.id > 0 && ($0.isMovie || $0.isTVShow) }
+        let candidates = results.filter { result in
+            if Self.isAnimeResult(result) { return result.animeIdentitySeed != nil }
+            return result.id > 0 && (result.isMovie || result.isTVShow)
+        }
         var pending: [TMDBSearchResult] = []
         runtimeMetadataLock.lock()
         for result in candidates {
@@ -1518,6 +1519,66 @@ class TMDBContentFilter: ObservableObject {
         }
     }
 
+    private func resolveRatingMetadata(for results: [TMDBSearchResult]) async {
+        let candidates = results.filter { $0.id > 0 && ($0.isMovie || $0.isTVShow) }
+        var pending: [TMDBSearchResult] = []
+        runtimeMetadataLock.lock()
+        for result in candidates {
+            let key = Self.runtimeCacheKey(for: result)
+            if !ratingCheckedKeys.contains(key) { pending.append(result) }
+        }
+        runtimeMetadataLock.unlock()
+        guard !pending.isEmpty else { return }
+
+        await withTaskGroup(of: (String, Double?).self) { group in
+            var iterator = pending.makeIterator()
+            for _ in 0..<min(6, pending.count) {
+                guard let result = iterator.next() else { continue }
+                group.addTask {
+                    let key = Self.runtimeCacheKey(for: result)
+                    if result.isMovie {
+                        guard let detail = try? await TMDBService.shared.getMovieDetails(id: result.id) else {
+                            return (key, nil)
+                        }
+                        return (key, detail.voteAverage)
+                    }
+                    guard let detail = try? await TMDBService.shared.getTVShowDetails(id: result.id) else {
+                        return (key, nil)
+                    }
+                    return (key, detail.voteAverage)
+                }
+            }
+            var resolvedAny = false
+            while let (key, rating) = await group.next() {
+                runtimeMetadataLock.lock()
+                if let rating, rating.isFinite, (0...10).contains(rating) {
+                    ratingByKey[key] = rating
+                    ratingCheckedKeys.insert(key)
+                    resolvedAny = true
+                }
+                runtimeMetadataLock.unlock()
+                if let result = iterator.next() {
+                    group.addTask {
+                        let nextKey = Self.runtimeCacheKey(for: result)
+                        if result.isMovie {
+                            guard let detail = try? await TMDBService.shared.getMovieDetails(id: result.id) else {
+                                return (nextKey, nil)
+                            }
+                            return (nextKey, detail.voteAverage)
+                        }
+                        guard let detail = try? await TMDBService.shared.getTVShowDetails(id: result.id) else {
+                            return (nextKey, nil)
+                        }
+                        return (nextKey, detail.voteAverage)
+                    }
+                }
+            }
+            if resolvedAny {
+                NotificationCenter.default.post(name: Self.catalogFiltersDidChangeNotification, object: nil)
+            }
+        }
+    }
+
     private static func ageFilterEnabled(_ key: String, defaults: UserDefaults = .standard) -> Bool {
         guard let storedValue = defaults.object(forKey: key) as? Bool else {
             // Keep the requested 13+ movie and TV baseline for fresh installs.
@@ -1580,38 +1641,9 @@ class TMDBContentFilter: ObservableObject {
             allowUpcomingContent: allowUpcomingContent
         ) { return false }
 
-        let selectedLanguages = MyDubListDubFilter.shared.selectedLanguagesIncludingCatalogAudioRequirement
-        // Curated catalogue membership already guarantees the requested dub.
-        // Do not invoke MyDubList/Taizen audio verification a second time for
-        // Anikoto; retain the app-side age/runtime checks above.
-        // Server-owned catalogue rows have already passed the mandatory
-        // English OR Spanish native/dub check. Do not send AniList-sourced
-        // server rows through the device's MyDubList/Taizen cache again.
-        if result.catalogSource == nil, !result.isServerCatalogueVerified, !selectedLanguages.isEmpty {
-            let hasSelectedNativeAudio = result.originalLanguage.map {
-                ScheduleAudioLanguagePolicy.matches(
-                    originalLanguage: $0.lowercased(),
-                    selectedLanguages: selectedLanguages
-                )
-            } ?? false
-            let hasSelectedVerifiedCatalogueAudio =
-                result.catalogSource == .aniKoto
-                    && selectedLanguages.contains(MyDubListLanguage.english.rawValue)
-            if !hasSelectedNativeAudio && !hasSelectedVerifiedCatalogueAudio {
-                if isAnime {
-                    guard let anilistID = result.animeIdentitySeed?.anilistId,
-                          anilistID > 0 else { return false }
-                    animeEligibilityLock.lock()
-                    let hasVerifiedDub = animeAudioEligibleIDs.contains(anilistID)
-                    animeEligibilityLock.unlock()
-                    guard hasVerifiedDub else { return false }
-                } else if !hasVerifiedCatalogAudio(for: result) {
-                    guard allowUnresolvedOptionalMetadata && !hasResolvedCatalogAudio(for: result) else {
-                        return false
-                    }
-                }
-            }
-        }
+        // Catalogue audio eligibility is exclusively server-owned. This
+        // does not change the separate detail-page per-episode dub verification
+        // policy in ScheduleEpisodeDubVerificationPolicy / AnimeScheduleService.
 
         return true
     }
@@ -1834,10 +1866,10 @@ extension TMDBContentFilter {
         }
 
         Logger.shared.log(
-            "Kids gate: denied \(result.isMovie ? "movie" : "tv")/\(result.id) — no certification within \(TMDBContentFilter.kidsAccessResolveBudget)s",
+            "Kids gate: pending \(result.isMovie ? "movie" : "tv")/\(result.id) — certification unresolved after \(TMDBContentFilter.kidsAccessResolveBudget)s; keep pending and retry later",
             type: "TMDB"
         )
-        return .denied
+        return .unresolved
     }
 }
 

@@ -250,3 +250,52 @@ final class VerifiedCatalogSourceDecodingTests: XCTestCase {
         }
     }
 }
+
+
+final class ServerPendingMetadataContractTests: XCTestCase {
+    func testOnlySupportedPendingMetadataFieldsAreRetained() throws {
+        let data = Data("""
+        {
+          "id": 123,
+          "media_type": "movie",
+          "metadata_pending": ["production", "ageRating", "rating", "runtime", "language", "unknown"],
+          "minimum_vote_average": 6.5
+        }
+        """.utf8)
+        let result = try JSONDecoder().decode(TMDBSearchResult.self, from: data)
+        XCTAssertEqual(result.metadataPending, ["ageRating", "production", "rating", "runtime"])
+        XCTAssertEqual(result.minimumVoteAverage, 6.5)
+    }
+
+    func testEmptyPendingMetadataDoesNotCreateAClientSideGate() throws {
+        let data = Data("""
+        {
+          "id": 456,
+          "media_type": "tv",
+          "metadata_pending": ["language", "dub"]
+        }
+        """.utf8)
+        let result = try JSONDecoder().decode(TMDBSearchResult.self, from: data)
+        XCTAssertNil(result.metadataPending)
+    }
+}
+
+
+final class KitsuAnimeIdentityTests: XCTestCase {
+    func testKitsuOnlyAnimeUsesKitsuStableIdentity() throws {
+        let data = Data("""
+        {
+          "id": 987,
+          "media_type": "tv",
+          "is_anime_hint": true,
+          "anime_identity_seed": {
+            "anilistId": -98765,
+            "kitsuId": 98765
+          }
+        }
+        """.utf8)
+        let result = try JSONDecoder().decode(TMDBSearchResult.self, from: data)
+        XCTAssertEqual(result.animeIdentitySeed?.kitsuId, 98765)
+        XCTAssertEqual(result.stableIdentity, "anime-kitsu-98765")
+    }
+}

@@ -171,7 +171,9 @@ actor EclipseServerCatalogService {
                         originalLanguage: existing.originalLanguage ?? row.originalLanguage,
                         originCountry: existing.originCountry ?? row.originCountry,
                         voteCount: existing.voteCount ?? row.voteCount,
+                        minimumVoteAverage: existing.minimumVoteAverage ?? row.minimumVoteAverage,
                         isAnimeHint: existing.isAnimeHint == true || row.isAnimeHint == true,
+                        metadataPending: Array(Set((existing.metadataPending ?? []) + (row.metadataPending ?? []))).sorted(),
                         titlelessPosterURL: existing.titlelessPosterURL ?? row.titlelessPosterURL,
                         catalogSource: combinedSource,
                         serverCatalogueVerified: existing.isServerCatalogueVerified || row.isServerCatalogueVerified
@@ -334,7 +336,9 @@ actor EclipseServerCatalogService {
         malID: Int? = nil,
         libraryAnimeHints: [EclipseServerLibraryAnimeHint] = []
     ) async -> EclipseServerScheduleResponse? {
-        await refreshManifestIfNeeded()
+        // Schedule uses a versioned endpoint contract and does not depend on
+        // the advisory manifest. Never block its first response on the cold
+        // manifest request (which has a 12-second timeout).
         guard !mediaTypes.isEmpty else {
             return EclipseServerScheduleResponse(rows: [], isPartial: false, warnings: [], pagesFetched: 0, successfulSources: [], authoritativeSources: [], episodeEvidence: [], verificationPending: false)
         }
@@ -825,8 +829,13 @@ actor EclipseServerCatalogService {
             let genres = (row["genreIds"] as? [Int]) ?? (row["genre_ids"] as? [Int])
             let animeSeed = identityRow.flatMap { identity -> AnimeMediaIdentitySeed? in
                 let malId = identity["malId"] as? Int
+                let kitsuId = identity["kitsuId"] as? Int
+                // Negative IDs are reserved sentinels for non-AniList anime
+                // identities; retain Kitsu-only titles instead of dropping
+                // them when no AniList/MAL crosswalk is available.
                 let anilistId = identity["anilistId"] as? Int
                     ?? malId.flatMap { $0 > 0 ? -$0 : nil }
+                    ?? kitsuId.flatMap { $0 > 0 ? -$0 : nil }
                 guard let anilistId else { return nil }
                 return AnimeMediaIdentitySeed(
                     anilistId: anilistId,
@@ -888,6 +897,7 @@ actor EclipseServerCatalogService {
                 originalLanguage: string("originalLanguage", "original_language"),
                 originCountry: countries,
                 voteCount: integer("voteCount", "vote_count"),
+                minimumVoteAverage: double("minimumVoteAverage", "minimum_vote_average"),
                 isAnimeHint: isAnime ? true : nil,
                 animeIdentitySeed: animeSeed,
                 animeArtworkURL: string("animeArtworkURL", "anime_artwork_url"),
@@ -897,7 +907,9 @@ actor EclipseServerCatalogService {
                 fanartTVPosterURL: string("fanartTVPosterURL", "fanart_tv_poster_url"),
                 titlelessPosterURL: titlelessPosterURL,
                 catalogSource: source,
-                serverCatalogueVerified: true
+                serverCatalogueVerified: true,
+                metadataPending: (row["metadataPending"] as? [String])
+                    ?? (row["metadata_pending"] as? [String])
             )
         }
     }

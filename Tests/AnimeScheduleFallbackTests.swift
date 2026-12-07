@@ -67,6 +67,51 @@ private final class AnimeScheduleURLProtocol: URLProtocol {
 }
 
 final class AnimeScheduleFallbackTests: XCTestCase {
+    func testInAppEpisodeDubEvidenceKeepsSpanishRegionalVariantsAndRejectsOtherLanguages() {
+        let spanish = Set([MyDubListLanguage.spanish.rawValue])
+        XCTAssertTrue(AnimeDubEpisodeEvidenceLanguagePolicy.matches(
+            language: "es",
+            variant: "es-419",
+            selectedCodes: spanish
+        ))
+        XCTAssertTrue(AnimeDubEpisodeEvidenceLanguagePolicy.matches(
+            language: "es",
+            variant: "es-ES",
+            selectedCodes: spanish
+        ))
+        XCTAssertFalse(AnimeDubEpisodeEvidenceLanguagePolicy.matches(
+            language: "en",
+            variant: "en-US",
+            selectedCodes: spanish
+        ))
+    }
+
+    func testInAppEpisodeDubEvidenceKeepsEnglishEpisodeEvidence() {
+        XCTAssertTrue(AnimeDubEpisodeEvidenceLanguagePolicy.matches(
+            language: "en",
+            variant: "en-US",
+            selectedCodes: Set([MyDubListLanguage.english.rawValue])
+        ))
+    }
+
+    func testDetailPageKeepsExactInAppPerEpisodeDubVisibilityCheck() {
+        XCTAssertTrue(ScheduleEpisodeDubVerificationPolicy.shouldInclude(
+            episode: 3,
+            verifiedEpisodes: Set([1, 3, 5])
+        ))
+        XCTAssertFalse(ScheduleEpisodeDubVerificationPolicy.shouldInclude(
+            episode: 4,
+            verifiedEpisodes: Set([1, 3, 5])
+        ))
+        XCTAssertTrue(ScheduleEpisodeDubVerificationPolicy.shouldInclude(
+            episode: 4,
+            verifiedEpisodes: nil
+        ))
+        XCTAssertFalse(ScheduleEpisodeDubVerificationPolicy.shouldInclude(
+            episode: 0,
+            verifiedEpisodes: nil
+        ))
+    }
     func testDateOnlyMovieReleaseIsAllDayButUnscheduledEpisodeRemainsTBA() {
         XCTAssertEqual(
             ScheduleAiringTimePresentation.fallback(isMovie: true),

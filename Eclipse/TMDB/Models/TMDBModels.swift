@@ -343,6 +343,9 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
     let originalLanguage: String?
     let originCountry: [String]?
     let voteCount: Int?
+    /// Minimum score required by the active server-side Browse request, echoed
+    /// only when rating metadata is pending and the client must recheck it.
+    let minimumVoteAverage: Double?
 
     let isAnimeHint: Bool?
 
@@ -357,6 +360,9 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
     /// Set only when a result was actually supplied by a verified dub catalogue.
     let catalogSource: VerifiedCatalogSource?
     let serverCatalogueVerified: Bool?
+    /// Metadata fields the server could not fully resolve within its response budget.
+    /// The client may recheck only these optional policy fields; it never rechecks audio language.
+    let metadataPending: [String]?
 
     var isServerCatalogueVerified: Bool { serverCatalogueVerified == true }
 
@@ -383,6 +389,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         case originalLanguage = "original_language"
         case originCountry = "origin_country"
         case voteCount = "vote_count"
+        case minimumVoteAverage = "minimum_vote_average"
         case isAnimeHint = "is_anime_hint"
         case animeIdentitySeed = "anime_identity_seed"
         case animeArtworkURL = "anime_artwork_url"
@@ -393,6 +400,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         case titlelessPosterURL = "titleless_poster_url"
         case catalogSource = "catalog_source"
         case serverCatalogueVerified = "server_catalogue_verified"
+        case metadataPending = "metadata_pending"
     }
 
     init(
@@ -413,6 +421,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         originalLanguage: String? = nil,
         originCountry: [String]? = nil,
         voteCount: Int? = nil,
+        minimumVoteAverage: Double? = nil,
         isAnimeHint: Bool? = nil,
         animeIdentitySeed: AnimeMediaIdentitySeed? = nil,
         animeArtworkURL: String? = nil,
@@ -422,7 +431,8 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         fanartTVPosterURL: String? = nil,
         titlelessPosterURL: String? = nil,
         catalogSource: VerifiedCatalogSource? = nil,
-        serverCatalogueVerified: Bool? = nil
+        serverCatalogueVerified: Bool? = nil,
+        metadataPending: [String]? = nil
     ) {
         self.id = id
         self.mediaType = mediaType
@@ -441,6 +451,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         self.originalLanguage = originalLanguage
         self.originCountry = originCountry
         self.voteCount = voteCount
+        self.minimumVoteAverage = minimumVoteAverage.flatMap { $0.isFinite && (0...10).contains($0) ? $0 : nil }
         self.isAnimeHint = isAnimeHint
         self.animeIdentitySeed = animeIdentitySeed?.sanitizedForPersistence
         self.animeArtworkURL = Self.sanitizedAnimeArtworkURL(animeArtworkURL)
@@ -451,6 +462,9 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         self.titlelessPosterURL = Self.sanitizedTitlelessPosterURL(titlelessPosterURL)
         self.catalogSource = catalogSource
         self.serverCatalogueVerified = serverCatalogueVerified
+        let allowedPendingFields: Set<String> = ["production", "ageRating", "rating", "runtime"]
+        let pendingFields = (metadataPending ?? []).filter { allowedPendingFields.contains($0) }
+        self.metadataPending = pendingFields.isEmpty ? nil : Array(Set(pendingFields)).sorted()
     }
 
     init(from decoder: Decoder) throws {
@@ -517,6 +531,15 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             )
         }
         voteCount = decodedVoteCount
+        let decodedMinimumVoteAverage = try container.decodeIfPresent(Double.self, forKey: .minimumVoteAverage)
+        guard decodedMinimumVoteAverage.map({ $0.isFinite && (0...10).contains($0) }) ?? true else {
+            throw DecodingError.dataCorruptedError(
+                forKey: .minimumVoteAverage,
+                in: container,
+                debugDescription: "Catalogue minimum score is outside the supported range."
+            )
+        }
+        minimumVoteAverage = decodedMinimumVoteAverage
         isAnimeHint = try container.decodeIfPresent(Bool.self, forKey: .isAnimeHint)
         animeIdentitySeed = try container
             .decodeIfPresent(AnimeMediaIdentitySeed.self, forKey: .animeIdentitySeed)?
@@ -529,6 +552,16 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         titlelessPosterURL = Self.sanitizedTitlelessPosterURL(try container.decodeIfPresent(String.self, forKey: .titlelessPosterURL))
         catalogSource = try? container.decode(VerifiedCatalogSource.self, forKey: .catalogSource)
         serverCatalogueVerified = try container.decodeIfPresent(Bool.self, forKey: .serverCatalogueVerified)
+        let allowedPendingFields: Set<String> = ["production", "ageRating", "rating", "runtime"]
+        let decodedPendingFields = try container.decodeIfPresent([String].self, forKey: .metadataPending) ?? []
+        metadataPending = Array(Set(decodedPendingFields.filter { allowedPendingFields.contains($0) })).sorted()
+        guard decodedPendingFields.count <= 16 else {
+            throw DecodingError.dataCorruptedError(
+                forKey: .metadataPending,
+                in: container,
+                debugDescription: "Catalogue metadata-pending list exceeds the supported safety limit."
+            )
+        }
     }
 
     var displayTitle: String {
@@ -639,13 +672,18 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
     }
 
     var stableIdentity: String {
+        if isAnime {
+            if let aniListID = animeIdentitySeed?.anilistId, aniListID > 0 {
+                return "anime-anilist-\(aniListID)"
+            }
+            if let malID = animeIdentitySeed?.malId, malID > 0 {
+                return "anime-mal-\(malID)"
+            }
+            if let kitsuID = animeIdentitySeed?.kitsuId, kitsuID > 0 {
+                return "anime-kitsu-\(kitsuID)"
+            }
+        }
         guard isProviderOwnedAnime else { return "\(mediaType)-\(id)" }
-        if let aniListID = animeIdentitySeed?.anilistId, aniListID > 0 {
-            return "anime-anilist-\(aniListID)"
-        }
-        if let malID = animeIdentitySeed?.malId, malID > 0 {
-            return "anime-mal-\(malID)"
-        }
         return "anime-provider-\(catalogSource?.rawValue ?? "verified")-\(id)"
     }
 
