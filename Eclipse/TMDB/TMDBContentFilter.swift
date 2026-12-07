@@ -1834,10 +1834,10 @@ extension TMDBContentFilter {
         }
 
         Logger.shared.log(
-            "Kids gate: denied \(result.isMovie ? "movie" : "tv")/\(result.id) — no certification within \(TMDBContentFilter.kidsAccessResolveBudget)s",
+            "Kids gate: pending \(result.isMovie ? "movie" : "tv")/\(result.id) — certification unresolved after \(TMDBContentFilter.kidsAccessResolveBudget)s; keep pending and retry later",
             type: "TMDB"
         )
-        return .denied
+        return .unresolved
     }
 }
 
