@@ -823,7 +823,7 @@ class TMDBContentFilter: ObservableObject {
         allowUpcomingContent: Bool = false
     ) async -> [TMDBSearchResult] {
         await resolveBrowseFilterMetadata(for: results)
-        return results.filter { shouldIncludeServerPendingMetadata($0, allowUnresolved: true) }
+        return results.filter { shouldIncludeServerPendingMetadata($0, allowUnresolved: false) }
     }
 
     func filterFastAnimeSearchResultsResolvingRatings(_ results: [TMDBSearchResult]) async -> [TMDBSearchResult] {
@@ -846,7 +846,7 @@ class TMDBContentFilter: ObservableObject {
     ) -> [TMDBSearchResult] {
         // The server owns language and primary catalogue eligibility. Apply
         // only locally rechecked fields explicitly marked incomplete by it.
-        results.filter { shouldIncludeServerPendingMetadata($0, allowUnresolved: true) }
+        results.filter { shouldIncludeServerPendingMetadata($0, allowUnresolved: allowUnresolvedOptionalMetadata) }
     }
 
     func filterFastAnimeSearchResults(_ results: [TMDBSearchResult]) -> [TMDBSearchResult] {
@@ -893,12 +893,16 @@ class TMDBContentFilter: ObservableObject {
         let key = Self.runtimeCacheKey(for: result)
         let defaults = ProfileSettingsStore.active
 
-        if pending.contains("production"), defaults.bool(forKey: "catalogHideUnofficialContent") {
+        if pending.contains("production") {
             runtimeMetadataLock.lock()
             let checked = productionMetadataCheckedKeys.contains(key)
             let companies = productionCompaniesByKey[key] ?? []
             runtimeMetadataLock.unlock()
-            if checked,
+            // A completed lookup with no production record is still
+            // incomplete for catalogue eligibility. Curated-source exemptions
+            // do not waive this mandatory metadata-completeness requirement.
+            if checked && companies.isEmpty { return false }
+            if checked, defaults.bool(forKey: "catalogHideUnofficialContent"),
                Self.isUnofficialCreatorContent(
                     title: result.displayTitle,
                     overview: result.overview,
@@ -973,7 +977,7 @@ class TMDBContentFilter: ObservableObject {
         if result.isServerCatalogueVerified {
             return shouldIncludeServerPendingMetadata(
                 result,
-                allowUnresolved: true
+                allowUnresolved: allowUnresolvedOptionalMetadata
             )
         }
         guard result.catalogSource != .soloLatino else { return false }
