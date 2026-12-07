@@ -412,7 +412,8 @@ final class BrowseHybridEligibilityRegressionTests: XCTestCase {
         id: Int,
         ageRating: String,
         runtime: Int,
-        producer: String = "Studio Ghibli"
+        producer: String = "Studio Ghibli",
+        metadataPending: [String] = []
     ) -> TMDBSearchResult {
         TMDBSearchResult(
             id: id,
@@ -429,7 +430,7 @@ final class BrowseHybridEligibilityRegressionTests: XCTestCase {
             adult: false,
             genreIds: [],
             serverCatalogueVerified: true,
-            metadataPending: [],
+            metadataPending: metadataPending,
             ageRating: ageRating,
             runtimeMinutes: runtime,
             runtimeMinMinutes: runtime,
@@ -446,14 +447,14 @@ final class BrowseHybridEligibilityRegressionTests: XCTestCase {
             "catalogHideAllAgesSeries": false,
             "catalogHideUnofficialContent": false
         ]) {
-            let tooShort = serverRow(id: 9101, ageRating: "TV-14", runtime: 18)
-            let tooYoung = serverRow(id: 9102, ageRating: "TV-Y7", runtime: 25)
+            let tooShort = serverRow(id: 9101, ageRating: "TV-14", runtime: 18, metadataPending: ["runtime"])
+            let tooYoung = serverRow(id: 9102, ageRating: "TV-Y7", runtime: 25, metadataPending: ["ageRating"])
             let result = TMDBContentFilter.shared.filterSearchResults(
                 [tooShort, tooYoung],
                 resolveMetadataInBackground: false,
                 allowUnresolvedOptionalMetadata: false
             )
-            XCTAssertTrue(result.isEmpty, "Known runtime and age mismatches must be filtered locally even without metadata_pending markers")
+            XCTAssertTrue(result.isEmpty, "The app must enforce mismatches only for fields explicitly marked by the server")
         }
     }
 
@@ -464,7 +465,7 @@ final class BrowseHybridEligibilityRegressionTests: XCTestCase {
             "catalogHideAllAgesSeries": false,
             "catalogHideUnofficialContent": true
         ]) {
-            let unofficial = serverRow(id: 9103, ageRating: "TV-14", runtime: 25, producer: "Fan Made Studio")
+            let unofficial = serverRow(id: 9103, ageRating: "TV-14", runtime: 25, producer: "Fan Made Studio", metadataPending: ["production"])
             let result = TMDBContentFilter.shared.filterSearchResults(
                 [unofficial],
                 resolveMetadataInBackground: false,
