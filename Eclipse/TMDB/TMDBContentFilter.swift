@@ -858,7 +858,8 @@ class TMDBContentFilter: ObservableObject {
         _ results: [TMDBSearchResult],
         allowUpcomingContent: Bool = false
     ) async -> [TMDBSearchResult] {
-        results
+        await resolveBrowseFilterMetadata(for: results)
+        return results.filter { shouldIncludeServerPendingMetadata($0, allowUnresolved: true) }
     }
 
     func filterFastAnimeSearchResultsResolvingRatings(_ results: [TMDBSearchResult]) async -> [TMDBSearchResult] {
@@ -879,8 +880,9 @@ class TMDBContentFilter: ObservableObject {
         resolveMetadataInBackground: Bool = true,
         allowUnresolvedOptionalMetadata: Bool = false
     ) -> [TMDBSearchResult] {
-        // Search/Browse eligibility is authoritative on the server.
-        results
+        // The server owns language and primary catalogue eligibility. Apply
+        // only locally rechecked fields explicitly marked incomplete by it.
+        results.filter { shouldIncludeServerPendingMetadata($0, allowUnresolved: true) }
     }
 
     func filterFastAnimeSearchResults(_ results: [TMDBSearchResult]) -> [TMDBSearchResult] {
@@ -918,16 +920,90 @@ class TMDBContentFilter: ObservableObject {
         true
     }
 
+    private func shouldIncludeServerPendingMetadata(
+        _ result: TMDBSearchResult,
+        allowUnresolved: Bool
+    ) -> Bool {
+        let pending = Set(result.metadataPending ?? [])
+        guard !pending.isEmpty else { return true }
+        let key = Self.runtimeCacheKey(for: result)
+        let defaults = ProfileSettingsStore.active
+
+        if pending.contains("production"), defaults.bool(forKey: "catalogHideUnofficialContent") {
+            runtimeMetadataLock.lock()
+            let checked = productionMetadataCheckedKeys.contains(key)
+            let companies = productionCompaniesByKey[key] ?? []
+            runtimeMetadataLock.unlock()
+            if checked,
+               Self.isUnofficialCreatorContent(
+                    title: result.displayTitle,
+                    overview: result.overview,
+                    productionCompanies: companies
+               ) {
+                return false
+            }
+            if !checked && !allowUnresolved { return false }
+        }
+
+        if pending.contains("runtime"), defaults.bool(forKey: "catalogHideUnder20MinuteContent") {
+            if let runtime = cachedRuntimeMinutes(for: key) {
+                if !CatalogRuntimeFilterPolicy.shouldInclude(runtimeMinutes: runtime) { return false }
+            } else if !allowUnresolved {
+                return false
+            }
+        }
+
+        if pending.contains("ageRating") {
+            if result.isAnimeHint == true {
+                if let rating = cachedAnimeAgeRating(for: result), rating != .unknown {
+                    let hideAllAges = defaults.bool(forKey: "catalogHideAllAgesAnime")
+                    let hideBelow = defaults.bool(forKey: "catalogHideBelowPG13Anime")
+                    if hideAllAges && rating == .general { return false }
+                    if hideBelow && rating < .teen { return false }
+                } else if !allowUnresolved {
+                    return false
+                }
+            } else {
+                let hideAllAges = defaults.bool(forKey: result.isMovie
+                    ? "catalogHideAllAgesMovies" : "catalogHideAllAgesSeries")
+                let hideBelow = Self.ageFilterEnabled(
+                    result.isMovie ? "catalogHideBelowPG13Movies" : "catalogHideBelowTV14Shows",
+                    defaults: defaults
+                )
+                if hideAllAges || hideBelow {
+                    if let rating = TMDBMaturityRatingStore.shared.rating(isMovie: result.isMovie, id: result.id) {
+                        let minimum: MaturityRating? = hideBelow ? (result.isMovie ? .teen : .age14) : nil
+                        if !CatalogAgeRatingFilterPolicy.shouldInclude(
+                            rating: rating,
+                            minimum: minimum,
+                            hideAllAges: hideAllAges
+                        ) { return false }
+                    } else if !allowUnresolved {
+                        return false
+                    }
+                }
+            }
+        }
+
+        // Rating metadata is refreshed into the cache by the same pending
+        // metadata pass. The server remains authoritative for the active
+        // minimum-score threshold and keeps unknown scores pending.
+        return true
+    }
+
     private func shouldIncludeCatalogResult(
         _ result: TMDBSearchResult,
         allowUpcomingContent: Bool = false,
         allowUnresolvedOptionalMetadata: Bool = false
     ) -> Bool {
-        // A server-catalogue row has already passed the active profile's full
-        // eligibility policy (audio, age, runtime, year, genres, origin,
-        // unofficial-production and provider exemptions) before pagination.
-        // Do not let legacy client predicates silently remove it afterwards.
-        if result.isServerCatalogueVerified { return true }
+        // Server-owned rows are never checked for audio language locally.
+        // Only fields explicitly returned as metadataPending may be rechecked.
+        if result.isServerCatalogueVerified {
+            return shouldIncludeServerPendingMetadata(
+                result,
+                allowUnresolved: allowUnresolvedOptionalMetadata
+            )
+        }
         guard result.catalogSource != .soloLatino else { return false }
         guard !shouldExcludeAnimeSpecialOrOVA(result) else { return false }
         // Anikoto is itself the verified English anime catalogue, so it
