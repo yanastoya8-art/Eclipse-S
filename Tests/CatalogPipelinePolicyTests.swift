@@ -37,6 +37,32 @@ final class CatalogContentFilterRegressionTests: XCTestCase {
 }
 
 final class CatalogRuntimeAndProductionFilterPolicyTests: XCTestCase {
+    func testServerPendingPolicySurvivesCatalogueArtworkCopies() {
+        let item = TMDBSearchResult(
+            id: 42,
+            mediaType: "tv",
+            title: "Pending Catalogue Item",
+            name: nil,
+            overview: nil,
+            posterPath: nil,
+            backdropPath: nil,
+            releaseDate: nil,
+            firstAirDate: "2026-01-01",
+            voteAverage: nil,
+            popularity: 10,
+            adult: false,
+            genreIds: nil,
+            minimumVoteAverage: 6,
+            serverCatalogueVerified: true,
+            productionFilterExempt: true,
+            metadataPending: ["production", "runtime"]
+        )
+        let copied = item.withAnimeArtworkURL("https://s4.anilist.co/file/anilist-cdn/media/anime/cover/large/42.jpg")
+        XCTAssertEqual(copied.metadataPending, ["production", "runtime"])
+        XCTAssertEqual(copied.minimumVoteAverage, 6)
+        XCTAssertTrue(copied.bypassesUnofficialProducerFilter)
+    }
+
     func testServerProductionExemptionDoesNotWaiveMetadataCompleteness() {
         let item = TMDBSearchResult(
             id: 42,
