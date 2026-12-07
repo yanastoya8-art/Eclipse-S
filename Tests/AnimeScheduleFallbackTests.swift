@@ -93,6 +93,25 @@ final class AnimeScheduleFallbackTests: XCTestCase {
             selectedCodes: Set([MyDubListLanguage.english.rawValue])
         ))
     }
+
+    func testDetailPageKeepsExactInAppPerEpisodeDubVisibilityCheck() {
+        XCTAssertTrue(ScheduleEpisodeDubVerificationPolicy.shouldInclude(
+            episode: 3,
+            verifiedEpisodes: Set([1, 3, 5])
+        ))
+        XCTAssertFalse(ScheduleEpisodeDubVerificationPolicy.shouldInclude(
+            episode: 4,
+            verifiedEpisodes: Set([1, 3, 5])
+        ))
+        XCTAssertTrue(ScheduleEpisodeDubVerificationPolicy.shouldInclude(
+            episode: 4,
+            verifiedEpisodes: nil
+        ))
+        XCTAssertFalse(ScheduleEpisodeDubVerificationPolicy.shouldInclude(
+            episode: 0,
+            verifiedEpisodes: nil
+        ))
+    }
     func testDateOnlyMovieReleaseIsAllDayButUnscheduledEpisodeRemainsTBA() {
         XCTAssertEqual(
             ScheduleAiringTimePresentation.fallback(isMovie: true),
