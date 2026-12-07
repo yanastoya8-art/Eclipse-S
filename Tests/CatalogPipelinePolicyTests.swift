@@ -131,6 +131,50 @@ final class CatalogRuntimeAndProductionFilterPolicyTests: XCTestCase {
             productionCompanies: []
         ))
     }
+
+    func testServerCatalogueRowsRetainKnownRuntimeAgeAndProductionMetadata() throws {
+        let payload = """
+        {
+          "id": 42,
+          "media_type": "tv",
+          "title": "Short Unofficial Series",
+          "name": "Short Unofficial Series",
+          "overview": "A test entry",
+          "poster_path": null,
+          "backdrop_path": null,
+          "release_date": null,
+          "first_air_date": "2026-01-01",
+          "vote_average": 7.5,
+          "popularity": 10,
+          "adult": false,
+          "genre_ids": [],
+          "server_catalogue_verified": true,
+          "age_rating": "TV-Y7",
+          "runtime_minutes": 18,
+          "runtime_min_minutes": 18,
+          "runtime_max_minutes": 42,
+          "production_companies": ["Fan Made Studio"],
+          "production_networks": [],
+          "production_creators": [],
+          "production_studios": [],
+          "production_metadata_checked": true,
+          "metadata_pending": []
+        }
+        """.data(using: .utf8)!
+        let item = try JSONDecoder().decode(TMDBSearchResult.self, from: payload)
+        XCTAssertEqual(item.ageRating, "TV-Y7")
+        XCTAssertEqual(item.runtimeMinutes, 18)
+        XCTAssertEqual(item.runtimeMinMinutes, 18)
+        XCTAssertEqual(item.runtimeMaxMinutes, 42)
+        XCTAssertEqual(item.productionCompanies, ["Fan Made Studio"])
+        XCTAssertTrue(item.productionMetadataChecked == true)
+
+        let copied = item.withAnimeArtworkURL("https://s4.anilist.co/file/anilist-cdn/media/anime/cover/large/42.jpg")
+        XCTAssertEqual(copied.ageRating, item.ageRating)
+        XCTAssertEqual(copied.runtimeMinMinutes, item.runtimeMinMinutes)
+        XCTAssertEqual(copied.productionCompanies, item.productionCompanies)
+        XCTAssertEqual(copied.productionMetadataChecked, item.productionMetadataChecked)
+    }
 }
 
 
