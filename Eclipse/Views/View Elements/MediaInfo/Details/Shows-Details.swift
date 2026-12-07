@@ -263,6 +263,9 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
     @State private var episodeClassificationsBySeason: [Int: AnimeEpisodeClassifications] = [:]
     @State private var episodeClassificationProviderIDs: [Int: Int] = [:]
     @State private var animeDubEpisodeCountsBySeason: [Int: [String: Set<Int>]] = [:]
+    @State private var animeDubCheckedEpisodesBySeason: [Int: [String: Set<Int>]] = [:]
+    @State private var animeDubCompleteLanguagesBySeason: [Int: Set<String>] = [:]
+    @State private var animeDubEvidenceLanguagesBySeason: [Int: Set<String>] = [:]
     @State private var animeDubEpisodeMetadataFailuresBySeason: [Int: String] = [:]
     @State private var animeDubPremiereDatesBySeason: [Int: Date] = [:]
     @State private var animeDubFilterRevision = 0
@@ -368,11 +371,17 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
         let selectedLanguages = MyDubListDubFilter.shared.selectedLanguagesIncludingCatalogAudioRequirement
         guard !selectedLanguages.isEmpty else { return airedEpisodes }
         let verified = animeDubEpisodeCountsBySeason[detail.seasonNumber] ?? [:]
+        let checked = animeDubCheckedEpisodesBySeason[detail.seasonNumber] ?? [:]
+        let complete = animeDubCompleteLanguagesBySeason[detail.seasonNumber] ?? []
+        let evidence = animeDubEvidenceLanguagesBySeason[detail.seasonNumber] ?? []
         return airedEpisodes.filter { episode in
             AnimeDubEpisodeVisibilityPolicy.includes(
                 episodeNumber: episode.episodeNumber,
                 selectedLanguages: selectedLanguages,
-                verifiedEpisodesByLanguage: verified
+                verifiedEpisodesByLanguage: verified,
+                checkedEpisodesByLanguage: checked,
+                completeLanguages: complete,
+                evidenceLanguages: evidence
             )
         }
     }
@@ -1487,6 +1496,9 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
         guard !selectedLanguages.isEmpty else { return }
 
         animeDubEpisodeCountsBySeason.removeValue(forKey: seasonNumber)
+        animeDubCheckedEpisodesBySeason.removeValue(forKey: seasonNumber)
+        animeDubCompleteLanguagesBySeason.removeValue(forKey: seasonNumber)
+        animeDubEvidenceLanguagesBySeason.removeValue(forKey: seasonNumber)
         animeDubEpisodeMetadataFailuresBySeason.removeValue(forKey: seasonNumber)
         animeDubPremiereDatesBySeason[seasonNumber] = nil
 
@@ -1546,10 +1558,15 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
             }
 
             var verifiedByLanguage: [String: Set<Int>] = [:]
+            var checkedByLanguage: [String: Set<Int>] = [:]
+            var completeLanguages = Set<String>()
+            var evidenceLanguages = Set<String>()
             for language in selectedLanguages {
                 let codes = AnimeDubEpisodeVisibilityPolicy.languageCodes(for: language)
                 var exactEpisodes = Set<Int>()
+                var checkedEpisodes = Set<Int>()
                 var hasEpisodeEvidence = false
+                var languageCoverageComplete = false
 
                 for evidence in verification.episodeEvidence {
                     let providerLanguage = (evidence["language"] as? String ?? "").lowercased()
@@ -1561,17 +1578,36 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                     ) else {
                         continue
                     }
-                    guard let episodes = evidence["verifiedEpisodes"] as? [Int] else { continue }
+                    let rawVerified = evidence["verifiedEpisodes"] as? [Int]
+                    let rawChecked = evidence["checkedEpisodes"] as? [Int]
+                    guard rawVerified != nil || rawChecked != nil else { continue }
                     hasEpisodeEvidence = true
-                    exactEpisodes.formUnion(episodes)
+                    let verifiedEpisodes = rawVerified ?? []
+                    let isCoverageComplete = evidence["coverageComplete"] as? Bool == true
+                    let totalEpisodes = evidence["totalEpisodes"] as? Int ?? 0
+                    exactEpisodes.formUnion(verifiedEpisodes)
+                    checkedEpisodes.formUnion(rawChecked ?? verifiedEpisodes)
+                    if isCoverageComplete {
+                        languageCoverageComplete = true
+                        if rawChecked == nil, totalEpisodes > 0 {
+                            checkedEpisodes.formUnion(1...totalEpisodes)
+                        }
+                    }
                 }
 
-                // A missing episode list is not the same as an explicit empty list.
-                // Only publish a resolved language after the server supplied exact
-                // episode-level evidence for that language.
                 guard hasEpisodeEvidence else { continue }
                 for code in codes {
                     verifiedByLanguage[code] = exactEpisodes
+                    checkedByLanguage[code] = checkedEpisodes
+                    evidenceLanguages.insert(code)
+                    if languageCoverageComplete {
+                        completeLanguages.insert(code)
+                    }
+                }
+            }
+            if verification.verificationPending {
+                for language in selectedLanguages {
+                    evidenceLanguages.formUnion(AnimeDubEpisodeVisibilityPolicy.languageCodes(for: language))
                 }
             }
 
@@ -1582,17 +1618,21 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
             }
 
             let hasAnyVerifiedEpisode = verifiedByLanguage.values.contains { !$0.isEmpty }
+            let hasAnyCheckedEpisode = checkedByLanguage.values.contains { !$0.isEmpty }
             let hasCompleteLanguageEvidence = AnimeDubEpisodeVisibilityPolicy.hasCompleteLanguageEvidence(
                 selectedLanguages: selectedLanguages,
-                verifiedEpisodesByLanguage: verifiedByLanguage
+                completeLanguages: completeLanguages
             )
-            guard hasAnyVerifiedEpisode || hasCompleteLanguageEvidence else {
+            guard hasAnyVerifiedEpisode || hasAnyCheckedEpisode || hasCompleteLanguageEvidence else {
                 animeDubEpisodeMetadataFailuresBySeason[seasonNumber] =
                     "Some selected-language episode verification is not available yet. Retry when the catalogue server has refreshed."
                 return
             }
 
             animeDubEpisodeCountsBySeason[seasonNumber] = verifiedByLanguage
+            animeDubCheckedEpisodesBySeason[seasonNumber] = checkedByLanguage
+            animeDubCompleteLanguagesBySeason[seasonNumber] = completeLanguages
+            animeDubEvidenceLanguagesBySeason[seasonNumber] = evidenceLanguages
             animeDubEpisodeMetadataFailuresBySeason.removeValue(forKey: seasonNumber)
             if let detail = activeSeasonDetail, detail.seasonNumber == seasonNumber {
                 let visible = visibleEpisodes(for: detail)
