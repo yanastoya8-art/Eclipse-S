@@ -672,13 +672,18 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
     }
 
     var stableIdentity: String {
+        if isAnime {
+            if let aniListID = animeIdentitySeed?.anilistId, aniListID > 0 {
+                return "anime-anilist-\(aniListID)"
+            }
+            if let malID = animeIdentitySeed?.malId, malID > 0 {
+                return "anime-mal-\(malID)"
+            }
+            if let kitsuID = animeIdentitySeed?.kitsuId, kitsuID > 0 {
+                return "anime-kitsu-\(kitsuID)"
+            }
+        }
         guard isProviderOwnedAnime else { return "\(mediaType)-\(id)" }
-        if let aniListID = animeIdentitySeed?.anilistId, aniListID > 0 {
-            return "anime-anilist-\(aniListID)"
-        }
-        if let malID = animeIdentitySeed?.malId, malID > 0 {
-            return "anime-mal-\(malID)"
-        }
         return "anime-provider-\(catalogSource?.rawValue ?? "verified")-\(id)"
     }
 
