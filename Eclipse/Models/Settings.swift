@@ -1850,6 +1850,10 @@ struct ExperimentalCanonicalRemoteAuthorityPolicy {
     static func permitsAccountBoundaryUse(_ revision: MediaStateRemoteRevision?) -> Bool {
         revision?.isComplete != false
     }
+
+    static func shouldFallbackToValidatedSnapshot(_ revision: MediaStateRemoteRevision?) -> Bool {
+        revision?.isComplete == false
+    }
 }
 
 struct ExperimentalCloudProviderStatusPolicy {
@@ -6436,11 +6440,20 @@ final class ExperimentalCloudSyncManager: ObservableObject {
         try requirePendingAccountResolution(provider: provider, matching: resolution)
         guard ExperimentalCanonicalRemoteAuthorityPolicy
             .permitsAccountBoundaryUse(fetched.revision) else {
+            guard ExperimentalCanonicalRemoteAuthorityPolicy
+                .shouldFallbackToValidatedSnapshot(fetched.revision) else {
+                throw SyncError.restoreRecoveryPending
+            }
             Logger.shared.log(
-                "MediaStateSync: refused to use incomplete remote salvage as account-boundary authority for \(provider.rawValue)",
+                "MediaStateSync: ignored incomplete remote salvage for \(provider.rawValue); restoring from the separately validated full cloud backup without applying partial canonical media state",
                 type: "Error"
             )
-            throw SyncError.restoreRecoveryPending
+            // The account-boundary restore below already has a separately validated,
+            // transaction-bound full backup snapshot. Treat incomplete canonical
+            // salvage exactly like an absent canonical bundle: never apply its partial
+            // records, and let the existing legacy-snapshot restore path rebuild the
+            // new account's local media state from that complete snapshot.
+            return (nil, fetched.revision)
         }
         let data: Data
         switch ExperimentalCanonicalMediaStateBundlePresence.classify(fetched.data) {
