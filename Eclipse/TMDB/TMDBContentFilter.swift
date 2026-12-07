@@ -898,9 +898,87 @@ class TMDBContentFilter: ObservableObject {
         allowUnresolved: Bool
     ) -> Bool {
         let pending = Set(result.metadataPending ?? [])
-        guard !pending.isEmpty else { return true }
         let key = Self.runtimeCacheKey(for: result)
         let defaults = ProfileSettingsStore.active
+
+        // Re-check the actual metadata carried by the server row even when the
+        // server forgot to mark the field pending. Previously the app returned
+        // true immediately for an empty metadata_pending array, so it never
+        // compared known runtimes, age certifications or production records.
+        if result.isServerCatalogueVerified {
+            let companies = [
+                result.productionCompanies ?? [],
+                result.productionNetworks ?? [],
+                result.productionCreators ?? [],
+                result.productionStudios ?? []
+            ].flatMap { $0 }
+            if result.productionMetadataChecked == true {
+                if companies.isEmpty { return false }
+                if defaults.bool(forKey: "catalogHideUnofficialContent"),
+                   !result.bypassesUnofficialProducerFilter,
+                   Self.isUnofficialCreatorContent(
+                        title: result.displayTitle,
+                        overview: result.overview,
+                        productionCompanies: companies
+                   ) { return false }
+            } else if pending.contains("production") {
+                runtimeMetadataLock.lock()
+                let locallyChecked = productionMetadataCheckedKeys.contains(key)
+                let localCompanies = productionCompaniesByKey[key] ?? []
+                runtimeMetadataLock.unlock()
+                if locallyChecked {
+                    if localCompanies.isEmpty { return false }
+                    if defaults.bool(forKey: "catalogHideUnofficialContent"),
+                       !result.bypassesUnofficialProducerFilter,
+                       Self.isUnofficialCreatorContent(
+                            title: result.displayTitle,
+                            overview: result.overview,
+                            productionCompanies: localCompanies
+                       ) { return false }
+                } else if !allowUnresolved {
+                    return false
+                }
+            } else if result.productionMetadataChecked == false || companies.isEmpty {
+                // A missing producer record is not proof of an official title.
+                return false
+            }
+        }
+
+        if result.isServerCatalogueVerified {
+            let minimumRuntime = defaults.bool(forKey: "catalogHideUnder20MinuteContent") ? 20 : nil
+            if let minimumRuntime {
+                let knownMinimum = result.runtimeMinMinutes ?? result.runtimeMinutes
+                let knownMaximum = result.runtimeMaxMinutes ?? result.runtimeMinutes
+                if let knownMinimum, knownMinimum < minimumRuntime { return false }
+                if knownMinimum == nil {
+                    if let cached = cachedRuntimeMinutes(for: key) {
+                        if !CatalogRuntimeFilterPolicy.shouldInclude(runtimeMinutes: cached, minimumMinutes: minimumRuntime) { return false }
+                    } else if !allowUnresolved { return false }
+                }
+                // A series with episodes shorter than the minimum is excluded,
+                // regardless of the longest episode in its runtime range.
+                if let knownMaximum, knownMaximum <= 0 { return false }
+            }
+            if let rawAge = result.ageRating, !rawAge.isEmpty {
+                let rating = MaturityRating.ratingForFiltering(certification: rawAge)
+                if rating != .unknown {
+                    if result.isAnimeHint == true {
+                        if defaults.bool(forKey: "catalogHideAllAgesAnime") && rating == .general { return false }
+                        if defaults.bool(forKey: "catalogHideBelowPG13Anime") && rating < .teen { return false }
+                    } else {
+                        let hideAll = defaults.bool(forKey: result.isMovie ? "catalogHideAllAgesMovies" : "catalogHideAllAgesSeries")
+                        let hideBelow = Self.ageFilterEnabled(
+                            result.isMovie ? "catalogHideBelowPG13Movies" : "catalogHideBelowTV14Shows",
+                            defaults: defaults
+                        )
+                        if hideAll && rating == .general { return false }
+                        if hideBelow && rating < (result.isMovie ? .teen : .age14) { return false }
+                    }
+                }
+            }
+        }
+
+        if pending.isEmpty { return true }
 
         if pending.contains("production") {
             runtimeMetadataLock.lock()
