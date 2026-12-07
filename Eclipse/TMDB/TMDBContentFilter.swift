@@ -782,7 +782,7 @@ class TMDBContentFilter: ObservableObject {
             let missingProduction = result.productionMetadataChecked != true || !hasProducerNames
             let needsRuntime = defaults.bool(forKey: "catalogHideUnder20MinuteContent")
                 && result.runtimeMinMinutes == nil && result.runtimeMinutes == nil
-            let ageEnabled = result.isAnimeHint == true
+            let ageEnabled = Self.isAnimeResult(result)
                 ? (defaults.bool(forKey: "catalogHideAllAgesAnime") || defaults.bool(forKey: "catalogHideBelowPG13Anime"))
                 : (defaults.bool(forKey: result.isMovie ? "catalogHideAllAgesMovies" : "catalogHideAllAgesSeries")
                     || Self.ageFilterEnabled(result.isMovie ? "catalogHideBelowPG13Movies" : "catalogHideBelowTV14Shows", defaults: defaults))
@@ -818,7 +818,7 @@ class TMDBContentFilter: ObservableObject {
                 || ($0.isServerCatalogueVerified && ($0.ageRating == nil
                     || MaturityRating.ratingForFiltering(certification: $0.ageRating ?? "") == .unknown))
         }
-        let ratingRows = pendingRows.filter { $0.metadataPending?.contains("rating") == true && $0.isAnimeHint != true }
+        let ratingRows = pendingRows.filter { $0.metadataPending?.contains("rating") == true && !Self.isAnimeResult($0) }
 
         // Start each independent metadata family immediately. The UI waits no
         // longer than two seconds; any lookup still unresolved continues in
@@ -836,7 +836,7 @@ class TMDBContentFilter: ObservableObject {
                     group.addTask { await self.resolveAnimeRuntimeMetadata(for: animeRuntimeRows) }
                 }
                 if !ageRows.isEmpty {
-                    let tmdbRows = ageRows.filter { $0.isAnimeHint != true }
+                    let tmdbRows = ageRows.filter { !Self.isAnimeResult($0) }
                     if !tmdbRows.isEmpty {
                         group.addTask {
                             await TMDBMaturityRatingStore.shared.resolve(
@@ -844,7 +844,7 @@ class TMDBContentFilter: ObservableObject {
                             )
                         }
                     }
-                    let animeRows = ageRows.filter { $0.isAnimeHint == true }
+                    let animeRows = ageRows.filter { Self.isAnimeResult($0) }
                     for row in animeRows {
                         group.addTask {
                             guard let identity = row.animeIdentitySeed else { return }
@@ -950,6 +950,7 @@ class TMDBContentFilter: ObservableObject {
         let pending = Set(result.metadataPending ?? [])
         let key = Self.runtimeCacheKey(for: result)
         let defaults = ProfileSettingsStore.active
+        let isAnime = Self.isAnimeResult(result)
 
         // Re-check the actual metadata carried by the server row even when the
         // server forgot to mark the field pending. Previously the app returned
@@ -997,10 +998,10 @@ class TMDBContentFilter: ObservableObject {
                 // regardless of the longest episode in its runtime range.
                 if let knownMaximum, knownMaximum <= 0 { return false }
             }
-            let hideAllAge = result.isAnimeHint == true
+            let hideAllAge = isAnime
                 ? defaults.bool(forKey: "catalogHideAllAgesAnime")
                 : defaults.bool(forKey: result.isMovie ? "catalogHideAllAgesMovies" : "catalogHideAllAgesSeries")
-            let hideBelowAge = result.isAnimeHint == true
+            let hideBelowAge = isAnime
                 ? defaults.bool(forKey: "catalogHideBelowPG13Anime")
                 : Self.ageFilterEnabled(
                     result.isMovie ? "catalogHideBelowPG13Movies" : "catalogHideBelowTV14Shows",
@@ -1008,13 +1009,13 @@ class TMDBContentFilter: ObservableObject {
                 )
             if hideAllAge || hideBelowAge {
                 let rawRating = result.ageRating.map { MaturityRating.ratingForFiltering(certification: $0) }
-                let cachedRating: MaturityRating? = result.isAnimeHint == true
+                let cachedRating: MaturityRating? = isAnime
                     ? cachedAnimeAgeRating(for: result)
                     : TMDBMaturityRatingStore.shared.rating(isMovie: result.isMovie, id: result.id)
                 let rating = rawRating.flatMap { $0 == .unknown ? nil : $0 } ?? cachedRating
                 if let rating, rating != .unknown {
                     if hideAllAge && rating == .general { return false }
-                    if hideBelowAge && rating < (result.isAnimeHint == true ? .teen : (result.isMovie ? .teen : .age14)) {
+                    if hideBelowAge && rating < (isAnime ? .teen : (result.isMovie ? .teen : .age14)) {
                         return false
                     }
                 } else if !allowUnresolved {
