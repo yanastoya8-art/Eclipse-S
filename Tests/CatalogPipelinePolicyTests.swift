@@ -37,6 +37,29 @@ final class CatalogContentFilterRegressionTests: XCTestCase {
 }
 
 final class CatalogRuntimeAndProductionFilterPolicyTests: XCTestCase {
+    func testServerProductionExemptionDoesNotWaiveMetadataCompleteness() {
+        let item = TMDBSearchResult(
+            id: 42,
+            mediaType: "tv",
+            title: "Verified Dub Catalogue Item",
+            name: nil,
+            overview: nil,
+            posterPath: nil,
+            backdropPath: nil,
+            releaseDate: nil,
+            firstAirDate: "2026-01-01",
+            voteAverage: 7,
+            popularity: 10,
+            adult: false,
+            genreIds: nil,
+            serverCatalogueVerified: true,
+            productionFilterExempt: true,
+            metadataPending: ["production"]
+        )
+        XCTAssertTrue(item.bypassesUnofficialProducerFilter)
+        XCTAssertEqual(item.metadataPending, ["production"])
+    }
+
     func testMinimumRuntimeRejectsUnknownAndShortEpisodes() {
         XCTAssertFalse(CatalogRuntimeFilterPolicy.shouldInclude(runtimeMinutes: nil))
         XCTAssertFalse(CatalogRuntimeFilterPolicy.shouldInclude(runtimeMinutes: 0))
