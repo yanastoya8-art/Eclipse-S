@@ -504,4 +504,20 @@ final class CatalogServerPendingMetadataPolicyTests: XCTestCase {
         XCTAssertFalse(CatalogServerPendingMetadataPolicy.containsUnsupportedFields(["production", "runtime", "ageRating", "rating"]))
         XCTAssertFalse(CatalogServerPendingMetadataPolicy.containsUnsupportedFields(nil))
     }
+
+    func testExpiredPendingRowsStayExcludedUntilTheServerClearsTheirMarkers() {
+        let pending: Set<String> = ["runtime"]
+        XCTAssertFalse(CatalogServerPendingMetadataPolicy.shouldInclude(
+            fields: pending,
+            deadlineExpired: true
+        ))
+        XCTAssertTrue(CatalogServerPendingMetadataPolicy.shouldInclude(
+            fields: pending,
+            deadlineExpired: false
+        ))
+        XCTAssertTrue(CatalogServerPendingMetadataPolicy.shouldInclude(
+            fields: [],
+            deadlineExpired: true
+        ))
+    }
 }
