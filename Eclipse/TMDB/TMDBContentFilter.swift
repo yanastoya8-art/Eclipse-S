@@ -1001,7 +1001,7 @@ class TMDBContentFilter: ObservableObject {
         if result.isServerCatalogueVerified {
             return shouldIncludeServerPendingMetadata(
                 result,
-                allowUnresolved: allowUnresolvedOptionalMetadata
+                allowUnresolved: true
             )
         }
         guard result.catalogSource != .soloLatino else { return false }
@@ -1544,14 +1544,21 @@ class TMDBContentFilter: ObservableObject {
 
     private func resolveRatingMetadata(for results: [TMDBSearchResult]) async {
         let candidates = results.filter { $0.id > 0 && ($0.isMovie || $0.isTVShow) }
+        var pending: [TMDBSearchResult] = []
+        runtimeMetadataLock.lock()
+        for result in candidates {
+            let key = Self.runtimeCacheKey(for: result)
+            if !ratingCheckedKeys.contains(key) { pending.append(result) }
+        }
+        runtimeMetadataLock.unlock()
+        guard !pending.isEmpty else { return }
+
         await withTaskGroup(of: (String, Double?).self) { group in
-            for result in candidates {
-                let key = Self.runtimeCacheKey(for: result)
-                runtimeMetadataLock.lock()
-                let alreadyChecked = ratingCheckedKeys.contains(key)
-                runtimeMetadataLock.unlock()
-                guard !alreadyChecked else { continue }
+            var iterator = pending.makeIterator()
+            for _ in 0..<min(6, pending.count) {
+                guard let result = iterator.next() else { continue }
                 group.addTask {
+                    let key = Self.runtimeCacheKey(for: result)
                     if result.isMovie {
                         guard let detail = try? await TMDBService.shared.getMovieDetails(id: result.id) else {
                             return (key, nil)
@@ -1565,7 +1572,7 @@ class TMDBContentFilter: ObservableObject {
                 }
             }
             var resolvedAny = false
-            for await (key, rating) in group {
+            while let (key, rating) = await group.next() {
                 runtimeMetadataLock.lock()
                 if let rating, rating.isFinite, (0...10).contains(rating) {
                     ratingByKey[key] = rating
@@ -1573,6 +1580,21 @@ class TMDBContentFilter: ObservableObject {
                     resolvedAny = true
                 }
                 runtimeMetadataLock.unlock()
+                if let result = iterator.next() {
+                    group.addTask {
+                        let nextKey = Self.runtimeCacheKey(for: result)
+                        if result.isMovie {
+                            guard let detail = try? await TMDBService.shared.getMovieDetails(id: result.id) else {
+                                return (nextKey, nil)
+                            }
+                            return (nextKey, detail.voteAverage)
+                        }
+                        guard let detail = try? await TMDBService.shared.getTVShowDetails(id: result.id) else {
+                            return (nextKey, nil)
+                        }
+                        return (nextKey, detail.voteAverage)
+                    }
+                }
             }
             if resolvedAny {
                 NotificationCenter.default.post(name: Self.catalogFiltersDidChangeNotification, object: nil)
