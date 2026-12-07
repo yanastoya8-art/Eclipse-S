@@ -762,15 +762,45 @@ class TMDBContentFilter: ObservableObject {
         for results: [TMDBSearchResult],
         requiresAnimeAgeRating: Bool = false
     ) async {
-        // The server identifies only fields it could not finish within its
-        // response budget. Recheck those optional policy fields on-device,
-        // but never repeat audio-language verification here.
-        let pendingRows = results.filter { !($0.metadataPending ?? []).isEmpty }
+        // Server pending markers are advisory, not the sole trigger for
+        // fallback enrichment. Older server responses omitted the marker and
+        // the actual metadata fields, which made the client trust rows it had
+        // never independently checked.
+        let defaults = ProfileSettingsStore.active
+        let fallbackRows = results.filter { result in
+            guard result.isServerCatalogueVerified else { return false }
+            let missingProduction = result.productionMetadataChecked != true
+                || ([result.productionCompanies, result.productionNetworks, result.productionCreators, result.productionStudios]
+                    .compactMap { $0 }.flatMap { $0 }.isEmpty)
+            let needsRuntime = defaults.bool(forKey: "catalogHideUnder20MinuteContent")
+                && result.isAnimeHint != true
+                && result.runtimeMinMinutes == nil && result.runtimeMinutes == nil
+            let ageEnabled = result.isAnimeHint == true
+                ? (defaults.bool(forKey: "catalogHideAllAgesAnime") || defaults.bool(forKey: "catalogHideBelowPG13Anime"))
+                : (defaults.bool(forKey: result.isMovie ? "catalogHideAllAgesMovies" : "catalogHideAllAgesSeries")
+                    || Self.ageFilterEnabled(result.isMovie ? "catalogHideBelowPG13Movies" : "catalogHideBelowTV14Shows", defaults: defaults))
+            let needsAge = ageEnabled && (result.ageRating == nil || result.ageRating?.isEmpty == true)
+            return missingProduction || needsRuntime || needsAge
+        }
+        let pendingRows = Array(Dictionary(
+            (results.filter { !($0.metadataPending ?? []).isEmpty } + fallbackRows).map { (Self.runtimeCacheKey(for: $0), $0) },
+            uniquingKeysWith: { first, _ in first }
+        ).values)
         guard !pendingRows.isEmpty else { return }
 
-        let productionRows = pendingRows.filter { $0.metadataPending?.contains("production") == true }
-        let runtimeRows = pendingRows.filter { $0.metadataPending?.contains("runtime") == true && $0.isAnimeHint != true }
-        let ageRows = pendingRows.filter { $0.metadataPending?.contains("ageRating") == true }
+        let productionRows = pendingRows.filter {
+            $0.metadataPending?.contains("production") == true
+                || ($0.isServerCatalogueVerified && $0.productionMetadataChecked != true)
+        }
+        let runtimeRows = pendingRows.filter {
+            ($0.metadataPending?.contains("runtime") == true
+                || ($0.isServerCatalogueVerified && $0.runtimeMinMinutes == nil && $0.runtimeMinutes == nil))
+                && $0.isAnimeHint != true
+        }
+        let ageRows = pendingRows.filter {
+            $0.metadataPending?.contains("ageRating") == true
+                || ($0.isServerCatalogueVerified && $0.ageRating == nil)
+        }
         let ratingRows = pendingRows.filter { $0.metadataPending?.contains("rating") == true && $0.isAnimeHint != true }
 
         // Start each independent metadata family immediately. The UI waits no
