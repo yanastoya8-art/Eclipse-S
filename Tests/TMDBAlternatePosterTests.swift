@@ -202,6 +202,34 @@ final class TMDBAlternatePosterTests: XCTestCase {
         )
     }
 
+    func testServerAnimeDBSPosterURLIsMappedAsBrowseArtworkAndTitlelessArtStaysOnDetail() {
+        let browseURL = "https://media.themoviedb.org/t/p/w440_and_h660_face/anime-cover.jpg"
+        let rows = EclipseServerCatalogService.mapResults([[
+            "id": 123,
+            "mediaType": "anime",
+            "title": "Anime DBS Example",
+            "catalogSource": "AnimeDBS",
+            "posterURL": browseURL,
+            "animeIdentitySeed": ["anilistId": 123, "format": "TV"]
+        ]], requestedMediaType: "anime")
+        let browse = try! XCTUnwrap(rows.first)
+        XCTAssertEqual(browse.cataloguePosterURL, browseURL,
+                       "The server's title-bearing posterURL must not be discarded by the iOS decoder")
+        XCTAssertNil(browse.fullPosterURL,
+                     "Browse artwork must not become titleless detail artwork")
+
+        let titlelessURL = "https://image.tmdb.org/t/p/w500/titleless-anime-poster.jpg"
+        let detail = TMDBSearchResult(
+            id: 123, mediaType: "tv", title: "Anime DBS Example", name: nil, overview: nil,
+            posterPath: nil, backdropPath: nil, releaseDate: nil, firstAirDate: "2025-01-01",
+            voteAverage: 8, popularity: 10, adult: false, genreIds: [16],
+            isAnimeHint: true, titlelessPosterURL: titlelessURL, serverCatalogueVerified: true
+        )
+        XCTAssertEqual(detail.fullPosterURL,
+                       TMDBImageRequestPolicy.urlString(for: titlelessURL, kind: .poster),
+                       "Anime detail pages should use only the separately validated titleless poster")
+    }
+
     func testStandardTMDBArtworkUsesNativeResolutionUnlessDataSaverIsEnabled() {
         let source = "https://image.tmdb.org/t/p/w500/poster.jpg"
         XCTAssertEqual(
