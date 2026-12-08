@@ -689,6 +689,11 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
                     || originCountry?.contains(where: { asianAnimationCountries.contains($0) }) == true))
 
         if isAnime {
+            // Detail pages may use only the separately validated titleless
+            // artwork returned by the server, never the Browse poster.
+            if let titlelessPosterURL {
+                return TMDBImageRequestPolicy.urlString(for: titlelessPosterURL, kind: .poster)
+            }
             if let fanartTVPosterURL, !fanartTVPosterURL.isEmpty {
                 return fanartTVPosterURL
             }
@@ -829,9 +834,11 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
                 || host == "taizen.moe" || host.hasSuffix(".taizen.moe")
                 || host == "anikoto.cz" || host.hasSuffix(".anikoto.cz")
                 || host == "anikoto.to" || host.hasSuffix(".anikoto.to")
+                || host == "animedbs.online" || host.hasSuffix(".animedbs.online")
                 || host == "flixlatam.com" || host.hasSuffix(".flixlatam.com")
                 || host == "image.tmdb.org"
-                || host == "cdn.anipixcdn.co" || host.hasSuffix(".anipixcdn.co"),
+                || host == "media.themoviedb.org" && components.path.hasPrefix("/t/p/")
+                || host == "cdn.anipixcdn" || host == "cdn.anipixcdn.co" || host.hasSuffix(".anipixcdn.co"),
               components.user == nil, components.password == nil else { return nil }
         return components.url?.absoluteString
     }
