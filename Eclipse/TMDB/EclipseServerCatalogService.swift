@@ -9,7 +9,8 @@ struct EclipseServerLibraryAnimeHint: Encodable, Sendable {
     let malId: Int?
 }
 
-struct EclipseServerScheduleResponse {
+// Immutable JSON rows are collected on one request and only read after the actor returns.
+struct EclipseServerScheduleResponse: @unchecked Sendable {
     let rows: [[String: Any]]
     let isPartial: Bool
     let warnings: [String]
