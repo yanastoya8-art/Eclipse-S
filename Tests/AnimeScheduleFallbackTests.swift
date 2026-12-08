@@ -404,27 +404,32 @@ final class AnimeScheduleFallbackTests: XCTestCase {
         ))
     }
 
-    func testGlobalAudioRequirementDoesNotBroadenAnExplicitDubLanguageSelection() {
+    func testMandatoryAudioRequirementAlwaysAcceptsEnglishOrSpanish() {
+        let bothLanguages: Set<String> = [
+            MyDubListLanguage.english.rawValue,
+            MyDubListLanguage.spanish.rawValue
+        ]
         XCTAssertEqual(
-            DubLanguageSelectionPolicy.effectiveLanguages(
+            Set(DubLanguageSelectionPolicy.effectiveLanguages(
                 selectedLanguages: [MyDubListLanguage.spanish.rawValue],
                 requiresEnglishSpanishAudio: true
-            ),
-            [MyDubListLanguage.spanish.rawValue]
+            )),
+            bothLanguages,
+            "The mandatory catalogue rule accepts English OR Spanish regardless of an old preference."
         )
         XCTAssertEqual(
-            DubLanguageSelectionPolicy.effectiveLanguages(
+            Set(DubLanguageSelectionPolicy.effectiveLanguages(
                 selectedLanguages: [MyDubListLanguage.english.rawValue],
                 requiresEnglishSpanishAudio: true
-            ),
-            [MyDubListLanguage.english.rawValue]
+            )),
+            bothLanguages
         )
         XCTAssertEqual(
-            DubLanguageSelectionPolicy.effectiveLanguages(
+            Set(DubLanguageSelectionPolicy.effectiveLanguages(
                 selectedLanguages: [],
                 requiresEnglishSpanishAudio: true
-            ),
-            [MyDubListLanguage.english.rawValue, MyDubListLanguage.spanish.rawValue]
+            )),
+            bothLanguages
         )
         XCTAssertTrue(
             DubLanguageSelectionPolicy.effectiveLanguages(
