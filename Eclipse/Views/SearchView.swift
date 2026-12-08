@@ -2621,13 +2621,21 @@ struct BrowseMediaView: View {
 
                 try Task.checkCancellation()
                 let serverResults = deduplicatedServerResults(existingRawResults + accumulatedPageResults)
+                let existingBrowseKeys = Set(existingRawResults.map { "\($0.mediaType):\($0.id)" })
+                let newlyFetchedServerResults = serverResults.filter {
+                    !existingBrowseKeys.contains("\($0.mediaType):\($0.id)")
+                }
                 // The server decides primary eligibility and explicitly marks
                 // only production/runtime/age/rating fields it could not verify
                 // inside its four-second metadata budget. Resolve just those
                 // markers locally, then fail closed after the two-second device
                 // deadline; never reinterpret unmarked server-approved fields.
-                let eligibleServerResults = await TMDBContentFilter.shared
-                    .filterSearchResultsResolvingRatings(serverResults)
+                // Only newly fetched rows are resolved: previously accepted rows
+                // already have their local metadata cached and must not restart
+                // another two-second wait during pagination top-up.
+                let eligibleNewServerResults = await TMDBContentFilter.shared
+                    .filterSearchResultsResolvingRatings(newlyFetchedServerResults)
+                let eligibleServerResults = deduplicatedServerResults(existingRawResults + eligibleNewServerResults)
 
                 await MainActor.run {
                     guard serial == requestSerial else { return }
