@@ -810,7 +810,7 @@ actor EclipseServerCatalogService {
         }
     }
 
-    private static func mapResults(_ rows: [[String: Any]], requestedMediaType: String) -> [TMDBSearchResult] {
+    static func mapResults(_ rows: [[String: Any]], requestedMediaType: String) -> [TMDBSearchResult] {
         rows.compactMap { row in
             func string(_ keys: String...) -> String? {
                 for key in keys { if let value = row[key] as? String, !value.isEmpty { return value } }
@@ -952,7 +952,12 @@ actor EclipseServerCatalogService {
                 minimumVoteAverage: double("minimumVoteAverage", "minimum_vote_average"),
                 isAnimeHint: isAnime ? true : nil,
                 animeIdentitySeed: animeSeed,
-                animeArtworkURL: string("animeArtworkURL", "anime_artwork_url"),
+                // The server exposes the provider's title-bearing card image
+                // separately as posterURL. Older model mapping ignored it, which
+                // left AnimeDBS/Anikoto rows blank when they had no TMDB poster path.
+                animeArtworkURL: string("animeArtworkURL", "anime_artwork_url")
+                    ?? (isAnime && source.map { [VerifiedCatalogSource.aniKoto, .aniDubEnglish, .aniDubSpanish, .aniDubBoth, .flixLatam].contains($0) } == true
+                        ? string("posterURL", "poster_url") : nil),
                 animeLogoURL: string("animeLogoURL", "anime_logo_url"),
                 animeTags: animeTags,
                 tvMazePosterURL: string("tvMazePosterURL", "tvmaze_poster_url"),
