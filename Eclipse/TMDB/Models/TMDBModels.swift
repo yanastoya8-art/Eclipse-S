@@ -333,6 +333,8 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
     let originalName: String?
     let overview: String?
     let posterPath: String?
+    /// Full provider-native poster URL; may be hosted outside TMDB.
+    let posterURL: String?
     let backdropPath: String?
     let releaseDate: String?
     let firstAirDate: String?
@@ -396,6 +398,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         case title, name
         case originalName = "original_name"
         case posterPath = "poster_path"
+        case posterURL = "poster_url"
         case backdropPath = "backdrop_path"
         case releaseDate = "release_date"
         case firstAirDate = "first_air_date"
@@ -436,6 +439,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         originalName: String? = nil,
         overview: String?,
         posterPath: String?,
+        posterURL: String? = nil,
         backdropPath: String?,
         releaseDate: String?,
         firstAirDate: String?,
@@ -476,6 +480,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         self.originalName = originalName
         self.overview = overview
         self.posterPath = posterPath
+        self.posterURL = posterURL
         self.backdropPath = backdropPath
         self.releaseDate = releaseDate
         self.firstAirDate = firstAirDate
@@ -677,9 +682,15 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
     }
 
     var fullPosterURL: String? {
-        // Catalog posters must never fall back to TMDB's localized key art:
-        // many TMDB posters have the title baked into the image. Return only
-        // dedicated provider artwork known to be suitable as a clean poster.
+        // Browse cards use title-bearing poster art. The separate detail-page
+        // hero continues to use titlelessPosterURL / artwork.url.
+        if let posterURL,
+           let url = URL(string: posterURL),
+           url.scheme?.lowercased() == "https",
+           url.host != nil {
+            return url.absoluteString
+        }
+
         let language = originalLanguage?.lowercased() ?? ""
         let asianAnimationCountries: Set<String> = ["JP", "CN", "KR", "TW"]
         let isAnime = animeIdentitySeed != nil
@@ -688,27 +699,23 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
                 && (["ja", "zh", "ko"].contains(language)
                     || originCountry?.contains(where: { asianAnimationCountries.contains($0) }) == true))
 
-        if isAnime {
-            if let fanartTVPosterURL, !fanartTVPosterURL.isEmpty {
-                return fanartTVPosterURL
-            }
-            if let animeArtworkURL,
-               let host = URL(string: animeArtworkURL)?.host?.lowercased(),
-               host == "taizen.moe" || host.hasSuffix(".taizen.moe")
-                    || host == "fanart.tv" || host.hasSuffix(".fanart.tv") {
-                return animeArtworkURL
-            }
-            return nil
+        if isAnime,
+           let animeArtworkURL,
+           let url = URL(string: animeArtworkURL),
+           url.scheme?.lowercased() == "https",
+           url.host != nil {
+            return url.absoluteString
         }
 
-        if isMovie {
+        if let posterPath, !posterPath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return TMDBImageRequestPolicy.urlString(for: posterPath, kind: .poster)
+        }
+
+        if isAnime {
             return fanartTVPosterURL
         }
-        if serverCatalogueVerified == true {
-            // Server catalogue TV results have already had title-bearing artwork
-            // stripped. Never fall back to a localized poster if no clean image
-            // was found; an empty poster is preferable to a title baked into it.
-            return titlelessPosterURL.map { TMDBImageRequestPolicy.urlString(for: $0, kind: .poster) } ?? nil
+        if isMovie {
+            return fanartTVPosterURL
         }
         return tvMazePosterURL ?? fanartTVPosterURL
     }
