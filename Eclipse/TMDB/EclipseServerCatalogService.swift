@@ -922,7 +922,11 @@ actor EclipseServerCatalogService {
                       sizes.contains(String(parts[2])) else { return nil }
                 return "/" + parts.dropFirst(3).joined(separator: "/")
             }
+            let posterURL = string("posterURL", "posterUrl")
+                ?? string("imageURL", "imageUrl")
+                ?? string("thumbnailURL")
             let posterPath = string("posterPath", "poster_path")
+                ?? tmdbImagePath(posterURL, sizes: ["w185", "w342", "w500"])
                 ?? tmdbImagePath(artworkURL, sizes: ["w185", "w342", "w500"])
             let backdropPath = string("backdropPath", "backdrop_path")
                 ?? tmdbImagePath(artworkURL, sizes: ["w780", "w1280"])
@@ -934,6 +938,7 @@ actor EclipseServerCatalogService {
                 originalName: string("originalName", "original_name"),
                 overview: string("overview"),
                 posterPath: posterPath,
+                posterURL: posterURL,
                 backdropPath: backdropPath,
                 releaseDate: string("releaseDate", "release_date") ?? (mediaType == "movie"
                     ? (string("browseReleaseDate", "browse_release_date")
