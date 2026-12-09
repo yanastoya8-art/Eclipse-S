@@ -1513,7 +1513,15 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
         animeDubPremiereDatesBySeason[seasonNumber] = nil
 
         let canonicalID = animeProviderAliases[providerID] ?? (providerID > 0 ? providerID : nil)
-        let malID = providerID < 0 ? RemoteMediaNumericBoundary.positiveMagnitude(providerID) : nil
+        // The season map stores MAL IDs as negative aliases pointing to the
+        // canonical AniList season ID. Send both season identities so the
+        // server can resolve the selected season's own episode total.
+        let malID = providerID < 0
+            ? RemoteMediaNumericBoundary.positiveMagnitude(providerID)
+            : canonicalID.flatMap { selectedAniListID in
+                animeProviderAliases.first(where: { $0.key < 0 && $0.value == selectedAniListID })
+                    .flatMap { RemoteMediaNumericBoundary.positiveMagnitude($0.key) }
+            }
         do {
             // Ask the server for exact episode evidence by identity. This is
             // independent of upcoming schedule rows, so completed anime can be
