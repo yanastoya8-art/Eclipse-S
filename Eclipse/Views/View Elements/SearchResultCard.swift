@@ -400,7 +400,7 @@ struct SearchResultCard: View {
 
     private var posterImage: some View {
         let posterURLs = PosterArtworkURLResolver.libraryCandidates(for: result)
-        ZStack {
+        return ZStack {
             ResilientArtworkImage(
                 urls: posterURLs,
                 decodeSize: CGSize(width: posterDecodeWidth, height: posterDecodeWidth * 1.5),
