@@ -335,6 +335,8 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
     let posterPath: String?
     /// Full provider-native poster URL; may be hosted outside TMDB.
     let posterURL: String?
+    /// Signed titleless hero artwork supplied by the Anime and Series database.
+    let heroArtworkURL: String?
     let backdropPath: String?
     let releaseDate: String?
     let firstAirDate: String?
@@ -342,6 +344,8 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
     let popularity: Double
     let adult: Bool?
     let genreIds: [Int]?
+    /// Human-readable genres supplied directly by the catalogue database.
+    let genreNames: [String]?
     let originalLanguage: String?
     let originCountry: [String]?
     let voteCount: Int?
@@ -399,11 +403,13 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         case originalName = "original_name"
         case posterPath = "poster_path"
         case posterURL = "poster_url"
+        case heroArtworkURL = "hero_artwork_url"
         case backdropPath = "backdrop_path"
         case releaseDate = "release_date"
         case firstAirDate = "first_air_date"
         case voteAverage = "vote_average"
         case genreIds = "genre_ids"
+        case genreNames = "genre_names"
         case originalLanguage = "original_language"
         case originCountry = "origin_country"
         case voteCount = "vote_count"
@@ -440,6 +446,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         overview: String?,
         posterPath: String?,
         posterURL: String? = nil,
+        heroArtworkURL: String? = nil,
         backdropPath: String?,
         releaseDate: String?,
         firstAirDate: String?,
@@ -447,6 +454,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         popularity: Double,
         adult: Bool?,
         genreIds: [Int]?,
+        genreNames: [String]? = nil,
         originalLanguage: String? = nil,
         originCountry: [String]? = nil,
         voteCount: Int? = nil,
@@ -481,6 +489,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         self.overview = overview
         self.posterPath = posterPath
         self.posterURL = posterURL
+        self.heroArtworkURL = Self.sanitizedDatabaseArtworkURL(heroArtworkURL)
         self.backdropPath = backdropPath
         self.releaseDate = releaseDate
         self.firstAirDate = firstAirDate
@@ -488,6 +497,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         self.popularity = popularity
         self.adult = adult
         self.genreIds = genreIds
+        self.genreNames = Self.sanitizedGenreNames(genreNames)
         self.originalLanguage = originalLanguage
         self.originCountry = originCountry
         self.voteCount = voteCount
@@ -535,6 +545,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         overview = try container.decodeIfPresent(String.self, forKey: .overview)
         posterPath = try container.decodeIfPresent(String.self, forKey: .posterPath)
         posterURL = try container.decodeIfPresent(String.self, forKey: .posterURL)
+        heroArtworkURL = Self.sanitizedDatabaseArtworkURL(try container.decodeIfPresent(String.self, forKey: .heroArtworkURL))
         backdropPath = try container.decodeIfPresent(String.self, forKey: .backdropPath)
         releaseDate = try container.decodeIfPresent(String.self, forKey: .releaseDate)
         firstAirDate = try container.decodeIfPresent(String.self, forKey: .firstAirDate)
@@ -569,6 +580,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             )
         }
         genreIds = decodedGenreIDs
+        genreNames = Self.sanitizedGenreNames(try container.decodeIfPresent([String].self, forKey: .genreNames))
         originalLanguage = try container.decodeIfPresent(String.self, forKey: .originalLanguage)
         originCountry = try container.decodeIfPresent([String].self, forKey: .originCountry)
         let decodedVoteCount = try container.decodeIfPresent(Int.self, forKey: .voteCount)
@@ -660,6 +672,9 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         // Browse cards intentionally use the ordinary title-bearing TMDB
         // poster for every media type, including anime. The titleless artwork
         // pipeline is reserved for full detail-page hero backgrounds.
+        if let posterURL, let url = URL(string: posterURL), url.scheme?.lowercased() == "https", url.host != nil {
+            return url.absoluteString
+        }
         if let posterPath, !posterPath.isEmpty {
             return TMDBImageRequestPolicy.urlString(for: posterPath, kind: .poster)
         }
@@ -722,6 +737,9 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
     }
 
     var fullBackdropURL: String? {
+        if let heroArtworkURL, let url = URL(string: heroArtworkURL), url.scheme?.lowercased() == "https", url.host != nil {
+            return url.absoluteString
+        }
         guard let backdropPath else { return nil }
         return TMDBImageRequestPolicy.urlString(for: backdropPath, kind: .backdrop)
     }
@@ -778,6 +796,8 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             originalName: originalName,
             overview: overview,
             posterPath: posterPath,
+            posterURL: posterURL,
+            heroArtworkURL: heroArtworkURL,
             backdropPath: backdropPath,
             releaseDate: releaseDate,
             firstAirDate: firstAirDate,
@@ -785,6 +805,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             popularity: popularity,
             adult: adult,
             genreIds: safeGenreIDs,
+            genreNames: genreNames,
             originalLanguage: originalLanguage,
             originCountry: originCountry,
             voteCount: voteCount,
@@ -826,6 +847,28 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             return value
         }.prefix(80)
         return result.isEmpty ? nil : Array(result)
+    }
+
+    private static func sanitizedGenreNames(_ values: [String]?) -> [String]? {
+        guard let values else { return nil }
+        var seen = Set<String>()
+        let names = values.prefix(128).compactMap { raw -> String? in
+            let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !value.isEmpty, value.utf8.count <= 100,
+                  seen.insert(value.lowercased()).inserted else { return nil }
+            return value
+        }
+        return names.isEmpty ? nil : Array(names)
+    }
+
+    private static func sanitizedDatabaseArtworkURL(_ rawValue: String?) -> String? {
+        guard let rawValue, rawValue.utf8.count <= 2_048,
+              let components = URLComponents(string: rawValue),
+              components.scheme?.lowercased() == "https",
+              let host = components.host?.lowercased(),
+              host == "storageapi.dev" || host.hasSuffix(".storageapi.dev"),
+              components.user == nil, components.password == nil else { return nil }
+        return components.url?.absoluteString
     }
 
     private static func sanitizedAnimeArtworkURL(_ rawValue: String?) -> String? {
