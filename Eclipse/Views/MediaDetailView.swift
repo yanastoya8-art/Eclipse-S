@@ -3877,6 +3877,7 @@ struct MediaDetailContentView: View {
                 hasSpecialEpisodeChoices: !hideAnimeSpecialsAndOVAs && !animeSpecialEntries.isEmpty,
                 animeEpisodes: anilistEpisodes,
                 catalogueEpisodes: searchResult.catalogueEpisodes,
+                catalogueEpisodeSourceOnly: searchResult.catalogueEpisodeSourceOnly == true,
                 animeEpisodeContextIndex: AnimeEpisodeContextIndex(episodes: anilistEpisodes ?? []),
                 animeSeasonTitles: animeSeasonTitles,
                 animeSeasonRomajiTitles: animeSeasonRomajiTitles,
@@ -5630,6 +5631,13 @@ struct MediaDetailContentView: View {
                 return .notice(missing)
             }
         case .traktEpisode(let season, let number, let tmdbID):
+            if searchResult.catalogueEpisodeSourceOnly == true {
+                guard let episode = catalogueEpisode(seasonNumber: season, episodeNumber: number),
+                      !TrackerLibraryPlaybackPolicy.isKnownFutureDate(episode.airDate) else {
+                    return .notice(missing)
+                }
+                return .ready(episode, nil, nil)
+            }
             do {
                 let detail = try await tmdbService.getSeasonDetails(tvShowId: searchResult.id, seasonNumber: season)
                 guard trackerPlaybackIsCurrent(intent) else { return .notice(missing) }
@@ -6009,6 +6017,25 @@ struct MediaDetailContentView: View {
             return nil
         }
 
+        if searchResult.catalogueEpisodeSourceOnly == true {
+            let episodes = (searchResult.catalogueEpisodes ?? [])
+                .filter { $0.seasonNumber == seasonNumber && $0.dubbed == true }
+                .compactMap(tmdbEpisode(from:))
+                .sorted { $0.episodeNumber < $1.episodeNumber }
+            let detail = TMDBSeasonDetail(
+                id: season.id,
+                name: season.name,
+                overview: season.overview ?? "",
+                posterPath: season.posterPath,
+                seasonNumber: season.seasonNumber,
+                airDate: season.airDate,
+                episodes: episodes
+            )
+            selectedSeason = season
+            seasonDetail = detail
+            return detail
+        }
+
         if isAnimeShow, anilistEpisodes != nil {
             let episodes = (anilistEpisodes ?? [])
                 .filter { $0.seasonNumber == seasonNumber }
@@ -6101,6 +6128,9 @@ struct MediaDetailContentView: View {
             $0.seasonNumber == seasonNumber && $0.number == episodeNumber
         }) : nil
         guard !isAnimeShow || anilistEpisodes == nil || aniEpisode != nil else { return nil }
+        if searchResult.catalogueEpisodeSourceOnly == true {
+            return catalogueEpisode(seasonNumber: seasonNumber, episodeNumber: episodeNumber)
+        }
 
         if let loaded = seasonDetail,
            loaded.seasonNumber == seasonNumber,
@@ -6125,6 +6155,35 @@ struct MediaDetailContentView: View {
         }
 
         return nil
+    }
+
+    private func catalogueEpisode(seasonNumber: Int, episodeNumber: Int) -> TMDBEpisode? {
+        guard let row = searchResult.catalogueEpisodes?.first(where: {
+            $0.seasonNumber == seasonNumber && $0.episodeNumber == episodeNumber && $0.dubbed == true
+        }) else { return nil }
+        return tmdbEpisode(from: row)
+    }
+
+    private func tmdbEpisode(from row: TMDBCatalogueEpisode) -> TMDBEpisode? {
+        guard let seasonNumber = row.seasonNumber,
+              let episodeNumber = row.episodeNumber,
+              seasonNumber > 0, episodeNumber > 0 else { return nil }
+        return TMDBEpisode(
+            id: row.id ?? RemoteMediaNumericBoundary.syntheticIdentifier([
+                (searchResult.id, 1_000_000),
+                (seasonNumber, 10_000),
+                (episodeNumber, 1)
+            ]),
+            name: row.title?.isEmpty == false ? row.title! : "Episode \(episodeNumber)",
+            overview: row.synopsis,
+            stillPath: nil,
+            episodeNumber: episodeNumber,
+            seasonNumber: seasonNumber,
+            airDate: row.airDate,
+            runtime: row.runtimeMinutes,
+            voteAverage: 0,
+            voteCount: 0
+        )
     }
 
     private func tmdbEpisode(from aniEpisode: AniListEpisode) -> TMDBEpisode {
