@@ -425,6 +425,8 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
     let databaseId: String?
     let catalogueSeasons: [TMDBCatalogueSeason]?
     let catalogueEpisodes: [TMDBCatalogueEpisode]?
+    /// When true, Cuevana-backed non-English series must never fall back to TMDB's full episode list.
+    let catalogueEpisodeSourceOnly: Bool?
     let catalogueMetadataJSON: String?
 
     var isServerCatalogueVerified: Bool { serverCatalogueVerified == true }
@@ -481,6 +483,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         case databaseId = "database_id"
         case catalogueSeasons = "seasons"
         case catalogueEpisodes = "episodes"
+        case catalogueEpisodeSourceOnly = "catalogue_episode_source_only"
         case catalogueMetadataJSON = "catalogue_metadata_json"
     }
 
@@ -530,6 +533,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         databaseId: String? = nil,
         catalogueSeasons: [TMDBCatalogueSeason]? = nil,
         catalogueEpisodes: [TMDBCatalogueEpisode]? = nil,
+        catalogueEpisodeSourceOnly: Bool? = nil,
         catalogueMetadataJSON: String? = nil
     ) {
         self.id = id
@@ -579,6 +583,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         self.databaseId = databaseId
         self.catalogueSeasons = catalogueSeasons
         self.catalogueEpisodes = catalogueEpisodes
+        self.catalogueEpisodeSourceOnly = catalogueEpisodeSourceOnly
         self.catalogueMetadataJSON = catalogueMetadataJSON
     }
 
@@ -686,6 +691,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         databaseId = try container.decodeIfPresent(String.self, forKey: .databaseId)
         catalogueSeasons = try container.decodeIfPresent([TMDBCatalogueSeason].self, forKey: .catalogueSeasons)
         catalogueEpisodes = try container.decodeIfPresent([TMDBCatalogueEpisode].self, forKey: .catalogueEpisodes)
+        catalogueEpisodeSourceOnly = try container.decodeIfPresent(Bool.self, forKey: .catalogueEpisodeSourceOnly)
         catalogueMetadataJSON = try container.decodeIfPresent(String.self, forKey: .catalogueMetadataJSON)
         guard decodedPendingFields.count <= 16 else {
             throw DecodingError.dataCorruptedError(
