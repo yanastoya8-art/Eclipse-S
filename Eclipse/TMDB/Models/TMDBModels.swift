@@ -325,6 +325,45 @@ enum VerifiedCatalogSource: String, Codable, Sendable {
     }
 }
 
+struct TMDBCatalogueSeason: Codable, Hashable, Sendable {
+    let id: Int?
+    let seasonNumber: Int?
+    let name: String?
+    let episodeCount: Int?
+    let airDate: String?
+    let runtimeMinutes: Int?
+
+    enum CodingKeys: String, CodingKey {
+        case id, name
+        case seasonNumber = "season_number"
+        case episodeCount = "episode_count"
+        case airDate = "air_date"
+        case runtimeMinutes = "runtime_minutes"
+    }
+}
+
+struct TMDBCatalogueEpisode: Codable, Hashable, Sendable {
+    let id: Int?
+    let seasonNumber: Int?
+    let episodeNumber: Int?
+    let title: String?
+    let synopsis: String?
+    let airDate: String?
+    let runtimeMinutes: Int?
+    let dubbed: Bool?
+    let dubProvider: String?
+    let language: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id, title, synopsis, dubbed, language
+        case seasonNumber = "season_number"
+        case episodeNumber = "episode_number"
+        case airDate = "air_date"
+        case runtimeMinutes = "runtime_minutes"
+        case dubProvider = "dub_provider"
+    }
+}
+
 struct TMDBSearchResult: Codable, Identifiable, Sendable {
     let id: Int
     let mediaType: String
@@ -383,6 +422,10 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
     let productionCreators: [String]?
     let productionStudios: [String]?
     let productionMetadataChecked: Bool?
+    let databaseId: String?
+    let catalogueSeasons: [TMDBCatalogueSeason]?
+    let catalogueEpisodes: [TMDBCatalogueEpisode]?
+    let catalogueMetadataJSON: String?
 
     var isServerCatalogueVerified: Bool { serverCatalogueVerified == true }
 
@@ -435,6 +478,10 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         case productionCreators = "production_creators"
         case productionStudios = "production_studios"
         case productionMetadataChecked = "production_metadata_checked"
+        case databaseId = "database_id"
+        case catalogueSeasons = "seasons"
+        case catalogueEpisodes = "episodes"
+        case catalogueMetadataJSON = "catalogue_metadata_json"
     }
 
     init(
@@ -479,7 +526,11 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         productionNetworks: [String]? = nil,
         productionCreators: [String]? = nil,
         productionStudios: [String]? = nil,
-        productionMetadataChecked: Bool? = nil
+        productionMetadataChecked: Bool? = nil,
+        databaseId: String? = nil,
+        catalogueSeasons: [TMDBCatalogueSeason]? = nil,
+        catalogueEpisodes: [TMDBCatalogueEpisode]? = nil,
+        catalogueMetadataJSON: String? = nil
     ) {
         self.id = id
         self.mediaType = mediaType
@@ -525,6 +576,10 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         self.productionCreators = productionCreators
         self.productionStudios = productionStudios
         self.productionMetadataChecked = productionMetadataChecked
+        self.databaseId = databaseId
+        self.catalogueSeasons = catalogueSeasons
+        self.catalogueEpisodes = catalogueEpisodes
+        self.catalogueMetadataJSON = catalogueMetadataJSON
     }
 
     init(from decoder: Decoder) throws {
@@ -628,6 +683,10 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         productionCreators = try container.decodeIfPresent([String].self, forKey: .productionCreators)
         productionStudios = try container.decodeIfPresent([String].self, forKey: .productionStudios)
         productionMetadataChecked = try container.decodeIfPresent(Bool.self, forKey: .productionMetadataChecked)
+        databaseId = try container.decodeIfPresent(String.self, forKey: .databaseId)
+        catalogueSeasons = try container.decodeIfPresent([TMDBCatalogueSeason].self, forKey: .catalogueSeasons)
+        catalogueEpisodes = try container.decodeIfPresent([TMDBCatalogueEpisode].self, forKey: .catalogueEpisodes)
+        catalogueMetadataJSON = try container.decodeIfPresent(String.self, forKey: .catalogueMetadataJSON)
         guard decodedPendingFields.count <= 16 else {
             throw DecodingError.dataCorruptedError(
                 forKey: .metadataPending,
