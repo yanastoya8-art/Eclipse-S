@@ -3267,7 +3267,9 @@ struct MediaDetailContentView: View {
                 animeGenres: animeGenreLabels
             )
         }
-        return searchResult.isMovie ? (movieDetail?.genres ?? []) : (tvShowDetail?.genres ?? [])
+        let resolved = searchResult.isMovie ? (movieDetail?.genres ?? []) : (tvShowDetail?.genres ?? [])
+        if !resolved.isEmpty { return resolved }
+        return Self.mergedAnimeDetailGenres(animeGenres: searchResult.genreNames ?? [])
     }
 
     /// Anime genre labels come exclusively from AniList and MAL. The helper is
@@ -3339,6 +3341,10 @@ struct MediaDetailContentView: View {
             ? movieDetail?.releaseDates?.preferredCertification
             : tvShowDetail?.contentRatings?.preferredCertification
         if let certification { return certification.ageBand }
+        if let databaseRating = searchResult.ageRating?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !databaseRating.isEmpty {
+            return databaseRating
+        }
         if let rating = tmdbMaturityRatingStore.rating(isMovie: searchResult.isMovie, id: searchResult.id) {
             return rating == .unknown ? "Not rated" : rating.ageBand
         }
@@ -3913,6 +3919,8 @@ struct MediaDetailContentView: View {
                 TVShowDetailsSection(
                     tvShow: tvShowDetail,
                     ratingOverride: isAnimeShow ? animeRating?.displayText : nil,
+                    fallbackGenres: searchResult.genreNames ?? [],
+                    fallbackAgeRating: searchResult.ageRating,
                     compactHeroMetadata: ExperimentalFeatureState.isEnabledAtLaunch
                 )
             }
