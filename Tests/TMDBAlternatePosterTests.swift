@@ -17,6 +17,15 @@ final class TMDBAlternatePosterTests: XCTestCase {
         XCTAssertEqual(show.asSearchResult.originalName, "進撃の巨人")
     }
 
+    func testSearchResultDecodesProviderNativePosterURL() throws {
+        let posterURL = "https://cdn.example.test/posters/title-bearing.jpg"
+        let payload = Data(#"{"id":42,"media_type":"tv","name":"Example","poster_url":"https://cdn.example.test/posters/title-bearing.jpg","popularity":1,"genre_ids":[16]}"#.utf8)
+        let result = try JSONDecoder().decode(TMDBSearchResult.self, from: payload)
+
+        XCTAssertEqual(result.posterURL, posterURL)
+        XCTAssertEqual(result.fullPosterURL, posterURL)
+    }
+
     private let service = TMDBService.shared
     private let reviewedRejectedTVAssets: [(id: Int, path: String)] = [
         (21734, "/7YIJzhKwqIatbR42vDkU8OojzHq.jpg"),

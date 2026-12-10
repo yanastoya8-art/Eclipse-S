@@ -534,6 +534,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         originalName = try container.decodeIfPresent(String.self, forKey: .originalName)
         overview = try container.decodeIfPresent(String.self, forKey: .overview)
         posterPath = try container.decodeIfPresent(String.self, forKey: .posterPath)
+        posterURL = try container.decodeIfPresent(String.self, forKey: .posterURL)
         backdropPath = try container.decodeIfPresent(String.self, forKey: .backdropPath)
         releaseDate = try container.decodeIfPresent(String.self, forKey: .releaseDate)
         firstAirDate = try container.decodeIfPresent(String.self, forKey: .firstAirDate)
