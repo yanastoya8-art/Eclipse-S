@@ -12,12 +12,22 @@ import AVKit
 struct TVShowDetailsSection: View {
     let tvShow: TMDBTVShowWithSeasons?
     let ratingOverride: String?
+    let fallbackGenres: [String]
+    let fallbackAgeRating: String?
     var compactHeroMetadata: Bool
     @AppStorage(MediaDetailAgeRatingSettings.enabledKey) private var showsAgeRating = MediaDetailAgeRatingSettings.defaultEnabled
 
-    init(tvShow: TMDBTVShowWithSeasons?, ratingOverride: String? = nil, compactHeroMetadata: Bool = false) {
+    init(
+        tvShow: TMDBTVShowWithSeasons?,
+        ratingOverride: String? = nil,
+        fallbackGenres: [String] = [],
+        fallbackAgeRating: String? = nil,
+        compactHeroMetadata: Bool = false
+    ) {
         self.tvShow = tvShow
         self.ratingOverride = ratingOverride
+        self.fallbackGenres = fallbackGenres
+        self.fallbackAgeRating = fallbackAgeRating
         self.compactHeroMetadata = compactHeroMetadata
     }
 
@@ -40,8 +50,9 @@ struct TVShowDetailsSection: View {
                         DetailRow(title: "Episodes", value: "\(numberOfEpisodes)")
                     }
 
-                    if !compactHeroMetadata && !tvShow.genres.isEmpty {
-                        DetailRow(title: "Genres", value: tvShow.genres.map { $0.name }.joined(separator: ", "))
+                    let genreNames = tvShow.genres.isEmpty ? fallbackGenres : tvShow.genres.map { $0.name }
+                    if !compactHeroMetadata && !genreNames.isEmpty {
+                        DetailRow(title: "Genres", value: genreNames.joined(separator: ", "))
                     }
 
                     if !compactHeroMetadata, let ratingOverride {
@@ -50,7 +61,9 @@ struct TVShowDetailsSection: View {
                         DetailRow(title: "Rating", value: String(format: "%.1f/10", tvShow.voteAverage))
                     }
 
-                    if showsAgeRating, let ageRating = getAgeRating(from: tvShow.contentRatings) {
+                    if showsAgeRating,
+                       let ageRating = getAgeRating(from: tvShow.contentRatings)
+                        ?? fallbackAgeRating?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty {
                         DetailRow(title: "Age Rating", value: ageRating)
                     }
 
