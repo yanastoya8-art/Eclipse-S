@@ -366,14 +366,10 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
         detail.episodes
     }
 
+    // Compatibility helper: database-provided episode lists are authoritative.
+    // Keep every episode, including entries without an air date or with a future air date.
     nonisolated static func visibleEpisodes(_ episodes: [TMDBEpisode], showUnairedEpisodes: Bool, today: String) -> [TMDBEpisode] {
-        guard !showUnairedEpisodes else { return episodes }
-        return episodes.filter { episode in
-            guard let airDate = validatedAirDateString(episode.airDate) else {
-                return false
-            }
-            return airDate <= today
-        }
+        episodes
     }
 
     private nonisolated static func validatedAirDateString(_ airDate: String?) -> String? {
