@@ -880,6 +880,7 @@ actor EclipseServerCatalogService {
                 source = nil
             }
             let genres = (row["genreIds"] as? [Int]) ?? (row["genre_ids"] as? [Int])
+            let genreNames = (row["genres"] as? [String]) ?? (row["genreNames"] as? [String]) ?? []
             let animeSeed = identityRow.flatMap { identity -> AnimeMediaIdentitySeed? in
                 let malId = identity["malId"] as? Int
                 let kitsuId = identity["kitsuId"] as? Int
@@ -925,6 +926,7 @@ actor EclipseServerCatalogService {
             let posterURL = string("posterURL", "posterUrl")
                 ?? string("imageURL", "imageUrl")
                 ?? string("thumbnailURL")
+            let heroArtworkURL = string("heroURL", "heroUrl", "hero_asset", "hero_artwork_url")
             let posterPath = string("posterPath", "poster_path")
                 ?? tmdbImagePath(posterURL, sizes: ["w185", "w342", "w500"])
                 ?? tmdbImagePath(artworkURL, sizes: ["w185", "w342", "w500"])
@@ -939,6 +941,7 @@ actor EclipseServerCatalogService {
                 overview: string("overview"),
                 posterPath: posterPath,
                 posterURL: posterURL,
+                heroArtworkURL: heroArtworkURL,
                 backdropPath: backdropPath,
                 releaseDate: string("releaseDate", "release_date") ?? (mediaType == "movie"
                     ? (string("browseReleaseDate", "browse_release_date")
@@ -952,6 +955,7 @@ actor EclipseServerCatalogService {
                 popularity: double("popularity") ?? 0,
                 adult: row["adult"] as? Bool,
                 genreIds: genres,
+                genreNames: genreNames,
                 originalLanguage: string("originalLanguage", "original_language"),
                 originCountry: countries,
                 voteCount: integer("voteCount", "vote_count"),
