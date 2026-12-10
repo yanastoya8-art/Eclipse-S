@@ -3876,6 +3876,7 @@ struct MediaDetailContentView: View {
                 seasonSelectorInsertedContent: AnyView(specialsOVASection),
                 hasSpecialEpisodeChoices: !hideAnimeSpecialsAndOVAs && !animeSpecialEntries.isEmpty,
                 animeEpisodes: anilistEpisodes,
+                catalogueEpisodes: searchResult.catalogueEpisodes,
                 animeEpisodeContextIndex: AnimeEpisodeContextIndex(episodes: anilistEpisodes ?? []),
                 animeSeasonTitles: animeSeasonTitles,
                 animeSeasonRomajiTitles: animeSeasonRomajiTitles,
@@ -7748,7 +7749,7 @@ struct MediaDetailContentView: View {
                     }
 
                 } else {
-                    let detail: TMDBTVShowWithSeasons
+                    var detail: TMDBTVShowWithSeasons
                     if searchResult.isProviderOwnedAnime {
                         // Anikoto and Anime DBS IDs are provider/AniList identities,
                         // not TMDB IDs. Build a lightweight detail shell and resolve
@@ -7784,6 +7785,9 @@ struct MediaDetailContentView: View {
                     } else {
                         async let detailTask = tmdbService.getTVShowWithSeasons(id: searchResult.id)
                         detail = try await detailTask
+                    }
+                    if let catalogueSeasons = searchResult.catalogueSeasons, !catalogueSeasons.isEmpty {
+                        detail = detail.replacingCatalogueSeasons(catalogueSeasons)
                     }
                     guard !Task.isCancelled else { return }
 
