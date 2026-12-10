@@ -232,6 +232,7 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
     let seasonSelectorInsertedContent: AnyView
     let hasSpecialEpisodeChoices: Bool
     var animeEpisodes: [AniListEpisode]? = nil
+    var catalogueEpisodes: [TMDBCatalogueEpisode]? = nil
     let animeEpisodeContextIndex: AnimeEpisodeContextIndex
     var animeSeasonTitles: [Int: String]? = nil
     var animeSeasonRomajiTitles: [Int: String] = [:]
@@ -1878,7 +1879,48 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
         seasonLoadTask = Task {
             do {
 
-                if isAnime, animeEpisodes != nil {
+                let databaseSeasonEpisodes = (catalogueEpisodes ?? []).filter {
+                    $0.seasonNumber == season.seasonNumber
+                        && $0.dubbed == true
+                        && ($0.episodeNumber ?? 0) > 0
+                }
+                if !databaseSeasonEpisodes.isEmpty {
+                    let episodes = databaseSeasonEpisodes.compactMap { row -> TMDBEpisode? in
+                        guard let number = row.episodeNumber, number > 0 else { return nil }
+                        return TMDBEpisode(
+                            id: row.id ?? number,
+                            name: row.title?.isEmpty == false ? row.title! : "Episode \(number)",
+                            overview: row.synopsis,
+                            stillPath: nil,
+                            episodeNumber: number,
+                            seasonNumber: season.seasonNumber,
+                            airDate: row.airDate,
+                            runtime: row.runtimeMinutes,
+                            voteAverage: 0,
+                            voteCount: 0
+                        )
+                    }.sorted { $0.episodeNumber < $1.episodeNumber }
+                    let detail = TMDBSeasonDetail(
+                        id: season.id,
+                        name: season.name,
+                        overview: nil,
+                        posterPath: nil,
+                        seasonNumber: season.seasonNumber,
+                        airDate: season.airDate,
+                        episodes: episodes
+                    )
+                    await MainActor.run {
+                        guard !Task.isCancelled,
+                              generation == self.seasonLoadGeneration,
+                              self.selectedSeason?.id == season.id else { return }
+                        self.seasonDetail = detail
+                        self.isLoadingSeason = false
+                        self.seasonLoadTask = nil
+                        if self.specialEpisodeContext == nil {
+                            self.selectedEpisodeForSearch = self.preferredEpisodeAfterSeasonLoad(detail)
+                        }
+                    }
+                } else if isAnime, animeEpisodes != nil {
                     let seasonEpisodes = animeEpisodeContextIndex.episodes(seasonNumber: season.seasonNumber)
                     let detail = try await AniListService.shared.hydrateAnimeSeasonDetail(
                         tmdbShowId: tvShowId,
