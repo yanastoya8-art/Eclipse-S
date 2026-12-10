@@ -233,6 +233,8 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
     let hasSpecialEpisodeChoices: Bool
     var animeEpisodes: [AniListEpisode]? = nil
     var catalogueEpisodes: [TMDBCatalogueEpisode]? = nil
+    /// Cuevana-origin non-English series use only the episodes persisted from Cuevana season pages.
+    var catalogueEpisodeSourceOnly: Bool = false
     let animeEpisodeContextIndex: AnimeEpisodeContextIndex
     var animeSeasonTitles: [Int: String]? = nil
     var animeSeasonRomajiTitles: [Int: String] = [:]
@@ -1918,6 +1920,29 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                         self.seasonLoadTask = nil
                         if self.specialEpisodeContext == nil {
                             self.selectedEpisodeForSearch = self.preferredEpisodeAfterSeasonLoad(detail)
+                        }
+                    }
+                } else if catalogueEpisodeSourceOnly {
+                    // An empty Cuevana episode list is authoritative too: never
+                    // substitute TMDB's undubbed original-language episode list.
+                    let detail = TMDBSeasonDetail(
+                        id: season.id,
+                        name: season.name,
+                        overview: season.overview ?? "",
+                        posterPath: season.posterPath,
+                        seasonNumber: season.seasonNumber,
+                        airDate: season.airDate,
+                        episodes: []
+                    )
+                    await MainActor.run {
+                        guard !Task.isCancelled,
+                              generation == self.seasonLoadGeneration,
+                              self.selectedSeason?.id == season.id else { return }
+                        self.seasonDetail = detail
+                        self.isLoadingSeason = false
+                        self.seasonLoadTask = nil
+                        if self.specialEpisodeContext == nil {
+                            self.selectedEpisodeForSearch = nil
                         }
                     }
                 } else if isAnime, animeEpisodes != nil {
