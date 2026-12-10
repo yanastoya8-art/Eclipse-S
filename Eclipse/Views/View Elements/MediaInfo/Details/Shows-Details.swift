@@ -63,7 +63,7 @@ struct TVShowDetailsSection: View {
 
                     if showsAgeRating,
                        let ageRating = getAgeRating(from: tvShow.contentRatings)
-                        ?? fallbackAgeRating?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty {
+                        ?? fallbackAgeRating?.trimmingCharacters(in: .whitespacesAndNewlines) {
                         DetailRow(title: "Age Rating", value: ageRating)
                     }
 
