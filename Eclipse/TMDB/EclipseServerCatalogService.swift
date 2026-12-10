@@ -831,8 +831,62 @@ actor EclipseServerCatalogService {
                 }
                 return nil
             }
-            let rawID = integer("tmdbId", "tmdb_id", "id")
+            let sourceIDs = (row["sourceIds"] as? [String: Any])
+                ?? (row["source_ids"] as? [String: Any])
+                ?? [:]
+            let sourceTMDBID = (sourceIDs["tmdb"] as? NSNumber)?.intValue
+                ?? (sourceIDs["tmdb"] as? String).flatMap(Int.init)
+            let databaseID = string("databaseId", "database_id")
+                ?? row["id"].map { String(describing: $0) }
+            let rawID = integer("tmdbId", "tmdb_id") ?? sourceTMDBID ?? integer("id")
             let rawType = string("mediaType", "media_type") ?? requestedMediaType
+            func catalogueInt(_ value: Any?) -> Int? {
+                if let value = value as? Int { return value }
+                if let value = value as? NSNumber { return value.intValue }
+                if let value = value as? String { return Int(value) }
+                return nil
+            }
+            func catalogueString(_ value: Any?) -> String? {
+                guard let value, !(value is NSNull) else { return nil }
+                return value as? String ?? String(describing: value)
+            }
+            let catalogueSeasonRows = (row["seasons"] as? [[String: Any]]) ?? []
+            let catalogueEpisodeRows = (row["allEpisodes"] as? [[String: Any]])
+                ?? (row["all_episodes"] as? [[String: Any]])
+                ?? (row["episodes"] as? [[String: Any]])
+                ?? []
+            let catalogueSeasons = catalogueSeasonRows.map { season in
+                TMDBCatalogueSeason(
+                    id: catalogueInt(season["id"]),
+                    seasonNumber: catalogueInt(season["season_number"] ?? season["seasonNumber"]),
+                    name: catalogueString(season["season_title"] ?? season["name"]),
+                    episodeCount: catalogueInt(season["episode_count"] ?? season["episodeCount"]),
+                    airDate: catalogueString(season["release_date"] ?? season["air_date"] ?? season["airDate"]),
+                    runtimeMinutes: catalogueInt(season["runtime_minutes"] ?? season["runtimeMinutes"])
+                )
+            }
+            let catalogueEpisodes = catalogueEpisodeRows.map { episode in
+                TMDBCatalogueEpisode(
+                    id: catalogueInt(episode["id"]),
+                    seasonNumber: catalogueInt(episode["season_number"] ?? episode["seasonNumber"]),
+                    episodeNumber: catalogueInt(episode["episode_number"] ?? episode["episodeNumber"]),
+                    title: catalogueString(episode["title"]),
+                    synopsis: catalogueString(episode["synopsis"]),
+                    airDate: catalogueString(episode["air_date"] ?? episode["airDate"]),
+                    runtimeMinutes: catalogueInt(episode["runtime_minutes"] ?? episode["runtimeMinutes"]),
+                    dubbed: episode["dubbed"] as? Bool,
+                    dubProvider: catalogueString(episode["dub_provider"] ?? episode["dubProvider"]),
+                    language: catalogueString(episode["language"])
+                )
+            }
+            let catalogueMetadataJSON: String? = {
+                guard let metadata = row["metadata"], !(metadata is NSNull) else { return nil }
+                if let raw = metadata as? String { return raw }
+                guard JSONSerialization.isValidJSONObject(metadata),
+                      let data = try? JSONSerialization.data(withJSONObject: metadata, options: [.fragmentsAllowed]) else { return nil }
+                return String(data: data, encoding: .utf8)
+            }()
+
             let identityRow = (row["animeIdentitySeed"] as? [String: Any]) ?? (row["anime_identity_seed"] as? [String: Any])
             let format = identityRow?["format"] as? String
             let metadataMediaType = string("metadataMediaType", "metadata_media_type")
@@ -982,7 +1036,11 @@ actor EclipseServerCatalogService {
                 productionNetworks: (row["productionNetworks"] as? [String]) ?? (row["production_networks"] as? [String]),
                 productionCreators: (row["productionCreators"] as? [String]) ?? (row["production_creators"] as? [String]),
                 productionStudios: (row["productionStudios"] as? [String]) ?? (row["production_studios"] as? [String]),
-                productionMetadataChecked: (row["productionMetadataChecked"] as? Bool) ?? (row["production_metadata_checked"] as? Bool)
+                productionMetadataChecked: (row["productionMetadataChecked"] as? Bool) ?? (row["production_metadata_checked"] as? Bool),
+                databaseId: databaseID,
+                catalogueSeasons: catalogueSeasons,
+                catalogueEpisodes: catalogueEpisodes,
+                catalogueMetadataJSON: catalogueMetadataJSON
             )
         }
     }
