@@ -422,19 +422,9 @@ struct SearchResultCard: View {
                 )
             }
 
-            // Catalogue artwork from Anikoto/Anime DBS is already title-bearing.
-            // Never overlay a second title on those posters or on TMDB posters.
-            // If no approved title-bearing poster exists, keep the fallback tile
-            // identifiable with text rather than displaying titleless cover art.
-            if (result.isAnimeHint == true || result.animeIdentitySeed != nil),
-               posterURLs.isEmpty {
-                CenteredPosterTitleOverlay(
-                    title: result.displayTitle,
-                    logoURL: result.animeLogoURL,
-                    fontSize: 15,
-                    showsTextFallback: true
-                )
-            }
+            // Catalogue provider posters already include their title. Do not add a
+            // second logo or text layer over the artwork; use the neutral fallback tile
+            // when the provider did not supply a poster.
 
         }
     }
