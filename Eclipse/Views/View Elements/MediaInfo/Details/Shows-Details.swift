@@ -360,30 +360,10 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
 
     private let episodePageSize = 100
 
+    // The catalogue database already returns only eligible dubbed episodes.
+    // Treat its episode list as authoritative; never re-check or filter it in the app.
     private func visibleEpisodes(for detail: TMDBSeasonDetail) -> [TMDBEpisode] {
-        let airedEpisodes = Self.visibleEpisodes(
-            detail.episodes,
-            showUnairedEpisodes: showUnairedEpisodes,
-            today: currentAirDateString()
-        )
-        guard isAnime, specialEpisodeContext == nil else { return airedEpisodes }
-
-        let selectedLanguages = MyDubListDubFilter.shared.selectedLanguagesIncludingCatalogAudioRequirement
-        guard !selectedLanguages.isEmpty else { return airedEpisodes }
-        let verified = animeDubEpisodeCountsBySeason[detail.seasonNumber] ?? [:]
-        let checked = animeDubCheckedEpisodesBySeason[detail.seasonNumber] ?? [:]
-        let complete = animeDubCompleteLanguagesBySeason[detail.seasonNumber] ?? []
-        let evidence = animeDubEvidenceLanguagesBySeason[detail.seasonNumber] ?? []
-        return airedEpisodes.filter { episode in
-            AnimeDubEpisodeVisibilityPolicy.includes(
-                episodeNumber: episode.episodeNumber,
-                selectedLanguages: selectedLanguages,
-                verifiedEpisodesByLanguage: verified,
-                checkedEpisodesByLanguage: checked,
-                completeLanguages: complete,
-                evidenceLanguages: evidence
-            )
-        }
+        detail.episodes
     }
 
     nonisolated static func visibleEpisodes(_ episodes: [TMDBEpisode], showUnairedEpisodes: Bool, today: String) -> [TMDBEpisode] {
@@ -697,12 +677,6 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
         }
         .task(id: animeFillerRequestKey) {
             await loadFillerMarkersForSelectedSeason()
-        }
-        .task(id: animeDubMetadataRequestKey) {
-            await loadDubMetadataForSelectedSeason()
-        }
-        .task(id: upcomingSeasonDubPremiereRequestKey) {
-            await loadUpcomingDubPremiereForSelectedSeason()
         }
         .sheet(isPresented: $showingSearchResults) {
             let featureMovieID = selectedEpisodePlaybackContext?.hasTrustedUnitProjection(showID: tvShow?.id ?? 0) == true
@@ -1182,57 +1156,9 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                 .padding(.horizontal)
                 .accessibilityIdentifier("mediaDetail.seasonPremiereDate")
             }
-            if let seasonNumber = selectedSeason?.seasonNumber,
-               shouldShowDubPremiereNotice(for: seasonNumber) {
-                dubPremiereNotice(for: seasonNumber)
-                    .padding(.horizontal)
-            }
             if let detail = activeSeasonDetail {
                 let episodeItems = visibleEpisodeRenderItems(for: detail)
-                let selectedDubLanguages = MyDubListDubFilter.shared.selectedLanguagesIncludingCatalogAudioRequirement
-                let dubMetadataFailure = animeDubEpisodeMetadataFailuresBySeason[detail.seasonNumber]
-                if !selectedSeasonIsUpcoming && AnimeDubEpisodeMetadataLoadingPolicy.shouldShowLoading(
-                    isAnime: isAnime && specialEpisodeContext == nil,
-                    hasSelectedLanguages: !selectedDubLanguages.isEmpty,
-                    hasResolvedCounts: animeDubEpisodeCountsBySeason[detail.seasonNumber] != nil,
-                    hasFailure: dubMetadataFailure != nil
-                ) {
-                    VStack(spacing: 10) {
-                        EclipseLoadingIndicator()
-                        Text("Checking selected-language episodes…")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 28)
-                    .accessibilityIdentifier("mediaDetail.loadingDubEpisodes")
-                } else if AnimeDubEpisodeMetadataLoadingPolicy.shouldShowFailure(
-                    isAnime: isAnime && specialEpisodeContext == nil,
-                    hasSelectedLanguages: !selectedDubLanguages.isEmpty,
-                    hasFailure: dubMetadataFailure != nil
-                ) {
-                    VStack(spacing: 10) {
-                        Image(systemName: "wifi.exclamationmark")
-                            .font(.title2)
-                            .foregroundColor(.secondary)
-                        Text(dubMetadataFailure ?? "Dub availability could not be verified.")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                            .multilineTextAlignment(.center)
-                        Button("Retry") {
-                            animeDubEpisodeMetadataFailuresBySeason.removeValue(forKey: detail.seasonNumber)
-                            animeDubEpisodeCountsBySeason.removeValue(forKey: detail.seasonNumber)
-                            animeDubCheckedEpisodesBySeason.removeValue(forKey: detail.seasonNumber)
-                            animeDubCompleteLanguagesBySeason.removeValue(forKey: detail.seasonNumber)
-                            animeDubEvidenceLanguagesBySeason.removeValue(forKey: detail.seasonNumber)
-                            animeDubFilterRevision += 1
-                        }
-                        .buttonStyle(.bordered)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 28)
-                    .accessibilityIdentifier("mediaDetail.dubMetadataRetry")
-                } else if episodeItems.isEmpty {
+                if episodeItems.isEmpty {
                     VStack(spacing: 8) {
                         Image(systemName: "calendar.badge.clock")
                             .font(.title2)
@@ -1909,10 +1835,8 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
 #endif
 
     private func pageSourceEpisodes(for detail: TMDBSeasonDetail) -> [TMDBEpisode] {
-        let hasDubFilter = !MyDubListDubFilter.shared.selectedLanguagesIncludingCatalogAudioRequirement.isEmpty
-        return isAnime && specialEpisodeContext == nil && !hasDubFilter
-            ? detail.episodes
-            : visibleEpisodes(for: detail)
+        // Paging operates on the complete database response, without app-side filtering.
+        detail.episodes
     }
 
     private func episodePages(for detail: TMDBSeasonDetail) -> [EpisodePage] {
