@@ -1920,6 +1920,54 @@ struct TMDBTVShowWithSeasons: Codable, Identifiable {
         guard let runtime = episodeRunTime?.first, runtime > 0 else { return "Unknown" }
         return "\(runtime)m"
     }
+
+    /// Replaces TMDB's partial season index with the season metadata stored in
+    /// the shared catalogue database when that richer index is available.
+    func replacingCatalogueSeasons(_ catalogueSeasons: [TMDBCatalogueSeason]) -> TMDBTVShowWithSeasons {
+        guard !catalogueSeasons.isEmpty else { return self }
+        let mapped = catalogueSeasons.compactMap { row -> TMDBSeason? in
+            guard let number = row.seasonNumber, number > 0 else { return nil }
+            return TMDBSeason(
+                id: row.id ?? number,
+                name: row.name?.isEmpty == false ? row.name! : "Season \(number)",
+                overview: nil,
+                posterPath: nil,
+                seasonNumber: number,
+                episodeCount: max(0, row.episodeCount ?? 0),
+                airDate: row.airDate
+            )
+        }.sorted { $0.seasonNumber < $1.seasonNumber }
+        guard !mapped.isEmpty else { return self }
+        let catalogueEpisodeCount = mapped.reduce(0) { $0 + $1.episodeCount }
+        return TMDBTVShowWithSeasons(
+            id: id,
+            name: name,
+            overview: overview,
+            posterPath: posterPath,
+            backdropPath: backdropPath,
+            firstAirDate: firstAirDate,
+            lastAirDate: lastAirDate,
+            voteAverage: voteAverage,
+            popularity: popularity,
+            genres: genres,
+            tagline: tagline,
+            status: status,
+            originalLanguage: originalLanguage,
+            originalName: originalName,
+            adult: adult,
+            voteCount: voteCount,
+            numberOfSeasons: mapped.count,
+            numberOfEpisodes: catalogueEpisodeCount > 0 ? catalogueEpisodeCount : numberOfEpisodes,
+            episodeRunTime: episodeRunTime,
+            inProduction: inProduction,
+            languages: languages,
+            originCountry: originCountry,
+            type: type,
+            seasons: mapped,
+            contentRatings: contentRatings,
+            externalIds: externalIds
+        )
+    }
 }
 
 extension TMDBEpisode {
