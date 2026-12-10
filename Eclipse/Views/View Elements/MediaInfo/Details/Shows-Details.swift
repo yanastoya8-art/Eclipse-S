@@ -1163,9 +1163,7 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                         Image(systemName: "calendar.badge.clock")
                             .font(.title2)
                             .foregroundColor(.secondary)
-                        Text(shouldShowDubPremiereNotice(for: detail.seasonNumber)
-                            ? "No episodes have a selected dub yet"
-                            : "No aired episodes yet")
+                        Text("No episodes available")
                             .font(.subheadline.weight(.semibold))
                             .foregroundColor(.secondary)
                             .accessibilityIdentifier("mediaDetail.noAiredEpisodes")
@@ -1295,55 +1293,6 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
         // episode. A zero-episode season with no date is still unaired: show
         // TBA and do not start per-episode dub verification.
         return selectedSeason?.episodeCount == 0
-    }
-
-    private var upcomingSeasonDubPremiereRequestKey: String {
-        guard selectedSeasonIsUpcoming,
-              let seasonNumber = selectedSeason?.seasonNumber,
-              let tvShow else { return "none" }
-        let languages = MyDubListDubFilter.shared.selectedLanguagesIncludingCatalogAudioRequirement.sorted().joined(separator: ",")
-        let language = tvShow.originalLanguage?.lowercased() ?? ""
-        guard !languages.isEmpty, !language.hasPrefix("en"), !language.hasPrefix("es") else { return "none" }
-        let identity = isAnime
-            ? String(animeSeasonAniListIds[seasonNumber] ?? 0)
-            : "tmdb:\(tvShow.id)"
-        return "\(seasonNumber):\(identity):\(languages)"
-    }
-
-    @MainActor
-    private func loadUpcomingDubPremiereForSelectedSeason() async {
-        guard selectedSeasonIsUpcoming,
-              let seasonNumber = selectedSeason?.seasonNumber,
-              let tvShow else { return }
-        let selectedLanguages = MyDubListDubFilter.shared.selectedLanguagesIncludingCatalogAudioRequirement
-        guard !selectedLanguages.isEmpty else { return }
-        let originalLanguage = tvShow.originalLanguage?.lowercased() ?? ""
-        guard !originalLanguage.hasPrefix("en"), !originalLanguage.hasPrefix("es") else { return }
-
-        let requiredSources: Set<ScheduleSource> = isAnime ? [.anime] : [.western]
-        let snapshot = await ScheduleViewModel.shared.notificationScheduleSnapshot(
-            dayCount: 62, requiredSources: requiredSources
-        )
-        guard selectedSeason?.seasonNumber == seasonNumber, tvShow.id == self.tvShow?.id else { return }
-        let selectedCodes = selectedLanguages.reduce(into: Set<String>()) { result, language in
-            result.formUnion(AnimeDubEpisodeVisibilityPolicy.languageCodes(for: language))
-        }
-        let matchingRows = snapshot.entries.filter { entry in
-            guard entry.isDubbedRelease,
-                  let language = entry.dubLanguage?.lowercased(),
-                  selectedCodes.contains(language)
-                    || selectedCodes.contains(where: { language.hasPrefix($0 + "-") }) else { return false }
-            if isAnime {
-                guard entry.source == .anime else { return false }
-                let seasonIdentity = animeSeasonAniListIds[seasonNumber] ?? 0
-                let canonicalID = animeProviderAliases[seasonIdentity] ?? seasonIdentity
-                let malID = seasonIdentity < 0 ? RemoteMediaNumericBoundary.positiveMagnitude(seasonIdentity) : nil
-                return entry.sourceMediaId == canonicalID
-                    || (malID != nil && (entry.sourceMediaId == -malID! || entry.animeMALID == malID))
-            }
-            return entry.source == .western && entry.tmdbId == tvShow.id
-        }
-        animeDubPremiereDatesBySeason[seasonNumber] = matchingRows.map(\.airingAt).min()
     }
 
     private var animeFillerRequestKey: String {
