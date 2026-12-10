@@ -49,7 +49,11 @@ enum PosterArtworkURLResolver {
             // Server catalogue TV results carry only artwork that passed the
             // titleless-image selection. Do not fall back to TMDB's localized
             // poster_path or unverified provider posters.
-            if let cleanPoster = result.titlelessPosterURL, !cleanPoster.isEmpty {
+            if let databasePoster = result.posterURL,
+               let url = URL(string: databasePoster),
+               url.scheme?.lowercased() == "https", url.host != nil {
+                candidates.append(url.absoluteString)
+            } else if let cleanPoster = result.titlelessPosterURL, !cleanPoster.isEmpty {
                 candidates.append(TMDBImageRequestPolicy.urlString(for: cleanPoster, kind: .poster))
             }
         } else {
@@ -72,6 +76,11 @@ enum PosterArtworkURLResolver {
         if result.isTVShow, result.isServerCatalogueVerified {
             // A server TV poster is usable only when the server explicitly
             // returned the selected language-neutral artwork URL.
+            if let poster = result.posterURL,
+               let url = URL(string: poster),
+               url.scheme?.lowercased() == "https", url.host != nil {
+                return url.absoluteString
+            }
             guard let cleanPoster = result.titlelessPosterURL else { return nil }
             return TMDBImageRequestPolicy.urlString(for: cleanPoster, kind: .poster)
         }
