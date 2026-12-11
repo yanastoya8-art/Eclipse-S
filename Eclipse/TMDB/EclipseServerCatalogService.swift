@@ -586,7 +586,10 @@ actor EclipseServerCatalogService {
             request.timeoutInterval = 12
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.setValue("application/json", forHTTPHeaderField: "Accept")
-            var body: [String: Any] = ["mediaType": mediaType, "id": id]\n            if let title, !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { body["title"] = title }\n            if let malId, malId > 0 { body["malId"] = malId }\n            request.httpBody = try JSONSerialization.data(withJSONObject: body)
+            var body: [String: Any] = ["mediaType": mediaType, "id": id]
+            if let title, !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { body["title"] = title }
+            if let malId, malId > 0 { body["malId"] = malId }
+            request.httpBody = try JSONSerialization.data(withJSONObject: body)
             let (data, response) = try await URLSession.shared.data(for: request)
             guard let http = response as? HTTPURLResponse,
                   (200..<300).contains(http.statusCode),
