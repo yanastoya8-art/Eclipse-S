@@ -3386,14 +3386,17 @@ actor TitlelessHeroArtworkService {
             return cached
         }
 
-        // The API identifier is the database catalogue row ID for every media type.
-        // AniList IDs are metadata crosswalks, never catalogue IDs.
+        // Series artwork is keyed by the database row ID. Anime artwork is
+        // resolved by its AniList/MAL crosswalk plus exact title; the database
+        // row ID must never be mistaken for an AniList ID.
         let mediaType = isAnime ? "anime" : (isMovie ? "movie" : "series")
-        guard tmdbID > 0,
+        let artworkID = isAnime ? (anilistID ?? malID ?? tmdbID) : tmdbID
+        guard artworkID > 0,
               let candidate = await EclipseServerCatalogService.shared.fetchTitlelessArtwork(
                 mediaType: mediaType,
-                id: tmdbID,
-                title: title
+                id: artworkID,
+                title: title,
+                malId: malID
               ) else { return nil }
 
         resolvedURLs[cacheKey] = candidate
