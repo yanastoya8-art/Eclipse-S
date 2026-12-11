@@ -1103,11 +1103,17 @@ actor EclipseServerCatalogService {
             throw URLError(.cannotParseResponse)
         }
 
+        // The detail request is authoritative about the catalogue family.
+        // Normalize the discriminator before using the shared tolerant mapper;
+        // some database rows use legacy "series" or omit mediaType entirely.
+        var normalizedItem = item
+        normalizedItem["mediaType"] = normalizedType == "anime" ? "anime" : "tv"
+
         // Detail rows are catalogue records, not raw TMDBSearchResult JSON.
         // Reuse the same tolerant server-row mapper as Browse so string IDs,
         // provider-native IDs, snake/camel-case fields and sparse metadata are
         // normalized consistently instead of failing Codable on one field.
-        guard let mapped = Self.mapResults([item], requestedMediaType: normalizedType).first else {
+        guard let mapped = Self.mapResults([normalizedItem], requestedMediaType: normalizedType).first else {
             Logger.shared.log(
                 "Catalogue detail row could not be mapped for mediaType=\(normalizedType), databaseId=\(normalizedID). keys=\(item.keys.sorted().joined(separator: ","))",
                 type: "Catalog"
