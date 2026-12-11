@@ -926,13 +926,9 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             ?? alternate.decodeIfPresent(Bool.self, forKey: .catalogueEpisodeSourceOnly)
         catalogueMetadataJSON = try container.decodeIfPresent(String.self, forKey: .catalogueMetadataJSON)
             ?? alternate.decodeIfPresent(String.self, forKey: .catalogueMetadataJSON)
-        guard decodedPendingFields.count <= 16 else {
-            throw DecodingError.dataCorruptedError(
-                forKey: .metadataPending,
-                in: container,
-                debugDescription: "Catalogue metadata-pending list exceeds the supported safety limit."
-            )
-        }
+        // Unknown/duplicate pending markers are ignored above. The persisted
+        // library may contain a longer list from an older server; it must not
+        // make an otherwise valid saved collection undecodable.
     }
 
     var displayTitle: String {
