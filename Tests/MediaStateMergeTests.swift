@@ -3034,8 +3034,7 @@ final class MediaStateMergeTests: XCTestCase {
         XCTAssertEqual(restored.searchResult.catalogueEpisodes?.first?.dubProvider, "SoloLatino")
         XCTAssertTrue(restored.searchResult.isDatabaseOwnedEpisodicMedia)
 
-        var seriesResult = catalogueResult
-        seriesResult = TMDBSearchResult(
+        let seriesResult = TMDBSearchResult(
             id: 9002,
             mediaType: "tv",
             title: nil,
