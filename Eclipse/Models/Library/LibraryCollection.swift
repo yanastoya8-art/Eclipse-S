@@ -13,12 +13,14 @@ final class LibraryCollection: ObservableObject, Codable, Identifiable, Equatabl
     var id: UUID
     @Published var name: String
     var description: String?
+    var createdAt: Date
 
-    init(id: UUID = UUID(), name: String, items: [LibraryItem] = [], description: String? = nil) {
+    init(id: UUID = UUID(), name: String, items: [LibraryItem] = [], description: String? = nil, createdAt: Date = Date()) {
         self.id = id
         self.name = name
         self.items = items
         self.description = description
+        self.createdAt = createdAt
     }
 
     enum CodingKeys: String, CodingKey {
@@ -26,6 +28,7 @@ final class LibraryCollection: ObservableObject, Codable, Identifiable, Equatabl
         case name
         case items
         case description
+        case createdAt
     }
 
     func encode(to encoder: Encoder) throws {
@@ -34,6 +37,7 @@ final class LibraryCollection: ObservableObject, Codable, Identifiable, Equatabl
         try container.encode(name, forKey: .name)
         try container.encode(items, forKey: .items)
         try container.encode(description, forKey: .description)
+        try container.encode(createdAt, forKey: .createdAt)
     }
 
     required convenience init(from decoder: Decoder) throws {
@@ -42,7 +46,10 @@ final class LibraryCollection: ObservableObject, Codable, Identifiable, Equatabl
         let name = try container.decode(String.self, forKey: .name)
         let items = try container.decodeIfPresent([LibraryItem].self, forKey: .items) ?? []
         let description = try container.decodeIfPresent(String.self, forKey: .description)
-        self.init(id: id, name: name, items: items, description: description)
+        let createdAt = try container.decodeIfPresent(Date.self, forKey: .createdAt)
+            ?? items.map(\.dateAdded).min()
+            ?? Date()
+        self.init(id: id, name: name, items: items, description: description, createdAt: createdAt)
     }
 
     static func == (lhs: LibraryCollection, rhs: LibraryCollection) -> Bool {
