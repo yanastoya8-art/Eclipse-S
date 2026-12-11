@@ -6894,6 +6894,107 @@ struct MediaDetailContentView: View {
         }
 
 
+        if searchResult.isServerCatalogueVerified {
+            // The server catalogue is the source of truth for this anime's
+            // season graph, episodes and artwork. Do not query AniList or TMDB
+            // to reconstruct the same data; project the database rows directly.
+            let catalogueRows = databaseCatalogueDetail?.catalogueEpisodes
+                ?? searchResult.catalogueEpisodes
+                ?? []
+            let orderedSeasons = detail.seasons
+                .filter { $0.seasonNumber > 0 }
+                .sorted { $0.seasonNumber < $1.seasonNumber }
+            let projectedSeasons: [AniListSeasonWithPoster] = orderedSeasons.map { season in
+                let rows = catalogueRows
+                    .filter { $0.seasonNumber == season.seasonNumber }
+                    .sorted { ($0.episodeNumber ?? 0) < ($1.episodeNumber ?? 0) }
+                let episodes = rows.compactMap { row -> AniListEpisode? in
+                    guard let number = row.episodeNumber, number > 0 else { return nil }
+                    return AniListEpisode(
+                        number: number,
+                        title: row.title?.isEmpty == false ? row.title! : "Episode \(number)",
+                        description: row.synopsis,
+                        seasonNumber: season.seasonNumber,
+                        stillPath: row.stillURL ?? row.thumbnailURL,
+                        airDate: row.airDate,
+                        runtime: row.runtimeMinutes,
+                        tmdbSeasonNumber: season.seasonNumber,
+                        tmdbEpisodeNumber: number
+                    )
+                }
+                return AniListSeasonWithPoster(
+                    seasonNumber: season.seasonNumber,
+                    anilistId: -(season.id > 0 ? season.id : season.seasonNumber),
+                    canonicalAniListId: nil,
+                    malId: nil,
+                    kitsuId: nil,
+                    title: season.name,
+                    englishTitle: season.name,
+                    romajiTitle: nil,
+                    nativeTitle: nil,
+                    episodes: episodes,
+                    posterUrl: season.posterURL
+                )
+            }
+            let totalEpisodes = projectedSeasons.reduce(0) { $0 + $1.episodes.count }
+            let animeData = AniListAnimeWithSeasons(
+                id: -(searchResult.id > 0 ? searchResult.id : 1),
+                malId: searchResult.animeIdentitySeed?.malId,
+                title: detail.name,
+                genres: searchResult.genreNames,
+                seasons: projectedSeasons,
+                totalEpisodes: totalEpisodes,
+                status: "UNKNOWN",
+                rating: nil
+            )
+            let requestedSeasonNumber = initialNotificationSelection?.seasonNumber
+            let initialSeasonNumber = requestedSeasonNumber.flatMap { requested in
+                projectedSeasons.first(where: { $0.seasonNumber == requested })?.seasonNumber
+            } ?? projectedSeasons.first?.seasonNumber
+            let initialEpisodeNumber = initialNotificationSelection?.episodeNumber
+            let selectedSeason = detail.seasons.first {
+                $0.seasonNumber == initialSeasonNumber
+            }
+            let selectedRows = catalogueRows
+                .filter { $0.seasonNumber == initialSeasonNumber }
+                .sorted { ($0.episodeNumber ?? 0) < ($1.episodeNumber ?? 0) }
+            let initialSeasonDetail = selectedSeason.map { season in
+                TMDBSeasonDetail(
+                    id: season.id,
+                    name: season.name,
+                    overview: season.overview ?? "",
+                    posterPath: season.posterPath,
+                    posterURL: season.posterURL,
+                    heroURL: season.heroURL,
+                    seasonNumber: season.seasonNumber,
+                    airDate: season.airDate,
+                    episodes: selectedRows.compactMap(tmdbEpisode(from:))
+                )
+            }
+            let episodeExists = initialEpisodeNumber.map { target in
+                initialSeasonDetail?.episodes.contains(where: { $0.episodeNumber == target }) == true
+            } ?? true
+            let routeNotice = initialEpisodeNumber != nil && !episodeExists
+                ? "The database has not listed that episode in this season yet."
+                : nil
+            Logger.shared.log(
+                "MediaDetailView: Loaded database-owned anime detail for \(detail.name): \(projectedSeasons.count) seasons, \(totalEpisodes) episodes; AniList skipped",
+                type: "Anime"
+            )
+            return ResolvedAnimeDetailMetadata(
+                anime: animeData,
+                rating: nil,
+                specialEntries: [],
+                shouldLoadSpecialsAfterReveal: false,
+                initialSeasonNumber: initialSeasonNumber,
+                initialSeasonDetail: initialSeasonDetail,
+                initialEpisodeNumber: initialEpisodeNumber,
+                initialSpecialID: nil,
+                initialRouteNotice: routeNotice,
+                needsBackgroundRevalidation: false
+            )
+        }
+
         if skipAniListTraversal {
             Logger.shared.log(
                 "MediaDetailView: Skipping AniList traversal for \(detail.name) because detail traversal performance mode is enabled",
