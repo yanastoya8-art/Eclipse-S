@@ -380,6 +380,7 @@ struct MediaDetailContentView: View {
     @StateObject private var trackerManager = TrackerManager.shared
     @State private var movieDetail: TMDBMovieDetail?
     @State private var tvShowDetail: TMDBTVShowWithSeasons?
+    @State private var databaseCatalogueDetail: TMDBSearchResult?
     @State private var selectedSeason: TMDBSeason?
     @State private var seasonDetail: TMDBSeasonDetail?
     @State private var isLoading = true
@@ -3876,7 +3877,7 @@ struct MediaDetailContentView: View {
                 seasonSelectorInsertedContent: AnyView(specialsOVASection),
                 hasSpecialEpisodeChoices: !hideAnimeSpecialsAndOVAs && !animeSpecialEntries.isEmpty,
                 animeEpisodes: anilistEpisodes,
-                catalogueEpisodes: searchResult.catalogueEpisodes,
+                catalogueEpisodes: databaseCatalogueDetail?.catalogueEpisodes ?? searchResult.catalogueEpisodes,
                 catalogueEpisodeSourceOnly: searchResult.catalogueEpisodeSourceOnly == true,
                 animeEpisodeContextIndex: AnimeEpisodeContextIndex(episodes: anilistEpisodes ?? []),
                 animeSeasonTitles: animeSeasonTitles,
@@ -7501,6 +7502,7 @@ struct MediaDetailContentView: View {
 
     private func loadMediaDetails() {
         resolvedHeroBackdropURL = nil
+        databaseCatalogueDetail = nil
         errorMessage = nil
 #if DEBUG
         posterAuditSelectorIsPending = false
@@ -7848,11 +7850,20 @@ struct MediaDetailContentView: View {
                     }
 
                 } else if searchResult.isServerCatalogueVerified {
-                    // Anime and TV rows owned by the shared catalogue database
-                    // must never be hydrated through TMDB. Build the detail model
-                    // entirely from the database payload already returned by Browse.
-                    let catalogueRows = searchResult.catalogueEpisodes ?? []
-                    var catalogueSeasons = searchResult.catalogueSeasons ?? []
+                    // Browse returns compact database cards. Fetch the full
+                    // season/episode graph only for the title the user opened.
+                    // Anime and TV details remain database-owned; never fall back to TMDB.
+                    let databaseDetail: TMDBSearchResult
+                    if let databaseID = searchResult.databaseId, !databaseID.isEmpty {
+                        databaseDetail = try await EclipseServerCatalogService.shared.fetchCatalogueDetail(
+                            databaseID: databaseID,
+                            mediaType: searchResult.isAnime ? "anime" : "series"
+                        )
+                    } else {
+                        databaseDetail = searchResult
+                    }
+                    let catalogueRows = databaseDetail.catalogueEpisodes ?? searchResult.catalogueEpisodes ?? []
+                    var catalogueSeasons = databaseDetail.catalogueSeasons ?? searchResult.catalogueSeasons ?? []
                     if catalogueSeasons.isEmpty {
                         let seasonNumbers = Set(catalogueRows.compactMap(\.seasonNumber)).filter { $0 > 0 }.sorted()
                         catalogueSeasons = seasonNumbers.map { number in
@@ -7906,6 +7917,7 @@ struct MediaDetailContentView: View {
                               self.searchResult.stableIdentity == routeIdentity,
                               self.selectedLanguage == detailLanguage else { return }
                         self.tvShowDetail = detail
+                        self.databaseCatalogueDetail = databaseDetail
                         self.synopsis = detail.overview ?? ""
                         self.isAnimeShow = self.searchResult.isAnime
                         self.animeGenreLabels = self.searchResult.genreNames ?? []
