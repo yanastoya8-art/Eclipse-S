@@ -560,9 +560,10 @@ final class MediaStateRemoteEnvelopeTransport: MediaStateSyncTransport {
         let isComplete = usable.droppedRecordNames.isEmpty
             && usable.repairedRecordNames.isEmpty
             && fetched.revision?.isComplete != false
-        // If any record was discarded, do not let the surviving subset replace
-        // the local collection domain. The next complete fetch can reconcile it.
-        let protectedKinds: Set<MediaStateKind> = usable.droppedRecordNames.isEmpty
+        // An incomplete snapshot is not authoritative for collection definitions
+        // or memberships, even when the discarded records belonged to another
+        // domain. Keep local collections until a complete bundle can reconcile.
+        let protectedKinds: Set<MediaStateKind> = isComplete
             ? []
             : [.libraryCollection, .libraryMembership]
         return MediaStateRemoteFetch(
