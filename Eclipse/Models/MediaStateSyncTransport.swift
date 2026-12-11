@@ -46,6 +46,12 @@ struct MediaStateRemoteFetch: Sendable {
     var revision: MediaStateRemoteRevision?
 
     var isComplete: Bool = true
+
+    /// Incomplete remote bundles may contain usable salvage, but domains that
+    /// lost records must not be applied as authoritative snapshots. Collections
+    /// are especially sensitive because a partial definition list can hide a
+    /// newly-created local collection after restart.
+    var protectedKinds: Set<MediaStateKind> = []
 }
 
 struct MediaStateRemoteRevisionConflict: Error {}
@@ -145,8 +151,17 @@ extension MediaStateSyncTransport {
                     starting: startingPlaybackLease,
                     current: MediaStatePlaybackLease.snapshot
                 ) else { return .playbackDeferred }
+                let mergeRecords = fetched.protectedKinds.isEmpty
+                    ? fetched.records
+                    : fetched.records.filter { !fetched.protectedKinds.contains($0.value.kind) }
+                if !fetched.protectedKinds.isEmpty {
+                    Logger.shared.log(
+                        "MediaStateSync: preserved local collection records because the \(providerDisplayName) bundle was incomplete",
+                        type: "Error"
+                    )
+                }
                 guard let outcome = MediaStateSyncManager.shared.applyRemoteTransportMerge(
-                    from: fetched.records
+                    from: mergeRecords
                 ) else { return .refused }
                 return .merged(outcome)
             }
@@ -545,10 +560,16 @@ final class MediaStateRemoteEnvelopeTransport: MediaStateSyncTransport {
         let isComplete = usable.droppedRecordNames.isEmpty
             && usable.repairedRecordNames.isEmpty
             && fetched.revision?.isComplete != false
+        // If any record was discarded, do not let the surviving subset replace
+        // the local collection domain. The next complete fetch can reconcile it.
+        let protectedKinds: Set<MediaStateKind> = usable.droppedRecordNames.isEmpty
+            ? []
+            : [.libraryCollection, .libraryMembership]
         return MediaStateRemoteFetch(
             records: usable.records,
             revision: fetched.revision,
-            isComplete: isComplete
+            isComplete: isComplete,
+            protectedKinds: protectedKinds
         )
     }
 
