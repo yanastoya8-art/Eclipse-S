@@ -743,12 +743,11 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         if let posterPath, !posterPath.isEmpty {
             return TMDBImageRequestPolicy.urlString(for: posterPath, kind: .poster)
         }
-        // Anikoto and FlixLatam are the authoritative anime Dub catalogues.
-        // Their own card images are valid Browse posters when TMDB has no
-        // poster; keep AniList cover art excluded and keep detail heroes on
-        // the separate titleless-artwork pipeline.
+        // Anivault is the active anime catalogue. Its title-bearing poster
+        // is the Browse fallback when TMDB has no poster; detail heroes stay
+        // on the separate titleless-artwork pipeline.
         if isAnime, isServerCatalogueVerified,
-           (catalogSource == .aniKoto || catalogSource == .aniDubSpanish || catalogSource == .aniDubBoth || catalogSource == .flixLatam),
+           (catalogSource == .aniKoto || catalogSource == .aniDubEnglish || catalogSource == .aniDubSpanish || catalogSource == .aniDubBoth || catalogSource == .flixLatam),
            let animeArtworkURL, !animeArtworkURL.isEmpty {
             return animeArtworkURL
         }
