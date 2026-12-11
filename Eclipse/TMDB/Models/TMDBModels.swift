@@ -606,6 +606,12 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
 
     var isServerCatalogueVerified: Bool { serverCatalogueVerified == true }
 
+    /// Anime and episodic series with a database ID are owned by the catalogue API,
+    /// even when older browse payloads omit the verified-dub flag. Their IDs are not TMDB IDs.
+    var isDatabaseOwnedEpisodicMedia: Bool {
+        !isMovie && (isServerCatalogueVerified || !(databaseId?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true))
+    }
+
     var bypassesUnofficialProducerFilter: Bool {
         productionFilterExempt == true
             || catalogSource == .aniKoto
