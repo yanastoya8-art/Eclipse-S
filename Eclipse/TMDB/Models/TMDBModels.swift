@@ -96,7 +96,7 @@ enum TMDBImageRequestPolicy {
     }
 }
 
-private struct LossyDecodableArray<Element: Decodable>: Decodable {
+private struct TMDBLossyDecodableArray<Element: Decodable>: Decodable {
     let elements: [Element]
     let skippedCount: Int
 
@@ -106,7 +106,7 @@ private struct LossyDecodableArray<Element: Decodable>: Decodable {
         var skippedCount = 0
 
         while !container.isAtEnd {
-            let value = try container.decode(LossyDecodableValue<Element>.self)
+            let value = try container.decode(TMDBLossyDecodableValue<Element>.self)
             if let element = value.element {
                 elements.append(element)
             } else {
@@ -119,7 +119,7 @@ private struct LossyDecodableArray<Element: Decodable>: Decodable {
     }
 }
 
-private struct LossyDecodableValue<Element: Decodable>: Decodable {
+private struct TMDBLossyDecodableValue<Element: Decodable>: Decodable {
     let element: Element?
 
     init(from decoder: Decoder) throws {
@@ -142,7 +142,7 @@ struct TMDBSearchResponse: Decodable {
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        let lossyResults = try container.decodeIfPresent(LossyDecodableArray<TMDBSearchResult>.self, forKey: .results)
+        let lossyResults = try container.decodeIfPresent(TMDBLossyDecodableArray<TMDBSearchResult>.self, forKey: .results)
 
         page = try container.decodeIfPresent(Int.self, forKey: .page) ?? 1
         results = lossyResults?.elements ?? []
@@ -171,8 +171,8 @@ struct TMDBFindResponse: Decodable {
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        movieResults = (try container.decodeIfPresent(LossyDecodableArray<TMDBMovie>.self, forKey: .movieResults))?.elements ?? []
-        tvResults = (try container.decodeIfPresent(LossyDecodableArray<TMDBTVShow>.self, forKey: .tvResults))?.elements ?? []
+        movieResults = (try container.decodeIfPresent(TMDBLossyDecodableArray<TMDBMovie>.self, forKey: .movieResults))?.elements ?? []
+        tvResults = (try container.decodeIfPresent(TMDBLossyDecodableArray<TMDBTVShow>.self, forKey: .tvResults))?.elements ?? []
     }
 }
 
@@ -1645,7 +1645,7 @@ struct TMDBMovieSearchResponse: Decodable {
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        let lossyResults = try container.decodeIfPresent(LossyDecodableArray<TMDBMovie>.self, forKey: .results)
+        let lossyResults = try container.decodeIfPresent(TMDBLossyDecodableArray<TMDBMovie>.self, forKey: .results)
 
         page = try container.decodeIfPresent(Int.self, forKey: .page) ?? 1
         results = lossyResults?.elements ?? []
@@ -1678,7 +1678,7 @@ struct TMDBTVSearchResponse: Decodable {
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        let lossyResults = try container.decodeIfPresent(LossyDecodableArray<TMDBTVShow>.self, forKey: .results)
+        let lossyResults = try container.decodeIfPresent(TMDBLossyDecodableArray<TMDBTVShow>.self, forKey: .results)
 
         page = try container.decodeIfPresent(Int.self, forKey: .page) ?? 1
         results = lossyResults?.elements ?? []
@@ -1783,7 +1783,7 @@ struct TMDBTVShow: Codable, Identifiable {
 
     // TMDB occasionally returns null/missing numeric summary fields for an
     // otherwise valid TV result. A synthesized decoder rejects the whole row,
-    // and LossyDecodableArray then silently removes the show from Search.
+    // and TMDBLossyDecodableArray then silently removes the show from Search.
     // These fields are presentation/sort metadata, so use neutral zero values
     // rather than discarding a valid ID and title.
     init(from decoder: Decoder) throws {
