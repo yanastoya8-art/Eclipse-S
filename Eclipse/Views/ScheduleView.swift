@@ -1107,24 +1107,9 @@ struct ScheduleView: View {
 
     private func scheduleItemCard(item: ScheduleEntry) -> some View {
         HStack(spacing: 4) {
-            Button {
-                openScheduleItem(item)
-            } label: {
-                compactScheduleItemContent(item: item)
-            }
-#if os(tvOS)
-            .buttonStyle(TVMediaCardButtonStyle())
-#else
-            .buttonStyle(.plain)
-#endif
-            .opacity(loadingItemId == item.id ? 0.6 : 1.0)
-            .overlay {
-                if loadingItemId == item.id {
-                    EclipseLoadingIndicator()
-                        .tint(.white)
-                }
-            }
-            .disabled(loadingItemId != nil)
+            // Airings are informational only. Tapping the card does nothing;
+            // catalogue identity matching is not reliable for schedule rows.
+            compactScheduleItemContent(item: item)
 
 #if !os(tvOS)
             scheduleNotificationButton(for: item)
@@ -1133,28 +1118,6 @@ struct ScheduleView: View {
         .padding(12)
         .glassCard(cornerRadius: EclipseRadius.card)
         .background(scheduleCardTint, in: RoundedRectangle(cornerRadius: EclipseRadius.card, style: .continuous))
-        .animation(.easeInOut(duration: 0.2), value: loadingItemId)
-    }
-
-    private func openScheduleItem(_ item: ScheduleEntry) {
-        guard loadingItemId == nil else { return }
-#if !os(tvOS)
-        mediaDetailNotificationTarget = nil
-#endif
-        loadingItemId = item.id
-        Task {
-            let result = await viewModel.lookupTMDBResult(for: item)
-            await MainActor.run {
-                loadingItemId = nil
-                if let result {
-                    selectedTMDBResult = result
-                    showingMediaDetail = true
-                } else {
-                    noTMDBAlertTitle = item.title
-                    showNoTMDBAlert = true
-                }
-            }
-        }
     }
 
     private func compactScheduleItemContent(item: ScheduleEntry) -> some View {
