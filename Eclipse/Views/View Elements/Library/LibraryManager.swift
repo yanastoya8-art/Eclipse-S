@@ -270,21 +270,33 @@ final class LibraryManager: ObservableObject {
         }
     }
 
-    private func save() {
-        guard !isSwitchingProfile, !isPublishingImport else { return }
+    @discardableResult
+    private func save() -> Bool {
+        guard !isSwitchingProfile, !isPublishingImport else { return false }
 
         guard !storeLoadFailed else {
             Logger.shared.log(
                 "LibraryManager: refused to save over collections that failed to decode",
                 type: "Error"
             )
-            return
+            return false
         }
-        if let data = try? JSONEncoder().encode(collections) {
-            UserDefaults.standard.set(data, forKey: collectionsKey)
-            collectionSavePending = false
+        guard let data = try? JSONEncoder().encode(collections) else {
+            collectionSavePending = true
+            Logger.shared.log("LibraryManager: could not encode collections for durable local storage", type: "Error")
+            return false
         }
+        UserDefaults.standard.set(data, forKey: collectionsKey)
+        guard let persisted = UserDefaults.standard.data(forKey: collectionsKey),
+              let decoded = try? JSONDecoder().decode([LibraryCollection].self, from: persisted),
+              decoded.map(\\.id) == collections.map(\\.id) else {
+            collectionSavePending = true
+            Logger.shared.log("LibraryManager: collection write did not pass read-after-write verification", type: "Error")
+            return false
+        }
+        collectionSavePending = false
         NotificationCenter.default.post(name: .libraryDataDidChange, object: self)
+        return true
     }
 
     func replaceCollectionsForMediaState(_ newCollections: [LibraryCollection]) {
@@ -327,7 +339,7 @@ final class LibraryManager: ObservableObject {
         isAppendingCollection = true
         collections.append(new)
         isAppendingCollection = false
-        return true
+        return save()
     }
 
     func renameCollection(_ collection: LibraryCollection, name: String) {
