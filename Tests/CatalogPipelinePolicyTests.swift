@@ -501,10 +501,30 @@ final class BrowseHybridEligibilityRegressionTests: XCTestCase {
     }
 
     func testPendingRatingMismatchIsFilteredLocally() {
-        var lowRated = serverRow(id: 9105, ageRating: "TV-14", runtime: 25)
-        lowRated.metadataPending = ["rating"]
-        lowRated.minimumVoteAverage = 8
-        lowRated.voteAverage = 7
+        let lowRated = TMDBSearchResult(
+            id: 9105,
+            mediaType: "tv",
+            title: "Server Catalogue Fixture 9105",
+            name: nil,
+            overview: nil,
+            posterPath: nil,
+            backdropPath: nil,
+            releaseDate: nil,
+            firstAirDate: "2026-01-01",
+            voteAverage: 7,
+            popularity: 10,
+            adult: false,
+            genreIds: [],
+            serverCatalogueVerified: true,
+            metadataPending: ["rating"],
+            minimumVoteAverage: 8,
+            ageRating: "TV-14",
+            runtimeMinutes: 25,
+            runtimeMinMinutes: 25,
+            runtimeMaxMinutes: 25,
+            productionCompanies: ["Studio Ghibli"],
+            productionMetadataChecked: true
+        )
         let result = TMDBContentFilter.shared.filterSearchResults(
             [lowRated],
             resolveMetadataInBackground: false,
