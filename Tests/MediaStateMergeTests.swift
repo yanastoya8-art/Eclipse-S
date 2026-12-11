@@ -2967,6 +2967,98 @@ final class MediaStateMergeTests: XCTestCase {
         XCTAssertEqual(first[0].id, second[0].id)
     }
 
+    func testDatabaseCatalogueAnimeAndSeriesSurviveLibraryPersistenceSanitization() throws {
+        let season = TMDBCatalogueSeason(
+            id: 7001,
+            seasonNumber: 1,
+            name: "Season 1",
+            episodeCount: 12,
+            airDate: "2026-01-01",
+            runtimeMinutes: 24,
+            posterURL: "https://cdn.example.test/season.jpg",
+            heroURL: "https://cdn.example.test/season-hero.jpg"
+        )
+        let episode = TMDBCatalogueEpisode(
+            id: 8001,
+            seasonNumber: 1,
+            episodeNumber: 1,
+            title: "First Episode",
+            synopsis: "Episode synopsis",
+            airDate: "2026-01-01",
+            runtimeMinutes: 24,
+            dubbed: true,
+            dubProvider: "SoloLatino",
+            language: "es",
+            stillURL: "https://cdn.example.test/episode.jpg"
+        )
+        let catalogueResult = TMDBSearchResult(
+            id: 9001,
+            mediaType: "anime",
+            title: "Database Anime",
+            name: nil,
+            overview: "Catalogue overview",
+            posterPath: nil,
+            posterURL: "https://cdn.example.test/poster.jpg",
+            heroArtworkURL: "https://cdn.example.test/hero.jpg",
+            backdropPath: nil,
+            releaseDate: nil,
+            firstAirDate: "2026-01-01",
+            voteAverage: 8.5,
+            popularity: 12,
+            adult: false,
+            genreIds: [16],
+            genreNames: ["Animation"],
+            animeIdentitySeed: AnimeMediaIdentitySeed(anilistId: 12345),
+            serverCatalogueVerified: true,
+            databaseId: "database-anime-9001",
+            catalogueSeasons: [season],
+            catalogueEpisodes: [episode],
+            catalogueEpisodeSourceOnly: true,
+            catalogueMetadataJSON: "{\"source\":\"catalogue\"}"
+        )
+
+        let sanitized = try XCTUnwrap(catalogueResult.sanitizedForPersistence)
+        XCTAssertEqual(sanitized.mediaType, "anime")
+        XCTAssertEqual(sanitized.databaseId, "database-anime-9001")
+        XCTAssertEqual(sanitized.catalogueSeasons?.first?.id, 7001)
+        XCTAssertEqual(sanitized.catalogueEpisodes?.first?.id, 8001)
+        XCTAssertEqual(sanitized.catalogueEpisodeSourceOnly, true)
+        XCTAssertEqual(sanitized.catalogueMetadataJSON, "{\"source\":\"catalogue\"}")
+
+        let libraryItem = LibraryItem(searchResult: sanitized)
+        let encoded = try JSONEncoder().encode(libraryItem)
+        let restored = try JSONDecoder().decode(LibraryItem.self, from: encoded)
+        XCTAssertEqual(restored.searchResult.mediaType, "anime")
+        XCTAssertEqual(restored.searchResult.databaseId, "database-anime-9001")
+        XCTAssertEqual(restored.searchResult.catalogueSeasons?.first?.name, "Season 1")
+        XCTAssertEqual(restored.searchResult.catalogueEpisodes?.first?.dubProvider, "SoloLatino")
+        XCTAssertTrue(restored.searchResult.isDatabaseOwnedEpisodicMedia)
+
+        var seriesResult = catalogueResult
+        seriesResult = TMDBSearchResult(
+            id: 9002,
+            mediaType: "tv",
+            title: nil,
+            name: "Database Series",
+            overview: nil,
+            posterPath: nil,
+            backdropPath: nil,
+            releaseDate: nil,
+            firstAirDate: nil,
+            voteAverage: nil,
+            popularity: 0,
+            adult: nil,
+            genreIds: nil,
+            serverCatalogueVerified: true,
+            databaseId: "database-series-9002",
+            catalogueSeasons: [season],
+            catalogueEpisodes: [episode]
+        )
+        let restoredSeries = try XCTUnwrap(seriesResult.sanitizedForPersistence)
+        XCTAssertEqual(restoredSeries.databaseId, "database-series-9002")
+        XCTAssertEqual(restoredSeries.catalogueEpisodes?.count, 1)
+    }
+
     func testOversizedRosterIsCarriedInsteadOfBrickingEveryRead() throws {
         let liveCount = MediaStateEnvelopeValidator.maximumRemoteLiveProfileRecords + 3
         var records: [String: MediaStateEnvelope] = [:]
