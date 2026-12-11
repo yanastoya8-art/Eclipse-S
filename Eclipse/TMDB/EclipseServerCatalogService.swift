@@ -836,6 +836,12 @@ actor EclipseServerCatalogService {
                 ?? [:]
             let sourceTMDBID = (sourceIDs["tmdb"] as? NSNumber)?.intValue
                 ?? (sourceIDs["tmdb"] as? String).flatMap(Int.init)
+            let sourceAniListID = (sourceIDs["anilist"] as? NSNumber)?.intValue
+                ?? (sourceIDs["anilist"] as? String).flatMap(Int.init)
+            let sourceMALID = (sourceIDs["mal"] as? NSNumber)?.intValue
+                ?? (sourceIDs["mal"] as? String).flatMap(Int.init)
+            let sourceKitsuID = (sourceIDs["kitsu"] as? NSNumber)?.intValue
+                ?? (sourceIDs["kitsu"] as? String).flatMap(Int.init)
             let databaseID = string("databaseId", "database_id")
                 ?? row["id"].map { String(describing: $0) }
             let rawID = integer("tmdbId", "tmdb_id") ?? sourceTMDBID ?? integer("id")
@@ -916,7 +922,7 @@ actor EclipseServerCatalogService {
                 ?? stableServerID("\(requestedMediaType):\(fallbackIdentity)")
             guard id > 0 else { return nil }
             let mediaType = rawType == "movie" || format?.uppercased() == "MOVIE" || metadataMediaType == "movie" ? "movie" : "tv"
-            let sourceText = (string("catalogSource", "catalog_source") ?? "").lowercased()
+            let sourceText = (string("catalogSource", "catalog_source") ?? (sourceIDs["catalogSource"] as? String) ?? (sourceIDs["catalog_source"] as? String) ?? (sourceIDs["provider"] as? String) ?? "").lowercased()
             let source: VerifiedCatalogSource?
             if sourceText.contains("anikoto") {
                 source = .aniKoto
@@ -940,12 +946,14 @@ actor EclipseServerCatalogService {
             let genres = (row["genreIds"] as? [Int]) ?? (row["genre_ids"] as? [Int])
             let genreNames = (row["genres"] as? [String]) ?? (row["genreNames"] as? [String]) ?? []
             let animeSeed = identityRow.flatMap { identity -> AnimeMediaIdentitySeed? in
-                let malId = identity["malId"] as? Int
-                let kitsuId = identity["kitsuId"] as? Int
-                // Negative IDs are reserved sentinels for non-AniList anime
-                // identities; retain Kitsu-only titles instead of dropping
-                // them when no AniList/MAL crosswalk is available.
-                let anilistId = identity["anilistId"] as? Int
+                let malId = sourceMALID ?? (identity["malId"] as? Int)
+                let kitsuId = sourceKitsuID ?? (identity["kitsuId"] as? Int)
+                // Prefer the catalogue's franchise-root IDs over season-specific
+                // identity IDs so separate Anivault season rows share one detail
+                // identity and do not appear as duplicate anime cards.
+                let anilistId = sourceAniListID
+                    ?? (identity["franchiseRootId"] as? Int)
+                    ?? (identity["anilistId"] as? Int)
                     ?? malId.flatMap { $0 > 0 ? -$0 : nil }
                     ?? kitsuId.flatMap { $0 > 0 ? -$0 : nil }
                 guard let anilistId else { return nil }
