@@ -340,6 +340,59 @@ struct TMDBCatalogueSeason: Codable, Hashable, Sendable {
         case airDate = "air_date"
         case runtimeMinutes = "runtime_minutes"
     }
+
+    private enum AlternateCodingKeys: String, CodingKey {
+        case seasonNumber = "seasonNumber"
+        case episodeCount = "episodeCount"
+        case airDate = "airDate"
+        case releaseDate = "release_date"
+        case releaseDateCamel = "releaseDate"
+        case runtimeMinutes = "runtimeMinutes"
+        case seasonTitle = "season_title"
+    }
+
+    init(
+        id: Int?,
+        seasonNumber: Int?,
+        name: String?,
+        episodeCount: Int?,
+        airDate: String?,
+        runtimeMinutes: Int?
+    ) {
+        self.id = id
+        self.seasonNumber = seasonNumber
+        self.name = name
+        self.episodeCount = episodeCount
+        self.airDate = airDate
+        self.runtimeMinutes = runtimeMinutes
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let alternate = try decoder.container(keyedBy: AlternateCodingKeys.self)
+        id = Self.decodeInteger(container, forKey: .id)
+        seasonNumber = Self.decodeInteger(container, forKey: .seasonNumber)
+            ?? Self.decodeInteger(alternate, forKey: .seasonNumber)
+        name = try container.decodeIfPresent(String.self, forKey: .name)
+            ?? alternate.decodeIfPresent(String.self, forKey: .seasonTitle)
+        episodeCount = Self.decodeInteger(container, forKey: .episodeCount)
+            ?? Self.decodeInteger(alternate, forKey: .episodeCount)
+        airDate = try container.decodeIfPresent(String.self, forKey: .airDate)
+            ?? alternate.decodeIfPresent(String.self, forKey: .airDate)
+            ?? alternate.decodeIfPresent(String.self, forKey: .releaseDate)
+            ?? alternate.decodeIfPresent(String.self, forKey: .releaseDateCamel)
+        runtimeMinutes = Self.decodeInteger(container, forKey: .runtimeMinutes)
+            ?? Self.decodeInteger(alternate, forKey: .runtimeMinutes)
+    }
+
+    private static func decodeInteger<Key: CodingKey>(
+        _ container: KeyedDecodingContainer<Key>,
+        forKey key: Key
+    ) -> Int? {
+        if let value = try? container.decode(Int.self, forKey: key) { return value }
+        if let value = try? container.decode(String.self, forKey: key) { return Int(value) }
+        return nil
+    }
 }
 
 struct TMDBCatalogueEpisode: Codable, Hashable, Sendable {
@@ -353,14 +406,94 @@ struct TMDBCatalogueEpisode: Codable, Hashable, Sendable {
     let dubbed: Bool?
     let dubProvider: String?
     let language: String?
+    let stillURL: String?
+    let thumbnailURL: String?
 
     enum CodingKeys: String, CodingKey {
-        case id, title, synopsis, dubbed, language
+        case id, title, synopsis, dubbed, language, stillURL, thumbnailURL
         case seasonNumber = "season_number"
         case episodeNumber = "episode_number"
         case airDate = "air_date"
         case runtimeMinutes = "runtime_minutes"
         case dubProvider = "dub_provider"
+    }
+
+    private enum AlternateCodingKeys: String, CodingKey {
+        case seasonNumber = "seasonNumber"
+        case episodeNumber = "episodeNumber"
+        case airDate = "airDate"
+        case runtimeMinutes = "runtimeMinutes"
+        case dubProvider = "dubProvider"
+        case stillUrl = "stillUrl"
+        case thumbnailUrl = "thumbnailUrl"
+        case imageURL, imageUrl, episodePosterURL, posterURL, posterUrl
+    }
+
+    init(
+        id: Int?,
+        seasonNumber: Int?,
+        episodeNumber: Int?,
+        title: String?,
+        synopsis: String?,
+        airDate: String?,
+        runtimeMinutes: Int?,
+        dubbed: Bool?,
+        dubProvider: String?,
+        language: String?,
+        stillURL: String? = nil,
+        thumbnailURL: String? = nil
+    ) {
+        self.id = id
+        self.seasonNumber = seasonNumber
+        self.episodeNumber = episodeNumber
+        self.title = title
+        self.synopsis = synopsis
+        self.airDate = airDate
+        self.runtimeMinutes = runtimeMinutes
+        self.dubbed = dubbed
+        self.dubProvider = dubProvider
+        self.language = language
+        self.stillURL = stillURL
+        self.thumbnailURL = thumbnailURL
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let alternate = try decoder.container(keyedBy: AlternateCodingKeys.self)
+        id = Self.decodeInteger(container, forKey: .id)
+        seasonNumber = Self.decodeInteger(container, forKey: .seasonNumber)
+            ?? Self.decodeInteger(alternate, forKey: .seasonNumber)
+        episodeNumber = Self.decodeInteger(container, forKey: .episodeNumber)
+            ?? Self.decodeInteger(alternate, forKey: .episodeNumber)
+        title = try container.decodeIfPresent(String.self, forKey: .title)
+        synopsis = try container.decodeIfPresent(String.self, forKey: .synopsis)
+        airDate = try container.decodeIfPresent(String.self, forKey: .airDate)
+            ?? alternate.decodeIfPresent(String.self, forKey: .airDate)
+        runtimeMinutes = Self.decodeInteger(container, forKey: .runtimeMinutes)
+            ?? Self.decodeInteger(alternate, forKey: .runtimeMinutes)
+        dubbed = try container.decodeIfPresent(Bool.self, forKey: .dubbed)
+        dubProvider = try container.decodeIfPresent(String.self, forKey: .dubProvider)
+            ?? alternate.decodeIfPresent(String.self, forKey: .dubProvider)
+        language = try container.decodeIfPresent(String.self, forKey: .language)
+        stillURL = try container.decodeIfPresent(String.self, forKey: .stillURL)
+            ?? alternate.decodeIfPresent(String.self, forKey: .stillUrl)
+            ?? alternate.decodeIfPresent(String.self, forKey: .imageURL)
+            ?? alternate.decodeIfPresent(String.self, forKey: .imageUrl)
+            ?? alternate.decodeIfPresent(String.self, forKey: .episodePosterURL)
+            ?? alternate.decodeIfPresent(String.self, forKey: .posterURL)
+            ?? alternate.decodeIfPresent(String.self, forKey: .posterUrl)
+        thumbnailURL = try container.decodeIfPresent(String.self, forKey: .thumbnailURL)
+            ?? alternate.decodeIfPresent(String.self, forKey: .thumbnailUrl)
+            ?? stillURL
+    }
+
+    private static func decodeInteger<Key: CodingKey>(
+        _ container: KeyedDecodingContainer<Key>,
+        forKey key: Key
+    ) -> Int? {
+        if let value = try? container.decode(Int.self, forKey: key) { return value }
+        if let value = try? container.decode(String.self, forKey: key) { return Int(value) }
+        return nil
     }
 }
 
