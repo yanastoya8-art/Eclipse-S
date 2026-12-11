@@ -3393,7 +3393,9 @@ actor TitlelessHeroArtworkService {
         guard let identifier, identifier > 0,
               let candidate = await EclipseServerCatalogService.shared.fetchTitlelessArtwork(
                 mediaType: mediaType,
-                id: identifier
+                id: identifier,
+                title: title,
+                malId: malID
               ) else { return nil }
 
         resolvedURLs[cacheKey] = candidate
