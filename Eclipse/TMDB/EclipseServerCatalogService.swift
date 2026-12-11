@@ -931,7 +931,9 @@ actor EclipseServerCatalogService {
             let id = rawID.flatMap { $0 > 0 ? $0 : nil }
                 ?? stableServerID("\(requestedMediaType):\(fallbackIdentity)")
             guard id > 0 else { return nil }
-            let mediaType = rawType == "movie" || format?.uppercased() == "MOVIE" || metadataMediaType == "movie" ? "movie" : "tv"
+            let mediaType = isAnime
+                ? "anime"
+                : (rawType == "movie" || format?.uppercased() == "MOVIE" || metadataMediaType == "movie" ? "movie" : "tv")
             let source: VerifiedCatalogSource?
             if sourceText.contains("anikoto") {
                 source = .aniKoto
