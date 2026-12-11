@@ -6514,7 +6514,11 @@ struct MediaDetailContentView: View {
 
     private func startExperimentalExtrasLoadIfNeeded() {
         experimentalExtrasLoadTask?.cancel()
-        guard !searchResult.isProviderOwnedAnime else {
+        let isAnimeRoute = searchResult.isProviderOwnedAnime
+            || searchResult.isAnimeHint == true
+            || searchResult.animeIdentitySeed != nil
+            || isAnimeShow
+        guard !isAnimeRoute else {
             detailStills = []
             detailTrailers = []
             isLoadingExperimentalExtras = false
