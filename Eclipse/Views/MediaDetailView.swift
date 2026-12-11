@@ -5631,6 +5631,13 @@ struct MediaDetailContentView: View {
                 return .notice(missing)
             }
         case .traktEpisode(let season, let number, let tmdbID):
+            if searchResult.isServerCatalogueVerified {
+                guard let episode = databaseEpisode(seasonNumber: season, episodeNumber: number),
+                      !TrackerLibraryPlaybackPolicy.isKnownFutureDate(episode.airDate) else {
+                    return .notice(missing)
+                }
+                return .ready(episode, nil, nil)
+            }
             if searchResult.catalogueEpisodeSourceOnly == true {
                 guard let episode = catalogueEpisode(seasonNumber: season, episodeNumber: number),
                       !TrackerLibraryPlaybackPolicy.isKnownFutureDate(episode.airDate) else {
@@ -6017,9 +6024,12 @@ struct MediaDetailContentView: View {
             return nil
         }
 
-        if searchResult.catalogueEpisodeSourceOnly == true {
+        if searchResult.isServerCatalogueVerified || searchResult.catalogueEpisodeSourceOnly == true {
             let episodes = (searchResult.catalogueEpisodes ?? [])
-                .filter { $0.seasonNumber == seasonNumber && $0.dubbed == true }
+                .filter {
+                    $0.seasonNumber == seasonNumber
+                        && (!searchResult.isAnime && searchResult.catalogueEpisodeSourceOnly != true || $0.dubbed == true)
+                }
                 .compactMap(tmdbEpisode(from:))
                 .sorted { $0.episodeNumber < $1.episodeNumber }
             let detail = TMDBSeasonDetail(
@@ -6128,6 +6138,9 @@ struct MediaDetailContentView: View {
             $0.seasonNumber == seasonNumber && $0.number == episodeNumber
         }) : nil
         guard !isAnimeShow || anilistEpisodes == nil || aniEpisode != nil else { return nil }
+        if searchResult.isServerCatalogueVerified {
+            return databaseEpisode(seasonNumber: seasonNumber, episodeNumber: episodeNumber)
+        }
         if searchResult.catalogueEpisodeSourceOnly == true {
             return catalogueEpisode(seasonNumber: seasonNumber, episodeNumber: episodeNumber)
         }
@@ -6155,6 +6168,15 @@ struct MediaDetailContentView: View {
         }
 
         return nil
+    }
+
+    private func databaseEpisode(seasonNumber: Int, episodeNumber: Int) -> TMDBEpisode? {
+        guard let row = searchResult.catalogueEpisodes?.first(where: {
+            $0.seasonNumber == seasonNumber
+                && $0.episodeNumber == episodeNumber
+                && (!searchResult.isAnime && searchResult.catalogueEpisodeSourceOnly != true || $0.dubbed == true)
+        }) else { return nil }
+        return tmdbEpisode(from: row)
     }
 
     private func catalogueEpisode(seasonNumber: Int, episodeNumber: Int) -> TMDBEpisode? {
@@ -6514,6 +6536,13 @@ struct MediaDetailContentView: View {
 
     private func startExperimentalExtrasLoadIfNeeded() {
         experimentalExtrasLoadTask?.cancel()
+        guard !searchResult.isServerCatalogueVerified else {
+            detailStills = []
+            detailTrailers = []
+            isLoadingExperimentalExtras = false
+            experimentalExtrasLoadTask = nil
+            return
+        }
         let isAnimeRoute = searchResult.isProviderOwnedAnime
             || searchResult.isAnimeHint == true
             || searchResult.animeIdentitySeed != nil
@@ -6613,7 +6642,7 @@ struct MediaDetailContentView: View {
 
     private func startSimilarTitlesLoadIfNeeded() {
         similarTitlesLoadTask?.cancel()
-        guard !searchResult.isProviderOwnedAnime else {
+        guard !searchResult.isServerCatalogueVerified, !searchResult.isProviderOwnedAnime else {
             similarTitles = []
             isLoadingSimilarTitles = false
             similarTitlesLoadFailed = false
@@ -7325,6 +7354,12 @@ struct MediaDetailContentView: View {
 
     @MainActor
     private func resumeOptionalPresentationIfNeeded() {
+        if searchResult.isServerCatalogueVerified {
+            logoURL = nil
+            titleArtworkLookupComplete = true
+            optionalPresentationIsComplete = true
+            return
+        }
         guard hasLoadedContent, !isLoading, isDetailVisible, errorMessage == nil,
               detailLoadedLanguage == selectedLanguage,
               detailLoadedIdentity == searchResult.stableIdentity,
