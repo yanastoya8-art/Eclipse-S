@@ -6547,7 +6547,7 @@ struct MediaDetailContentView: View {
 
     private func startExperimentalExtrasLoadIfNeeded() {
         experimentalExtrasLoadTask?.cancel()
-        guard !searchResult.isServerCatalogueVerified else {
+        guard !searchResult.isDatabaseOwnedEpisodicMedia else {
             detailStills = []
             detailTrailers = []
             isLoadingExperimentalExtras = false
@@ -7468,7 +7468,7 @@ struct MediaDetailContentView: View {
 
     @MainActor
     private func resumeOptionalPresentationIfNeeded() {
-        if searchResult.isServerCatalogueVerified {
+        if searchResult.isDatabaseOwnedEpisodicMedia {
             // Database-owned titles must use the transparent logo returned by
             // the catalogue API. Do not clear it or start a TMDB/AniList logo
             // lookup using a provider-specific numeric identifier.
@@ -7972,7 +7972,7 @@ struct MediaDetailContentView: View {
                         self.resumeOptionalPresentationIfNeeded()
                     }
 
-                } else if searchResult.isServerCatalogueVerified {
+                } else if searchResult.isDatabaseOwnedEpisodicMedia {
                     // Browse returns compact database cards. Fetch the full
                     // season/episode graph only for the title the user opened.
                     // Anime and TV details remain database-owned; never fall back to TMDB.
