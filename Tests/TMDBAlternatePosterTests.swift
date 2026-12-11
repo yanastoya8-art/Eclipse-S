@@ -25,6 +25,27 @@ final class TMDBAlternatePosterTests: XCTestCase {
         XCTAssertEqual(result.posterURL, posterURL)
         XCTAssertEqual(result.fullPosterURL, posterURL)
     }
+ 
+    func testDatabaseDetailDecodesStringSeasonAndEpisodeIDsAndEpisodeArtwork() throws {
+        let stillURL = "https://image.tmdb.org/t/p/original/episode-still.jpg"
+        let thumbnailURL = "https://image.tmdb.org/t/p/original/episode-thumb.jpg"
+        let payload = Data(#"{"id":"4852","databaseId":"4852","media_type":"tv","title":"The Apothecary Diaries","popularity":1,"seasons":[{"id":"6052","season_number":1,"name":"The Apothecary Diaries","season_title":"The Apothecary Diaries","episode_count":24,"runtime_minutes":24}],"episodes":[{"id":"27568","season_number":1,"episode_number":1,"title":"Maomao","stillURL":"https://image.tmdb.org/t/p/original/episode-still.jpg","thumbnailURL":"https://image.tmdb.org/t/p/original/episode-thumb.jpg"}]}"#.utf8)
+
+        let result = try JSONDecoder().decode(TMDBSearchResult.self, from: payload)
+        let season = try XCTUnwrap(result.catalogueSeasons?.first)
+        let episode = try XCTUnwrap(result.catalogueEpisodes?.first)
+
+        XCTAssertEqual(result.id, 4852)
+        XCTAssertEqual(result.databaseId, "4852")
+        XCTAssertEqual(season.id, 6052)
+        XCTAssertEqual(episode.id, 27568)
+        XCTAssertEqual(episode.stillURL, stillURL)
+        XCTAssertEqual(episode.thumbnailURL, thumbnailURL)
+        XCTAssertEqual(
+            TMDBImageRequestPolicy.urlString(for: episode.stillURL, kind: .still),
+            stillURL
+        )
+    }
 
     private let service = TMDBService.shared
     private let reviewedRejectedTVAssets: [(id: Int, path: String)] = [
