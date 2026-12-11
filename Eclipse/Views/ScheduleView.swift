@@ -46,10 +46,6 @@ struct ScheduleView: View {
 
     @State private var selectedTMDBResult: TMDBSearchResult?
     @State private var showingMediaDetail = false
-    @State private var showNoTMDBAlert = false
-    @State private var noTMDBAlertTitle = ""
-    @State private var loadingItemId: String?
-
     @State private var scheduleNeedsFilterRefresh = false
 
     private var scheduleCardTint: Color {
@@ -282,13 +278,6 @@ struct ScheduleView: View {
                 }
             }
         )
-        .alert(isPresented: $showNoTMDBAlert) {
-            Alert(
-                title: Text("No TMDB Entry"),
-                message: Text("\"\(noTMDBAlertTitle)\" does not have a TMDB entry and cannot be opened."),
-                dismissButton: .default(Text("OK"))
-            )
-        }
 #if !os(tvOS)
         .alert(item: $notificationNotice) { notice in
             if notice.offersSettings {
