@@ -7468,7 +7468,16 @@ struct MediaDetailContentView: View {
     @MainActor
     private func resumeOptionalPresentationIfNeeded() {
         if searchResult.isServerCatalogueVerified {
-            logoURL = nil
+            // Database-owned titles must use the transparent logo returned by
+            // the catalogue API. Do not clear it or start a TMDB/AniList logo
+            // lookup using a provider-specific numeric identifier.
+            logoURL = searchResult.isAnime
+                ? (databaseCatalogueDetail?.animeLogoURL
+                    ?? searchResult.animeLogoURL
+                    ?? databaseCatalogueDetail?.titleLogoURL
+                    ?? searchResult.titleLogoURL)
+                : (databaseCatalogueDetail?.titleLogoURL
+                    ?? searchResult.titleLogoURL)
             titleArtworkLookupComplete = true
             optionalPresentationIsComplete = true
             return
