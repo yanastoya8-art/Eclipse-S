@@ -1082,10 +1082,27 @@ actor EclipseServerCatalogService {
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
               let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let item = root["item"], JSONSerialization.isValidJSONObject(item),
-              let itemData = try? JSONSerialization.data(withJSONObject: item) else {
+              var item = root["item"] as? [String: Any] else {
             throw URLError(.badServerResponse)
         }
-        return try JSONDecoder().decode(TMDBSearchResult.self, from: itemData)
+        // The catalogue detail endpoint may return a compact database row
+        // without TMDB's media_type key. The request itself is authoritative:
+        // anime rows stay anime, and series rows are presented as TV shows.
+        if !(item["media_type"] as? String).map({ !$0.isEmpty })! {
+            item["media_type"] = mediaType == "anime" ? "anime" : "tv"
+        }
+        guard JSONSerialization.isValidJSONObject(item),
+              let itemData = try? JSONSerialization.data(withJSONObject: item) else {
+            throw URLError(.cannotDecodeContentData)
+        }
+        do {
+            return try JSONDecoder().decode(TMDBSearchResult.self, from: itemData)
+        } catch {
+            Logger.shared.log(
+                "Catalogue detail decode failed for mediaType=\(mediaType), databaseId=\(databaseID): \(error.localizedDescription)",
+                type: "Catalog"
+            )
+            throw error
+        }
     }
 }
