@@ -165,17 +165,23 @@ final class LibraryManager: ObservableObject {
             )
             return nil
         }
-        let decoded: [LibraryCollection]
+        let decoded: LossyDecodableArray<LibraryCollection>
         do {
-            decoded = try JSONDecoder().decode([LibraryCollection].self, from: data)
+            decoded = try JSONDecoder().decode(LossyDecodableArray<LibraryCollection>.self, from: data)
         } catch {
             Logger.shared.log(
-                "LibraryManager: collections under \(key) exist but do not decode; leaving them in place. reason=\(error.localizedDescription)",
+                "LibraryManager: collections under \(key) could not be recovered; original data was preserved. reason=\(error.localizedDescription)",
                 type: "Error"
             )
             return nil
         }
-        return normalizedCollections(decoded, forProfile: profileID)
+        if decoded.discardedCount > 0 {
+            Logger.shared.log(
+                "LibraryManager: recovered \(decoded.elements.count) readable collection(s) and skipped \(decoded.discardedCount) malformed collection(s) under \(key)",
+                type: "Error"
+            )
+        }
+        return normalizedCollections(decoded.elements, forProfile: profileID)
     }
 
     static func normalizedCollections(
