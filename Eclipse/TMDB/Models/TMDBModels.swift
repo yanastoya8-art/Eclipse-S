@@ -427,9 +427,11 @@ struct TMDBCatalogueEpisode: Codable, Hashable, Sendable {
     let language: String?
     let stillURL: String?
     let thumbnailURL: String?
+    let seasonPosterURL: String?
+    let seasonHeroURL: String?
 
     enum CodingKeys: String, CodingKey {
-        case id, title, synopsis, dubbed, language, stillURL, thumbnailURL
+        case id, title, synopsis, dubbed, language, stillURL, thumbnailURL, seasonPosterURL, seasonHeroURL
         case seasonNumber = "season_number"
         case episodeNumber = "episode_number"
         case airDate = "air_date"
@@ -446,6 +448,12 @@ struct TMDBCatalogueEpisode: Codable, Hashable, Sendable {
         case stillUrl = "stillUrl"
         case thumbnailUrl = "thumbnailUrl"
         case imageURL, imageUrl, episodePosterURL, posterURL, posterUrl
+        case stillSnake = "still_url"
+        case thumbnailSnake = "thumbnail_url"
+        case seasonPosterSnake = "season_poster_url"
+        case seasonHeroSnake = "season_hero_url"
+        case seasonPosterUrl = "seasonPosterUrl"
+        case seasonHeroUrl = "seasonHeroUrl"
     }
 
     init(
@@ -460,7 +468,9 @@ struct TMDBCatalogueEpisode: Codable, Hashable, Sendable {
         dubProvider: String?,
         language: String?,
         stillURL: String? = nil,
-        thumbnailURL: String? = nil
+        thumbnailURL: String? = nil,
+        seasonPosterURL: String? = nil,
+        seasonHeroURL: String? = nil
     ) {
         self.id = id
         self.seasonNumber = seasonNumber
@@ -474,6 +484,8 @@ struct TMDBCatalogueEpisode: Codable, Hashable, Sendable {
         self.language = language
         self.stillURL = stillURL
         self.thumbnailURL = thumbnailURL
+        self.seasonPosterURL = seasonPosterURL
+        self.seasonHeroURL = seasonHeroURL
     }
 
     init(from decoder: Decoder) throws {
@@ -495,6 +507,7 @@ struct TMDBCatalogueEpisode: Codable, Hashable, Sendable {
             ?? alternate.decodeIfPresent(String.self, forKey: .dubProvider)
         language = try container.decodeIfPresent(String.self, forKey: .language)
         let directStillURL = try container.decodeIfPresent(String.self, forKey: .stillURL)
+            ?? alternate.decodeIfPresent(String.self, forKey: .stillSnake)
         let legacyStillURL = try alternate.decodeIfPresent(String.self, forKey: .stillUrl)
         let imageURL = try alternate.decodeIfPresent(String.self, forKey: .imageURL)
         let legacyImageURL = try alternate.decodeIfPresent(String.self, forKey: .imageUrl)
@@ -504,8 +517,15 @@ struct TMDBCatalogueEpisode: Codable, Hashable, Sendable {
         stillURL = directStillURL ?? legacyStillURL ?? imageURL ?? legacyImageURL
             ?? episodePosterURL ?? posterURL ?? legacyPosterURL
         let directThumbnailURL = try container.decodeIfPresent(String.self, forKey: .thumbnailURL)
+            ?? alternate.decodeIfPresent(String.self, forKey: .thumbnailSnake)
         let legacyThumbnailURL = try alternate.decodeIfPresent(String.self, forKey: .thumbnailUrl)
         thumbnailURL = directThumbnailURL ?? legacyThumbnailURL ?? stillURL
+        seasonPosterURL = try container.decodeIfPresent(String.self, forKey: .seasonPosterURL)
+            ?? alternate.decodeIfPresent(String.self, forKey: .seasonPosterSnake)
+            ?? alternate.decodeIfPresent(String.self, forKey: .seasonPosterUrl)
+        seasonHeroURL = try container.decodeIfPresent(String.self, forKey: .seasonHeroURL)
+            ?? alternate.decodeIfPresent(String.self, forKey: .seasonHeroSnake)
+            ?? alternate.decodeIfPresent(String.self, forKey: .seasonHeroUrl)
     }
 
     private static func decodeInteger<Key: CodingKey>(
