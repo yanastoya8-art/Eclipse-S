@@ -289,7 +289,7 @@ final class LibraryManager: ObservableObject {
         UserDefaults.standard.set(data, forKey: collectionsKey)
         guard let persisted = UserDefaults.standard.data(forKey: collectionsKey),
               let decoded = try? JSONDecoder().decode([LibraryCollection].self, from: persisted),
-              decoded.map(\\.id) == collections.map(\\.id) else {
+              decoded.map(\.id) == collections.map(\.id) else {
             collectionSavePending = true
             Logger.shared.log("LibraryManager: collection write did not pass read-after-write verification", type: "Error")
             return false
