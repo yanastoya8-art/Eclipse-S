@@ -6745,7 +6745,9 @@ struct MediaDetailContentView: View {
     }
 
     private func prefetchExactAnimeSnapshotIfNeeded(knownTMDBShowDetail: TMDBTVShowWithSeasons) async -> Bool {
-        guard !searchResult.isMovie else { return false }
+        // Verified anime identity, seasons and episodes belong to the Anime and Series database.
+        // Never call AniList GraphQL for database-owned catalogue rows.
+        guard !searchResult.isMovie, !searchResult.isServerCatalogueVerified else { return false }
         let catalogSeedID = searchResult.animeIdentitySeed?.anilistId
         let seedID = exactAnimeNavigationSeedAniListId ?? catalogSeedID
         if seedID == nil {
@@ -7883,7 +7885,9 @@ struct MediaDetailContentView: View {
                                 name: nil,
                                 episodeCount: rows.count,
                                 airDate: rows.compactMap(\.airDate).sorted().first,
-                                runtimeMinutes: rows.compactMap(\.runtimeMinutes).min()
+                                runtimeMinutes: rows.compactMap(\.runtimeMinutes).min(),
+                                posterURL: rows.compactMap(\.seasonPosterURL).first,
+                                heroURL: rows.compactMap(\.seasonHeroURL).first
                             )
                         }
                     }
@@ -7927,6 +7931,9 @@ struct MediaDetailContentView: View {
                               self.selectedLanguage == detailLanguage else { return }
                         self.tvShowDetail = detail
                         self.databaseCatalogueDetail = databaseDetail
+                        self.logoURL = databaseDetail.titleLogoURL ?? databaseDetail.animeLogoURL ?? self.searchResult.titleLogoURL ?? self.searchResult.animeLogoURL
+                        self.titleArtworkLookupComplete = true
+                        self.optionalPresentationIsComplete = self.logoURL != nil
                         self.synopsis = detail.overview ?? ""
                         self.isAnimeShow = self.searchResult.isAnime
                         self.animeGenreLabels = self.searchResult.genreNames ?? []
