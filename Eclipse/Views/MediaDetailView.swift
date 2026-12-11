@@ -7931,7 +7931,9 @@ struct MediaDetailContentView: View {
                               self.selectedLanguage == detailLanguage else { return }
                         self.tvShowDetail = detail
                         self.databaseCatalogueDetail = databaseDetail
-                        self.logoURL = databaseDetail.titleLogoURL ?? databaseDetail.animeLogoURL ?? self.searchResult.titleLogoURL ?? self.searchResult.animeLogoURL
+                        self.logoURL = self.searchResult.isAnime
+                            ? (databaseDetail.animeLogoURL ?? self.searchResult.animeLogoURL ?? databaseDetail.titleLogoURL ?? self.searchResult.titleLogoURL)
+                            : (databaseDetail.titleLogoURL ?? self.searchResult.titleLogoURL ?? databaseDetail.animeLogoURL ?? self.searchResult.animeLogoURL)
                         self.titleArtworkLookupComplete = true
                         self.optionalPresentationIsComplete = self.logoURL != nil
                         self.synopsis = detail.overview ?? ""
