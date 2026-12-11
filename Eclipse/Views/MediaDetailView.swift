@@ -1,8 +1,3 @@
-        guard !searchResult.isServerCatalogueVerified else {
-            animeSpecialEntries = []
-            isLoadingAnimeSpecials = false
-            return
-        }
 //
 //  MediaDetailView.swift
 //  Sora
