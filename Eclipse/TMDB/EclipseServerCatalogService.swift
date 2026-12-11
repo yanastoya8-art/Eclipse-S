@@ -928,6 +928,10 @@ actor EclipseServerCatalogService {
                 source = .aniDubEnglish
             } else if sourceText.contains("anime dbs") || sourceText.contains("animedbs") {
                 source = .aniDubSpanish
+            } else if sourceText.contains("anivault") {
+                // Anivault is the active anime catalogue provider. Its IDs are
+                // provider/AniList identities, never TMDB TV IDs.
+                source = .aniDubEnglish
             } else if sourceText.contains("ani") && sourceText.contains("spanish") {
                 source = .aniDubSpanish
             } else {
