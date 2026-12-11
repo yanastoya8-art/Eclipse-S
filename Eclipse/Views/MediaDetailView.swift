@@ -6063,6 +6063,8 @@ struct MediaDetailContentView: View {
                 name: season.name,
                 overview: season.overview ?? "",
                 posterPath: season.posterPath,
+                posterURL: season.posterURL,
+                heroURL: season.heroURL,
                 seasonNumber: season.seasonNumber,
                 airDate: season.airDate,
                 episodes: episodes
