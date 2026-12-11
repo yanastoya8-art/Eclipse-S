@@ -530,6 +530,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
     let posterURL: String?
     /// Signed titleless hero artwork supplied by the Anime and Series database.
     let heroArtworkURL: String?
+    let titleLogoURL: String?
     let backdropPath: String?
     let releaseDate: String?
     let firstAirDate: String?
@@ -603,6 +604,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         case posterPath = "poster_path"
         case posterURL = "poster_url"
         case heroArtworkURL = "hero_artwork_url"
+        case titleLogoURL = "title_logo_url"
         case backdropPath = "backdrop_path"
         case releaseDate = "release_date"
         case firstAirDate = "first_air_date"
@@ -645,6 +647,8 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         case posterURL = "posterURL"
         case heroArtworkURL = "heroArtworkURL"
         case heroURL = "heroURL"
+        case titleLogoURL = "titleLogoURL"
+        case logoURL = "logoURL"
         case serverCatalogueVerified = "serverCatalogueVerified"
         case isAnimeHint = "isAnimeHint"
         case animeIdentitySeed = "animeIdentitySeed"
@@ -666,6 +670,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         posterPath: String?,
         posterURL: String? = nil,
         heroArtworkURL: String? = nil,
+        titleLogoURL: String? = nil,
         backdropPath: String?,
         releaseDate: String?,
         firstAirDate: String?,
@@ -714,6 +719,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         self.posterPath = posterPath
         self.posterURL = posterURL
         self.heroArtworkURL = Self.sanitizedDatabaseArtworkURL(heroArtworkURL)
+        self.titleLogoURL = Self.sanitizedDatabaseArtworkURL(titleLogoURL)
         self.backdropPath = backdropPath
         self.releaseDate = releaseDate
         self.firstAirDate = firstAirDate
@@ -787,6 +793,11 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             try container.decodeIfPresent(String.self, forKey: .heroArtworkURL)
                 ?? alternate.decodeIfPresent(String.self, forKey: .heroArtworkURL)
                 ?? alternate.decodeIfPresent(String.self, forKey: .heroURL)
+        )
+        titleLogoURL = Self.sanitizedDatabaseArtworkURL(
+            try container.decodeIfPresent(String.self, forKey: .titleLogoURL)
+                ?? alternate.decodeIfPresent(String.self, forKey: .titleLogoURL)
+                ?? alternate.decodeIfPresent(String.self, forKey: .logoURL)
         )
         backdropPath = try container.decodeIfPresent(String.self, forKey: .backdropPath)
         releaseDate = try container.decodeIfPresent(String.self, forKey: .releaseDate)
