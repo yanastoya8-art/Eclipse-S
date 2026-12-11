@@ -833,6 +833,7 @@ actor EclipseServerCatalogService {
             }
             let sourceIDs = (row["sourceIds"] as? [String: Any])
                 ?? (row["source_ids"] as? [String: Any])
+                ?? (row["ids"] as? [String: Any])
                 ?? [:]
             let sourceTMDBID = (sourceIDs["tmdb"] as? NSNumber)?.intValue
                 ?? (sourceIDs["tmdb"] as? String).flatMap(Int.init)
