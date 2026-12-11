@@ -332,9 +332,11 @@ struct TMDBCatalogueSeason: Codable, Hashable, Sendable {
     let episodeCount: Int?
     let airDate: String?
     let runtimeMinutes: Int?
+    let posterURL: String?
+    let heroURL: String?
 
     enum CodingKeys: String, CodingKey {
-        case id, name
+        case id, name, posterURL, heroURL
         case seasonNumber = "season_number"
         case episodeCount = "episode_count"
         case airDate = "air_date"
@@ -349,6 +351,11 @@ struct TMDBCatalogueSeason: Codable, Hashable, Sendable {
         case releaseDateCamel = "releaseDate"
         case runtimeMinutes = "runtimeMinutes"
         case seasonTitle = "season_title"
+        case posterUrl = "posterUrl"
+        case posterSnake = "poster_url"
+        case heroUrl = "heroUrl"
+        case backdropURL = "backdropURL"
+        case backdropUrl = "backdropUrl"
     }
 
     init(
@@ -357,7 +364,9 @@ struct TMDBCatalogueSeason: Codable, Hashable, Sendable {
         name: String?,
         episodeCount: Int?,
         airDate: String?,
-        runtimeMinutes: Int?
+        runtimeMinutes: Int?,
+        posterURL: String? = nil,
+        heroURL: String? = nil
     ) {
         self.id = id
         self.seasonNumber = seasonNumber
@@ -365,6 +374,8 @@ struct TMDBCatalogueSeason: Codable, Hashable, Sendable {
         self.episodeCount = episodeCount
         self.airDate = airDate
         self.runtimeMinutes = runtimeMinutes
+        self.posterURL = posterURL
+        self.heroURL = heroURL
     }
 
     init(from decoder: Decoder) throws {
@@ -384,6 +395,13 @@ struct TMDBCatalogueSeason: Codable, Hashable, Sendable {
         airDate = snakeAirDate ?? camelAirDate ?? releaseDate ?? camelReleaseDate
         runtimeMinutes = Self.decodeInteger(container, forKey: .runtimeMinutes)
             ?? Self.decodeInteger(alternate, forKey: .runtimeMinutes)
+        posterURL = try container.decodeIfPresent(String.self, forKey: .posterURL)
+            ?? alternate.decodeIfPresent(String.self, forKey: .posterUrl)
+            ?? alternate.decodeIfPresent(String.self, forKey: .posterSnake)
+        heroURL = try container.decodeIfPresent(String.self, forKey: .heroURL)
+            ?? alternate.decodeIfPresent(String.self, forKey: .heroUrl)
+            ?? alternate.decodeIfPresent(String.self, forKey: .backdropURL)
+            ?? alternate.decodeIfPresent(String.self, forKey: .backdropUrl)
     }
 
     private static func decodeInteger<Key: CodingKey>(
@@ -1934,6 +1952,8 @@ struct TMDBSeason: Codable, Identifiable {
     let name: String
     let overview: String?
     let posterPath: String?
+    var posterURL: String? = nil
+    var heroURL: String? = nil
     let seasonNumber: Int
     let episodeCount: Int
     let airDate: String?
@@ -1941,12 +1961,15 @@ struct TMDBSeason: Codable, Identifiable {
     enum CodingKeys: String, CodingKey {
         case id, name, overview
         case posterPath = "poster_path"
+        case posterURL
+        case heroURL
         case seasonNumber = "season_number"
         case episodeCount = "episode_count"
         case airDate = "air_date"
     }
 
     var fullPosterURL: String? {
+        if let posterURL, let url = URL(string: posterURL), url.scheme?.lowercased() == "https", url.host != nil { return url.absoluteString }
         guard let posterPath else { return nil }
         return TMDBImageRequestPolicy.urlString(for: posterPath, kind: .poster)
     }
@@ -1957,6 +1980,7 @@ struct TMDBEpisode: Codable, Identifiable {
     let name: String
     let overview: String?
     let stillPath: String?
+    var stillURL: String? = nil
     let episodeNumber: Int
     let seasonNumber: Int
     let airDate: String?
@@ -1967,6 +1991,7 @@ struct TMDBEpisode: Codable, Identifiable {
     enum CodingKeys: String, CodingKey {
         case id, name, overview, runtime
         case stillPath = "still_path"
+        case stillURL
         case episodeNumber = "episode_number"
         case seasonNumber = "season_number"
         case airDate = "air_date"
@@ -1975,6 +2000,8 @@ struct TMDBEpisode: Codable, Identifiable {
     }
 
     var fullStillURL: String? {
+        if let stillURL, let url = URL(string: stillURL), url.scheme?.lowercased() == "https", url.host != nil { return url.absoluteString }
+        if let stillPath, let url = URL(string: stillPath), url.scheme?.lowercased() == "https", url.host != nil { return url.absoluteString }
         guard let stillPath else { return nil }
         return TMDBImageRequestPolicy.urlString(for: stillPath, kind: .still)
     }
@@ -1990,6 +2017,8 @@ struct TMDBSeasonDetail: Codable, Identifiable {
     let name: String
     let overview: String?
     let posterPath: String?
+    var posterURL: String? = nil
+    var heroURL: String? = nil
     let seasonNumber: Int
     let airDate: String?
     let episodes: [TMDBEpisode]
@@ -1997,11 +2026,14 @@ struct TMDBSeasonDetail: Codable, Identifiable {
     enum CodingKeys: String, CodingKey {
         case id, name, overview, episodes
         case posterPath = "poster_path"
+        case posterURL
+        case heroURL
         case seasonNumber = "season_number"
         case airDate = "air_date"
     }
 
     var fullPosterURL: String? {
+        if let posterURL, let url = URL(string: posterURL), url.scheme?.lowercased() == "https", url.host != nil { return url.absoluteString }
         guard let posterPath else { return nil }
         return TMDBImageRequestPolicy.urlString(for: posterPath, kind: .poster)
     }
@@ -2085,6 +2117,8 @@ struct TMDBTVShowWithSeasons: Codable, Identifiable {
                 name: row.name?.isEmpty == false ? row.name! : "Season \(number)",
                 overview: nil,
                 posterPath: nil,
+                posterURL: row.posterURL,
+                heroURL: row.heroURL,
                 seasonNumber: number,
                 episodeCount: max(0, row.episodeCount ?? 0),
                 airDate: row.airDate
