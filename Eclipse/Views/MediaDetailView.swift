@@ -6469,7 +6469,7 @@ struct MediaDetailContentView: View {
 
     private func startTraktFeatureLoad() {
         traktFeatureLoadTask?.cancel()
-        guard !searchResult.isProviderOwnedAnime else {
+        guard !searchResult.isAnime else {
             traktComments = []
             traktRating = nil
             isLoadingTraktComments = false
@@ -7332,8 +7332,8 @@ struct MediaDetailContentView: View {
               optionalPresentationTask == nil,
               !optionalPresentationIsComplete else { return }
 
-        if searchResult.isProviderOwnedAnime {
-            // Provider-owned anime uses AniList/MAL metadata and artwork;
+        if searchResult.isAnime {
+            // Anime uses AniList/MAL metadata and artwork;
             // querying TMDB credits/logos with its numeric provider ID causes 404s.
             logoURL = nil
             titleArtworkLookupComplete = true
@@ -7698,7 +7698,7 @@ struct MediaDetailContentView: View {
 
         detailLoadTask = Task {
             do {
-                if searchResult.isMovie && searchResult.isProviderOwnedAnime {
+                if searchResult.isMovie && searchResult.isAnime {
                     // Provider-owned anime movies are not TMDB movies. Build a
                     // local movie-detail shell and keep the provider/AniList ID.
                     let detail = TMDBMovieDetail(
@@ -7813,8 +7813,8 @@ struct MediaDetailContentView: View {
 
                 } else {
                     var detail: TMDBTVShowWithSeasons
-                    if searchResult.isProviderOwnedAnime {
-                        // Anikoto and Anime DBS IDs are provider/AniList identities,
+                    if searchResult.isAnime {
+                        // Anivault and other anime catalogue IDs are provider/AniList identities,
                         // not TMDB IDs. Build a lightweight detail shell and resolve
                         // the actual anime structure from AniList/MAL below.
                         detail = TMDBTVShowWithSeasons(
@@ -7888,7 +7888,7 @@ struct MediaDetailContentView: View {
                         )
                     }
 
-                    async let animeSnapshotTask: Bool = searchResult.isProviderOwnedAnime
+                    async let animeSnapshotTask: Bool = searchResult.isAnime
                         ? true
                         : prefetchExactAnimeSnapshotIfNeeded(knownTMDBShowDetail: detail)
 
@@ -7896,7 +7896,7 @@ struct MediaDetailContentView: View {
                     let isAsianAnimation = detail.originCountry?.contains(where: { asianAnimationCountries.contains($0) }) ?? false
                     let isAnimation = detail.genres.contains { $0.id == 16 }
                     let hasExactAnimeIdentity = hasExactAnimeNavigationContext
-                    let detectedAsAnime = searchResult.isProviderOwnedAnime || hasExactAnimeIdentity || (isAsianAnimation && isAnimation)
+                    let detectedAsAnime = searchResult.isAnime || hasExactAnimeIdentity || (isAsianAnimation && isAnimation)
                     if detectedAsAnime {
                         await MainActor.run {
                             guard !Task.isCancelled, self.searchResult.stableIdentity == routeIdentity else { return }
