@@ -578,7 +578,7 @@ actor EclipseServerCatalogService {
     }
 
     /// Resolve title-free detail hero artwork through the server-owned provider chain.
-    func fetchTitlelessArtwork(mediaType: String, id: Int) async -> String? {
+    func fetchTitlelessArtwork(mediaType: String, id: Int, title: String? = nil, malId: Int? = nil) async -> String? {
         guard ["movie", "series", "anime"].contains(mediaType), id > 0 else { return nil }
         do {
             var request = URLRequest(url: baseURL.appendingPathComponent("/api/v1/catalog/artwork"))
@@ -586,7 +586,7 @@ actor EclipseServerCatalogService {
             request.timeoutInterval = 12
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.setValue("application/json", forHTTPHeaderField: "Accept")
-            request.httpBody = try JSONSerialization.data(withJSONObject: ["mediaType": mediaType, "id": id])
+            var body: [String: Any] = ["mediaType": mediaType, "id": id]\n            if let title, !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { body["title"] = title }\n            if let malId, malId > 0 { body["malId"] = malId }\n            request.httpBody = try JSONSerialization.data(withJSONObject: body)
             let (data, response) = try await URLSession.shared.data(for: request)
             guard let http = response as? HTTPURLResponse,
                   (200..<300).contains(http.statusCode),
