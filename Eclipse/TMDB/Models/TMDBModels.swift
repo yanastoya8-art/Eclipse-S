@@ -377,10 +377,11 @@ struct TMDBCatalogueSeason: Codable, Hashable, Sendable {
             ?? alternate.decodeIfPresent(String.self, forKey: .seasonTitle)
         episodeCount = Self.decodeInteger(container, forKey: .episodeCount)
             ?? Self.decodeInteger(alternate, forKey: .episodeCount)
-        airDate = try container.decodeIfPresent(String.self, forKey: .airDate)
-            ?? alternate.decodeIfPresent(String.self, forKey: .airDate)
-            ?? alternate.decodeIfPresent(String.self, forKey: .releaseDate)
-            ?? alternate.decodeIfPresent(String.self, forKey: .releaseDateCamel)
+        let snakeAirDate = try container.decodeIfPresent(String.self, forKey: .airDate)
+        let camelAirDate = try alternate.decodeIfPresent(String.self, forKey: .airDate)
+        let releaseDate = try alternate.decodeIfPresent(String.self, forKey: .releaseDate)
+        let camelReleaseDate = try alternate.decodeIfPresent(String.self, forKey: .releaseDateCamel)
+        airDate = snakeAirDate ?? camelAirDate ?? releaseDate ?? camelReleaseDate
         runtimeMinutes = Self.decodeInteger(container, forKey: .runtimeMinutes)
             ?? Self.decodeInteger(alternate, forKey: .runtimeMinutes)
     }
@@ -475,16 +476,18 @@ struct TMDBCatalogueEpisode: Codable, Hashable, Sendable {
         dubProvider = try container.decodeIfPresent(String.self, forKey: .dubProvider)
             ?? alternate.decodeIfPresent(String.self, forKey: .dubProvider)
         language = try container.decodeIfPresent(String.self, forKey: .language)
-        stillURL = try container.decodeIfPresent(String.self, forKey: .stillURL)
-            ?? alternate.decodeIfPresent(String.self, forKey: .stillUrl)
-            ?? alternate.decodeIfPresent(String.self, forKey: .imageURL)
-            ?? alternate.decodeIfPresent(String.self, forKey: .imageUrl)
-            ?? alternate.decodeIfPresent(String.self, forKey: .episodePosterURL)
-            ?? alternate.decodeIfPresent(String.self, forKey: .posterURL)
-            ?? alternate.decodeIfPresent(String.self, forKey: .posterUrl)
-        thumbnailURL = try container.decodeIfPresent(String.self, forKey: .thumbnailURL)
-            ?? alternate.decodeIfPresent(String.self, forKey: .thumbnailUrl)
-            ?? stillURL
+        let directStillURL = try container.decodeIfPresent(String.self, forKey: .stillURL)
+        let legacyStillURL = try alternate.decodeIfPresent(String.self, forKey: .stillUrl)
+        let imageURL = try alternate.decodeIfPresent(String.self, forKey: .imageURL)
+        let legacyImageURL = try alternate.decodeIfPresent(String.self, forKey: .imageUrl)
+        let episodePosterURL = try alternate.decodeIfPresent(String.self, forKey: .episodePosterURL)
+        let posterURL = try alternate.decodeIfPresent(String.self, forKey: .posterURL)
+        let legacyPosterURL = try alternate.decodeIfPresent(String.self, forKey: .posterUrl)
+        stillURL = directStillURL ?? legacyStillURL ?? imageURL ?? legacyImageURL
+            ?? episodePosterURL ?? posterURL ?? legacyPosterURL
+        let directThumbnailURL = try container.decodeIfPresent(String.self, forKey: .thumbnailURL)
+        let legacyThumbnailURL = try alternate.decodeIfPresent(String.self, forKey: .thumbnailUrl)
+        thumbnailURL = directThumbnailURL ?? legacyThumbnailURL ?? stillURL
     }
 
     private static func decodeInteger<Key: CodingKey>(
