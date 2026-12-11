@@ -6026,7 +6026,7 @@ struct MediaDetailContentView: View {
         }
 
         if searchResult.isServerCatalogueVerified || searchResult.catalogueEpisodeSourceOnly == true {
-            let episodes = (searchResult.catalogueEpisodes ?? [])
+            let episodes = (databaseCatalogueDetail?.catalogueEpisodes ?? searchResult.catalogueEpisodes ?? [])
                 .filter {
                     $0.seasonNumber == seasonNumber
                         && (!searchResult.isAnime && searchResult.catalogueEpisodeSourceOnly != true || $0.dubbed == true)
@@ -6172,7 +6172,7 @@ struct MediaDetailContentView: View {
     }
 
     private func databaseEpisode(seasonNumber: Int, episodeNumber: Int) -> TMDBEpisode? {
-        guard let row = searchResult.catalogueEpisodes?.first(where: {
+        guard let row = (databaseCatalogueDetail?.catalogueEpisodes ?? searchResult.catalogueEpisodes ?? []).first(where: {
             $0.seasonNumber == seasonNumber
                 && $0.episodeNumber == episodeNumber
                 && (!searchResult.isAnime && searchResult.catalogueEpisodeSourceOnly != true || $0.dubbed == true)
@@ -6181,7 +6181,7 @@ struct MediaDetailContentView: View {
     }
 
     private func catalogueEpisode(seasonNumber: Int, episodeNumber: Int) -> TMDBEpisode? {
-        guard let row = searchResult.catalogueEpisodes?.first(where: {
+        guard let row = (databaseCatalogueDetail?.catalogueEpisodes ?? searchResult.catalogueEpisodes ?? []).first(where: {
             $0.seasonNumber == seasonNumber && $0.episodeNumber == episodeNumber && $0.dubbed == true
         }) else { return nil }
         return tmdbEpisode(from: row)
