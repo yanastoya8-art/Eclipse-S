@@ -7871,6 +7871,7 @@ struct MediaDetailContentView: View {
                         title: searchResult.displayTitle,
                         overview: searchResult.overview,
                         posterPath: searchResult.posterPath,
+                        posterURL: databaseDetail.posterURL ?? searchResult.posterURL,
                         backdropPath: searchResult.backdropPath,
                         releaseDate: searchResult.releaseDate ?? searchResult.firstAirDate,
                         voteAverage: searchResult.voteAverage ?? 0,
