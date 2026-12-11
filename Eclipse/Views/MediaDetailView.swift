@@ -7811,6 +7811,104 @@ struct MediaDetailContentView: View {
                         self.resumeOptionalPresentationIfNeeded()
                     }
 
+                } else if searchResult.isServerCatalogueVerified {
+                    // Anime and TV rows owned by the shared catalogue database
+                    // must never be hydrated through TMDB. Build the detail model
+                    // entirely from the database payload already returned by Browse.
+                    let catalogueRows = searchResult.catalogueEpisodes ?? []
+                    var catalogueSeasons = searchResult.catalogueSeasons ?? []
+                    if catalogueSeasons.isEmpty {
+                        let seasonNumbers = Set(catalogueRows.compactMap(\\.seasonNumber)).filter { $0 > 0 }.sorted()
+                        catalogueSeasons = seasonNumbers.map { number in
+                            let rows = catalogueRows.filter { $0.seasonNumber == number }
+                            return TMDBCatalogueSeason(
+                                id: nil,
+                                seasonNumber: number,
+                                name: nil,
+                                episodeCount: rows.count,
+                                airDate: rows.compactMap(\\.airDate).sorted().first,
+                                runtimeMinutes: rows.compactMap(\\.runtimeMinutes).min()
+                            )
+                        }
+                    }
+                    let localGenres = zip(searchResult.genreIds ?? [], searchResult.genreNames ?? [])
+                        .map { TMDBGenre(id: $0.0, name: $0.1) }
+                    var detail = TMDBTVShowWithSeasons(
+                        id: searchResult.id,
+                        name: searchResult.displayTitle,
+                        overview: searchResult.overview,
+                        posterPath: searchResult.posterPath,
+                        backdropPath: searchResult.backdropPath,
+                        firstAirDate: searchResult.firstAirDate,
+                        lastAirDate: nil,
+                        voteAverage: searchResult.voteAverage ?? 0,
+                        popularity: searchResult.popularity,
+                        genres: localGenres,
+                        tagline: nil,
+                        status: nil,
+                        originalLanguage: searchResult.originalLanguage,
+                        originalName: searchResult.originalName,
+                        adult: searchResult.adult ?? false,
+                        voteCount: searchResult.voteCount ?? 0,
+                        numberOfSeasons: nil,
+                        numberOfEpisodes: nil,
+                        episodeRunTime: searchResult.runtimeMinutes.map { [$0] },
+                        inProduction: nil,
+                        languages: nil,
+                        originCountry: searchResult.originCountry,
+                        type: nil,
+                        seasons: [],
+                        contentRatings: nil,
+                        externalIds: nil
+                    )
+                    if !catalogueSeasons.isEmpty {
+                        detail = detail.replacingCatalogueSeasons(catalogueSeasons)
+                    }
+                    guard !Task.isCancelled else { return }
+                    await MainActor.run {
+                        guard !Task.isCancelled,
+                              self.searchResult.stableIdentity == routeIdentity,
+                              self.selectedLanguage == detailLanguage else { return }
+                        self.tvShowDetail = detail
+                        self.synopsis = detail.overview ?? ""
+                        self.isAnimeShow = self.searchResult.isAnime
+                        self.animeGenreLabels = self.searchResult.genreNames ?? []
+                        self.selectedSeason = detail.seasons
+                            .filter { $0.seasonNumber > 0 && $0.episodeCount > 0 }
+                            .min { $0.seasonNumber < $1.seasonNumber }
+                        self.seasonDetail = self.selectedSeason.map { season in
+                            let rows = catalogueRows.filter {
+                                $0.seasonNumber == season.seasonNumber
+                                    && (!self.searchResult.isAnime && self.searchResult.catalogueEpisodeSourceOnly != true || $0.dubbed == true)
+                            }
+                            return TMDBSeasonDetail(
+                                id: season.id,
+                                name: season.name,
+                                overview: season.overview ?? "",
+                                posterPath: season.posterPath,
+                                seasonNumber: season.seasonNumber,
+                                airDate: season.airDate,
+                                episodes: rows.compactMap(self.tmdbEpisode(from:)).sorted { $0.episodeNumber < $1.episodeNumber }
+                            )
+                        }
+                        self.selectedEpisodeForSearch = self.seasonDetail?.episodes.first
+                        self.detailLoadedIdentity = routeIdentity
+                        self.detailLoadedLanguage = detailLanguage
+                        self.isShowingSearchResultPreview = false
+                        self.isLoading = false
+                        self.hasLoadedContent = true
+                        self.isLoadingAnimeSpecials = false
+                        self.animeSpecialEntries = []
+                        self.anilistEpisodes = nil
+                        self.detailStills = []
+                        self.detailTrailers = []
+                        self.castMembers = []
+                        Logger.shared.log(
+                            "MediaDetailView: rendered database-owned detail without TMDB or external metadata lookups; id=\\(self.searchResult.id) anime=\\(self.searchResult.isAnime) seasons=\\(detail.seasons.count) episodes=\\(catalogueRows.count)",
+                            type: "Catalogue"
+                        )
+                    }
+                    return
                 } else {
                     var detail: TMDBTVShowWithSeasons
                     if searchResult.isAnime {
