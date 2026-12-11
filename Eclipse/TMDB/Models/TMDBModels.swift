@@ -725,12 +725,19 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        let rawID = try container.decode(Int.self, forKey: .id)
-        guard let validatedID = RemoteMediaNumericBoundary.positiveIdentifier(rawID) else {
+        let rawID: Int?
+        if let numericID = try? container.decode(Int.self, forKey: .id) {
+            rawID = numericID
+        } else if let stringID = try? container.decode(String.self, forKey: .id) {
+            rawID = Int(stringID)
+        } else {
+            rawID = nil
+        }
+        guard let rawID, let validatedID = RemoteMediaNumericBoundary.positiveIdentifier(rawID) else {
             throw DecodingError.dataCorruptedError(
                 forKey: .id,
                 in: container,
-                debugDescription: "TMDB search-result identifier is outside the supported range."
+                debugDescription: "Catalogue search-result identifier is outside the supported range."
             )
         }
         id = validatedID
