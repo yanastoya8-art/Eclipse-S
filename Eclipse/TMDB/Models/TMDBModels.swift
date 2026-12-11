@@ -670,6 +670,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
     }
 
     private enum AlternateCodingKeys: String, CodingKey {
+        case mediaType = "mediaType"
         case posterURL = "posterURL"
         case heroArtworkURL = "heroArtworkURL"
         case heroURL = "heroURL"
@@ -807,9 +808,33 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             )
         }
         id = validatedID
-        mediaType = try container.decode(String.self, forKey: .mediaType)
-        title = try container.decodeIfPresent(String.self, forKey: .title)
-        name = try container.decodeIfPresent(String.self, forKey: .name)
+        let decodedTitle = try container.decodeIfPresent(String.self, forKey: .title)
+        let decodedName = try container.decodeIfPresent(String.self, forKey: .name)
+        let decodedAnimeHint = try container.decodeIfPresent(Bool.self, forKey: .isAnimeHint)
+            ?? alternate.decodeIfPresent(Bool.self, forKey: .isAnimeHint)
+        let hasAnimeIdentity = (try? container.decode(AnimeMediaIdentitySeed.self, forKey: .animeIdentitySeed)) != nil
+            || (try? alternate.decode(AnimeMediaIdentitySeed.self, forKey: .animeIdentitySeed)) != nil
+        let decodedMediaType = (try? container.decode(String.self, forKey: .mediaType))
+            ?? (try? alternate.decode(String.self, forKey: .mediaType))
+        if let decodedMediaType, !decodedMediaType.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            mediaType = decodedMediaType
+        } else if decodedAnimeHint == true || hasAnimeIdentity {
+            mediaType = "anime"
+        } else if decodedTitle != nil {
+            mediaType = "movie"
+        } else if decodedName != nil {
+            mediaType = "tv"
+        } else {
+            throw DecodingError.keyNotFound(
+                CodingKeys.mediaType,
+                DecodingError.Context(
+                    codingPath: decoder.codingPath,
+                    debugDescription: "Catalogue media type is missing and cannot be inferred from this item."
+                )
+            )
+        }
+        title = decodedTitle
+        name = decodedName
         originalName = try container.decodeIfPresent(String.self, forKey: .originalName)
         overview = try container.decodeIfPresent(String.self, forKey: .overview)
         posterPath = try container.decodeIfPresent(String.self, forKey: .posterPath)
