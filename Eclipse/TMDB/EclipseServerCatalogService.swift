@@ -1088,7 +1088,9 @@ actor EclipseServerCatalogService {
         // The catalogue detail endpoint may return a compact database row
         // without TMDB's media_type key. The request itself is authoritative:
         // anime rows stay anime, and series rows are presented as TV shows.
-        if !(item["media_type"] as? String).map({ !$0.isEmpty })! {
+        if let existingType = item["media_type"] as? String, !existingType.isEmpty {
+            // Keep the database's explicit media classification.
+        } else {
             item["media_type"] = mediaType == "anime" ? "anime" : "tv"
         }
         guard JSONSerialization.isValidJSONObject(item),
