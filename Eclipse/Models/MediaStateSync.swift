@@ -4740,6 +4740,7 @@ final class MediaStateSyncManager: NSObject, ObservableObject {
         let name: String
         let description: String?
         let items: [LibraryItem]
+        let createdAt: Date
 
         init(_ collection: LibraryCollection) {
             id = collection.id
@@ -4748,6 +4749,7 @@ final class MediaStateSyncManager: NSObject, ObservableObject {
             name = collection.name
             description = collection.description
             items = collection.items
+            createdAt = collection.createdAt
         }
     }
 
@@ -4792,7 +4794,7 @@ final class MediaStateSyncManager: NSObject, ObservableObject {
                 recordName: name,
                 kind: .libraryCollection,
                 payload: data,
-                modifiedAt: collection.items.map(\.dateAdded).max() ?? .distantPast
+                modifiedAt: max(collection.createdAt, collection.items.map(\.dateAdded).max() ?? collection.createdAt)
             )
 
             for (itemOrder, item) in collection.items.enumerated() {
