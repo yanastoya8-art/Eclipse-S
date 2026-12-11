@@ -1102,8 +1102,9 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         let normalizedMediaType = mediaType
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .lowercased()
-        guard normalizedMediaType == "movie" || normalizedMediaType == "tv",
+        guard ["movie", "tv", "anime"].contains(normalizedMediaType),
               popularity.isFinite,
+              popularity >= 0,
               voteAverage.map({ $0.isFinite && (0...10).contains($0) }) ?? true,
               voteCount.map({ (0...ProgressPersistencePolicy.maximumIdentifier).contains($0) }) ?? true else {
             return nil
@@ -1121,6 +1122,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             posterPath: posterPath,
             posterURL: posterURL,
             heroArtworkURL: heroArtworkURL,
+            titleLogoURL: titleLogoURL,
             backdropPath: backdropPath,
             releaseDate: releaseDate,
             firstAirDate: firstAirDate,
@@ -1132,7 +1134,8 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             originalLanguage: originalLanguage,
             originCountry: originCountry,
             voteCount: voteCount,
-            isAnimeHint: isAnimeHint,
+            minimumVoteAverage: minimumVoteAverage,
+            isAnimeHint: normalizedMediaType == "anime" ? true : isAnimeHint,
             animeIdentitySeed: animeIdentitySeed?.sanitizedForPersistence,
             animeArtworkURL: animeArtworkURL,
             animeLogoURL: animeLogoURL,
@@ -1152,7 +1155,12 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             productionNetworks: productionNetworks,
             productionCreators: productionCreators,
             productionStudios: productionStudios,
-            productionMetadataChecked: productionMetadataChecked
+            productionMetadataChecked: productionMetadataChecked,
+            databaseId: databaseId,
+            catalogueSeasons: catalogueSeasons,
+            catalogueEpisodes: catalogueEpisodes,
+            catalogueEpisodeSourceOnly: catalogueEpisodeSourceOnly,
+            catalogueMetadataJSON: catalogueMetadataJSON
         )
     }
 
