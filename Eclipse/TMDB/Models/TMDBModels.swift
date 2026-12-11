@@ -641,6 +641,21 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         case catalogueMetadataJSON = "catalogue_metadata_json"
     }
 
+    private enum AlternateCodingKeys: String, CodingKey {
+        case posterURL = "posterURL"
+        case heroArtworkURL = "heroArtworkURL"
+        case heroURL = "heroURL"
+        case serverCatalogueVerified = "serverCatalogueVerified"
+        case isAnimeHint = "isAnimeHint"
+        case animeIdentitySeed = "animeIdentitySeed"
+        case animeArtworkURL = "animeArtworkURL"
+        case animeLogoURL = "animeLogoURL"
+        case titlelessPosterURL = "titlelessPosterURL"
+        case databaseId = "databaseId"
+        case catalogueEpisodeSourceOnly = "catalogueEpisodeSourceOnly"
+        case catalogueMetadataJSON = "catalogueMetadataJSON"
+    }
+
     init(
         id: Int,
         mediaType: String,
@@ -743,6 +758,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        let alternate = try decoder.container(keyedBy: AlternateCodingKeys.self)
         let rawID: Int?
         if let numericID = try? container.decode(Int.self, forKey: .id) {
             rawID = numericID
@@ -766,7 +782,12 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         overview = try container.decodeIfPresent(String.self, forKey: .overview)
         posterPath = try container.decodeIfPresent(String.self, forKey: .posterPath)
         posterURL = try container.decodeIfPresent(String.self, forKey: .posterURL)
-        heroArtworkURL = Self.sanitizedDatabaseArtworkURL(try container.decodeIfPresent(String.self, forKey: .heroArtworkURL))
+            ?? alternate.decodeIfPresent(String.self, forKey: .posterURL)
+        heroArtworkURL = Self.sanitizedDatabaseArtworkURL(
+            try container.decodeIfPresent(String.self, forKey: .heroArtworkURL)
+                ?? alternate.decodeIfPresent(String.self, forKey: .heroArtworkURL)
+                ?? alternate.decodeIfPresent(String.self, forKey: .heroURL)
+        )
         backdropPath = try container.decodeIfPresent(String.self, forKey: .backdropPath)
         releaseDate = try container.decodeIfPresent(String.self, forKey: .releaseDate)
         firstAirDate = try container.decodeIfPresent(String.self, forKey: .firstAirDate)
@@ -825,17 +846,28 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         }
         minimumVoteAverage = decodedMinimumVoteAverage
         isAnimeHint = try container.decodeIfPresent(Bool.self, forKey: .isAnimeHint)
-        animeIdentitySeed = try container
-            .decodeIfPresent(AnimeMediaIdentitySeed.self, forKey: .animeIdentitySeed)?
+            ?? alternate.decodeIfPresent(Bool.self, forKey: .isAnimeHint)
+        animeIdentitySeed = (try container.decodeIfPresent(AnimeMediaIdentitySeed.self, forKey: .animeIdentitySeed)
+            ?? alternate.decodeIfPresent(AnimeMediaIdentitySeed.self, forKey: .animeIdentitySeed))?
             .sanitizedForPersistence
-        animeArtworkURL = Self.sanitizedAnimeArtworkURL(try container.decodeIfPresent(String.self, forKey: .animeArtworkURL))
-        animeLogoURL = Self.sanitizedAnimeArtworkURL(try container.decodeIfPresent(String.self, forKey: .animeLogoURL))
+        animeArtworkURL = Self.sanitizedAnimeArtworkURL(
+            try container.decodeIfPresent(String.self, forKey: .animeArtworkURL)
+                ?? alternate.decodeIfPresent(String.self, forKey: .animeArtworkURL)
+        )
+        animeLogoURL = Self.sanitizedAnimeArtworkURL(
+            try container.decodeIfPresent(String.self, forKey: .animeLogoURL)
+                ?? alternate.decodeIfPresent(String.self, forKey: .animeLogoURL)
+        )
         animeTags = Self.sanitizedAnimeTags(try container.decodeIfPresent([String].self, forKey: .animeTags))
         tvMazePosterURL = Self.sanitizedTVMazePosterURL(try container.decodeIfPresent(String.self, forKey: .tvMazePosterURL))
         fanartTVPosterURL = Self.sanitizedFanartTVPosterURL(try container.decodeIfPresent(String.self, forKey: .fanartTVPosterURL))
-        titlelessPosterURL = Self.sanitizedTitlelessPosterURL(try container.decodeIfPresent(String.self, forKey: .titlelessPosterURL))
+        titlelessPosterURL = Self.sanitizedTitlelessPosterURL(
+            try container.decodeIfPresent(String.self, forKey: .titlelessPosterURL)
+                ?? alternate.decodeIfPresent(String.self, forKey: .titlelessPosterURL)
+        )
         catalogSource = try? container.decode(VerifiedCatalogSource.self, forKey: .catalogSource)
         serverCatalogueVerified = try container.decodeIfPresent(Bool.self, forKey: .serverCatalogueVerified)
+            ?? alternate.decodeIfPresent(Bool.self, forKey: .serverCatalogueVerified)
         productionFilterExempt = try container.decodeIfPresent(Bool.self, forKey: .productionFilterExempt)
         let allowedPendingFields: Set<String> = ["production", "ageRating", "rating", "runtime"]
         let decodedPendingFields = try container.decodeIfPresent([String].self, forKey: .metadataPending) ?? []
@@ -850,10 +882,13 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         productionStudios = try container.decodeIfPresent([String].self, forKey: .productionStudios)
         productionMetadataChecked = try container.decodeIfPresent(Bool.self, forKey: .productionMetadataChecked)
         databaseId = try container.decodeIfPresent(String.self, forKey: .databaseId)
+            ?? alternate.decodeIfPresent(String.self, forKey: .databaseId)
         catalogueSeasons = try container.decodeIfPresent([TMDBCatalogueSeason].self, forKey: .catalogueSeasons)
         catalogueEpisodes = try container.decodeIfPresent([TMDBCatalogueEpisode].self, forKey: .catalogueEpisodes)
         catalogueEpisodeSourceOnly = try container.decodeIfPresent(Bool.self, forKey: .catalogueEpisodeSourceOnly)
+            ?? alternate.decodeIfPresent(Bool.self, forKey: .catalogueEpisodeSourceOnly)
         catalogueMetadataJSON = try container.decodeIfPresent(String.self, forKey: .catalogueMetadataJSON)
+            ?? alternate.decodeIfPresent(String.self, forKey: .catalogueMetadataJSON)
         guard decodedPendingFields.count <= 16 else {
             throw DecodingError.dataCorruptedError(
                 forKey: .metadataPending,
