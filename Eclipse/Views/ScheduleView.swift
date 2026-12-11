@@ -807,20 +807,8 @@ struct ScheduleView: View {
     }
 
     private func tvScheduleItemCard(item: ScheduleEntry) -> some View {
-        Button {
-            openScheduleItem(item)
-        } label: {
-            tvScheduleItemContent(item: item)
-        }
-        .buttonStyle(TVMediaCardButtonStyle())
-        .opacity(loadingItemId == item.id ? 0.55 : 1)
-        .overlay {
-            if loadingItemId == item.id {
-                EclipseLoadingIndicator()
-                    .tint(.white)
-            }
-        }
-        .accessibilityIdentifier("schedule.\(item.isMovie ? "movie" : "episode").\(item.id)")
+        tvScheduleItemContent(item: item)
+            .accessibilityIdentifier("schedule.\(item.isMovie ? "movie" : "episode").\(item.id)")
     }
 
     private func tvScheduleItemContent(item: ScheduleEntry) -> some View {
