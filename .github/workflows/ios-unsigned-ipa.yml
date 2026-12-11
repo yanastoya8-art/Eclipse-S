@@ -1,6 +1,9 @@
 name: iOS Unsigned IPA
 
 on:
+  push:
+    branches:
+      - main
   workflow_dispatch:
     inputs:
       app_name:
