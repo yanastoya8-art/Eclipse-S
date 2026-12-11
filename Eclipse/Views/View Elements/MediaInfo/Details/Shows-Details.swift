@@ -235,6 +235,8 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
     var catalogueEpisodes: [TMDBCatalogueEpisode]? = nil
     /// Cuevana-origin non-English series use only the episodes persisted from Cuevana season pages.
     var catalogueEpisodeSourceOnly: Bool = false
+    /// Verified Anime and Series database detail is authoritative even when a season has zero eligible episodes.
+    var databaseCatalogueIsAuthoritative: Bool = false
     let animeEpisodeContextIndex: AnimeEpisodeContextIndex
     var animeSeasonTitles: [Int: String]? = nil
     var animeSeasonRomajiTitles: [Int: String] = [:]
@@ -1883,10 +1885,10 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
 
                 let databaseSeasonEpisodes = (catalogueEpisodes ?? []).filter {
                     $0.seasonNumber == season.seasonNumber
-                        && $0.dubbed == true
+                        && ((!isAnime && !catalogueEpisodeSourceOnly) || $0.dubbed == true)
                         && ($0.episodeNumber ?? 0) > 0
                 }
-                if !databaseSeasonEpisodes.isEmpty {
+                if databaseCatalogueIsAuthoritative || !databaseSeasonEpisodes.isEmpty {
                     let episodes = databaseSeasonEpisodes.compactMap { row -> TMDBEpisode? in
                         guard let number = row.episodeNumber, number > 0 else { return nil }
                         return TMDBEpisode(
@@ -1894,6 +1896,7 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                             name: row.title?.isEmpty == false ? row.title! : "Episode \(number)",
                             overview: row.synopsis,
                             stillPath: nil,
+                            stillURL: row.stillURL ?? row.thumbnailURL,
                             episodeNumber: number,
                             seasonNumber: season.seasonNumber,
                             airDate: row.airDate,
@@ -1906,7 +1909,9 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                         id: season.id,
                         name: season.name,
                         overview: nil,
-                        posterPath: nil,
+                        posterPath: season.posterPath,
+                        posterURL: season.posterURL,
+                        heroURL: season.heroURL,
                         seasonNumber: season.seasonNumber,
                         airDate: season.airDate,
                         episodes: episodes
