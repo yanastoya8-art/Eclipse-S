@@ -2110,6 +2110,7 @@ struct TMDBTVShowWithSeasons: Codable, Identifiable {
     let name: String
     let overview: String?
     let posterPath: String?
+    var posterURL: String? = nil
     let backdropPath: String?
     let firstAirDate: String?
     let lastAirDate: String?
@@ -2136,6 +2137,7 @@ struct TMDBTVShowWithSeasons: Codable, Identifiable {
     enum CodingKeys: String, CodingKey {
         case id, name, overview, popularity, genres, tagline, status, adult, languages, type, seasons
         case posterPath = "poster_path"
+        case posterURL
         case backdropPath = "backdrop_path"
         case firstAirDate = "first_air_date"
         case lastAirDate = "last_air_date"
@@ -2153,6 +2155,9 @@ struct TMDBTVShowWithSeasons: Codable, Identifiable {
     }
 
     var fullPosterURL: String? {
+        if let posterURL, let url = URL(string: posterURL), url.scheme?.lowercased() == "https", url.host != nil {
+            return url.absoluteString
+        }
         guard let posterPath else { return nil }
         return TMDBImageRequestPolicy.urlString(for: posterPath, kind: .poster)
     }
@@ -2183,7 +2188,7 @@ struct TMDBTVShowWithSeasons: Codable, Identifiable {
                 name: row.name?.isEmpty == false ? row.name! : "Season \(number)",
                 overview: nil,
                 posterPath: nil,
-                posterURL: row.posterURL,
+                posterURL: row.posterURL ?? posterURL,
                 heroURL: row.heroURL,
                 seasonNumber: number,
                 episodeCount: max(0, row.episodeCount ?? 0),
@@ -2197,6 +2202,7 @@ struct TMDBTVShowWithSeasons: Codable, Identifiable {
             name: name,
             overview: overview,
             posterPath: posterPath,
+            posterURL: posterURL,
             backdropPath: backdropPath,
             firstAirDate: firstAirDate,
             lastAirDate: lastAirDate,
