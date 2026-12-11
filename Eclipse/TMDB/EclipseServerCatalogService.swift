@@ -1060,4 +1060,27 @@ actor EclipseServerCatalogService {
             )
         }
     }
+
+    func fetchCatalogueDetail(databaseID: String, mediaType: String) async throws -> TMDBSearchResult {
+        guard ["anime", "series"].contains(mediaType), !databaseID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw URLError(.badURL)
+        }
+        var request = URLRequest(url: baseURL.appendingPathComponent("/api/v1/catalog/detail"))
+        request.httpMethod = "POST"
+        request.timeoutInterval = 20
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.httpBody = try JSONSerialization.data(withJSONObject: [
+            "mediaType": mediaType,
+            "databaseId": databaseID
+        ], options: [.sortedKeys])
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+              let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let item = root["item"], JSONSerialization.isValidJSONObject(item),
+              let itemData = try? JSONSerialization.data(withJSONObject: item) else {
+            throw URLError(.badServerResponse)
+        }
+        return try JSONDecoder().decode(TMDBSearchResult.self, from: itemData)
+    }
 }
