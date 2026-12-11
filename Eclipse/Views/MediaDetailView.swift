@@ -7067,7 +7067,7 @@ struct MediaDetailContentView: View {
         } catch {
             try Task.checkCancellation()
             Logger.shared.log(
-                "MediaDetailView: MAL/AniList special graph hydration failed for tmdbId=\\(detail.id); retaining primary anime detail: \\(error.localizedDescription)",
+                "MediaDetailView: MAL/AniList special graph hydration failed for tmdbId=\(detail.id); retaining primary anime detail: \(error.localizedDescription)",
                 type: "AniList"
             )
             specials = []
@@ -7263,7 +7263,7 @@ struct MediaDetailContentView: View {
         let sameMALIdentity = primary.malId.map { $0 > 0 && candidate.malId == $0 } ?? false
         guard sameAniListIdentity || sameMALIdentity else {
             Logger.shared.log(
-                "MediaDetailView: ignored revalidation from a different anime identity tmdbId=\\(detail.id)",
+                "MediaDetailView: ignored revalidation from a different anime identity tmdbId=\(detail.id)",
                 type: "AniList"
             )
             return
@@ -7276,7 +7276,7 @@ struct MediaDetailContentView: View {
         }
 
         Logger.shared.log(
-            "MediaDetailView: enriched missing anime metadata without changing primary provider structure tmdbId=\\(detail.id) cacheKey=\\(detailCacheKey)",
+            "MediaDetailView: enriched missing anime metadata without changing primary provider structure tmdbId=\(detail.id) cacheKey=\(detailCacheKey)",
             type: "AniList"
         )
     }
@@ -7818,7 +7818,7 @@ struct MediaDetailContentView: View {
                     let catalogueRows = searchResult.catalogueEpisodes ?? []
                     var catalogueSeasons = searchResult.catalogueSeasons ?? []
                     if catalogueSeasons.isEmpty {
-                        let seasonNumbers = Set(catalogueRows.compactMap(\\.seasonNumber)).filter { $0 > 0 }.sorted()
+                        let seasonNumbers = Set(catalogueRows.compactMap(\.seasonNumber)).filter { $0 > 0 }.sorted()
                         catalogueSeasons = seasonNumbers.map { number in
                             let rows = catalogueRows.filter { $0.seasonNumber == number }
                             return TMDBCatalogueSeason(
@@ -7826,8 +7826,8 @@ struct MediaDetailContentView: View {
                                 seasonNumber: number,
                                 name: nil,
                                 episodeCount: rows.count,
-                                airDate: rows.compactMap(\\.airDate).sorted().first,
-                                runtimeMinutes: rows.compactMap(\\.runtimeMinutes).min()
+                                airDate: rows.compactMap(\.airDate).sorted().first,
+                                runtimeMinutes: rows.compactMap(\.runtimeMinutes).min()
                             )
                         }
                     }
@@ -7904,7 +7904,7 @@ struct MediaDetailContentView: View {
                         self.detailTrailers = []
                         self.castMembers = []
                         Logger.shared.log(
-                            "MediaDetailView: rendered database-owned detail without TMDB or external metadata lookups; id=\\(self.searchResult.id) anime=\\(self.searchResult.isAnime) seasons=\\(detail.seasons.count) episodes=\\(catalogueRows.count)",
+                            "MediaDetailView: rendered database-owned detail without TMDB or external metadata lookups; id=\(self.searchResult.id) anime=\(self.searchResult.isAnime) seasons=\(detail.seasons.count) episodes=\(catalogueRows.count)",
                             type: "Catalogue"
                         )
                     }
