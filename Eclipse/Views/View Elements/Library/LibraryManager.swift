@@ -165,9 +165,12 @@ final class LibraryManager: ObservableObject {
             )
             return nil
         }
-        guard let decoded = try? JSONDecoder().decode([LibraryCollection].self, from: data) else {
+        let decoded: [LibraryCollection]
+        do {
+            decoded = try JSONDecoder().decode([LibraryCollection].self, from: data)
+        } catch {
             Logger.shared.log(
-                "LibraryManager: collections under \(key) exist but do not decode; leaving them in place",
+                "LibraryManager: collections under \(key) exist but do not decode; leaving them in place. reason=\(error.localizedDescription)",
                 type: "Error"
             )
             return nil
