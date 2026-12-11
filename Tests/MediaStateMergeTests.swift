@@ -3057,6 +3057,32 @@ final class MediaStateMergeTests: XCTestCase {
         XCTAssertEqual(Set(usable.records.keys), [goodName])
     }
 
+    func testRemoteCollectionWithLegacyDistantPastClockIsRecoveredWithoutDroppingPayload() throws {
+        let collectionID = UUID().uuidString.lowercased()
+        let recordName = MediaStateRecordName.make(
+            kind: .libraryCollection,
+            identifier: collectionID,
+            profileID: ProfileManager.defaultProfileID
+        )
+        let envelope = MediaStateEnvelope(
+            recordName: recordName,
+            kind: .libraryCollection,
+            payload: try wireEncode(["key": collectionID]),
+            modifiedAt: .distantPast
+        )
+
+        let usable = MediaStateEnvelopeValidator.structurallyValidRemoteRecords(
+            [recordName: envelope]
+        )
+
+        XCTAssertTrue(usable.droppedRecordNames.isEmpty)
+        XCTAssertEqual(usable.records[recordName]?.payload, envelope.payload)
+        XCTAssertEqual(
+            usable.records[recordName]?.modifiedAt,
+            MediaStateEnvelopeValidator.plausibleClockFloor
+        )
+    }
+
     func testStreamURLDeliveryDefectsAreDetectedWithoutFlaggingLegalURLs() {
         XCTAssertNil(
             SkyStreamRemoteURLPolicy.deliveryDefect(
