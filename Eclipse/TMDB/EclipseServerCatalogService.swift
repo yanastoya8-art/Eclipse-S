@@ -1067,7 +1067,9 @@ actor EclipseServerCatalogService {
     }
 
     func fetchCatalogueDetail(databaseID: String, mediaType: String) async throws -> TMDBSearchResult {
-        guard ["anime", "series"].contains(mediaType), !databaseID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+        let normalizedType = mediaType.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let normalizedID = databaseID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard ["anime", "series"].contains(normalizedType), !normalizedID.isEmpty else {
             throw URLError(.badURL)
         }
         var request = URLRequest(url: baseURL.appendingPathComponent("/api/v1/catalog/detail"))
@@ -1076,35 +1078,42 @@ actor EclipseServerCatalogService {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.httpBody = try JSONSerialization.data(withJSONObject: [
-            "mediaType": mediaType,
-            "databaseId": databaseID
+            "mediaType": normalizedType,
+            "databaseId": normalizedID
         ], options: [.sortedKeys])
+
         let (data, response) = try await URLSession.shared.data(for: request)
-        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-              let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-              var item = root["item"] as? [String: Any] else {
+        guard let http = response as? HTTPURLResponse else {
             throw URLError(.badServerResponse)
         }
-        // The catalogue detail endpoint may return a compact database row
-        // without TMDB's media_type key. The request itself is authoritative:
-        // anime rows stay anime, and series rows are presented as TV shows.
-        if let existingType = item["media_type"] as? String, !existingType.isEmpty {
-            // Keep the database's explicit media classification.
-        } else {
-            item["media_type"] = mediaType == "anime" ? "anime" : "tv"
-        }
-        guard JSONSerialization.isValidJSONObject(item),
-              let itemData = try? JSONSerialization.data(withJSONObject: item) else {
-            throw URLError(.cannotDecodeContentData)
-        }
-        do {
-            return try JSONDecoder().decode(TMDBSearchResult.self, from: itemData)
-        } catch {
+        guard (200..<300).contains(http.statusCode) else {
+            let body = String(data: Data(data.prefix(900)), encoding: .utf8) ?? ""
             Logger.shared.log(
-                "Catalogue detail decode failed for mediaType=\(mediaType), databaseId=\(databaseID): \(error.localizedDescription)",
+                "Catalogue detail HTTP \(http.statusCode) for mediaType=\(normalizedType), databaseId=\(normalizedID): \(body)",
                 type: "Catalog"
             )
-            throw error
+            throw URLError(.badServerResponse)
         }
+        guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let item = (root["item"] as? [String: Any]) ?? (root["result"] as? [String: Any]) else {
+            Logger.shared.log(
+                "Catalogue detail response did not contain an item for mediaType=\(normalizedType), databaseId=\(normalizedID).",
+                type: "Catalog"
+            )
+            throw URLError(.cannotParseResponse)
+        }
+
+        // Detail rows are catalogue records, not raw TMDBSearchResult JSON.
+        // Reuse the same tolerant server-row mapper as Browse so string IDs,
+        // provider-native IDs, snake/camel-case fields and sparse metadata are
+        // normalized consistently instead of failing Codable on one field.
+        guard let mapped = Self.mapResults([item], requestedMediaType: normalizedType).first else {
+            Logger.shared.log(
+                "Catalogue detail row could not be mapped for mediaType=\(normalizedType), databaseId=\(normalizedID). keys=\(item.keys.sorted().joined(separator: ","))",
+                type: "Catalog"
+            )
+            throw URLError(.cannotDecodeContentData)
+        }
+        return mapped
     }
 }
