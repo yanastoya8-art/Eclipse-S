@@ -4836,7 +4836,7 @@ struct MediaDetailContentView: View {
         baseAniListIds: [Int] = [],
         detailCacheKey: String
     ) {
-        guard isAnimeShow, !searchResult.isMovie, !searchResult.isProviderOwnedAnime else {
+        guard isAnimeShow, !searchResult.isMovie, !searchResult.isProviderOwnedAnime, !searchResult.isServerCatalogueVerified else {
             animeSpecialEntries = []
             isLoadingAnimeSpecials = false
             selectedSpecialEpisodeContext = nil
