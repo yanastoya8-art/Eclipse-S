@@ -886,7 +886,9 @@ actor EclipseServerCatalogService {
                     runtimeMinutes: catalogueInt(episode["runtime_minutes"] ?? episode["runtimeMinutes"]),
                     dubbed: episode["dubbed"] as? Bool,
                     dubProvider: catalogueString(episode["dub_provider"] ?? episode["dubProvider"]),
-                    language: catalogueString(episode["language"])
+                    language: catalogueString(episode["language"]),
+                    stillURL: catalogueString(episode["stillURL"] ?? episode["stillUrl"] ?? episode["still_url"] ?? episode["imageURL"] ?? episode["imageUrl"]),
+                    thumbnailURL: catalogueString(episode["thumbnailURL"] ?? episode["thumbnailUrl"] ?? episode["thumbnail_url"])
                 )
             }
             let catalogueMetadataJSON: String? = {
