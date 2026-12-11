@@ -2972,7 +2972,7 @@ struct MediaDetailContentView: View {
         // Hero banners must be landscape artwork. Never stretch a portrait
         // poster/cover into the banner: text can be baked into the image even
         // when the artwork provider reports a null language.
-        return resolvedHeroBackdropURL
+        return resolvedHeroBackdropURL ?? searchResult.heroArtworkURL
     }
 
     // Re-run the titleless-artwork lookup when detail metadata supplies IMDb or
@@ -3009,7 +3009,7 @@ struct MediaDetailContentView: View {
         let identity = searchResult.stableIdentity
         let id = searchResult.id
         let isMovie = searchResult.isMovie
-        guard resolvedHeroBackdropURL == nil else { return }
+        guard resolvedHeroBackdropURL == nil, searchResult.heroArtworkURL == nil else { return }
 
         // Always resolve the landscape hero through the server. A titleless
         // poster from Browse is only a fallback and must not prevent a real
@@ -3372,7 +3372,11 @@ struct MediaDetailContentView: View {
         ].compactMap { $0 }.first(where: { $0 > 0 })
 
         let anilistID: Int?
-        if let seededID {
+        if searchResult.isServerCatalogueVerified {
+            // The Anime and Series database owns anime identity and metadata.
+            // Age-rating fallback is resolved server-side by MAL ID/title, never AniList.
+            anilistID = nil
+        } else if let seededID {
             anilistID = seededID
         } else {
             let resolvedIdentity = await AniListService.shared.searchAnimeIdentity(
@@ -6038,6 +6042,8 @@ struct MediaDetailContentView: View {
                 name: season.name,
                 overview: season.overview ?? "",
                 posterPath: season.posterPath,
+                posterURL: season.posterURL,
+                heroURL: season.heroURL,
                 seasonNumber: season.seasonNumber,
                 airDate: season.airDate,
                 episodes: episodes
@@ -6199,7 +6205,8 @@ struct MediaDetailContentView: View {
             ]),
             name: row.title?.isEmpty == false ? row.title! : "Episode \(episodeNumber)",
             overview: row.synopsis,
-            stillPath: row.stillURL ?? row.thumbnailURL,
+            stillPath: nil,
+            stillURL: row.stillURL ?? row.thumbnailURL,
             episodeNumber: episodeNumber,
             seasonNumber: seasonNumber,
             airDate: row.airDate,
