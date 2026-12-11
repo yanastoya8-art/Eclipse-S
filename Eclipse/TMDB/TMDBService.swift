@@ -3386,16 +3386,14 @@ actor TitlelessHeroArtworkService {
             return cached
         }
 
-        // All artwork discovery and provider access now happens server-side.
-        // AniList/MAL IDs are never passed as TMDB IDs.
+        // The API identifier is the database catalogue row ID for every media type.
+        // AniList IDs are metadata crosswalks, never catalogue IDs.
         let mediaType = isAnime ? "anime" : (isMovie ? "movie" : "series")
-        let identifier = isAnime ? anilistID : tmdbID
-        guard let identifier, identifier > 0,
+        guard tmdbID > 0,
               let candidate = await EclipseServerCatalogService.shared.fetchTitlelessArtwork(
                 mediaType: mediaType,
-                id: identifier,
-                title: title,
-                malId: malID
+                id: tmdbID,
+                title: title
               ) else { return nil }
 
         resolvedURLs[cacheKey] = candidate
