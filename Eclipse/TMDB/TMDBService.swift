@@ -3377,6 +3377,7 @@ actor TitlelessHeroArtworkService {
         isAnime: Bool,
         title: String,
         anilistID: Int?,
+        malID: Int?,
         imdbID: String?,
         tvdbID: Int?
     ) async -> String? {
