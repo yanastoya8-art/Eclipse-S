@@ -846,7 +846,7 @@ actor EclipseServerCatalogService {
             let databaseID = string("databaseId", "database_id")
                 ?? row["id"].map { String(describing: $0) }
             let rawID = integer("tmdbId", "tmdb_id") ?? sourceTMDBID ?? integer("id")
-            let rawType = string("mediaType", "media_type") ?? requestedMediaType
+            let rawType = string("mediaType", "media_type", "type") ?? ""
             func catalogueInt(_ value: Any?) -> Int? {
                 if let value = value as? Int { return value }
                 if let value = value as? NSNumber { return value.intValue }
@@ -897,7 +897,11 @@ actor EclipseServerCatalogService {
             let identityRow = (row["animeIdentitySeed"] as? [String: Any]) ?? (row["anime_identity_seed"] as? [String: Any])
             let format = identityRow?["format"] as? String
             let metadataMediaType = string("metadataMediaType", "metadata_media_type")
-            let isAnime = requestedMediaType == "anime" || rawType == "anime" || (row["isAnime"] as? Bool == true) || identityRow != nil
+            let sourceText = (string("catalogSource", "catalog_source") ?? (sourceIDs["catalogSource"] as? String) ?? (sourceIDs["catalog_source"] as? String) ?? (sourceIDs["provider"] as? String) ?? "").lowercased()
+            let isAnime = rawType.lowercased() == "anime"
+                || sourceText.contains("anivault")
+                || (rawType.isEmpty && (row["isAnime"] as? Bool == true || identityRow != nil))
+            if requestedMediaType == "anime" && !isAnime { return nil }
             // Server catalogue records can legitimately lack a TMDB numeric ID.
             // Never drop a server-returned card for that reason: retain a stable
             // positive local identity based on its provider URL or title/type.
@@ -923,7 +927,6 @@ actor EclipseServerCatalogService {
                 ?? stableServerID("\(requestedMediaType):\(fallbackIdentity)")
             guard id > 0 else { return nil }
             let mediaType = rawType == "movie" || format?.uppercased() == "MOVIE" || metadataMediaType == "movie" ? "movie" : "tv"
-            let sourceText = (string("catalogSource", "catalog_source") ?? (sourceIDs["catalogSource"] as? String) ?? (sourceIDs["catalog_source"] as? String) ?? (sourceIDs["provider"] as? String) ?? "").lowercased()
             let source: VerifiedCatalogSource?
             if sourceText.contains("anikoto") {
                 source = .aniKoto
@@ -946,7 +949,7 @@ actor EclipseServerCatalogService {
             }
             let genres = (row["genreIds"] as? [Int]) ?? (row["genre_ids"] as? [Int])
             let genreNames = (row["genres"] as? [String]) ?? (row["genreNames"] as? [String]) ?? []
-            let animeSeed = identityRow.flatMap { identity -> AnimeMediaIdentitySeed? in
+            let animeSeed = isAnime ? identityRow.flatMap { identity -> AnimeMediaIdentitySeed? in
                 let malId = sourceMALID ?? (identity["malId"] as? Int)
                 let kitsuId = sourceKitsuID ?? (identity["kitsuId"] as? Int)
                 // Prefer the catalogue's franchise-root IDs over season-specific
@@ -965,8 +968,8 @@ actor EclipseServerCatalogService {
                     format: format,
                     animeTags: (identity["animeTags"] as? [String]) ?? (row["animeTags"] as? [String])
                 )
-            }
-            let animeTags = (row["animeTags"] as? [String]) ?? (identityRow?["animeTags"] as? [String])
+            } : nil
+            let animeTags = isAnime ? ((row["animeTags"] as? [String]) ?? (identityRow?["animeTags"] as? [String])) : nil
             let releaseYear = integer("releaseYear", "release_year")
             let countries = (row["originCountry"] as? [String]) ?? (row["origin_country"] as? [String])
             let artwork = row["artwork"] as? [String: Any]
