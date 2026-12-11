@@ -75,7 +75,7 @@ final class LibraryCollection: ObservableObject, Codable, Identifiable, Equatabl
         }
         let description = try container.decodeIfPresent(String.self, forKey: .description)
         let createdAt = try container.decodeIfPresent(Date.self, forKey: .createdAt)
-            ?? items.map(\\.dateAdded).min()
+            ?? items.map(\.dateAdded).min()
             ?? Date()
         self.init(id: id, name: name, items: items, description: description, createdAt: createdAt)
     }
