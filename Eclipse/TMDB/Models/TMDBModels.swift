@@ -723,7 +723,12 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
     var isAnime: Bool {
         let language = originalLanguage?.lowercased() ?? ""
         let asianAnimationCountries: Set<String> = ["JP", "CN", "KR", "TW"]
-        return animeIdentitySeed != nil
+        // The server database emits media_type="anime" for authoritative
+        // catalogue rows. Do not require a secondary hint or identity seed:
+        // older/partial database rows may omit both, and falling through here
+        // sends the provider row ID to TMDB as /tv/{id} when opening details.
+        return mediaType.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "anime"
+            || animeIdentitySeed != nil
             || isAnimeHint == true
             || (genreIds?.contains(16) == true
                 && (["ja", "zh", "ko"].contains(language)
