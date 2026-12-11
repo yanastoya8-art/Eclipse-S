@@ -165,6 +165,13 @@ final class LibraryManager: ObservableObject {
             )
             return nil
         }
+        // Keep a one-time copy of the exact on-device payload before any
+        // lossy recovery is written back. This makes skipped malformed legacy
+        // records recoverable for diagnostics or a future migration.
+        let recoveryBackupKey = "\(key).preLossyRecoveryBackup.v1"
+        if defaults.object(forKey: recoveryBackupKey) == nil {
+            defaults.set(data, forKey: recoveryBackupKey)
+        }
         let decoded: LossyDecodableArray<LibraryCollection>
         do {
             decoded = try JSONDecoder().decode(LossyDecodableArray<LibraryCollection>.self, from: data)
