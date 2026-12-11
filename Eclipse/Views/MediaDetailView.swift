@@ -3883,6 +3883,7 @@ struct MediaDetailContentView: View {
                 animeEpisodes: anilistEpisodes,
                 catalogueEpisodes: databaseCatalogueDetail?.catalogueEpisodes ?? searchResult.catalogueEpisodes,
                 catalogueEpisodeSourceOnly: searchResult.catalogueEpisodeSourceOnly == true,
+                databaseCatalogueIsAuthoritative: searchResult.isServerCatalogueVerified,
                 animeEpisodeContextIndex: AnimeEpisodeContextIndex(episodes: anilistEpisodes ?? []),
                 animeSeasonTitles: animeSeasonTitles,
                 animeSeasonRomajiTitles: animeSeasonRomajiTitles,
