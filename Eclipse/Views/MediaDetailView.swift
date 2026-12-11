@@ -6199,7 +6199,7 @@ struct MediaDetailContentView: View {
             ]),
             name: row.title?.isEmpty == false ? row.title! : "Episode \(episodeNumber)",
             overview: row.synopsis,
-            stillPath: nil,
+            stillPath: row.stillURL ?? row.thumbnailURL,
             episodeNumber: episodeNumber,
             seasonNumber: seasonNumber,
             airDate: row.airDate,
