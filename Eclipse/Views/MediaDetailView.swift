@@ -3051,6 +3051,7 @@ struct MediaDetailContentView: View {
             isAnime: searchResult.isAnimeHint == true || searchResult.animeIdentitySeed != nil || isAnimeShow,
             title: searchResult.displayTitle,
             anilistID: resolvedAniListID,
+            malID: animeIdentity?.malId,
             imdbID: imdbID,
             tvdbID: tvdbID
         )
@@ -7866,7 +7867,6 @@ struct MediaDetailContentView: View {
                         title: searchResult.displayTitle,
                         overview: searchResult.overview,
                         posterPath: searchResult.posterPath,
-                        posterURL: databaseDetail.posterURL ?? searchResult.posterURL,
                         backdropPath: searchResult.backdropPath,
                         releaseDate: searchResult.releaseDate ?? searchResult.firstAirDate,
                         voteAverage: searchResult.voteAverage ?? 0,
