@@ -590,14 +590,19 @@ enum MediaStateEnvelopeValidator {
         var repaired: [String] = []
         accepted.reserveCapacity(records.count)
         for (key, envelope) in records {
+            // Google Drive/CloudKit archives created by older builds can carry
+            // .distantPast or out-of-range envelope clocks (notably empty
+            // collection records). Normalize only the envelope timestamps first;
+            // this preserves the user's payload and lets the record be salvaged.
+            let normalized = normalizingImplausibleClocks(of: envelope)
             if rejectionReason(
-                for: envelope,
+                for: normalized,
                 dictionaryKey: key,
                 allowsSystemFields: false
             ) == nil {
-                accepted[key] = envelope
+                accepted[key] = normalized
             } else if let safe = repairingInvalidNestedProgressContext(
-                in: envelope,
+                in: normalized,
                 dictionaryKey: key
             ) {
                 accepted[key] = safe
