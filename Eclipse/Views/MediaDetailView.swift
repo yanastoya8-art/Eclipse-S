@@ -4832,7 +4832,8 @@ struct MediaDetailContentView: View {
         baseAniListIds: [Int] = [],
         detailCacheKey: String
     ) {
-        guard isAnimeShow, !searchResult.isMovie, !searchResult.isProviderOwnedAnime, !searchResult.isServerCatalogueVerified else {
+        guard isAnimeShow, !searchResult.isMovie, !searchResult.isProviderOwnedAnime,
+              !searchResult.isDatabaseOwnedEpisodicMedia else {
             animeSpecialEntries = []
             isLoadingAnimeSpecials = false
             selectedSpecialEpisodeContext = nil
@@ -6503,7 +6504,7 @@ struct MediaDetailContentView: View {
 
     private func startTraktFeatureLoad() {
         traktFeatureLoadTask?.cancel()
-        guard !searchResult.isAnime else {
+        guard !searchResult.isAnime, !searchResult.isDatabaseOwnedEpisodicMedia else {
             traktComments = []
             traktRating = nil
             isLoadingTraktComments = false
@@ -6654,7 +6655,7 @@ struct MediaDetailContentView: View {
 
     private func startSimilarTitlesLoadIfNeeded() {
         similarTitlesLoadTask?.cancel()
-        guard !searchResult.isServerCatalogueVerified, !searchResult.isProviderOwnedAnime else {
+        guard !searchResult.isDatabaseOwnedEpisodicMedia, !searchResult.isProviderOwnedAnime else {
             similarTitles = []
             isLoadingSimilarTitles = false
             similarTitlesLoadFailed = false
@@ -7682,7 +7683,7 @@ struct MediaDetailContentView: View {
         let detailLanguage = selectedLanguage
 
         if initialNotificationSelection == nil,
-           !searchResult.isServerCatalogueVerified,
+           !searchResult.isDatabaseOwnedEpisodicMedia,
            let cached = MediaDetailCacheStore.shared.get(key: detailCacheKey),
            exactRegularAnimeSeedAniListId.map({ requestedID in
                cached.animeSeasonAniListIds.values.contains { storedID in
