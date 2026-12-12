@@ -46,7 +46,7 @@ struct LibraryItem: Codable, Identifiable, Sendable {
         }
         searchResult = decodedResult
         // Older saved collections did not always persist dateAdded.
-        dateAdded = (try? container.decodeIfPresent(Date.self, forKey: .dateAdded)) ?? nil ?? .distantPast
+        dateAdded = (try? container.decode(Date.self, forKey: .dateAdded)) ?? .distantPast
     }
 
     func encode(to encoder: Encoder) throws {
