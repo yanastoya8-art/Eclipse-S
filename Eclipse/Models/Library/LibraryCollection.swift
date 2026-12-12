@@ -11,21 +11,64 @@ import Combine
 struct LossyDecodableArray<Element: Decodable>: Decodable {
     let elements: [Element]
     let discardedCount: Int
+    let failureDetails: [String]
 
     init(from decoder: Decoder) throws {
         var container = try decoder.unkeyedContainer()
         var decoded: [Element] = []
         var discarded = 0
+        var failures: [String] = []
         while !container.isAtEnd {
+            let index = container.currentIndex
             let elementDecoder = try container.superDecoder()
             do {
                 decoded.append(try Element(from: elementDecoder))
             } catch {
                 discarded += 1
+                failures.append("index=\(index): \(error.localizedDescription)")
             }
         }
         elements = decoded
         discardedCount = discarded
+        failureDetails = Array(failures.prefix(12))
+    }
+}
+
+private struct LossyLibraryItems: Decodable {
+    let elements: [LibraryItem]
+    let discardedCount: Int
+    let failureDetails: [String]
+
+    private struct AnyCodingKey: CodingKey {
+        let stringValue: String
+        let intValue: Int?
+        init?(stringValue: String) { self.stringValue = stringValue; self.intValue = nil }
+        init?(intValue: Int) { self.stringValue = String(intValue); self.intValue = intValue }
+    }
+
+    init(from decoder: Decoder) throws {
+        if let array = try? LossyDecodableArray<LibraryItem>(from: decoder) {
+            elements = array.elements
+            discardedCount = array.discardedCount
+            failureDetails = array.failureDetails
+            return
+        }
+        let container = try decoder.container(keyedBy: AnyCodingKey.self)
+        var decoded: [LibraryItem] = []
+        var discarded = 0
+        var failures: [String] = []
+        for key in container.allKeys {
+            do {
+                let item = try container.decode(LibraryItem.self, forKey: key)
+                decoded.append(item)
+            } catch {
+                discarded += 1
+                failures.append("key=\(key.stringValue): \(error.localizedDescription)")
+            }
+        }
+        elements = decoded
+        discardedCount = discarded
+        failureDetails = Array(failures.prefix(12))
     }
 }
 
@@ -48,6 +91,10 @@ final class LibraryCollection: ObservableObject, Codable, Identifiable, Equatabl
         case id
         case name
         case items
+        case libraryItems
+        case entries
+        case media
+        case contents
         case description
         case createdAt
     }
@@ -65,11 +112,16 @@ final class LibraryCollection: ObservableObject, Codable, Identifiable, Equatabl
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let id = try container.decode(UUID.self, forKey: .id)
         let name = try container.decode(String.self, forKey: .name)
-        let decodedItems = try container.decodeIfPresent(LossyDecodableArray<LibraryItem>.self, forKey: .items)
+        let decodedItems =
+            (try? container.decode(LossyLibraryItems.self, forKey: .items))
+            ?? (try? container.decode(LossyLibraryItems.self, forKey: .libraryItems))
+            ?? (try? container.decode(LossyLibraryItems.self, forKey: .entries))
+            ?? (try? container.decode(LossyLibraryItems.self, forKey: .media))
+            ?? (try? container.decode(LossyLibraryItems.self, forKey: .contents))
         let items = decodedItems?.elements ?? []
         if let dropped = decodedItems?.discardedCount, dropped > 0 {
             Logger.shared.log(
-                "LibraryCollection: skipped \(dropped) unreadable legacy item(s) in collection \(id); retained all readable items",
+                "LibraryCollection: skipped \(dropped) unreadable legacy item(s) in collection \(id); details=\(decodedItems?.failureDetails.joined(separator: " | ") ?? "unavailable")",
                 type: "Error"
             )
         }
