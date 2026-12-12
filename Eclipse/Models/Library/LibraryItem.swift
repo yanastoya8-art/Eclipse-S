@@ -51,21 +51,32 @@ struct LibraryItem: Codable, Identifiable, Sendable {
         self.dateAdded = dateAdded
     }
 
+    private static func decodeDirectRecord(
+        from container: KeyedDecodingContainer<CodingKeys>,
+        forKey key: CodingKeys
+    ) -> TMDBSearchResult? {
+        return try? container.decode(TMDBSearchResult.self, forKey: key)
+    }
+
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        let decodedResult =
-            (try? container.decode(TMDBSearchResult.self, forKey: .searchResult))
-            ?? (try? container.decode(TMDBSearchResult.self, forKey: .search_result))
-            ?? (try? container.decode(TMDBSearchResult.self, forKey: .media))
-            ?? (try? container.decode(TMDBSearchResult.self, forKey: .result))
-            ?? (try? container.decode(TMDBSearchResult.self, forKey: .item))
-            ?? (try? container.decode(TMDBSearchResult.self, forKey: .mediaItem))
-            ?? (try? container.decode(TMDBSearchResult.self, forKey: .content))
-            ?? (try? container.decode(TMDBSearchResult.self, forKey: .value))
-            ?? (try? container.decode(TMDBSearchResult.self, forKey: .payload))
-            ?? (try? container.decode(TMDBSearchResult.self, forKey: .data))
-            // Search nested wrappers as well as root-level legacy records.
-            ?? Self.decodeCatalogueRecord(from: decoder)
+        let candidateKeys: [CodingKeys] = [
+            .searchResult, .search_result, .media, .result, .item,
+            .mediaItem, .content, .value, .payload, .data
+        ]
+
+        var decodedResult: TMDBSearchResult?
+        for key in candidateKeys {
+            if let candidate = Self.decodeDirectRecord(from: container, forKey: key) {
+                decodedResult = candidate
+                break
+            }
+        }
+
+        if decodedResult == nil {
+            decodedResult = Self.decodeCatalogueRecord(from: decoder)
+        }
+
         guard let decodedResult else {
             throw DecodingError.dataCorrupted(
                 DecodingError.Context(
@@ -74,8 +85,8 @@ struct LibraryItem: Codable, Identifiable, Sendable {
                 )
             )
         }
+
         searchResult = decodedResult
-        // Older saved collections did not always persist dateAdded.
         dateAdded = (try? container.decode(Date.self, forKey: .dateAdded))
             ?? (try? container.decode(Date.self, forKey: .date_added))
             ?? .distantPast
