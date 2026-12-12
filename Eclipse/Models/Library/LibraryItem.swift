@@ -21,6 +21,29 @@ struct LibraryItem: Codable, Identifiable, Sendable {
         case media
         case result
         case item
+        case mediaItem
+        case content
+        case value
+        case payload
+        case data
+    }
+
+    private struct AnyCodingKey: CodingKey {
+        let stringValue: String
+        let intValue: Int?
+        init?(stringValue: String) { self.stringValue = stringValue; self.intValue = nil }
+        init?(intValue: Int) { self.stringValue = String(intValue); self.intValue = intValue }
+    }
+
+    private static func decodeCatalogueRecord(from decoder: Decoder, depth: Int = 0) -> TMDBSearchResult? {
+        if let result = try? TMDBSearchResult(from: decoder) { return result }
+        guard depth < 3,
+              let container = try? decoder.container(keyedBy: AnyCodingKey.self) else { return nil }
+        for key in container.allKeys {
+            guard let nested = try? container.superDecoder(forKey: key) else { continue }
+            if let result = decodeCatalogueRecord(from: nested, depth: depth + 1) { return result }
+        }
+        return nil
     }
 
     init(searchResult: TMDBSearchResult, dateAdded: Date = Date()) {
@@ -36,9 +59,13 @@ struct LibraryItem: Codable, Identifiable, Sendable {
             ?? (try? container.decode(TMDBSearchResult.self, forKey: .media))
             ?? (try? container.decode(TMDBSearchResult.self, forKey: .result))
             ?? (try? container.decode(TMDBSearchResult.self, forKey: .item))
-            // Some early library exports stored the catalogue record directly,
-            // rather than wrapping it in a "searchResult" property.
-            ?? (try? TMDBSearchResult(from: decoder))
+            ?? (try? container.decode(TMDBSearchResult.self, forKey: .mediaItem))
+            ?? (try? container.decode(TMDBSearchResult.self, forKey: .content))
+            ?? (try? container.decode(TMDBSearchResult.self, forKey: .value))
+            ?? (try? container.decode(TMDBSearchResult.self, forKey: .payload))
+            ?? (try? container.decode(TMDBSearchResult.self, forKey: .data))
+            // Search nested wrappers as well as root-level legacy records.
+            ?? Self.decodeCatalogueRecord(from: decoder)
         guard let decodedResult else {
             throw DecodingError.dataCorrupted(
                 DecodingError.Context(
