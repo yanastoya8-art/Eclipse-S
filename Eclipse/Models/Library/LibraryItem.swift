@@ -16,6 +16,9 @@ struct LibraryItem: Codable, Identifiable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case searchResult
         case dateAdded
+        case media
+        case result
+        case item
     }
 
     init(searchResult: TMDBSearchResult, dateAdded: Date = Date()) {
@@ -25,9 +28,25 @@ struct LibraryItem: Codable, Identifiable, Sendable {
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        searchResult = try container.decode(TMDBSearchResult.self, forKey: .searchResult)
+        let decodedResult =
+            (try? container.decode(TMDBSearchResult.self, forKey: .searchResult))
+            ?? (try? container.decode(TMDBSearchResult.self, forKey: .media))
+            ?? (try? container.decode(TMDBSearchResult.self, forKey: .result))
+            ?? (try? container.decode(TMDBSearchResult.self, forKey: .item))
+            // Some early library exports stored the catalogue record directly,
+            // rather than wrapping it in a "searchResult" property.
+            ?? (try? TMDBSearchResult(from: decoder))
+        guard let decodedResult else {
+            throw DecodingError.dataCorrupted(
+                DecodingError.Context(
+                    codingPath: decoder.codingPath,
+                    debugDescription: "Library item contains no decodable catalogue record in a supported legacy format."
+                )
+            )
+        }
+        searchResult = decodedResult
         // Older saved collections did not always persist dateAdded.
-        dateAdded = try container.decodeIfPresent(Date.self, forKey: .dateAdded) ?? .distantPast
+        dateAdded = (try? container.decodeIfPresent(Date.self, forKey: .dateAdded)) ?? nil ?? .distantPast
     }
 
     func encode(to encoder: Encoder) throws {
