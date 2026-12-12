@@ -3373,7 +3373,7 @@ struct MediaDetailContentView: View {
         ].compactMap { $0 }.first(where: { $0 > 0 })
 
         let anilistID: Int?
-        if searchResult.isServerCatalogueVerified {
+        if searchResult.isDatabaseOwnedEpisodicMedia && searchResult.isAnime {
             // The Anime and Series database owns anime identity and metadata.
             // Age-rating fallback is resolved server-side by MAL ID/title, never AniList.
             anilistID = nil
@@ -6749,7 +6749,7 @@ struct MediaDetailContentView: View {
     private func prefetchExactAnimeSnapshotIfNeeded(knownTMDBShowDetail: TMDBTVShowWithSeasons) async -> Bool {
         // Verified anime identity, seasons and episodes belong to the Anime and Series database.
         // Never call AniList GraphQL for database-owned catalogue rows.
-        guard !searchResult.isMovie, !searchResult.isServerCatalogueVerified else { return false }
+        guard !searchResult.isMovie, !(searchResult.isDatabaseOwnedEpisodicMedia && searchResult.isAnime) else { return false }
         let catalogSeedID = searchResult.animeIdentitySeed?.anilistId
         let seedID = exactAnimeNavigationSeedAniListId ?? catalogSeedID
         if seedID == nil {
@@ -6896,7 +6896,7 @@ struct MediaDetailContentView: View {
         }
 
 
-        if searchResult.isServerCatalogueVerified {
+        if searchResult.isDatabaseOwnedEpisodicMedia && searchResult.isAnime {
             // The server catalogue is the source of truth for this anime's
             // season graph, episodes and artwork. Do not query AniList or TMDB
             // to reconstruct the same data; project the database rows directly.
