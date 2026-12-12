@@ -619,7 +619,10 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             || !(catalogueEpisodes?.isEmpty ?? true)
             || catalogueEpisodeSourceOnly == true
             || !(catalogueMetadataJSON?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
-        return isServerCatalogueVerified || hasDatabaseID || hasCataloguePayload
+        // TMDB identifiers are signed 32-bit integers. Large 64-bit IDs
+        // are catalogue/database row identifiers, never valid TMDB TV IDs.
+        let hasNonTMDBRowID = id > Int(Int32.max)
+        return isServerCatalogueVerified || hasDatabaseID || hasCataloguePayload || hasNonTMDBRowID
     }
 
     var bypassesUnofficialProducerFilter: Bool {
