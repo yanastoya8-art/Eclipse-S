@@ -15,7 +15,9 @@ struct LibraryItem: Codable, Identifiable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case searchResult
+        case search_result
         case dateAdded
+        case date_added
         case media
         case result
         case item
@@ -30,6 +32,7 @@ struct LibraryItem: Codable, Identifiable, Sendable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let decodedResult =
             (try? container.decode(TMDBSearchResult.self, forKey: .searchResult))
+            ?? (try? container.decode(TMDBSearchResult.self, forKey: .search_result))
             ?? (try? container.decode(TMDBSearchResult.self, forKey: .media))
             ?? (try? container.decode(TMDBSearchResult.self, forKey: .result))
             ?? (try? container.decode(TMDBSearchResult.self, forKey: .item))
@@ -46,7 +49,9 @@ struct LibraryItem: Codable, Identifiable, Sendable {
         }
         searchResult = decodedResult
         // Older saved collections did not always persist dateAdded.
-        dateAdded = (try? container.decode(Date.self, forKey: .dateAdded)) ?? .distantPast
+        dateAdded = (try? container.decode(Date.self, forKey: .dateAdded))
+            ?? (try? container.decode(Date.self, forKey: .date_added))
+            ?? .distantPast
     }
 
     func encode(to encoder: Encoder) throws {
