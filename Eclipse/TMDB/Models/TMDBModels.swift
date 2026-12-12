@@ -609,7 +609,17 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
     /// Anime and episodic series with a database ID are owned by the catalogue API,
     /// even when older browse payloads omit the verified-dub flag. Their IDs are not TMDB IDs.
     var isDatabaseOwnedEpisodicMedia: Bool {
-        !isMovie && (isServerCatalogueVerified || !(databaseId?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true))
+        guard !isMovie else { return false }
+        let hasDatabaseID = !(databaseId?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+        // Older catalogue payloads can omit both database_id and the verified
+        // flag while still carrying database-owned season/episode metadata.
+        // Treat explicit catalogue payload markers as ownership signals so
+        // their numeric row IDs are never sent to TMDB as TV IDs.
+        let hasCataloguePayload = !(catalogueSeasons?.isEmpty ?? true)
+            || !(catalogueEpisodes?.isEmpty ?? true)
+            || catalogueEpisodeSourceOnly == true
+            || !(catalogueMetadataJSON?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+        return isServerCatalogueVerified || hasDatabaseID || hasCataloguePayload
     }
 
     var bypassesUnofficialProducerFilter: Bool {
