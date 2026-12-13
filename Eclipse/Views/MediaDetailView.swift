@@ -8094,17 +8094,35 @@ struct MediaDetailContentView: View {
                     if searchResult.isAnime,
                        let anilistID = searchResult.animeIdentitySeed?.anilistId,
                        anilistID > 0 {
-                        databaseDetail = try await EclipseServerCatalogService.shared.fetchCatalogueDetail(
-                            anilistID: anilistID,
-                            mediaType: "anime"
-                        )
+                        do {
+                            databaseDetail = try await EclipseServerCatalogService.shared.fetchCatalogueDetail(
+                                anilistID: anilistID,
+                                mediaType: "anime"
+                            )
+                        } catch {
+                            guard let databaseID = searchResult.databaseId, !databaseID.isEmpty else { throw error }
+                            Logger.shared.log("AniList-ID detail lookup failed; retrying exact database primary key for anime id=\\(anilistID).", type: "Catalog")
+                            databaseDetail = try await EclipseServerCatalogService.shared.fetchCatalogueDetail(
+                                databaseID: databaseID,
+                                mediaType: "anime"
+                            )
+                        }
                     } else if !searchResult.isAnime,
                               let tmdbID = searchResult.catalogueTMDBID ?? (searchResult.id <= Int(Int32.max) ? searchResult.id : nil),
                               tmdbID > 0 {
-                        databaseDetail = try await EclipseServerCatalogService.shared.fetchCatalogueDetail(
-                            tmdbID: tmdbID,
-                            mediaType: "series"
-                        )
+                        do {
+                            databaseDetail = try await EclipseServerCatalogService.shared.fetchCatalogueDetail(
+                                tmdbID: tmdbID,
+                                mediaType: "series"
+                            )
+                        } catch {
+                            guard let databaseID = searchResult.databaseId, !databaseID.isEmpty else { throw error }
+                            Logger.shared.log("TMDB-ID detail lookup failed; retrying exact database primary key for TV id=\\(tmdbID).", type: "Catalog")
+                            databaseDetail = try await EclipseServerCatalogService.shared.fetchCatalogueDetail(
+                                databaseID: databaseID,
+                                mediaType: "series"
+                            )
+                        }
                     } else if let databaseID = searchResult.databaseId, !databaseID.isEmpty {
                         databaseDetail = try await EclipseServerCatalogService.shared.fetchCatalogueDetail(
                             databaseID: databaseID,
