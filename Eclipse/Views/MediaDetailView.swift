@@ -3373,7 +3373,7 @@ struct MediaDetailContentView: View {
         ].compactMap { $0 }.first(where: { $0 > 0 })
 
         let anilistID: Int?
-        if searchResult.isDatabaseOwnedEpisodicMedia && searchResult.isAnime {
+        if searchResult.isAnime {
             // The Anime and Series database owns anime identity and metadata.
             // Age-rating fallback is resolved server-side by MAL ID/title, never AniList.
             anilistID = nil
@@ -6642,7 +6642,7 @@ struct MediaDetailContentView: View {
         // however, still use their exact linked TMDB identity for promotional
         // stills and trailers; their provider/database row ID must never be sent
         // to TMDB as though it were a TV ID.
-        guard !(searchResult.isDatabaseOwnedEpisodicMedia && searchResult.isAnime) else {
+        guard !searchResult.isAnime else {
             detailStills = []
             detailTrailers = []
             isLoadingExperimentalExtras = false
