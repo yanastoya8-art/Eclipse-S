@@ -6655,7 +6655,7 @@ struct MediaDetailContentView: View {
                 guard !Task.isCancelled else { return }
                 await MainActor.run {
                     guard !Task.isCancelled,
-                          self.searchResult.id == tmdbId,
+                          self.searchResult.stableIdentity == routeIdentity,
                           self.searchResult.isMovie == isMovie else { return }
                     self.detailTrailers = trailers
                     self.refreshDetailContentLayout(reason: "experimental-trailers")
