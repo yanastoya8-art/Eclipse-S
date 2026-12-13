@@ -2304,16 +2304,19 @@ struct TMDBTVShowWithSeasons: Codable, Identifiable {
         guard !catalogueSeasons.isEmpty else { return self }
         let mapped = catalogueSeasons.compactMap { row -> TMDBSeason? in
             guard let number = row.seasonNumber, number > 0 else { return nil }
-            let savedEpisodeCount = (catalogueEpisodes ?? []).filter {
+            let savedSeasonEpisodes = (catalogueEpisodes ?? []).filter {
                 $0.seasonNumber == number && ($0.episodeNumber ?? 0) > 0
-            }.count
+            }
+            let savedEpisodeCount = savedSeasonEpisodes.count
+            let episodeSeasonPoster = savedSeasonEpisodes.compactMap(\.seasonPosterURL).first
+            let episodeSeasonHero = savedSeasonEpisodes.compactMap(\.seasonHeroURL).first
             return TMDBSeason(
                 id: row.id ?? number,
                 name: row.name?.isEmpty == false ? row.name! : "Season \(number)",
                 overview: nil,
                 posterPath: nil,
-                posterURL: row.posterURL ?? posterURL,
-                heroURL: row.heroURL,
+                posterURL: row.posterURL ?? episodeSeasonPoster ?? posterURL,
+                heroURL: row.heroURL ?? episodeSeasonHero,
                 seasonNumber: number,
                 episodeCount: max(max(0, row.episodeCount ?? 0), savedEpisodeCount),
                 airDate: row.airDate
