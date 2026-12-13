@@ -7041,7 +7041,7 @@ struct MediaDetailContentView: View {
         }
 
 
-        if searchResult.isDatabaseOwnedEpisodicMedia && searchResult.isAnime {
+        if searchResult.isAnime {
             // The server catalogue is the source of truth for this anime's
             // season graph, episodes and artwork. Do not query AniList or TMDB
             // to reconstruct the same data; project the database rows directly.
@@ -8160,15 +8160,28 @@ struct MediaDetailContentView: View {
                             databaseID: databaseID,
                             mediaType: searchResult.isAnime ? "anime" : "series"
                         )
+                    } else if let databaseID = searchResult.databaseId, !databaseID.isEmpty {
+                        databaseDetail = try await EclipseServerCatalogService.shared.fetchCatalogueDetail(
+                            databaseID: databaseID,
+                            mediaType: searchResult.isAnime ? "anime" : "series"
+                        )
+                    } else if searchResult.isAnime {
+                        // Fail closed: an anime detail without its canonical
+                        // AniList/database key must not fall back to provider data.
+                        throw URLError(.cannotFindHost)
                     } else {
                         databaseDetail = searchResult
                     }
-                    let catalogueRows = (databaseDetail.catalogueEpisodes?.isEmpty == false
-                        ? databaseDetail.catalogueEpisodes
-                        : searchResult.catalogueEpisodes) ?? []
-                    var catalogueSeasons = (databaseDetail.catalogueSeasons?.isEmpty == false
-                        ? databaseDetail.catalogueSeasons
-                        : searchResult.catalogueSeasons) ?? []
+                    let catalogueRows = searchResult.isAnime
+                        ? (databaseDetail.catalogueEpisodes ?? [])
+                        : ((databaseDetail.catalogueEpisodes?.isEmpty == false
+                            ? databaseDetail.catalogueEpisodes
+                            : searchResult.catalogueEpisodes) ?? [])
+                    var catalogueSeasons = searchResult.isAnime
+                        ? (databaseDetail.catalogueSeasons ?? [])
+                        : ((databaseDetail.catalogueSeasons?.isEmpty == false
+                            ? databaseDetail.catalogueSeasons
+                            : searchResult.catalogueSeasons) ?? [])
                     if catalogueSeasons.isEmpty {
                         let seasonNumbers = Set(catalogueRows.compactMap(\.seasonNumber)).filter { $0 > 0 }.sorted()
                         catalogueSeasons = seasonNumbers.map { number in
