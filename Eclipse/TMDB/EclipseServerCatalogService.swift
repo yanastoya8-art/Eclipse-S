@@ -864,7 +864,10 @@ actor EclipseServerCatalogService {
             let metadataIDs = (metadataIdentity["ids"] as? [String: Any]) ?? [:]
             let sourceAniListID = (sourceIDs["anilist"] as? NSNumber)?.intValue
                 ?? (sourceIDs["anilist"] as? String).flatMap(Int.init)
+                ?? (sourceIDs["anilist_id"] as? NSNumber)?.intValue
+                ?? (sourceIDs["anilist_id"] as? String).flatMap(Int.init)
                 ?? (row["anilistId"] as? NSNumber)?.intValue
+                ?? (row["anilist_id"] as? NSNumber)?.intValue
                 ?? (row["anilist_id"] as? String).flatMap(Int.init)
                 ?? (metadataIDs["anilist"] as? NSNumber)?.intValue
                 ?? (metadataIDs["anilist"] as? String).flatMap(Int.init)
