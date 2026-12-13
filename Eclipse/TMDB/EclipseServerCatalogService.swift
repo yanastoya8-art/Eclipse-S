@@ -167,6 +167,17 @@ actor EclipseServerCatalogService {
                     let mergedOriginalName: String? = existing.originalName ?? row.originalName
                     let mergedOverview: String? = existing.overview ?? row.overview
                     let mergedPosterPath: String? = existing.posterPath ?? row.posterPath
+                    let mergedPosterURL: String? = existing.posterURL ?? row.posterURL
+                    let mergedHeroArtworkURL: String? = existing.heroArtworkURL ?? row.heroArtworkURL
+                    let mergedTitleLogoURL: String? = existing.titleLogoURL ?? row.titleLogoURL
+                    let mergedDatabaseID: String? = existing.databaseId ?? row.databaseId
+                    let mergedTMDBID: Int? = existing.catalogueTMDBID ?? row.catalogueTMDBID
+                    let mergedSeasons = (existing.catalogueSeasons?.isEmpty == false)
+                        ? existing.catalogueSeasons : row.catalogueSeasons
+                    let mergedEpisodes = (existing.catalogueEpisodes?.isEmpty == false)
+                        ? existing.catalogueEpisodes : row.catalogueEpisodes
+                    let mergedEpisodeSourceOnly = existing.catalogueEpisodeSourceOnly ?? row.catalogueEpisodeSourceOnly
+                    let mergedMetadataJSON = existing.catalogueMetadataJSON ?? row.catalogueMetadataJSON
                     let mergedBackdropPath: String? = existing.backdropPath ?? row.backdropPath
                     let mergedReleaseDate: String? = existing.releaseDate ?? row.releaseDate
                     let mergedFirstAirDate: String? = existing.firstAirDate ?? row.firstAirDate
@@ -195,6 +206,9 @@ actor EclipseServerCatalogService {
                         originalName: mergedOriginalName,
                         overview: mergedOverview,
                         posterPath: mergedPosterPath,
+                        posterURL: mergedPosterURL,
+                        heroArtworkURL: mergedHeroArtworkURL,
+                        titleLogoURL: mergedTitleLogoURL,
                         backdropPath: mergedBackdropPath,
                         releaseDate: mergedReleaseDate,
                         firstAirDate: mergedFirstAirDate,
@@ -219,7 +233,13 @@ actor EclipseServerCatalogService {
                         productionNetworks: mergedProductionNetworks,
                         productionCreators: mergedProductionCreators,
                         productionStudios: mergedProductionStudios,
-                        productionMetadataChecked: mergedProductionChecked
+                        productionMetadataChecked: mergedProductionChecked,
+                        databaseId: mergedDatabaseID,
+                        catalogueTMDBID: mergedTMDBID,
+                        catalogueSeasons: mergedSeasons,
+                        catalogueEpisodes: mergedEpisodes,
+                        catalogueEpisodeSourceOnly: mergedEpisodeSourceOnly,
+                        catalogueMetadataJSON: mergedMetadataJSON
                     )
                     merged[key] = mergedResult
                 } else {
