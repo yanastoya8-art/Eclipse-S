@@ -1180,55 +1180,66 @@ actor EclipseServerCatalogService {
     }
 
     func fetchCatalogueDetail(databaseID: String, mediaType: String) async throws -> TMDBSearchResult {
+        try await fetchCatalogueDetail(identifier: databaseID, idType: "database", mediaType: mediaType)
+    }
+
+    /// Resolve detail directly against the database's canonical external IDs.
+    /// AniList is the anime identity root; TMDB is only the TV crosswalk.
+    func fetchCatalogueDetail(anilistID: Int, mediaType: String = "anime") async throws -> TMDBSearchResult {
+        guard anilistID > 0 else { throw URLError(.badURL) }
+        return try await fetchCatalogueDetail(identifier: String(anilistID), idType: "anilist", mediaType: mediaType)
+    }
+
+    func fetchCatalogueDetail(tmdbID: Int, mediaType: String = "series") async throws -> TMDBSearchResult {
+        guard tmdbID > 0, tmdbID <= Int(Int32.max) else { throw URLError(.badURL) }
+        return try await fetchCatalogueDetail(identifier: String(tmdbID), idType: "tmdb", mediaType: mediaType)
+    }
+
+    private func fetchCatalogueDetail(identifier: String, idType: String, mediaType: String) async throws -> TMDBSearchResult {
         let normalizedType = mediaType.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let normalizedID = databaseID.trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalizedID = identifier.trimmingCharacters(in: .whitespacesAndNewlines)
         guard ["anime", "series"].contains(normalizedType), !normalizedID.isEmpty else {
             throw URLError(.badURL)
         }
         var request = URLRequest(url: baseURL.appendingPathComponent("/api/v1/catalog/detail"))
         request.httpMethod = "POST"
-        request.timeoutInterval = 20
+        request.timeoutInterval = 25
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        request.httpBody = try JSONSerialization.data(withJSONObject: [
+        var body: [String: Any] = [
             "mediaType": normalizedType,
-            "databaseId": normalizedID
-        ], options: [.sortedKeys])
+            "idType": idType
+        ]
+        switch idType {
+        case "anilist": body["anilistId"] = Int(normalizedID) ?? 0
+        case "tmdb": body["tmdbId"] = Int(normalizedID) ?? 0
+        default: body["databaseId"] = normalizedID
+        }
+        request.httpBody = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
 
         let (data, response) = try await URLSession.shared.data(for: request)
-        guard let http = response as? HTTPURLResponse else {
-            throw URLError(.badServerResponse)
-        }
+        guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
         guard (200..<300).contains(http.statusCode) else {
-            let body = String(data: Data(data.prefix(900)), encoding: .utf8) ?? ""
+            let responseBody = String(data: Data(data.prefix(900)), encoding: .utf8) ?? ""
             Logger.shared.log(
-                "Catalogue detail HTTP \(http.statusCode) for mediaType=\(normalizedType), databaseId=\(normalizedID): \(body)",
+                "Catalogue detail HTTP \\(http.statusCode) for mediaType=\\(normalizedType), idType=\\(idType), id=\\(normalizedID): \\(responseBody)",
                 type: "Catalog"
             )
-            throw URLError(.badServerResponse)
+            throw URLError(http.statusCode == 404 ? .fileDoesNotExist : .badServerResponse)
         }
         guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
               let item = (root["item"] as? [String: Any]) ?? (root["result"] as? [String: Any]) else {
-            Logger.shared.log(
-                "Catalogue detail response did not contain an item for mediaType=\(normalizedType), databaseId=\(normalizedID).",
-                type: "Catalog"
-            )
+            Logger.shared.log("Catalogue detail response omitted item for \\(normalizedType)/\\(idType)/\\(normalizedID).", type: "Catalog")
             throw URLError(.cannotParseResponse)
         }
 
-        // The detail request is authoritative about the catalogue family.
-        // Normalize the discriminator before using the shared tolerant mapper;
-        // some database rows use legacy "series" or omit mediaType entirely.
+        // Reuse the tolerant mapper used by browse. The database row ID stays
+        // distinct from AniList/TMDB IDs and episode rows remain DB-owned.
         var normalizedItem = item
         normalizedItem["mediaType"] = normalizedType == "anime" ? "anime" : "tv"
-
-        // Detail rows are catalogue records, not raw TMDBSearchResult JSON.
-        // Reuse the same tolerant server-row mapper as Browse so string IDs,
-        // provider-native IDs, snake/camel-case fields and sparse metadata are
-        // normalized consistently instead of failing Codable on one field.
         guard let mapped = Self.mapResults([normalizedItem], requestedMediaType: normalizedType).first else {
             Logger.shared.log(
-                "Catalogue detail row could not be mapped for mediaType=\(normalizedType), databaseId=\(normalizedID). keys=\(item.keys.sorted().joined(separator: ","))",
+                "Catalogue detail row could not be mapped for mediaType=\\(normalizedType), idType=\\(idType), id=\\(normalizedID). keys=\\(item.keys.sorted().joined(separator: ", "))",
                 type: "Catalog"
             )
             throw URLError(.cannotDecodeContentData)
