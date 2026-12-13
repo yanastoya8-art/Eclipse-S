@@ -6254,6 +6254,32 @@ struct MediaDetailContentView: View {
         return (Self.catalogueImages(from: stillURLs), trailers)
     }
 
+    private func databaseSavedStills(
+        from result: TMDBSearchResult,
+        episodes: [TMDBCatalogueEpisode]
+    ) -> [TMDBImage] {
+        var stillURLs: [String] = episodes.compactMap { $0.stillURL ?? $0.thumbnailURL }
+        if let raw = result.catalogueMetadataJSON,
+           let data = raw.data(using: .utf8),
+           let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
+            let metadata = root["metadata"] as? [String: Any] ?? [:]
+            let artwork = (root["artwork"] as? [String: Any])
+                ?? (metadata["artwork"] as? [String: Any]) ?? [:]
+            for source in [root, metadata, artwork] {
+                for key in ["stills", "images", "backdrops", "stillURLs", "still_urls", "episodeStills"] {
+                    if let values = source[key] as? [String] { stillURLs.append(contentsOf: values) }
+                    if let values = source[key] as? [[String: Any]] {
+                        stillURLs.append(contentsOf: values.compactMap {
+                            ($0["url"] as? String) ?? ($0["stillURL"] as? String)
+                                ?? ($0["stillUrl"] as? String) ?? ($0["file_path"] as? String)
+                        })
+                    }
+                }
+            }
+        }
+        return Self.catalogueImages(from: stillURLs)
+    }
+
     private static func catalogueImages(from values: [String]) -> [TMDBImage] {
         var seen = Set<String>()
         return values.compactMap { raw in
@@ -6643,8 +6669,8 @@ struct MediaDetailContentView: View {
         // stills and trailers; their provider/database row ID must never be sent
         // to TMDB as though it were a TV ID.
         guard !searchResult.isAnime else {
-            detailStills = []
-            detailTrailers = []
+            // Anime stills and trailers were decoded from the AniList/database
+            // detail payload. Do not clear them when the TV/TMDB extras hook runs.
             isLoadingExperimentalExtras = false
             experimentalExtrasLoadTask = nil
             return
@@ -6654,8 +6680,6 @@ struct MediaDetailContentView: View {
             || searchResult.animeIdentitySeed != nil
             || isAnimeShow
         guard !isAnimeRoute else {
-            detailStills = []
-            detailTrailers = []
             isLoadingExperimentalExtras = false
             experimentalExtrasLoadTask = nil
             return
@@ -6708,16 +6732,24 @@ struct MediaDetailContentView: View {
                     images = try? await tmdbService.getTVShowImages(id: tmdbId, preferredLanguage: selectedLanguage)
                 }
 
-                let stills = (images?.backdrops ?? [])
+                let tmdbStills = (images?.backdrops ?? [])
                     .sorted {
                         let lhsPixels = Double(max(0, $0.width)) * Double(max(0, $0.height))
-                        let rhsPixels = Double(max(0, $1.width)) * Double(max(0, $1.height))
+                        let rhsPixels = Double(max(0, $0.width)) * Double(max(0, $0.height))
                         if lhsPixels != rhsPixels { return lhsPixels > rhsPixels }
                         let lhsVotes = $0.voteCount ?? 0
                         let rhsVotes = $1.voteCount ?? 0
                         if lhsVotes != rhsVotes { return lhsVotes > rhsVotes }
                         return ($0.voteAverage ?? 0) > ($1.voteAverage ?? 0)
                     }
+                let databaseStills = isMovie ? [] : self.databaseSavedStills(
+                    from: self.databaseCatalogueDetail ?? self.searchResult,
+                    episodes: self.databaseCatalogueDetail?.catalogueEpisodes ?? self.searchResult.catalogueEpisodes ?? []
+                )
+                var seenStillURLs = Set<String>()
+                let stills = (databaseStills + tmdbStills).filter { image in
+                    seenStillURLs.insert(image.fullURL).inserted
+                }
 
                 guard !Task.isCancelled else { return }
                 await MainActor.run {
