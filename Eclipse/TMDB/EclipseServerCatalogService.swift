@@ -1119,7 +1119,7 @@ actor EclipseServerCatalogService {
                 productionStudios: (row["productionStudios"] as? [String]) ?? (row["production_studios"] as? [String]),
                 productionMetadataChecked: (row["productionMetadataChecked"] as? Bool) ?? (row["production_metadata_checked"] as? Bool),
                 databaseId: databaseID,
-                catalogueTMDBID: sourceTMDBID ?? integer("tmdbId", "tmdb_id"),
+                catalogueTMDBID: sourceTMDBID ?? catalogueInt(row["tmdbId"] ?? row["tmdb_id"]),
                 catalogueSeasons: catalogueSeasons,
                 catalogueEpisodes: catalogueEpisodes,
                 catalogueMetadataJSON: catalogueMetadataJSON
