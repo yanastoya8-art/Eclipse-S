@@ -1088,7 +1088,7 @@ actor EclipseServerCatalogService {
             }
             let genres = (row["genreIds"] as? [Int]) ?? (row["genre_ids"] as? [Int])
             let genreNames = (row["genres"] as? [String]) ?? (row["genreNames"] as? [String]) ?? []
-            let animeSeed = isAnime ? {
+            let animeSeed: AnimeMediaIdentitySeed? = isAnime ? { () -> AnimeMediaIdentitySeed? in
                 let identity = identityRow ?? [:]
                 let malId = sourceMALID ?? (identity["malId"] as? Int)
                 let kitsuId = sourceKitsuID ?? (identity["kitsuId"] as? Int)
