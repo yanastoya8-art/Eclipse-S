@@ -860,10 +860,18 @@ actor EclipseServerCatalogService {
                 ?? [:]
             let sourceTMDBID = (sourceIDs["tmdb"] as? NSNumber)?.intValue
                 ?? (sourceIDs["tmdb"] as? String).flatMap(Int.init)
+            let metadataIdentity = nestedArtwork(row["metadata"])
+            let metadataIDs = nestedArtwork(metadataIdentity["ids"])
             let sourceAniListID = (sourceIDs["anilist"] as? NSNumber)?.intValue
                 ?? (sourceIDs["anilist"] as? String).flatMap(Int.init)
+                ?? (row["anilistId"] as? NSNumber)?.intValue
+                ?? (row["anilist_id"] as? String).flatMap(Int.init)
+                ?? (metadataIDs["anilist"] as? NSNumber)?.intValue
+                ?? (metadataIDs["anilist"] as? String).flatMap(Int.init)
             let sourceMALID = (sourceIDs["mal"] as? NSNumber)?.intValue
                 ?? (sourceIDs["mal"] as? String).flatMap(Int.init)
+                ?? (row["malId"] as? NSNumber)?.intValue
+                ?? (row["mal_id"] as? String).flatMap(Int.init)
             let sourceKitsuID = (sourceIDs["kitsu"] as? NSNumber)?.intValue
                 ?? (sourceIDs["kitsu"] as? String).flatMap(Int.init)
             let databaseID = string("databaseId", "database_id")
@@ -1051,12 +1059,12 @@ actor EclipseServerCatalogService {
             }
             let genres = (row["genreIds"] as? [Int]) ?? (row["genre_ids"] as? [Int])
             let genreNames = (row["genres"] as? [String]) ?? (row["genreNames"] as? [String]) ?? []
-            let animeSeed = isAnime ? identityRow.flatMap { identity -> AnimeMediaIdentitySeed? in
+            let animeSeed = isAnime ? {
+                let identity = identityRow ?? [:]
                 let malId = sourceMALID ?? (identity["malId"] as? Int)
                 let kitsuId = sourceKitsuID ?? (identity["kitsuId"] as? Int)
-                // Prefer the catalogue's franchise-root IDs over season-specific
-                // identity IDs so separate Anivault season rows share one detail
-                // identity and do not appear as duplicate anime cards.
+                // AniList is the canonical anime database key. Preserve its
+                // exact stored ID even when older rows omit animeIdentitySeed.
                 let anilistId = sourceAniListID
                     ?? (identity["franchiseRootId"] as? Int)
                     ?? (identity["anilistId"] as? Int)
@@ -1065,12 +1073,12 @@ actor EclipseServerCatalogService {
                 guard let anilistId else { return nil }
                 return AnimeMediaIdentitySeed(
                     anilistId: anilistId,
-                    malId: identity["malId"] as? Int,
-                    kitsuId: identity["kitsuId"] as? Int,
+                    malId: malId,
+                    kitsuId: kitsuId,
                     format: format,
                     animeTags: (identity["animeTags"] as? [String]) ?? (row["animeTags"] as? [String])
                 )
-            } : nil
+            }() : nil
             let animeTags = isAnime ? ((row["animeTags"] as? [String]) ?? (identityRow?["animeTags"] as? [String])) : nil
             let releaseYear = integer("releaseYear", "release_year")
             let countries = (row["originCountry"] as? [String]) ?? (row["origin_country"] as? [String])
