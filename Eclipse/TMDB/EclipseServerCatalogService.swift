@@ -861,10 +861,35 @@ actor EclipseServerCatalogService {
                 return value as? String ?? String(describing: value)
             }
             let catalogueSeasonRows = (row["seasons"] as? [[String: Any]]) ?? []
-            let catalogueEpisodeRows = (row["allEpisodes"] as? [[String: Any]])
+            var catalogueEpisodeRows = (row["allEpisodes"] as? [[String: Any]])
                 ?? (row["all_episodes"] as? [[String: Any]])
                 ?? (row["episodes"] as? [[String: Any]])
                 ?? []
+            // Some database detail responses keep episode arrays nested under
+            // each season instead of returning a flattened allEpisodes array.
+            // Include those already-saved database rows as well, carrying down
+            // their parent season number; never synthesize episodes from TMDB.
+            for season in catalogueSeasonRows {
+                let seasonNumber = catalogueInt(season["season_number"] ?? season["seasonNumber"])
+                let nestedEpisodes = (season["episodes"] as? [[String: Any]])
+                    ?? (season["allEpisodes"] as? [[String: Any]])
+                    ?? (season["all_episodes"] as? [[String: Any]])
+                    ?? []
+                for var episode in nestedEpisodes {
+                    if episode["season_number"] == nil && episode["seasonNumber"] == nil {
+                        episode["season_number"] = seasonNumber
+                    }
+                    catalogueEpisodeRows.append(episode)
+                }
+            }
+            var seenCatalogueEpisodeKeys = Set<String>()
+            catalogueEpisodeRows = catalogueEpisodeRows.filter { episode in
+                let season = catalogueInt(episode["season_number"] ?? episode["seasonNumber"]) ?? 0
+                let number = catalogueInt(episode["episode_number"] ?? episode["episodeNumber"]) ?? 0
+                let id = catalogueString(episode["id"]) ?? ""
+                let key = season > 0 && number > 0 ? "\(season):\(number)" : "id:\(id)"
+                return !key.hasSuffix(":0") && !key.isEmpty && seenCatalogueEpisodeKeys.insert(key).inserted
+            }
             func nestedArtwork(_ value: Any?) -> [String: Any] {
                 (value as? [String: Any]) ?? [:]
             }
@@ -902,8 +927,8 @@ actor EclipseServerCatalogService {
                     id: catalogueInt(episode["id"]),
                     seasonNumber: catalogueInt(episode["season_number"] ?? episode["seasonNumber"]),
                     episodeNumber: catalogueInt(episode["episode_number"] ?? episode["episodeNumber"]),
-                    title: catalogueString(episode["title"]),
-                    synopsis: catalogueString(episode["synopsis"]),
+                    title: catalogueString(episode["title"] ?? episode["name"]),
+                    synopsis: catalogueString(episode["synopsis"] ?? episode["overview"]),
                     airDate: catalogueString(episode["air_date"] ?? episode["airDate"]),
                     runtimeMinutes: catalogueInt(episode["runtime_minutes"] ?? episode["runtimeMinutes"]),
                     dubbed: episode["dubbed"] as? Bool,
