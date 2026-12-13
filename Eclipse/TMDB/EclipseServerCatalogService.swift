@@ -1051,7 +1051,7 @@ actor EclipseServerCatalogService {
                 posterURL: posterURL,
                 heroArtworkURL: heroArtworkURL,
                 titleLogoURL: firstCatalogueString([row, artwork, sourceIDs, metadataObject, metadataArtwork],
-                    "titleLogoURL", "title_logo_url", "logoURL", "logoUrl", "logo_url", "titleLogo", "title_logo", "logo"),
+                    "titleLogoURL", "title_logo_url", "title_logo_asset", "titleLogoAsset", "logoURL", "logoUrl", "logo_url", "logo_asset", "titleLogo", "title_logo", "logo"),
                 backdropPath: backdropPath,
                 releaseDate: string("releaseDate", "release_date") ?? (mediaType == "movie"
                     ? (string("browseReleaseDate", "browse_release_date")
