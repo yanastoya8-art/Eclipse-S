@@ -1215,11 +1215,15 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
     }
 
     private static func sanitizedDatabaseArtworkURL(_ rawValue: String?) -> String? {
+        // The catalogue can store artwork on its own object storage or on
+        // provider/CDN hosts (including TMDB and signed image CDNs). Restrict
+        // to valid HTTPS URLs without embedded credentials, but do not discard
+        // legitimate saved TV logos/backdrops merely because the host is not
+        // storageapi.dev.
         guard let rawValue, rawValue.utf8.count <= 2_048,
               let components = URLComponents(string: rawValue),
               components.scheme?.lowercased() == "https",
-              let host = components.host?.lowercased(),
-              host == "storageapi.dev" || host.hasSuffix(".storageapi.dev"),
+              let host = components.host, !host.isEmpty,
               components.user == nil, components.password == nil else { return nil }
         return components.url?.absoluteString
     }
