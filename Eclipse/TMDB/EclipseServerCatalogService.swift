@@ -865,18 +865,40 @@ actor EclipseServerCatalogService {
                 ?? (row["all_episodes"] as? [[String: Any]])
                 ?? (row["episodes"] as? [[String: Any]])
                 ?? []
+            func nestedArtwork(_ value: Any?) -> [String: Any] {
+                (value as? [String: Any]) ?? [:]
+            }
+            func firstCatalogueString(_ dictionaries: [[String: Any]], _ keys: String...) -> String? {
+                for dictionary in dictionaries {
+                    for key in keys {
+                        if let value = catalogueString(dictionary[key]), !value.isEmpty { return value }
+                    }
+                }
+                return nil
+            }
             let catalogueSeasons = catalogueSeasonRows.map { season in
-                TMDBCatalogueSeason(
+                let seasonArtwork = nestedArtwork(season["artwork"])
+                let seasonSources = nestedArtwork(season["sourceIds"] ?? season["source_ids"])
+                let seasonMetadata = nestedArtwork(season["metadata"])
+                return TMDBCatalogueSeason(
                     id: catalogueInt(season["id"]),
                     seasonNumber: catalogueInt(season["season_number"] ?? season["seasonNumber"]),
                     name: catalogueString(season["season_title"] ?? season["name"]),
                     episodeCount: catalogueInt(season["episode_count"] ?? season["episodeCount"]),
                     airDate: catalogueString(season["release_date"] ?? season["air_date"] ?? season["airDate"]),
-                    runtimeMinutes: catalogueInt(season["runtime_minutes"] ?? season["runtimeMinutes"])
+                    runtimeMinutes: catalogueInt(season["runtime_minutes"] ?? season["runtimeMinutes"]),
+                    posterURL: firstCatalogueString([season, seasonArtwork, seasonSources, seasonMetadata],
+                        "posterURL", "posterUrl", "poster_url", "seasonPosterURL", "seasonPosterUrl", "season_poster_url",
+                        "thumbnailURL", "thumbnailUrl", "imageURL", "imageUrl", "url"),
+                    heroURL: firstCatalogueString([season, seasonArtwork, seasonSources, seasonMetadata],
+                        "heroURL", "heroUrl", "hero_url", "backdropURL", "backdropUrl", "backdrop_url", "bannerURL", "bannerUrl")
                 )
             }
             let catalogueEpisodes = catalogueEpisodeRows.map { episode in
-                TMDBCatalogueEpisode(
+                let episodeArtwork = nestedArtwork(episode["artwork"])
+                let episodeSources = nestedArtwork(episode["sourceIds"] ?? episode["source_ids"])
+                let episodeMetadata = nestedArtwork(episode["metadata"])
+                return TMDBCatalogueEpisode(
                     id: catalogueInt(episode["id"]),
                     seasonNumber: catalogueInt(episode["season_number"] ?? episode["seasonNumber"]),
                     episodeNumber: catalogueInt(episode["episode_number"] ?? episode["episodeNumber"]),
@@ -887,8 +909,15 @@ actor EclipseServerCatalogService {
                     dubbed: episode["dubbed"] as? Bool,
                     dubProvider: catalogueString(episode["dub_provider"] ?? episode["dubProvider"]),
                     language: catalogueString(episode["language"]),
-                    stillURL: catalogueString(episode["stillURL"] ?? episode["stillUrl"] ?? episode["still_url"] ?? episode["imageURL"] ?? episode["imageUrl"]),
-                    thumbnailURL: catalogueString(episode["thumbnailURL"] ?? episode["thumbnailUrl"] ?? episode["thumbnail_url"])
+                    stillURL: firstCatalogueString([episode, episodeArtwork, episodeSources, episodeMetadata],
+                        "stillURL", "stillUrl", "still_url", "still_url_signed", "episodeStillURL", "episodeStillUrl",
+                        "imageURL", "imageUrl", "posterURL", "posterUrl", "poster_url", "url"),
+                    thumbnailURL: firstCatalogueString([episode, episodeArtwork, episodeSources, episodeMetadata],
+                        "thumbnailURL", "thumbnailUrl", "thumbnail_url", "stillURL", "stillUrl", "still_url"),
+                    seasonPosterURL: firstCatalogueString([episode, episodeArtwork, episodeSources, episodeMetadata],
+                        "seasonPosterURL", "seasonPosterUrl", "season_poster_url", "seasonPoster", "season_poster"),
+                    seasonHeroURL: firstCatalogueString([episode, episodeArtwork, episodeSources, episodeMetadata],
+                        "seasonHeroURL", "seasonHeroUrl", "season_hero_url", "seasonHero", "season_hero")
                 )
             }
             let catalogueMetadataJSON: String? = {
@@ -1019,6 +1048,8 @@ actor EclipseServerCatalogService {
                 posterPath: posterPath,
                 posterURL: posterURL,
                 heroArtworkURL: heroArtworkURL,
+                titleLogoURL: firstCatalogueString([row, artwork, sourceIDs, nestedArtwork(row["metadata"])],
+                    "titleLogoURL", "title_logo_url", "logoURL", "logoUrl", "logo_url", "titleLogo", "title_logo", "logo"),
                 backdropPath: backdropPath,
                 releaseDate: string("releaseDate", "release_date") ?? (mediaType == "movie"
                     ? (string("browseReleaseDate", "browse_release_date")
@@ -1061,6 +1092,7 @@ actor EclipseServerCatalogService {
                 productionStudios: (row["productionStudios"] as? [String]) ?? (row["production_studios"] as? [String]),
                 productionMetadataChecked: (row["productionMetadataChecked"] as? Bool) ?? (row["production_metadata_checked"] as? Bool),
                 databaseId: databaseID,
+                catalogueTMDBID: sourceTMDBID ?? integer("tmdbId", "tmdb_id"),
                 catalogueSeasons: catalogueSeasons,
                 catalogueEpisodes: catalogueEpisodes,
                 catalogueMetadataJSON: catalogueMetadataJSON
