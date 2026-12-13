@@ -862,15 +862,20 @@ actor EclipseServerCatalogService {
                 ?? (sourceIDs["tmdb"] as? String).flatMap(Int.init)
             let metadataIdentity = (row["metadata"] as? [String: Any]) ?? [:]
             let metadataIDs = (metadataIdentity["ids"] as? [String: Any]) ?? [:]
-            let sourceAniListID = (sourceIDs["anilist"] as? NSNumber)?.intValue
-                ?? (sourceIDs["anilist"] as? String).flatMap(Int.init)
-                ?? (sourceIDs["anilist_id"] as? NSNumber)?.intValue
-                ?? (sourceIDs["anilist_id"] as? String).flatMap(Int.init)
-                ?? (row["anilistId"] as? NSNumber)?.intValue
-                ?? (row["anilist_id"] as? NSNumber)?.intValue
-                ?? (row["anilist_id"] as? String).flatMap(Int.init)
-                ?? (metadataIDs["anilist"] as? NSNumber)?.intValue
-                ?? (metadataIDs["anilist"] as? String).flatMap(Int.init)
+            func sourceIdentifier(_ values: [String: Any], key: String) -> Int? {
+                guard let value = values[key], !(value is NSNull) else { return nil }
+                if let number = value as? NSNumber { return number.intValue }
+                if let string = value as? String { return Int(string) }
+                return nil
+            }
+            let sourceAniListFromSourceIDs = sourceIdentifier(sourceIDs, key: "anilist")
+                ?? sourceIdentifier(sourceIDs, key: "anilist_id")
+            let sourceAniListFromRow = sourceIdentifier(row, key: "anilistId")
+                ?? sourceIdentifier(row, key: "anilist_id")
+            let sourceAniListFromMetadata = sourceIdentifier(metadataIDs, key: "anilist")
+            let sourceAniListID = sourceAniListFromSourceIDs
+                ?? sourceAniListFromRow
+                ?? sourceAniListFromMetadata
             let sourceMALID = (sourceIDs["mal"] as? NSNumber)?.intValue
                 ?? (sourceIDs["mal"] as? String).flatMap(Int.init)
                 ?? (row["malId"] as? NSNumber)?.intValue
@@ -1262,10 +1267,9 @@ actor EclipseServerCatalogService {
         var normalizedItem = item
         normalizedItem["mediaType"] = normalizedType == "anime" ? "anime" : "tv"
         guard let mapped = Self.mapResults([normalizedItem], requestedMediaType: normalizedType).first else {
-            Logger.shared.log(
-                "Catalogue detail row could not be mapped for mediaType=\\(normalizedType), idType=\\(idType), id=\\(normalizedID). keys=\\(item.keys.sorted().joined(separator: ", "))",
-                type: "Catalog"
-            )
+            let catalogueDetailRowKeys = item.keys.sorted().joined(separator: ", ")
+            let catalogueDetailMappingFailure = "Catalogue detail row could not be mapped for mediaType=\\(normalizedType), idType=\\(idType), id=\\(normalizedID). keys=\\(catalogueDetailRowKeys)"
+            Logger.shared.log(catalogueDetailMappingFailure, type: "Catalog")
             throw URLError(.cannotDecodeContentData)
         }
         return mapped
