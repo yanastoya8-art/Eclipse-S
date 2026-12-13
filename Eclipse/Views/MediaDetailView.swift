@@ -3882,8 +3882,9 @@ struct MediaDetailContentView: View {
                 seasonSelectorInsertedContent: AnyView(specialsOVASection),
                 hasSpecialEpisodeChoices: !hideAnimeSpecialsAndOVAs && !animeSpecialEntries.isEmpty,
                 animeEpisodes: anilistEpisodes,
-                catalogueEpisodes: databaseCatalogueDetail?.catalogueEpisodes ?? searchResult.catalogueEpisodes,
-                catalogueEpisodeSourceOnly: searchResult.catalogueEpisodeSourceOnly == true,
+                catalogueEpisodes: activeCatalogueEpisodes,
+                catalogueEpisodeSourceOnly: databaseCatalogueDetail?.catalogueEpisodeSourceOnly
+                    ?? searchResult.catalogueEpisodeSourceOnly == true,
                 // This entire detail route is database-owned, even when an older
                 // browse payload omitted the server-verified marker. Never expand
                 // the episode list from TMDB; use only persisted database episodes.
@@ -6036,7 +6037,7 @@ struct MediaDetailContentView: View {
         }
 
         if searchResult.isServerCatalogueVerified || searchResult.catalogueEpisodeSourceOnly == true {
-            let episodes = (databaseCatalogueDetail?.catalogueEpisodes ?? searchResult.catalogueEpisodes ?? [])
+            let episodes = (activeCatalogueEpisodes)
                 .filter {
                     $0.seasonNumber == seasonNumber
                         && (!searchResult.isAnime && searchResult.catalogueEpisodeSourceOnly != true || $0.dubbed == true)
@@ -6183,6 +6184,13 @@ struct MediaDetailContentView: View {
         }
 
         return nil
+    }
+
+    private var activeCatalogueEpisodes: [TMDBCatalogueEpisode] {
+        if let detailRows = databaseCatalogueDetail?.catalogueEpisodes, !detailRows.isEmpty {
+            return detailRows
+        }
+        return searchResult.catalogueEpisodes ?? []
     }
 
     private func databaseEpisode(seasonNumber: Int, episodeNumber: Int) -> TMDBEpisode? {
