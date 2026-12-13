@@ -1056,10 +1056,10 @@ actor EclipseServerCatalogService {
                       sizes.contains(String(parts[2])) else { return nil }
                 return "/" + parts.dropFirst(3).joined(separator: "/")
             }
-            let posterURL = string("posterURL", "posterUrl")
-                ?? string("imageURL", "imageUrl")
-                ?? string("thumbnailURL")
-            let heroArtworkURL = string("heroURL", "heroUrl", "hero_asset", "hero_artwork_url")
+            let posterURL = firstCatalogueString([row, artwork, sourceIDs, metadataObject, metadataArtwork],
+                "posterURL", "posterUrl", "poster_url", "imageURL", "imageUrl", "thumbnailURL", "thumbnailUrl")
+            let heroArtworkURL = firstCatalogueString([row, artwork, sourceIDs, metadataObject, metadataArtwork],
+                "heroURL", "heroUrl", "hero_asset", "hero_artwork_url", "backdropURL", "backdropUrl", "bannerURL", "bannerUrl")
             let posterPath = string("posterPath", "poster_path")
                 ?? tmdbImagePath(posterURL, sizes: ["w185", "w342", "w500"])
                 ?? tmdbImagePath(artworkURL, sizes: ["w185", "w342", "w500"])
