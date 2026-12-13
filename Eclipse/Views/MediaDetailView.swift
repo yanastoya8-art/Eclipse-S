@@ -6802,21 +6802,12 @@ struct MediaDetailContentView: View {
                 let stills = (databaseStills + tmdbStills).filter { image in
                     seenStillURLs.insert(image.fullURL).inserted
                 }
-                let databaseTrailers = isMovie ? [] : self.databaseSavedTrailers(
-                    from: self.databaseCatalogueDetail ?? self.searchResult
-                )
-                var seenTrailerKeys = Set<String>()
-                let combinedTrailers = (databaseTrailers + (videos?.results ?? [])).filter { video in
-                    seenTrailerKeys.insert(video.key).inserted
-                }
-
                 guard !Task.isCancelled else { return }
                 await MainActor.run {
                     guard !Task.isCancelled,
                           self.searchResult.stableIdentity == routeIdentity,
                           self.searchResult.isMovie == isMovie else { return }
                     self.detailStills = stills
-                    self.detailTrailers = combinedTrailers
                     self.refreshDetailContentLayout(reason: "experimental-stills")
                 }
             }
@@ -6828,7 +6819,15 @@ struct MediaDetailContentView: View {
                 } else {
                     videos = try? await tmdbService.getTVShowVideos(id: tmdbId)
                 }
-                let trailers = (videos ?? []).filter { $0.isTrailerLike && $0.playbackURL != nil }
+                let databaseTrailers = isMovie ? [] : self.databaseSavedTrailers(
+                    from: self.databaseCatalogueDetail ?? self.searchResult
+                )
+                var seenTrailerKeys = Set<String>()
+                let trailers = (databaseTrailers + (videos ?? []).filter {
+                    $0.isTrailerLike && $0.playbackURL != nil
+                }).filter { video in
+                    seenTrailerKeys.insert(video.key).inserted
+                }
 
                 guard !Task.isCancelled else { return }
                 await MainActor.run {
