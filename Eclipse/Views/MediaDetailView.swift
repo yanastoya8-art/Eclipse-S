@@ -6193,6 +6193,79 @@ struct MediaDetailContentView: View {
         return searchResult.catalogueEpisodes ?? []
     }
 
+    /// Anime extras are delivered with the database detail payload (AniList
+    /// trailer metadata plus persisted artwork). Decode them here rather than
+    /// trying to treat AniList IDs as TMDB IDs.
+    private func databaseAnimeExtras(
+        from result: TMDBSearchResult,
+        episodes: [TMDBCatalogueEpisode]
+    ) -> (stills: [TMDBImage], trailers: [TMDBVideo]) {
+        guard let raw = result.catalogueMetadataJSON,
+              let data = raw.data(using: .utf8),
+              let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+            let episodeStills = episodes.compactMap { $0.stillURL ?? $0.thumbnailURL }
+            return (Self.catalogueImages(from: episodeStills), [])
+        }
+        let artwork = root["artwork"] as? [String: Any] ?? [:]
+        let anilist = root["anilist"] as? [String: Any]
+            ?? root["aniList"] as? [String: Any] ?? [:]
+        let metadata = root["metadata"] as? [String: Any] ?? [:]
+        let trailer = (root["trailer"] as? [String: Any])
+            ?? (anilist["trailer"] as? [String: Any])
+            ?? (metadata["trailer"] as? [String: Any])
+        var trailerRows = (root["videos"] as? [[String: Any]])
+            ?? (metadata["videos"] as? [[String: Any]]) ?? []
+        if let trailer { trailerRows.insert(trailer, at: 0) }
+        let trailers: [TMDBVideo] = trailerRows.compactMap { item in
+            let site = (item["site"] as? String ?? "YouTube").lowercased()
+            let key = (item["key"] as? String)
+                ?? (item["id"] as? String)
+                ?? (item["youtubeId"] as? String)
+            guard site == "youtube", let key, !key.isEmpty else { return nil }
+            let normalized: [String: Any] = [
+                "id": item["id"] as? String ?? "anilist-\\(key)",
+                "name": item["name"] as? String ?? "Official Trailer",
+                "key": key,
+                "site": "YouTube",
+                "type": item["type"] as? String ?? "Trailer",
+                "official": item["official"] as? Bool ?? true
+            ]
+            guard let json = try? JSONSerialization.data(withJSONObject: normalized),
+                  let video = try? JSONDecoder().decode(TMDBVideo.self, from: json) else { return nil }
+            return video
+        }
+        var stillURLs: [String] = []
+        for source in [root, artwork, anilist, metadata] {
+            for key in ["stills", "images", "backdrops", "stillURLs", "still_urls"] {
+                if let values = source[key] as? [String] { stillURLs.append(contentsOf: values) }
+                if let values = source[key] as? [[String: Any]] {
+                    stillURLs.append(contentsOf: values.compactMap {
+                        ($0["url"] as? String) ?? ($0["file_path"] as? String) ?? ($0["stillURL"] as? String)
+                    })
+                }
+            }
+        }
+        stillURLs.append(contentsOf: episodes.compactMap { $0.stillURL ?? $0.thumbnailURL })
+        return (Self.catalogueImages(from: stillURLs), trailers)
+    }
+
+    private static func catalogueImages(from values: [String]) -> [TMDBImage] {
+        var seen = Set<String>()
+        return values.compactMap { raw in
+            let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard value.lowercased().hasPrefix("https://"), seen.insert(value).inserted else { return nil }
+            return TMDBImage(
+                aspectRatio: 16.0 / 9.0,
+                height: 1080,
+                width: 1920,
+                filePath: value,
+                iso6391: nil,
+                voteAverage: nil,
+                voteCount: nil
+            )
+        }
+    }
+
     private func databaseEpisode(seasonNumber: Int, episodeNumber: Int) -> TMDBEpisode? {
         guard let row = (databaseCatalogueDetail?.catalogueEpisodes ?? searchResult.catalogueEpisodes ?? []).first(where: {
             $0.seasonNumber == seasonNumber
@@ -8137,8 +8210,14 @@ struct MediaDetailContentView: View {
                         self.isLoadingAnimeSpecials = false
                         self.animeSpecialEntries = []
                         self.anilistEpisodes = nil
-                        self.detailStills = []
-                        self.detailTrailers = []
+                        if self.searchResult.isAnime {
+                            let extras = self.databaseAnimeExtras(from: databaseDetail, episodes: catalogueRows)
+                            self.detailStills = extras.stills
+                            self.detailTrailers = extras.trailers
+                        } else {
+                            self.detailStills = []
+                            self.detailTrailers = []
+                        }
                         self.castMembers = []
                         Logger.shared.log(
                             "MediaDetailView: rendered database-owned detail with catalogue-owned seasons/episodes; id=\(self.searchResult.id) anime=\(self.searchResult.isAnime) seasons=\(detail.seasons.count) episodes=\(catalogueRows.count)",
