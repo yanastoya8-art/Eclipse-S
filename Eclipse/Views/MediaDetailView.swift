@@ -8182,49 +8182,29 @@ struct MediaDetailContentView: View {
                     // stored AniList ID; TV must resolve by its exact TMDB crosswalk.
                     // Never treat a database primary key as either provider ID.
                     let databaseDetail: TMDBSearchResult
-                    if searchResult.isAnime,
-                       let anilistID = searchResult.animeIdentitySeed?.anilistId,
-                       anilistID > 0 {
-                        do {
-                            databaseDetail = try await EclipseServerCatalogService.shared.fetchCatalogueDetail(
-                                anilistID: anilistID,
-                                mediaType: "anime"
-                            )
-                        } catch {
-                            guard let databaseID = searchResult.databaseId, !databaseID.isEmpty else { throw error }
-                            Logger.shared.log("AniList-ID detail lookup failed; retrying exact database primary key for anime id=\\(anilistID).", type: "Catalog")
-                            databaseDetail = try await EclipseServerCatalogService.shared.fetchCatalogueDetail(
-                                databaseID: databaseID,
-                                mediaType: "anime"
-                            )
+                    if searchResult.isAnime {
+                        // Episode lists are database-owned. Resolve the row only by
+                        // its canonical AniList identity; never substitute a local
+                        // database primary key or ask AniList to discover episodes.
+                        guard let anilistID = searchResult.animeIdentitySeed?.anilistId,
+                              anilistID > 0 else {
+                            throw URLError(.cannotFindHost)
                         }
-                    } else if !searchResult.isAnime,
-                              let tmdbID = searchResult.catalogueTMDBID,
-                              tmdbID > 0, tmdbID <= Int(Int32.max) {
-                        do {
-                            databaseDetail = try await EclipseServerCatalogService.shared.fetchCatalogueDetail(
-                                tmdbID: tmdbID,
-                                mediaType: "series"
-                            )
-                        } catch {
-                            guard let databaseID = searchResult.databaseId, !databaseID.isEmpty else { throw error }
-                            Logger.shared.log("TMDB-ID detail lookup failed; retrying exact database primary key for TV id=\\(tmdbID).", type: "Catalog")
-                            databaseDetail = try await EclipseServerCatalogService.shared.fetchCatalogueDetail(
-                                databaseID: databaseID,
-                                mediaType: "series"
-                            )
-                        }
-                    } else if let databaseID = searchResult.databaseId, !databaseID.isEmpty {
                         databaseDetail = try await EclipseServerCatalogService.shared.fetchCatalogueDetail(
-                            databaseID: databaseID,
-                            mediaType: searchResult.isAnime ? "anime" : "series"
+                            anilistID: anilistID,
+                            mediaType: "anime"
                         )
-                    } else if searchResult.isAnime {
-                        // Fail closed: an anime detail without its canonical
-                        // AniList/database key must not fall back to provider data.
-                        throw URLError(.cannotFindHost)
                     } else {
-                        databaseDetail = searchResult
+                        // TV episode lists are database-owned and keyed by the
+                        // exact TMDB crosswalk stored on the database record.
+                        guard let tmdbID = searchResult.catalogueTMDBID,
+                              tmdbID > 0, tmdbID <= Int(Int32.max) else {
+                            throw URLError(.cannotFindHost)
+                        }
+                        databaseDetail = try await EclipseServerCatalogService.shared.fetchCatalogueDetail(
+                            tmdbID: tmdbID,
+                            mediaType: "series"
+                        )
                     }
                     let catalogueRows = searchResult.isAnime
                         ? (databaseDetail.catalogueEpisodes ?? [])
