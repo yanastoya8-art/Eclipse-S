@@ -8160,11 +8160,6 @@ struct MediaDetailContentView: View {
                             databaseID: databaseID,
                             mediaType: searchResult.isAnime ? "anime" : "series"
                         )
-                    } else if let databaseID = searchResult.databaseId, !databaseID.isEmpty {
-                        databaseDetail = try await EclipseServerCatalogService.shared.fetchCatalogueDetail(
-                            databaseID: databaseID,
-                            mediaType: searchResult.isAnime ? "anime" : "series"
-                        )
                     } else if searchResult.isAnime {
                         // Fail closed: an anime detail without its canonical
                         // AniList/database key must not fall back to provider data.
