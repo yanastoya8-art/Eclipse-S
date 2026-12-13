@@ -1127,7 +1127,7 @@ actor EclipseServerCatalogService {
             let metadataObject = nestedArtwork(row["metadata"])
             let metadataArtwork = nestedArtwork(metadataObject["artwork"])
             let artworkURL = artwork["url"] as? String
-            let titlelessPosterURL = artwork?["titleless"] as? Bool == true
+            let titlelessPosterURL = artwork["titleless"] as? Bool == true
                 ? artworkURL
                 : nil
             // The server's shared artwork contract carries the authoritative
