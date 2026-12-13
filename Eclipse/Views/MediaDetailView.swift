@@ -8281,7 +8281,13 @@ struct MediaDetailContentView: View {
                             self.detailStills = extras.stills
                             self.detailTrailers = extras.trailers
                         } else {
-                            self.detailStills = []
+                            // Render already-saved database stills immediately;
+                            // TMDB may add more later, but must not be required
+                            // for persisted artwork to appear.
+                            self.detailStills = self.databaseSavedStills(
+                                from: databaseDetail,
+                                episodes: catalogueRows
+                            )
                             self.detailTrailers = []
                         }
                         self.castMembers = []
