@@ -6211,10 +6211,13 @@ struct MediaDetailContentView: View {
             let episodeStills = episodes.compactMap { $0.stillURL ?? $0.thumbnailURL }
             return (Self.catalogueImages(from: episodeStills), [])
         }
-        let artwork = root["artwork"] as? [String: Any] ?? [:]
-        let anilist = root["anilist"] as? [String: Any]
-            ?? root["aniList"] as? [String: Any] ?? [:]
         let metadata = root["metadata"] as? [String: Any] ?? [:]
+        let artwork = (root["artwork"] as? [String: Any])
+            ?? (metadata["artwork"] as? [String: Any]) ?? [:]
+        let anilist = (root["anilist"] as? [String: Any])
+            ?? (root["aniList"] as? [String: Any])
+            ?? (metadata["anilist"] as? [String: Any])
+            ?? (metadata["aniList"] as? [String: Any]) ?? [:]
         let trailer = (root["trailer"] as? [String: Any])
             ?? (anilist["trailer"] as? [String: Any])
             ?? (metadata["trailer"] as? [String: Any])
