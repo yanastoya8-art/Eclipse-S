@@ -8007,12 +8007,27 @@ struct MediaDetailContentView: View {
                         self.resumeOptionalPresentationIfNeeded()
                     }
 
-                } else if searchResult.isDatabaseOwnedEpisodicMedia {
-                    // Browse returns compact database cards. Fetch the full
-                    // season/episode graph only for the title the user opened.
-                    // Anime and TV details remain database-owned; never fall back to TMDB.
+                } else if searchResult.isAnime || searchResult.isDatabaseOwnedEpisodicMedia {
+                    // Browse cards are compact. Fetch the canonical database row
+                    // only for the opened detail page. Anime must resolve by its
+                    // stored AniList ID; TV must resolve by its exact TMDB crosswalk.
+                    // Never treat a database primary key as either provider ID.
                     let databaseDetail: TMDBSearchResult
-                    if let databaseID = searchResult.databaseId, !databaseID.isEmpty {
+                    if searchResult.isAnime,
+                       let anilistID = searchResult.animeIdentitySeed?.anilistId,
+                       anilistID > 0 {
+                        databaseDetail = try await EclipseServerCatalogService.shared.fetchCatalogueDetail(
+                            anilistID: anilistID,
+                            mediaType: "anime"
+                        )
+                    } else if !searchResult.isAnime,
+                              let tmdbID = searchResult.catalogueTMDBID ?? (searchResult.id <= Int(Int32.max) ? searchResult.id : nil),
+                              tmdbID > 0 {
+                        databaseDetail = try await EclipseServerCatalogService.shared.fetchCatalogueDetail(
+                            tmdbID: tmdbID,
+                            mediaType: "series"
+                        )
+                    } else if let databaseID = searchResult.databaseId, !databaseID.isEmpty {
                         databaseDetail = try await EclipseServerCatalogService.shared.fetchCatalogueDetail(
                             databaseID: databaseID,
                             mediaType: searchResult.isAnime ? "anime" : "series"
