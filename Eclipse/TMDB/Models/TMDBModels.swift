@@ -1178,6 +1178,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             productionStudios: productionStudios,
             productionMetadataChecked: productionMetadataChecked,
             databaseId: databaseId,
+            catalogueTMDBID: catalogueTMDBID,
             catalogueSeasons: catalogueSeasons,
             catalogueEpisodes: catalogueEpisodes,
             catalogueEpisodeSourceOnly: catalogueEpisodeSourceOnly,
