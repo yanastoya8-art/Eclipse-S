@@ -6549,7 +6549,11 @@ struct MediaDetailContentView: View {
 
     private func startExperimentalExtrasLoadIfNeeded() {
         experimentalExtrasLoadTask?.cancel()
-        guard !searchResult.isDatabaseOwnedEpisodicMedia else {
+        // Database-owned anime remains exclusively database-backed. TV shows,
+        // however, still use their exact linked TMDB identity for promotional
+        // stills and trailers; their provider/database row ID must never be sent
+        // to TMDB as though it were a TV ID.
+        guard !(searchResult.isDatabaseOwnedEpisodicMedia && searchResult.isAnime) else {
             detailStills = []
             detailTrailers = []
             isLoadingExperimentalExtras = false
@@ -6583,8 +6587,23 @@ struct MediaDetailContentView: View {
             return
         }
 
-        let tmdbId = searchResult.id
+        let routeIdentity = searchResult.stableIdentity
         let isMovie = searchResult.isMovie
+        let resolvedTMDBID = isMovie
+            ? searchResult.id
+            : (searchResult.isDatabaseOwnedEpisodicMedia
+                ? (databaseCatalogueDetail?.catalogueTMDBID ?? searchResult.catalogueTMDBID)
+                : searchResult.id)
+        guard let tmdbId = resolvedTMDBID, tmdbId > 0, tmdbId <= Int(Int32.max) else {
+            detailStills = []
+            detailTrailers = []
+            isLoadingExperimentalExtras = false
+            Logger.shared.log(
+                "MediaDetailExtras: skipped TMDB stills/trailers because no exact TMDB identity is attached to database TV row (searchResult.databaseId ?? "unknown").",
+                type: "Catalog"
+            )
+            return
+        }
         isLoadingExperimentalExtras = detailStills.isEmpty && detailTrailers.isEmpty
 
         experimentalExtrasLoadTask = Task(priority: .userInitiated) {
@@ -6610,7 +6629,7 @@ struct MediaDetailContentView: View {
                 guard !Task.isCancelled else { return }
                 await MainActor.run {
                     guard !Task.isCancelled,
-                          self.searchResult.id == tmdbId,
+                          self.searchResult.stableIdentity == routeIdentity,
                           self.searchResult.isMovie == isMovie else { return }
                     self.detailStills = stills
                     self.refreshDetailContentLayout(reason: "experimental-stills")
@@ -6644,7 +6663,7 @@ struct MediaDetailContentView: View {
             guard !Task.isCancelled else { return }
             await MainActor.run {
                 guard !Task.isCancelled,
-                      self.searchResult.id == tmdbId,
+                      self.searchResult.stableIdentity == routeIdentity,
                       self.searchResult.isMovie == isMovie else { return }
                 self.isLoadingExperimentalExtras = false
                 self.experimentalExtrasLoadTask = nil
