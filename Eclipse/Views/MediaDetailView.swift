@@ -6735,7 +6735,7 @@ struct MediaDetailContentView: View {
                 let tmdbStills = (images?.backdrops ?? [])
                     .sorted {
                         let lhsPixels = Double(max(0, $0.width)) * Double(max(0, $0.height))
-                        let rhsPixels = Double(max(0, $0.width)) * Double(max(0, $0.height))
+                        let rhsPixels = Double(max(0, $1.width)) * Double(max(0, $1.height))
                         if lhsPixels != rhsPixels { return lhsPixels > rhsPixels }
                         let lhsVotes = $0.voteCount ?? 0
                         let rhsVotes = $1.voteCount ?? 0
