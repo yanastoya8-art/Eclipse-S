@@ -3884,7 +3884,10 @@ struct MediaDetailContentView: View {
                 animeEpisodes: anilistEpisodes,
                 catalogueEpisodes: databaseCatalogueDetail?.catalogueEpisodes ?? searchResult.catalogueEpisodes,
                 catalogueEpisodeSourceOnly: searchResult.catalogueEpisodeSourceOnly == true,
-                databaseCatalogueIsAuthoritative: searchResult.isServerCatalogueVerified,
+                // This entire detail route is database-owned, even when an older
+                // browse payload omitted the server-verified marker. Never expand
+                // the episode list from TMDB; use only persisted database episodes.
+                databaseCatalogueIsAuthoritative: searchResult.isDatabaseOwnedEpisodicMedia,
                 animeEpisodeContextIndex: AnimeEpisodeContextIndex(episodes: anilistEpisodes ?? []),
                 animeSeasonTitles: animeSeasonTitles,
                 animeSeasonRomajiTitles: animeSeasonRomajiTitles,
@@ -8009,8 +8012,12 @@ struct MediaDetailContentView: View {
                     } else {
                         databaseDetail = searchResult
                     }
-                    let catalogueRows = databaseDetail.catalogueEpisodes ?? searchResult.catalogueEpisodes ?? []
-                    var catalogueSeasons = databaseDetail.catalogueSeasons ?? searchResult.catalogueSeasons ?? []
+                    let catalogueRows = (databaseDetail.catalogueEpisodes?.isEmpty == false
+                        ? databaseDetail.catalogueEpisodes
+                        : searchResult.catalogueEpisodes) ?? []
+                    var catalogueSeasons = (databaseDetail.catalogueSeasons?.isEmpty == false
+                        ? databaseDetail.catalogueSeasons
+                        : searchResult.catalogueSeasons) ?? []
                     if catalogueSeasons.isEmpty {
                         let seasonNumbers = Set(catalogueRows.compactMap(\.seasonNumber)).filter { $0 > 0 }.sorted()
                         catalogueSeasons = seasonNumbers.map { number in
@@ -8058,7 +8065,10 @@ struct MediaDetailContentView: View {
                         externalIds: nil
                     )
                     if !catalogueSeasons.isEmpty {
-                        detail = detail.replacingCatalogueSeasons(catalogueSeasons)
+                        detail = detail.replacingCatalogueSeasons(
+                            catalogueSeasons,
+                            catalogueEpisodes: catalogueRows
+                        )
                     }
                     guard !Task.isCancelled else { return }
                     await MainActor.run {
