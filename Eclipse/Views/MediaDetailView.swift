@@ -5643,7 +5643,7 @@ struct MediaDetailContentView: View {
                 return .notice(missing)
             }
         case .traktEpisode(let season, let number, let tmdbID):
-            if searchResult.isServerCatalogueVerified {
+            if searchResult.isAnime || searchResult.isDatabaseOwnedEpisodicMedia || searchResult.isServerCatalogueVerified {
                 guard let episode = databaseEpisode(seasonNumber: season, episodeNumber: number),
                       !TrackerLibraryPlaybackPolicy.isKnownFutureDate(episode.airDate) else {
                     return .notice(missing)
