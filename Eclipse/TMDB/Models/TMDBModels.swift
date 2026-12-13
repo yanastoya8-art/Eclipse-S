@@ -1286,6 +1286,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             posterPath: posterPath,
             posterURL: posterURL,
             heroArtworkURL: heroArtworkURL,
+            titleLogoURL: titleLogoURL,
             backdropPath: backdropPath,
             releaseDate: releaseDate ?? (mediaType == "movie" ? catalogueYearDate : nil),
             firstAirDate: firstAirDate ?? (mediaType == "tv" ? catalogueYearDate : nil),
@@ -1318,7 +1319,13 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             productionNetworks: productionNetworks,
             productionCreators: productionCreators,
             productionStudios: productionStudios,
-            productionMetadataChecked: productionMetadataChecked
+            productionMetadataChecked: productionMetadataChecked,
+            databaseId: databaseId,
+            catalogueTMDBID: catalogueTMDBID,
+            catalogueSeasons: catalogueSeasons,
+            catalogueEpisodes: catalogueEpisodes,
+            catalogueEpisodeSourceOnly: catalogueEpisodeSourceOnly,
+            catalogueMetadataJSON: catalogueMetadataJSON
         )
     }
 
@@ -1333,6 +1340,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             posterPath: posterPath,
             posterURL: posterURL,
             heroArtworkURL: heroArtworkURL,
+            titleLogoURL: titleLogoURL,
             backdropPath: backdropPath,
             releaseDate: releaseDate,
             firstAirDate: firstAirDate,
@@ -1365,7 +1373,13 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             productionNetworks: productionNetworks,
             productionCreators: productionCreators,
             productionStudios: productionStudios,
-            productionMetadataChecked: productionMetadataChecked
+            productionMetadataChecked: productionMetadataChecked,
+            databaseId: databaseId,
+            catalogueTMDBID: catalogueTMDBID,
+            catalogueSeasons: catalogueSeasons,
+            catalogueEpisodes: catalogueEpisodes,
+            catalogueEpisodeSourceOnly: catalogueEpisodeSourceOnly,
+            catalogueMetadataJSON: catalogueMetadataJSON
         )
     }
 
@@ -1380,6 +1394,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             posterPath: posterPath,
             posterURL: posterURL,
             heroArtworkURL: heroArtworkURL,
+            titleLogoURL: titleLogoURL,
             backdropPath: backdropPath,
             releaseDate: releaseDate,
             firstAirDate: firstAirDate,
@@ -1412,7 +1427,13 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             productionNetworks: productionNetworks,
             productionCreators: productionCreators,
             productionStudios: productionStudios,
-            productionMetadataChecked: productionMetadataChecked
+            productionMetadataChecked: productionMetadataChecked,
+            databaseId: databaseId,
+            catalogueTMDBID: catalogueTMDBID,
+            catalogueSeasons: catalogueSeasons,
+            catalogueEpisodes: catalogueEpisodes,
+            catalogueEpisodeSourceOnly: catalogueEpisodeSourceOnly,
+            catalogueMetadataJSON: catalogueMetadataJSON
         )
     }
 
@@ -1427,6 +1448,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             posterPath: posterPath,
             posterURL: posterURL,
             heroArtworkURL: heroArtworkURL,
+            titleLogoURL: titleLogoURL,
             backdropPath: backdropPath,
             releaseDate: releaseDate,
             firstAirDate: firstAirDate,
@@ -1459,7 +1481,13 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             productionNetworks: productionNetworks,
             productionCreators: productionCreators,
             productionStudios: productionStudios,
-            productionMetadataChecked: productionMetadataChecked
+            productionMetadataChecked: productionMetadataChecked,
+            databaseId: databaseId,
+            catalogueTMDBID: catalogueTMDBID,
+            catalogueSeasons: catalogueSeasons,
+            catalogueEpisodes: catalogueEpisodes,
+            catalogueEpisodeSourceOnly: catalogueEpisodeSourceOnly,
+            catalogueMetadataJSON: catalogueMetadataJSON
         )
     }
 
@@ -1474,6 +1502,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             posterPath: posterPath,
             posterURL: posterURL,
             heroArtworkURL: heroArtworkURL,
+            titleLogoURL: titleLogoURL,
             backdropPath: backdropPath,
             releaseDate: releaseDate,
             firstAirDate: firstAirDate,
@@ -1506,7 +1535,13 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             productionNetworks: productionNetworks,
             productionCreators: productionCreators,
             productionStudios: productionStudios,
-            productionMetadataChecked: productionMetadataChecked
+            productionMetadataChecked: productionMetadataChecked,
+            databaseId: databaseId,
+            catalogueTMDBID: catalogueTMDBID,
+            catalogueSeasons: catalogueSeasons,
+            catalogueEpisodes: catalogueEpisodes,
+            catalogueEpisodeSourceOnly: catalogueEpisodeSourceOnly,
+            catalogueMetadataJSON: catalogueMetadataJSON
         )
     }
 
@@ -1521,6 +1556,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             posterPath: posterPath,
             posterURL: posterURL,
             heroArtworkURL: heroArtworkURL,
+            titleLogoURL: titleLogoURL,
             backdropPath: backdropPath,
             releaseDate: releaseDate,
             firstAirDate: firstAirDate,
@@ -1553,7 +1589,13 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             productionNetworks: productionNetworks,
             productionCreators: productionCreators,
             productionStudios: productionStudios,
-            productionMetadataChecked: productionMetadataChecked
+            productionMetadataChecked: productionMetadataChecked,
+            databaseId: databaseId,
+            catalogueTMDBID: catalogueTMDBID,
+            catalogueSeasons: catalogueSeasons,
+            catalogueEpisodes: catalogueEpisodes,
+            catalogueEpisodeSourceOnly: catalogueEpisodeSourceOnly,
+            catalogueMetadataJSON: catalogueMetadataJSON
         )
     }
 
@@ -1568,6 +1610,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             posterPath: posterPath,
             posterURL: posterURL,
             heroArtworkURL: heroArtworkURL,
+            titleLogoURL: titleLogoURL,
             backdropPath: backdropPath,
             releaseDate: releaseDate,
             firstAirDate: firstAirDate,
@@ -1600,7 +1643,13 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             productionNetworks: productionNetworks,
             productionCreators: productionCreators,
             productionStudios: productionStudios,
-            productionMetadataChecked: productionMetadataChecked
+            productionMetadataChecked: productionMetadataChecked,
+            databaseId: databaseId,
+            catalogueTMDBID: catalogueTMDBID,
+            catalogueSeasons: catalogueSeasons,
+            catalogueEpisodes: catalogueEpisodes,
+            catalogueEpisodeSourceOnly: catalogueEpisodeSourceOnly,
+            catalogueMetadataJSON: catalogueMetadataJSON
         )
     }
 
@@ -1615,6 +1664,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             posterPath: posterPath,
             posterURL: posterURL,
             heroArtworkURL: heroArtworkURL,
+            titleLogoURL: titleLogoURL,
             backdropPath: backdropPath,
             releaseDate: releaseDate,
             firstAirDate: firstAirDate,
@@ -1647,7 +1697,13 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             productionNetworks: productionNetworks,
             productionCreators: productionCreators,
             productionStudios: productionStudios,
-            productionMetadataChecked: productionMetadataChecked
+            productionMetadataChecked: productionMetadataChecked,
+            databaseId: databaseId,
+            catalogueTMDBID: catalogueTMDBID,
+            catalogueSeasons: catalogueSeasons,
+            catalogueEpisodes: catalogueEpisodes,
+            catalogueEpisodeSourceOnly: catalogueEpisodeSourceOnly,
+            catalogueMetadataJSON: catalogueMetadataJSON
         )
     }
 }
