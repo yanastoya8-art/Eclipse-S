@@ -2293,17 +2293,16 @@ struct TMDBTVShowWithSeasons: Codable, Identifiable {
 
     /// Replaces TMDB's partial season index with the season metadata stored in
     /// the shared catalogue database when that richer index is available.
-    private func catalogueEpisodeCount(for seasonNumber: Int) -> Int {
-        (catalogueEpisodes ?? []).filter {
-            $0.seasonNumber == seasonNumber && ($0.episodeNumber ?? 0) > 0
-        }.count
-    }
-
-    func replacingCatalogueSeasons(_ catalogueSeasons: [TMDBCatalogueSeason]) -> TMDBTVShowWithSeasons {
+    func replacingCatalogueSeasons(
+        _ catalogueSeasons: [TMDBCatalogueSeason],
+        catalogueEpisodes: [TMDBCatalogueEpisode]? = nil
+    ) -> TMDBTVShowWithSeasons {
         guard !catalogueSeasons.isEmpty else { return self }
         let mapped = catalogueSeasons.compactMap { row -> TMDBSeason? in
             guard let number = row.seasonNumber, number > 0 else { return nil }
-            let savedEpisodeCount = catalogueEpisodeCount(for: number)
+            let savedEpisodeCount = (catalogueEpisodes ?? []).filter {
+                $0.seasonNumber == number && ($0.episodeNumber ?? 0) > 0
+            }.count
             return TMDBSeason(
                 id: row.id ?? number,
                 name: row.name?.isEmpty == false ? row.name! : "Season \(number)",
