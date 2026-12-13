@@ -860,8 +860,8 @@ actor EclipseServerCatalogService {
                 ?? [:]
             let sourceTMDBID = (sourceIDs["tmdb"] as? NSNumber)?.intValue
                 ?? (sourceIDs["tmdb"] as? String).flatMap(Int.init)
-            let metadataIdentity = nestedArtwork(row["metadata"])
-            let metadataIDs = nestedArtwork(metadataIdentity["ids"])
+            let metadataIdentity = (row["metadata"] as? [String: Any]) ?? [:]
+            let metadataIDs = (metadataIdentity["ids"] as? [String: Any]) ?? [:]
             let sourceAniListID = (sourceIDs["anilist"] as? NSNumber)?.intValue
                 ?? (sourceIDs["anilist"] as? String).flatMap(Int.init)
                 ?? (row["anilistId"] as? NSNumber)?.intValue
