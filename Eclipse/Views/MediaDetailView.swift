@@ -6228,7 +6228,7 @@ struct MediaDetailContentView: View {
                 ?? (item["youtubeId"] as? String)
             guard site == "youtube", let key, !key.isEmpty else { return nil }
             let normalized: [String: Any] = [
-                "id": item["id"] as? String ?? "anilist-\\(key)",
+                "id": item["id"] as? String ?? "anilist-\(key)",
                 "name": item["name"] as? String ?? "Official Trailer",
                 "key": key,
                 "site": "YouTube",
