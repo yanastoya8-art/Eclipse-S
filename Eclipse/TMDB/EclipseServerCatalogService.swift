@@ -1023,7 +1023,10 @@ actor EclipseServerCatalogService {
                 return String(data: data, encoding: .utf8)
             }()
 
-            let identityRow = (row["animeIdentitySeed"] as? [String: Any]) ?? (row["anime_identity_seed"] as? [String: Any])
+            let identityRow = (row["animeIdentitySeed"] as? [String: Any])
+                ?? (row["anime_identity_seed"] as? [String: Any])
+                ?? (metadataIdentity["animeIdentitySeed"] as? [String: Any])
+                ?? (metadataIdentity["anime_identity_seed"] as? [String: Any])
             let format = identityRow?["format"] as? String
             let metadataMediaType = string("metadataMediaType", "metadata_media_type")
             let sourceText = (string("catalogSource", "catalog_source") ?? (sourceIDs["catalogSource"] as? String) ?? (sourceIDs["catalog_source"] as? String) ?? (sourceIDs["provider"] as? String) ?? "").lowercased()
