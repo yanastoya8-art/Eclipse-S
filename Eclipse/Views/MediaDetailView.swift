@@ -3888,7 +3888,7 @@ struct MediaDetailContentView: View {
                 // This entire detail route is database-owned, even when an older
                 // browse payload omitted the server-verified marker. Never expand
                 // the episode list from TMDB; use only persisted database episodes.
-                databaseCatalogueIsAuthoritative: searchResult.isDatabaseOwnedEpisodicMedia,
+                databaseCatalogueIsAuthoritative: searchResult.isAnime || searchResult.isDatabaseOwnedEpisodicMedia,
                 animeEpisodeContextIndex: AnimeEpisodeContextIndex(episodes: anilistEpisodes ?? []),
                 animeSeasonTitles: animeSeasonTitles,
                 animeSeasonRomajiTitles: animeSeasonRomajiTitles,
@@ -6036,7 +6036,7 @@ struct MediaDetailContentView: View {
             return nil
         }
 
-        if searchResult.isServerCatalogueVerified || searchResult.catalogueEpisodeSourceOnly == true {
+        if searchResult.isAnime || searchResult.isDatabaseOwnedEpisodicMedia || searchResult.isServerCatalogueVerified || searchResult.catalogueEpisodeSourceOnly == true {
             let episodes = (activeCatalogueEpisodes)
                 .filter {
                     $0.seasonNumber == seasonNumber
@@ -6150,11 +6150,16 @@ struct MediaDetailContentView: View {
 
     @MainActor
     private func episodeForPlayback(seasonNumber: Int, episodeNumber: Int) async -> TMDBEpisode? {
+        // Anime episodes are always database-authoritative. AniList can
+        // supply identity and promotional metadata, never playable episode rows.
+        if searchResult.isAnime {
+            return databaseEpisode(seasonNumber: seasonNumber, episodeNumber: episodeNumber)
+        }
         let aniEpisode = isAnimeShow ? anilistEpisodes?.first(where: {
             $0.seasonNumber == seasonNumber && $0.number == episodeNumber
         }) : nil
         guard !isAnimeShow || anilistEpisodes == nil || aniEpisode != nil else { return nil }
-        if searchResult.isServerCatalogueVerified {
+        if searchResult.isServerCatalogueVerified || searchResult.isDatabaseOwnedEpisodicMedia {
             return databaseEpisode(seasonNumber: seasonNumber, episodeNumber: episodeNumber)
         }
         if searchResult.catalogueEpisodeSourceOnly == true {
