@@ -598,6 +598,8 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
     let productionStudios: [String]?
     let productionMetadataChecked: Bool?
     let databaseId: String?
+    /// Exact TMDB identity attached to a database-owned TV record; nil when the row only has a provider/database ID.
+    let catalogueTMDBID: Int?
     let catalogueSeasons: [TMDBCatalogueSeason]?
     let catalogueEpisodes: [TMDBCatalogueEpisode]?
     /// When true, Cuevana-backed non-English series must never fall back to TMDB's full episode list.
@@ -676,6 +678,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         case productionStudios = "production_studios"
         case productionMetadataChecked = "production_metadata_checked"
         case databaseId = "database_id"
+        case catalogueTMDBID = "tmdb_id"
         case catalogueSeasons = "seasons"
         case catalogueEpisodes = "episodes"
         case catalogueEpisodeSourceOnly = "catalogue_episode_source_only"
@@ -696,6 +699,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         case animeLogoURL = "animeLogoURL"
         case titlelessPosterURL = "titlelessPosterURL"
         case databaseId = "databaseId"
+        case catalogueTMDBID = "tmdbId"
         case catalogueEpisodeSourceOnly = "catalogueEpisodeSourceOnly"
         case catalogueMetadataJSON = "catalogueMetadataJSON"
     }
@@ -745,6 +749,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         productionStudios: [String]? = nil,
         productionMetadataChecked: Bool? = nil,
         databaseId: String? = nil,
+        catalogueTMDBID: Int? = nil,
         catalogueSeasons: [TMDBCatalogueSeason]? = nil,
         catalogueEpisodes: [TMDBCatalogueEpisode]? = nil,
         catalogueEpisodeSourceOnly: Bool? = nil,
@@ -796,6 +801,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         self.productionStudios = productionStudios
         self.productionMetadataChecked = productionMetadataChecked
         self.databaseId = databaseId
+        self.catalogueTMDBID = catalogueTMDBID.flatMap { $0 > 0 && $0 <= Int(Int32.max) ? $0 : nil }
         self.catalogueSeasons = catalogueSeasons
         self.catalogueEpisodes = catalogueEpisodes
         self.catalogueEpisodeSourceOnly = catalogueEpisodeSourceOnly
@@ -958,6 +964,8 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         productionMetadataChecked = try container.decodeIfPresent(Bool.self, forKey: .productionMetadataChecked)
         databaseId = try container.decodeIfPresent(String.self, forKey: .databaseId)
             ?? alternate.decodeIfPresent(String.self, forKey: .databaseId)
+        catalogueTMDBID = (try? container.decode(Int.self, forKey: .catalogueTMDBID))
+            ?? (try? alternate.decode(Int.self, forKey: .catalogueTMDBID))
         catalogueSeasons = try container.decodeIfPresent([TMDBCatalogueSeason].self, forKey: .catalogueSeasons)
         catalogueEpisodes = try container.decodeIfPresent([TMDBCatalogueEpisode].self, forKey: .catalogueEpisodes)
         catalogueEpisodeSourceOnly = try container.decodeIfPresent(Bool.self, forKey: .catalogueEpisodeSourceOnly)
