@@ -1094,11 +1094,23 @@ actor EclipseServerCatalogService {
                 let kitsuId = sourceKitsuID ?? (identity["kitsuId"] as? Int)
                 // AniList is the canonical anime database key. Preserve its
                 // exact stored ID even when older rows omit animeIdentitySeed.
-                let anilistId = sourceAniListID
-                    ?? (identity["franchiseRootId"] as? Int)
-                    ?? (identity["anilistId"] as? Int)
-                    ?? malId.flatMap { $0 > 0 ? -$0 : nil }
-                    ?? kitsuId.flatMap { $0 > 0 ? -$0 : nil }
+                // Keep each fallback explicitly typed. The previous nil-coalescing
+                // chain exceeded Swift's type-checking budget in Release archives.
+                let franchiseRootAniListID: Int? = identity["franchiseRootId"] as? Int
+                let storedAniListID: Int? = identity["anilistId"] as? Int
+                let fallbackMALIdentity: Int? = malId.flatMap { value -> Int? in
+                    guard value > 0 else { return nil }
+                    return -value
+                }
+                let fallbackKitsuIdentity: Int? = kitsuId.flatMap { value -> Int? in
+                    guard value > 0 else { return nil }
+                    return -value
+                }
+                var anilistId: Int? = sourceAniListID
+                if anilistId == nil { anilistId = franchiseRootAniListID }
+                if anilistId == nil { anilistId = storedAniListID }
+                if anilistId == nil { anilistId = fallbackMALIdentity }
+                if anilistId == nil { anilistId = fallbackKitsuIdentity }
                 guard let anilistId else { return nil }
                 return AnimeMediaIdentitySeed(
                     anilistId: anilistId,
