@@ -1008,8 +1008,10 @@ actor EclipseServerCatalogService {
             let animeTags = isAnime ? ((row["animeTags"] as? [String]) ?? (identityRow?["animeTags"] as? [String])) : nil
             let releaseYear = integer("releaseYear", "release_year")
             let countries = (row["originCountry"] as? [String]) ?? (row["origin_country"] as? [String])
-            let artwork = row["artwork"] as? [String: Any]
-            let artworkURL = artwork?["url"] as? String
+            let artwork = (row["artwork"] as? [String: Any]) ?? [:]
+            let metadataObject = nestedArtwork(row["metadata"])
+            let metadataArtwork = nestedArtwork(metadataObject["artwork"])
+            let artworkURL = artwork["url"] as? String
             let titlelessPosterURL = artwork?["titleless"] as? Bool == true
                 ? artworkURL
                 : nil
@@ -1048,7 +1050,7 @@ actor EclipseServerCatalogService {
                 posterPath: posterPath,
                 posterURL: posterURL,
                 heroArtworkURL: heroArtworkURL,
-                titleLogoURL: firstCatalogueString([row, artwork, sourceIDs, nestedArtwork(row["metadata"])],
+                titleLogoURL: firstCatalogueString([row, artwork, sourceIDs, metadataObject, metadataArtwork],
                     "titleLogoURL", "title_logo_url", "logoURL", "logoUrl", "logo_url", "titleLogo", "title_logo", "logo"),
                 backdropPath: backdropPath,
                 releaseDate: string("releaseDate", "release_date") ?? (mediaType == "movie"
