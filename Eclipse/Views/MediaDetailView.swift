@@ -8104,9 +8104,13 @@ struct MediaDetailContentView: View {
                         self.detailTrailers = []
                         self.castMembers = []
                         Logger.shared.log(
-                            "MediaDetailView: rendered database-owned detail without TMDB or external metadata lookups; id=\(self.searchResult.id) anime=\(self.searchResult.isAnime) seasons=\(detail.seasons.count) episodes=\(catalogueRows.count)",
+                            "MediaDetailView: rendered database-owned detail with catalogue-owned seasons/episodes; id=\(self.searchResult.id) anime=\(self.searchResult.isAnime) seasons=\(detail.seasons.count) episodes=\(catalogueRows.count)",
                             type: "Catalogue"
                         )
+                        // Database-owned TV returns before the normal TMDB detail
+                        // pipeline. Start the optional TMDB trailer/still lookup here
+                        // using the exact linked TMDB ID (never the database row ID).
+                        self.startExperimentalExtrasLoadIfNeeded()
                     }
                     return
                 } else {
