@@ -6257,6 +6257,55 @@ struct MediaDetailContentView: View {
         return (Self.catalogueImages(from: stillURLs), trailers)
     }
 
+    private func databaseSavedTrailers(from result: TMDBSearchResult) -> [TMDBVideo] {
+        guard let raw = result.catalogueMetadataJSON,
+              let data = raw.data(using: .utf8),
+              let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return [] }
+        let metadata = root["metadata"] as? [String: Any] ?? [:]
+        let trailerURL = (root["trailerURL"] as? String)
+            ?? (root["trailerUrl"] as? String)
+            ?? (metadata["trailerURL"] as? String)
+            ?? (metadata["trailerUrl"] as? String)
+        let trailerKey = (root["trailerKey"] as? String)
+            ?? (metadata["trailerKey"] as? String)
+            ?? trailerURL.flatMap { value -> String? in
+                guard let url = URLComponents(string: value) else { return nil }
+                if let key = url.queryItems?.first(where: { $0.name == "v" })?.value { return key }
+                if url.host?.contains("youtu.be") == true {
+                    return url.path.split(separator: "/").first.map(String.init)
+                }
+                return nil
+            }
+        var rows = (root["videos"] as? [[String: Any]])
+            ?? (metadata["videos"] as? [[String: Any]]) ?? []
+        if let key = trailerKey, !key.isEmpty {
+            rows.insert([
+                "id": "database-trailer-\\(key)",
+                "name": (root["trailerName"] as? String) ?? (metadata["trailerName"] as? String) ?? "Official Trailer",
+                "key": key,
+                "site": (root["trailerSite"] as? String) ?? (metadata["trailerSite"] as? String) ?? "YouTube",
+                "type": "Trailer",
+                "official": true
+            ], at: 0)
+        }
+        var seen = Set<String>()
+        return rows.compactMap { item in
+            let key = item["key"] as? String
+            let site = (item["site"] as? String ?? "YouTube").lowercased()
+            guard site == "youtube", let key, !key.isEmpty, seen.insert(key).inserted,
+                  let encoded = try? JSONSerialization.data(withJSONObject: [
+                    "id": item["id"] as? String ?? "database-\\(key)",
+                    "name": item["name"] as? String ?? "Official Trailer",
+                    "key": key,
+                    "site": "YouTube",
+                    "type": item["type"] as? String ?? "Trailer",
+                    "official": item["official"] as? Bool ?? true
+                  ]),
+                  let video = try? JSONDecoder().decode(TMDBVideo.self, from: encoded) else { return nil }
+            return video
+        }
+    }
+
     private func databaseSavedStills(
         from result: TMDBSearchResult,
         episodes: [TMDBCatalogueEpisode]
@@ -6753,6 +6802,13 @@ struct MediaDetailContentView: View {
                 let stills = (databaseStills + tmdbStills).filter { image in
                     seenStillURLs.insert(image.fullURL).inserted
                 }
+                let databaseTrailers = isMovie ? [] : self.databaseSavedTrailers(
+                    from: self.databaseCatalogueDetail ?? self.searchResult
+                )
+                var seenTrailerKeys = Set<String>()
+                let combinedTrailers = (databaseTrailers + (videos?.results ?? [])).filter { video in
+                    seenTrailerKeys.insert(video.key).inserted
+                }
 
                 guard !Task.isCancelled else { return }
                 await MainActor.run {
@@ -6760,6 +6816,7 @@ struct MediaDetailContentView: View {
                           self.searchResult.stableIdentity == routeIdentity,
                           self.searchResult.isMovie == isMovie else { return }
                     self.detailStills = stills
+                    self.detailTrailers = combinedTrailers
                     self.refreshDetailContentLayout(reason: "experimental-stills")
                 }
             }
@@ -8288,7 +8345,7 @@ struct MediaDetailContentView: View {
                                 from: databaseDetail,
                                 episodes: catalogueRows
                             )
-                            self.detailTrailers = []
+                            self.detailTrailers = self.databaseSavedTrailers(from: databaseDetail)
                         }
                         self.castMembers = []
                         Logger.shared.log(
