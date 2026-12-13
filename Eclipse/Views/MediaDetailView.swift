@@ -8108,8 +8108,8 @@ struct MediaDetailContentView: View {
                             )
                         }
                     } else if !searchResult.isAnime,
-                              let tmdbID = searchResult.catalogueTMDBID ?? (searchResult.id <= Int(Int32.max) ? searchResult.id : nil),
-                              tmdbID > 0 {
+                              let tmdbID = searchResult.catalogueTMDBID,
+                              tmdbID > 0, tmdbID <= Int(Int32.max) {
                         do {
                             databaseDetail = try await EclipseServerCatalogService.shared.fetchCatalogueDetail(
                                 tmdbID: tmdbID,
