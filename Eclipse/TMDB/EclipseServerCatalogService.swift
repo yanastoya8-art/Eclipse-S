@@ -995,10 +995,28 @@ actor EclipseServerCatalogService {
                 )
             }
             let catalogueMetadataJSON: String? = {
-                guard let metadata = row["metadata"], !(metadata is NSNull) else { return nil }
-                if let raw = metadata as? String { return raw }
-                guard JSONSerialization.isValidJSONObject(metadata),
-                      let data = try? JSONSerialization.data(withJSONObject: metadata, options: [.fragmentsAllowed]) else { return nil }
+                var metadata: [String: Any] = [:]
+                if let raw = row["metadata"] as? String,
+                   let data = raw.data(using: .utf8),
+                   let parsed = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
+                    metadata = parsed
+                } else if let parsed = row["metadata"] as? [String: Any] {
+                    metadata = parsed
+                }
+                // The database stores artwork separately from metadata. Fold
+                // it into the detail payload so the app can use saved stills
+                // without another provider lookup or exposing DB credentials.
+                if let artwork = row["artwork"] as? [String: Any], !artwork.isEmpty {
+                    metadata["artwork"] = artwork
+                }
+                for key in ["trailer", "trailerURL", "trailerUrl", "trailerKey", "trailerSite", "trailerName"] {
+                    if metadata[key] == nil, let value = row[key], !(value is NSNull) {
+                        metadata[key] = value
+                    }
+                }
+                guard !metadata.isEmpty,
+                      JSONSerialization.isValidJSONObject(metadata),
+                      let data = try? JSONSerialization.data(withJSONObject: metadata, options: [.fragmentsAllowed, .sortedKeys]) else { return nil }
                 return String(data: data, encoding: .utf8)
             }()
 
