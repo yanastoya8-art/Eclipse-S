@@ -926,8 +926,8 @@ actor EclipseServerCatalogService {
                 return TMDBCatalogueSeason(
                     id: catalogueInt(season["id"]),
                     seasonNumber: catalogueInt(season["season_number"] ?? season["seasonNumber"] ?? season["season"]),
-                    name: catalogueString(season["season_title"] ?? season["name"]),
-                    episodeCount: catalogueInt(season["episode_count"] ?? season["episodeCount"]),
+                    name: catalogueString(season["season_title"] ?? season["name"] ?? season["title"]),
+                    episodeCount: catalogueInt(season["episode_count"] ?? season["episodeCount"] ?? season["episodesCount"] ?? season["totalEpisodes"]),
                     airDate: catalogueString(season["release_date"] ?? season["air_date"] ?? season["airDate"]),
                     runtimeMinutes: catalogueInt(season["runtime_minutes"] ?? season["runtimeMinutes"]),
                     posterURL: firstCatalogueString([season, seasonArtwork, seasonSources, seasonMetadata],
@@ -945,7 +945,7 @@ actor EclipseServerCatalogService {
                 let episodeMetadata = nestedArtwork(episode["metadata"])
                 return TMDBCatalogueEpisode(
                     id: catalogueInt(episode["id"]),
-                    seasonNumber: catalogueInt(episode["season_number"] ?? episode["seasonNumber"]),
+                    seasonNumber: catalogueInt(episode["season_number"] ?? episode["seasonNumber"] ?? episode["season"]),
                     episodeNumber: catalogueInt(episode["episode_number"] ?? episode["episodeNumber"] ?? episode["number"] ?? episode["episode_no"] ?? episode["episodeNo"]),
                     title: catalogueString(episode["title"] ?? episode["name"]),
                     synopsis: catalogueString(episode["synopsis"] ?? episode["overview"]),
@@ -1144,6 +1144,8 @@ actor EclipseServerCatalogService {
                 catalogueTMDBID: sourceTMDBID ?? catalogueInt(row["tmdbId"] ?? row["tmdb_id"]),
                 catalogueSeasons: catalogueSeasons,
                 catalogueEpisodes: catalogueEpisodes,
+                catalogueEpisodeSourceOnly: (row["catalogueEpisodeSourceOnly"] as? Bool)
+                    ?? (row["catalogue_episode_source_only"] as? Bool),
                 catalogueMetadataJSON: catalogueMetadataJSON
             )
         }
