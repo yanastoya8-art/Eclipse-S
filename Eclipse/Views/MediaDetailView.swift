@@ -6572,7 +6572,11 @@ struct MediaDetailContentView: View {
             return
         }
 
-        guard ExperimentalFeatureState.isEnabledAtLaunch else {
+        // Catalogue-backed TV trailers are part of the server-owned detail
+        // contract, not the experimental TMDB extras path. Keep the existing
+        // feature gate for ordinary TMDB titles, but do not suppress trailers
+        // for a database TV row when the user has enabled the section.
+        guard ExperimentalFeatureState.isEnabledAtLaunch || searchResult.isDatabaseOwnedEpisodicMedia else {
             detailStills = []
             detailTrailers = []
             isLoadingExperimentalExtras = false
