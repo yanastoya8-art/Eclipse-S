@@ -1571,6 +1571,12 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
             return
         }
 
+        // Database-owned anime episodes already contain the canonical episode
+        // rows and artwork. Never hydrate or expand that list through AniList/TMDB.
+        guard !databaseCatalogueIsAuthoritative else {
+            selectedEpisodePageStartByKey[detailKey] = page.startIndex
+            return
+        }
         let displayedEpisodes = pageSourceEpisodes(for: detail)
         guard page.endIndex <= displayedEpisodes.count else {
             selectedEpisodePageStartByKey[detailKey] = page.startIndex
@@ -2033,7 +2039,8 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
         downloadAllOwner = ProfileManager.shared.activeProfileID
         downloadAllScopeGeneration = ServiceStoreScope.generation
         let downloadGeneration = downloadAllGeneration
-        if isAnime, specialEpisodeContext == nil, !showUnairedEpisodes,
+        if isAnime, !databaseCatalogueIsAuthoritative,
+           specialEpisodeContext == nil, !showUnairedEpisodes,
            detail.episodes.contains(where: { Self.validatedAirDateString($0.airDate) == nil }),
            let tvShow, let selectedSeason {
             let sourceEpisodes = animeEpisodeContextIndex.episodes(seasonNumber: selectedSeason.seasonNumber)
