@@ -6603,7 +6603,7 @@ struct MediaDetailContentView: View {
             detailTrailers = []
             isLoadingExperimentalExtras = false
             Logger.shared.log(
-                "MediaDetailExtras: skipped TMDB stills/trailers because no exact TMDB identity is attached to database TV row \\(searchResult.databaseId ?? \"unknown\").",
+                "MediaDetailExtras: skipped TMDB stills/trailers because no exact TMDB identity is attached to database TV row \(searchResult.databaseId ?? "unknown").",
                 type: "Catalog"
             )
             return
