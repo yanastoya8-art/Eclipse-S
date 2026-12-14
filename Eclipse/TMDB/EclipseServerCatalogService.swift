@@ -382,6 +382,10 @@ actor EclipseServerCatalogService {
         page: Int,
         filters: [String: Any]
     ) async -> EclipseServerBrowseResponse? {
+        if filters["upcomingOnly"] as? Bool == true {
+            return await browseUpcomingFromTMDB(mediaType: mediaType, page: page, filters: filters)
+        }
+
         let databaseType = mediaType == "anime" ? "anime" : "tv"
         let selectedGenres = mediaType == "anime"
             ? (((filters["animeGenres"] as? [String]) ?? []) + ((filters["animeKeywords"] as? [String]) ?? []))
@@ -432,6 +436,32 @@ actor EclipseServerCatalogService {
         ]
         queryItems += expanded(selectedGenres).map { URLQueryItem(name: "includeGenre", value: $0) }
         queryItems += expanded(excludedGenres).map { URLQueryItem(name: "excludeGenre", value: $0) }
+
+        // Keep catalogue preferences in the database query rather than
+        // applying a second eligibility filter to the returned catalogue page.
+        let sortValue = mediaType == "anime"
+            ? (filters["animeSort"] as? String ?? filters["sortBy"] as? String)
+            : filters["sortBy"] as? String
+        if let sortValue, !sortValue.isEmpty {
+            queryItems.append(URLQueryItem(name: "sortBy", value: sortValue))
+        }
+        let selectedYears = filters["selectedYears"] as? [Int] ?? []
+        let excludedYears = filters["excludedYears"] as? [Int] ?? []
+        queryItems += selectedYears.map { URLQueryItem(name: "year", value: String($0)) }
+        queryItems += excludedYears.map { URLQueryItem(name: "excludeYear", value: String($0)) }
+        let countries = filters["originCountries"] as? [String] ?? []
+        queryItems += countries.map { URLQueryItem(name: "country", value: $0) }
+        if let rating = filters["voteAverageGte"] as? NSNumber {
+            queryItems.append(URLQueryItem(name: "ratingGte", value: rating.stringValue))
+        } else if let rating = filters["voteAverageGte"] as? Double {
+            queryItems.append(URLQueryItem(name: "ratingGte", value: String(rating)))
+        }
+        if let minimumVotes = filters["minimumVoteCount"] as? Int {
+            queryItems.append(URLQueryItem(name: "minimumVoteCount", value: String(minimumVotes)))
+        }
+        if let ageRating = filters["browseAgeRating"] as? String, ageRating != "all" {
+            queryItems.append(URLQueryItem(name: "ageRating", value: ageRating))
+        }
         components?.queryItems = queryItems
         guard let url = components?.url else { return nil }
         do {
@@ -489,6 +519,79 @@ actor EclipseServerCatalogService {
         } catch {
             lastSearchSucceeded = false
             Logger.shared.log("Database catalogue request failed for \(databaseType): \(error.localizedDescription)", type: "Catalog")
+            return nil
+        }
+    }
+
+    private func browseUpcomingFromTMDB(
+        mediaType: String,
+        page: Int,
+        filters: [String: Any]
+    ) async -> EclipseServerBrowseResponse? {
+        do {
+            // Upcoming is deliberately a separate TMDB-backed mode. It is not
+            // constrained by the imported database catalogue. Genre selection
+            // is applied here, in the app, to TMDB's announced first-air dates.
+            let shows = try await TMDBService.shared.getUpcomingTVShows(page: page)
+            let isAnime = mediaType == "anime"
+            var selectedGenreIDs = Set(filters["genreIds"] as? [Int] ?? [])
+            let excludedGenreIDs = Set(filters["excludedGenreIds"] as? [Int] ?? [])
+            if isAnime { selectedGenreIDs.insert(16) }
+
+            let selectedYears = Set(filters["selectedYears"] as? [Int] ?? [])
+            let excludedYears = Set(filters["excludedYears"] as? [Int] ?? [])
+            let countries = Set((filters["originCountries"] as? [String] ?? []).map { $0.uppercased() })
+            let ratingFloor = (filters["voteAverageGte"] as? NSNumber)?.doubleValue
+                ?? (filters["voteAverageGte"] as? Double ?? 0)
+
+            var filtered = shows.filter { show in
+                let genres = Set(show.genreIds ?? [])
+                guard selectedGenreIDs.isEmpty || !genres.isDisjoint(with: selectedGenreIDs) else { return false }
+                guard genres.isDisjoint(with: excludedGenreIDs) else { return false }
+                guard let rawDate = show.firstAirDate, rawDate.count >= 4,
+                      let year = Int(rawDate.prefix(4)) else { return false }
+                guard selectedYears.isEmpty || selectedYears.contains(year) else { return false }
+                guard !excludedYears.contains(year) else { return false }
+                let showCountries = Set((show.originCountry ?? []).map { $0.uppercased() })
+                guard countries.isEmpty || !showCountries.isDisjoint(with: countries) else { return false }
+                guard ratingFloor <= 0 || show.voteAverage >= ratingFloor else { return false }
+                return true
+            }
+
+            let sortValue = isAnime
+                ? (filters["animeSort"] as? String ?? filters["sortBy"] as? String ?? "POPULARITY_DESC")
+                : (filters["sortBy"] as? String ?? "popularity.desc")
+            switch sortValue.lowercased() {
+            case "first_air_date.asc", "start_date", "oldest":
+                filtered.sort { ($0.firstAirDate ?? "9999") < ($1.firstAirDate ?? "9999") }
+            case "first_air_date.desc", "start_date_desc", "newest":
+                filtered.sort { ($0.firstAirDate ?? "") > ($1.firstAirDate ?? "") }
+            case "vote_average.desc", "score_desc", "rating":
+                filtered.sort { $0.voteAverage > $1.voteAverage }
+            case "name.asc", "title_romaji":
+                filtered.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+            default:
+                filtered.sort { $0.popularity > $1.popularity }
+            }
+
+            let results = filtered.map { show -> TMDBSearchResult in
+                let result = show.asSearchResult
+                guard isAnime else { return result }
+                return TMDBSearchResult(
+                    id: result.id, mediaType: result.mediaType, title: result.title, name: result.name,
+                    originalName: result.originalName, overview: result.overview, posterPath: result.posterPath,
+                    posterURL: result.posterURL, heroArtworkURL: result.heroArtworkURL, titleLogoURL: result.titleLogoURL,
+                    backdropPath: result.backdropPath, releaseDate: result.releaseDate, firstAirDate: result.firstAirDate,
+                    voteAverage: result.voteAverage, popularity: result.popularity, adult: result.adult,
+                    genreIds: result.genreIds, genreNames: result.genreNames, originalLanguage: result.originalLanguage,
+                    originCountry: result.originCountry, voteCount: result.voteCount, isAnimeHint: true
+                )
+            }
+            lastSearchSucceeded = true
+            return EclipseServerBrowseResponse(results: results, hasMore: shows.count >= 20, isPartial: false, warnings: [])
+        } catch {
+            lastSearchSucceeded = false
+            Logger.shared.log("TMDB upcoming browse failed for \(mediaType): \(error.localizedDescription)", type: "Catalog")
             return nil
         }
     }
