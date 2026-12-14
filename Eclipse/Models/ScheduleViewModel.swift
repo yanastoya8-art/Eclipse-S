@@ -1245,7 +1245,12 @@ final class ScheduleViewModel: ObservableObject {
                 let id = movieIDs[nextIndex]
                 nextIndex += 1
                 group.addTask {
-                    await Self.fetchTMDBMovieScheduleEntry(id: id, start: start, end: end)
+                    await Self.fetchTMDBMovieScheduleEntry(
+                        id: id,
+                        originCountryCodes: candidatesByID[id]?.originCountry ?? [],
+                        start: start,
+                        end: end
+                    )
                 }
             }
             while let result = await group.next() {
@@ -1255,7 +1260,12 @@ final class ScheduleViewModel: ObservableObject {
                     let id = movieIDs[nextIndex]
                     nextIndex += 1
                     group.addTask {
-                        await Self.fetchTMDBMovieScheduleEntry(id: id, start: start, end: end)
+                        await Self.fetchTMDBMovieScheduleEntry(
+                            id: id,
+                            originCountryCodes: candidatesByID[id]?.originCountry ?? [],
+                            start: start,
+                            end: end
+                        )
                     }
                 }
             }
@@ -1265,6 +1275,7 @@ final class ScheduleViewModel: ObservableObject {
 
     private static func fetchTMDBMovieScheduleEntry(
         id: Int,
+        originCountryCodes: [String],
         start: Date,
         end: Date
     ) async -> (ScheduleEntry?, Bool) {
@@ -1286,7 +1297,9 @@ final class ScheduleViewModel: ObservableObject {
                 "originalTitle": detail.originalTitle ?? detail.title,
                 "genres": detail.genres.map(\.name),
                 "originalLanguage": detail.originalLanguage ?? "",
-                "originCountries": [],
+                "originCountries": originCountryCodes,
+                "releaseYear": Int(rawDate.prefix(4)) ?? 0,
+                "artwork": ["url": detail.fullPosterURL ?? ""],
                 "runtimeMinutes": detail.runtime ?? 0,
                 "productionCompanyNames": companies,
                 "productionMetadataChecked": !companies.isEmpty,
