@@ -901,15 +901,16 @@ final class ScheduleViewModel: ObservableObject {
             let categories = Set(entry.metadataTags.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() })
             if !categories.isDisjoint(with: blockedScheduleCategories) { continue }
 
-            // Production metadata is mandatory for schedule eligibility.
-            // The optional unofficial-producer preference is an additional
-            // exclusion, not permission to include titles with unknown studios.
-            guard entry.productionMetadataChecked, !entry.productionCompanyNames.isEmpty else { continue }
-            if hideUnofficial && TMDBContentFilter.isUnofficialCreatorContent(
-                title: entry.title,
-                overview: entry.overview,
-                productionCompanies: entry.productionCompanyNames
-            ) { continue }
+            // Schedule providers do not all expose studio metadata (notably
+            // DubOnly). Missing production metadata must never erase a valid
+            // scheduled release. Apply the unofficial-creator preference only
+            // when TMDB actually supplied production-company evidence.
+            if hideUnofficial, !entry.productionCompanyNames.isEmpty,
+               TMDBContentFilter.isUnofficialCreatorContent(
+                    title: entry.title,
+                    overview: entry.overview,
+                    productionCompanies: entry.productionCompanyNames
+               ) { continue }
 
             if let browseConfiguration {
                 if browseConfiguration.minimumRating > 0 {
