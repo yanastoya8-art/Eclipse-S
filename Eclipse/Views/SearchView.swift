@@ -1515,6 +1515,15 @@ struct BrowseMediaView: View {
         let signature = browseCatalogSettingsSignature
         guard signature != lastBrowseCatalogSettingsSignature else { return }
         lastBrowseCatalogSettingsSignature = signature
+
+        // The Settings screen owns a separate BrowseMediaView instance. It
+        // persists its TV/Anime genre selections and broadcasts a change, but
+        // this already-open Browse view previously refreshed using its stale
+        // in-memory filterConfigurations. Reload the profile snapshot before
+        // issuing the database request so each media type sends its own latest
+        // includeGenre/excludeGenre values to the database.
+        let restored = Self.restoredFilters(for: filterOwner)
+        filterConfigurations = restored.configurations
         reloadResults()
     }
 
