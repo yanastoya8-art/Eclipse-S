@@ -1247,7 +1247,8 @@ actor EclipseServerCatalogService {
             let posterIsTitleless = (row["posterTitleless"] as? Bool == true)
                 || (artwork["posterTitleless"] as? Bool == true)
                 || (metadataArtwork["posterTitleless"] as? Bool == true)
-                || (artwork["titleless"] as? Bool == true && artwork["heroTitleless"] as? Bool != true)
+                || (artwork["titleless"] as? Bool == true)
+                || (metadataArtwork["titleless"] as? Bool == true)
             let titlelessPosterURL = posterIsTitleless
                 ? (artworkURL ?? (artwork["posterURL"] as? String) ?? (metadataArtwork["posterURL"] as? String) ?? (row["posterURL"] as? String))
                 : nil
