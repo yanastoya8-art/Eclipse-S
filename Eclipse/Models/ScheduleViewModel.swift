@@ -654,18 +654,20 @@ final class ScheduleViewModel: ObservableObject {
         return false
     }
 
-    private static func enrichAnimeScheduleGenreTags(_ entries: [ScheduleEntry]) async -> [ScheduleEntry] {
-        let anilistIDs = Array(Set(entries.compactMap { entry -> Int? in
-            guard entry.source == .anime, entry.sourceMediaId > 0 else { return nil }
+    private static func enrichAnimeScheduleMetadata(_ entries: [ScheduleEntry], resolveRuntime: Bool) async -> [ScheduleEntry] {
+        let animeEntries = entries.filter { $0.source == .anime }
+        guard !animeEntries.isEmpty else { return entries }
+
+        let anilistIDs = Array(Set(animeEntries.compactMap { entry -> Int? in
+            guard entry.sourceMediaId > 0 else { return nil }
             return entry.sourceMediaId
         })).sorted()
-        let aniListLabels = await AniListService.shared.fetchAnimeScheduleGenreLabels(anilistIDs: anilistIDs)
+        let aniListMetadata = await AniListService.shared.fetchAnimeScheduleMetadata(anilistIDs: anilistIDs)
 
-        let malIDs = Array(Set(entries.compactMap { entry -> Int? in
-            guard entry.source == .anime else { return nil }
-            let aniListMissingGenres = entry.sourceMediaId <= 0
-                || aniListLabels[entry.sourceMediaId]?.isEmpty != false
-            guard aniListMissingGenres else { return nil }
+        let malIDs = Array(Set(animeEntries.compactMap { entry -> Int? in
+            let missingAniListGenres = entry.sourceMediaId <= 0
+                || aniListMetadata[entry.sourceMediaId]?.genreLabels.isEmpty != false
+            guard missingAniListGenres else { return nil }
             let value = entry.animeMALID ?? abs(entry.sourceMediaId)
             return value > 0 ? value : nil
         })).sorted()
@@ -675,20 +677,48 @@ final class ScheduleViewModel: ObservableObject {
             if !labels.isEmpty { malLabels[malID] = labels }
         }
 
+        var runtimeByAniListID: [Int: Int] = [:]
+        if resolveRuntime {
+            await withTaskGroup(of: (Int, Int?).self) { group in
+                for (anilistID, metadata) in aniListMetadata {
+                    guard let kitsuID = metadata.kitsuID else { continue }
+                    group.addTask {
+                        let runtime = await KitsuAnimeRuntimeService.shared
+                            .shortestRegularEpisodeRuntimeMinutes(kitsuID: kitsuID)
+                        return (anilistID, runtime)
+                    }
+                }
+                for await (anilistID, runtime) in group {
+                    if let runtime { runtimeByAniListID[anilistID] = runtime }
+                }
+            }
+        }
+
         return entries.map { entry in
             guard entry.source == .anime else { return entry }
-            let labels: [String]
-            if entry.sourceMediaId > 0 {
-                let aniList = aniListLabels[entry.sourceMediaId] ?? []
-                let malID = entry.animeMALID
-                labels = aniList.isEmpty ? (malID.flatMap { malLabels[$0] } ?? []) : aniList
-            } else {
-                let malID = entry.animeMALID ?? abs(entry.sourceMediaId)
-                labels = malLabels[malID] ?? []
-            }
-            guard !labels.isEmpty else { return entry }
             var enriched = entry
+            let metadata = entry.sourceMediaId > 0 ? aniListMetadata[entry.sourceMediaId] : nil
+            let malID = entry.animeMALID ?? abs(entry.sourceMediaId)
+            let labels = metadata?.genreLabels.isEmpty == false
+                ? (metadata?.genreLabels ?? [])
+                : (malLabels[malID] ?? [])
             enriched.metadataTags = Array(Set(entry.metadataTags + labels)).sorted()
+
+            if let metadata {
+                enriched.productionCompanyNames = metadata.studioNames
+                enriched.productionMetadataChecked = !metadata.studioNames.isEmpty
+                if let country = metadata.countryOfOrigin?.trimmingCharacters(in: .whitespacesAndNewlines),
+                   !country.isEmpty {
+                    enriched.originCountryCodes = [country.uppercased()]
+                }
+                if let rating = metadata.rating { enriched.rating = rating }
+                if let isAdult = metadata.isAdult { enriched.isAdultContent = isAdult }
+                if let runtime = runtimeByAniListID[entry.sourceMediaId] {
+                    enriched.runtimeMinutes = runtime
+                }
+            } else {
+                enriched.productionMetadataChecked = !entry.productionCompanyNames.isEmpty
+            }
             return enriched
         }
     }
