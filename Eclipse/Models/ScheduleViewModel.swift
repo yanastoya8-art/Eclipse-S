@@ -1113,22 +1113,24 @@ final class ScheduleViewModel: ObservableObject {
 
         if wantsAnime {
             let boundedDays = min(max(dayCount, 1), 30)
-            var mergedAnimeResult: AnimeAiringScheduleResult?
-            do {
-                mergedAnimeResult = try await AnimeScheduleService.shared.fetchSchedule(
-                    daysAhead: boundedDays,
-                    preferredLanguageCode: "en"
-                )
-            } catch {
-                Logger.shared.log("DubOnly primary anime timetable unavailable; trying independent verified feeds: \(error.localizedDescription)", type: "Anime")
+            // Start the three independent anime feeds together. AnimeSchedule's
+            // rate-limited API can spend up to 45 seconds timing out; it must not
+            // delay the fast SeaDub/TSUZUKI fallback feeds.
+            async let primaryTask = try? await AnimeScheduleService.shared.fetchSchedule(
+                daysAhead: boundedDays,
+                preferredLanguageCode: "en"
+            )
+            async let tsuzukiTask = try? await TsuzukiAnimeDubScheduleService.shared.fetchSchedule(daysAhead: boundedDays)
+            async let seaDubTask = try? await SeaDubAnimeDubScheduleService.shared.fetchSchedule(daysAhead: boundedDays)
+            let (primaryResult, tsuzukiResult, seaDubResult) = await (primaryTask, tsuzukiTask, seaDubTask)
+            var mergedAnimeResult = primaryResult
+            if primaryResult == nil {
+                Logger.shared.log("DubOnly primary anime timetable unavailable; using independent verified feeds.", type: "Anime")
             }
 
             // Every schedule source is optional. A blocked DubOnly/AnimeSchedule
             // endpoint must not prevent the independent TV or movie calendars
             // from loading in Combined mode.
-            async let tsuzukiTask = try? await TsuzukiAnimeDubScheduleService.shared.fetchSchedule(daysAhead: boundedDays)
-            async let seaDubTask = try? await SeaDubAnimeDubScheduleService.shared.fetchSchedule(daysAhead: boundedDays)
-            let (tsuzukiResult, seaDubResult) = await (tsuzukiTask, seaDubTask)
             for fallback in [tsuzukiResult, seaDubResult].compactMap({ $0 }) where !fallback.entries.isEmpty {
                 if let current = mergedAnimeResult {
                     mergedAnimeResult = AnimeScheduleFallback.mergeEnglishDubSchedules(primary: current, fallback: fallback)
