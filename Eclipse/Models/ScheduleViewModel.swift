@@ -1236,6 +1236,7 @@ final class ScheduleViewModel: ObservableObject {
         }
 
         let movieIDs = candidatesByID.keys.sorted()
+        let originCountriesByID = candidatesByID.mapValues { $0.originCountry ?? [] }
         var entries: [ScheduleEntry] = []
         var complete = failures == 0
         await withTaskGroup(of: (ScheduleEntry?, Bool).self) { group in
@@ -1247,7 +1248,7 @@ final class ScheduleViewModel: ObservableObject {
                 group.addTask {
                     await Self.fetchTMDBMovieScheduleEntry(
                         id: id,
-                        originCountryCodes: candidatesByID[id]?.originCountry ?? [],
+                        originCountryCodes: originCountriesByID[id] ?? [],
                         start: start,
                         end: end
                     )
@@ -1262,7 +1263,7 @@ final class ScheduleViewModel: ObservableObject {
                     group.addTask {
                         await Self.fetchTMDBMovieScheduleEntry(
                             id: id,
-                            originCountryCodes: candidatesByID[id]?.originCountry ?? [],
+                            originCountryCodes: originCountriesByID[id] ?? [],
                             start: start,
                             end: end
                         )
