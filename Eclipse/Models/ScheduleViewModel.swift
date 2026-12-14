@@ -1245,38 +1245,7 @@ final class ScheduleViewModel: ObservableObject {
                 let id = movieIDs[nextIndex]
                 nextIndex += 1
                 group.addTask {
-                    do {
-                        let detail = try await TMDBService.shared.getMovieDetails(id: id)
-                        guard let rawDate = detail.releaseDate,
-                              let date = formatter.date(from: rawDate),
-                              date >= start, date < end else { return (nil, true) }
-                        let companies = (detail.productionCompanies ?? []).map(\.name)
-                        var row: [String: Any] = [
-                            "mediaType": "movie",
-                            "ids": ["tmdb": id],
-                            "title": detail.title,
-                            "originalTitle": detail.originalTitle ?? detail.title,
-                            "genres": detail.genres.map(\.name),
-                            "originalLanguage": detail.originalLanguage ?? "",
-                            "originCountries": [],
-                            "runtimeMinutes": detail.runtime ?? 0,
-                            "productionCompanyNames": companies,
-                            "productionMetadataChecked": !companies.isEmpty,
-                            "overview": detail.overview ?? "",
-                            "rating": detail.voteAverage,
-                            "adult": detail.adult,
-                            "displayDate": ["date": rawDate, "basis": "native", "localDateOnly": true],
-                            "originalRelease": ["date": rawDate],
-                            "sources": [["id": "tmdb", "url": "https://www.themoviedb.org/movie/\(id)"]]
-                        ]
-                        row["releaseDate"] = rawDate
-                        var entry = ScheduleEntry(serverRow: row, dateKind: "original")
-                        entry.provider = .tmdb
-                        return (entry, true)
-                    } catch {
-                        Logger.shared.log("TMDB movie detail lookup failed for \(id): \(error.localizedDescription)", type: "TMDB")
-                        return (nil, false)
-                    }
+                    await Self.fetchTMDBMovieScheduleEntry(id: id, start: start, end: end)
                 }
             }
             while let result = await group.next() {
@@ -1286,43 +1255,55 @@ final class ScheduleViewModel: ObservableObject {
                     let id = movieIDs[nextIndex]
                     nextIndex += 1
                     group.addTask {
-                        do {
-                            let detail = try await TMDBService.shared.getMovieDetails(id: id)
-                            guard let rawDate = detail.releaseDate,
-                                  let date = formatter.date(from: rawDate),
-                                  date >= start, date < end else { return (nil, true) }
-                            let companies = (detail.productionCompanies ?? []).map(\.name)
-                            var row: [String: Any] = [
-                                "mediaType": "movie",
-                                "ids": ["tmdb": id],
-                                "title": detail.title,
-                                "originalTitle": detail.originalTitle ?? detail.title,
-                                "genres": detail.genres.map(\.name),
-                                "originalLanguage": detail.originalLanguage ?? "",
-                                "originCountries": [],
-                                "runtimeMinutes": detail.runtime ?? 0,
-                                "productionCompanyNames": companies,
-                                "productionMetadataChecked": !companies.isEmpty,
-                                "overview": detail.overview ?? "",
-                                "rating": detail.voteAverage,
-                                "adult": detail.adult,
-                                "displayDate": ["date": rawDate, "basis": "native", "localDateOnly": true],
-                                "originalRelease": ["date": rawDate],
-                                "sources": [["id": "tmdb", "url": "https://www.themoviedb.org/movie/\(id)"]]
-                            ]
-                            row["releaseDate"] = rawDate
-                            var entry = ScheduleEntry(serverRow: row, dateKind: "original")
-                            entry.provider = .tmdb
-                            return (entry, true)
-                        } catch {
-                            Logger.shared.log("TMDB movie detail lookup failed for \(id): \(error.localizedDescription)", type: "TMDB")
-                            return (nil, false)
-                        }
+                        await Self.fetchTMDBMovieScheduleEntry(id: id, start: start, end: end)
                     }
                 }
             }
         }
         return (ScheduleEntryMergePolicy.earliestByEpisode(entries), complete)
+    }
+
+    private nonisolated static func fetchTMDBMovieScheduleEntry(
+        id: Int,
+        start: Date,
+        end: Date
+    ) async -> (ScheduleEntry?, Bool) {
+        do {
+            let detail = try await TMDBService.shared.getMovieDetails(id: id)
+            let formatter = DateFormatter()
+            formatter.calendar = Calendar(identifier: .gregorian)
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.timeZone = .current
+            formatter.dateFormat = "yyyy-MM-dd"
+            guard let rawDate = detail.releaseDate,
+                  let date = formatter.date(from: rawDate),
+                  date >= start, date < end else { return (nil, true) }
+            let companies = (detail.productionCompanies ?? []).map(\.name)
+            let row: [String: Any] = [
+                "mediaType": "movie",
+                "ids": ["tmdb": id],
+                "title": detail.title,
+                "originalTitle": detail.originalTitle ?? detail.title,
+                "genres": detail.genres.map(\.name),
+                "originalLanguage": detail.originalLanguage ?? "",
+                "originCountries": [],
+                "runtimeMinutes": detail.runtime ?? 0,
+                "productionCompanyNames": companies,
+                "productionMetadataChecked": !companies.isEmpty,
+                "overview": detail.overview ?? "",
+                "rating": detail.voteAverage,
+                "adult": detail.adult,
+                "displayDate": ["date": rawDate, "basis": "native", "localDateOnly": true],
+                "originalRelease": ["date": rawDate],
+                "sources": [["id": "tmdb", "url": "https://www.themoviedb.org/movie/\(id)"]]
+            ]
+            var entry = ScheduleEntry(serverRow: row, dateKind: "original")
+            entry.provider = .tmdb
+            return (entry, true)
+        } catch {
+            Logger.shared.log("TMDB movie detail lookup failed for \(id): \(error.localizedDescription)", type: "TMDB")
+            return (nil, false)
+        }
     }
 
     private func fetchTMDBTVSchedule(dayCount: Int) async throws -> (entries: [ScheduleEntry], complete: Bool) {
