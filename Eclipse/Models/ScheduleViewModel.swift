@@ -209,7 +209,7 @@ enum ScheduleProvider: String, Codable, Sendable {
 }
 
 /// Exact per-episode dub visibility policy reserved for the detail page.
-/// Schedule lists themselves are filtered by the server before pagination.
+/// Schedule rows are fetched and filtered by the iOS client; the server does not build the schedule.
 enum ScheduleEpisodeDubVerificationPolicy {
     static func shouldInclude(episode: Int, verifiedEpisodes: Set<Int>?) -> Bool {
         guard episode > 0 else { return false }
@@ -704,53 +704,8 @@ final class ScheduleViewModel: ObservableObject {
             if !labels.isEmpty { malLabels[malID] = labels }
         }
 
-        // Fill missing schedule metadata from the same database record the
-        // catalogue uses. AniList schedule rows frequently omit studios/runtime;
-        // treating those omissions as definitive caused every result to be
-        // removed by the user's production/runtime preferences.
-        var lookupByIdentity: [String: (anilistID: Int?, malID: Int?)] = [:]
-        for entry in animeEntries {
-            let anilistID = entry.sourceMediaId > 0 ? entry.sourceMediaId : nil
-            let malID = entry.animeMALID ?? (entry.sourceMediaId < 0 ? abs(entry.sourceMediaId) : nil)
-            guard anilistID != nil || malID != nil else { continue }
-            let key = anilistID.map { "a:\($0)" } ?? "m:\(malID!)"
-            lookupByIdentity[key] = (anilistID, malID)
-        }
-        let identities = lookupByIdentity
-            .filter { _, ids in
-                let metadata = ids.anilistID.flatMap { aniListMetadata[$0] }
-                // A schedule row is not eligible for the user's genre or
-                // production rules until those fields have been resolved.
-                // AniList can return studios while omitting genres (or vice
-                // versa), so resolve the database record whenever either is
-                // incomplete instead of checking only missing studios.
-                let needsGenreFallback = metadata?.genreLabels.isEmpty != false
-                let needsStudioFallback = metadata?.studioNames.isEmpty != false
-                let needsRuntimeFallback = resolveRuntime && metadata?.kitsuID == nil
-                let needsAgeFallback = resolveAgeRating
-                return needsGenreFallback || needsStudioFallback || needsRuntimeFallback || needsAgeFallback
-            }
-            .sorted { $0.key < $1.key }
-            .prefix(100)
-        var databaseMetadataByIdentity: [String: TMDBSearchResult] = [:]
-        for start in stride(from: 0, to: identities.count, by: 6) {
-            let batch = Array(identities.dropFirst(start).prefix(6))
-            await withTaskGroup(of: (String, TMDBSearchResult?).self) { group in
-                for (key, ids) in batch {
-                    group.addTask {
-                        let detail = await EclipseServerCatalogService.shared.fetchAnimeScheduleMetadataFromDatabase(
-                            anilistID: ids.anilistID,
-                            malID: ids.malID
-                        )
-                        return (key, detail)
-                    }
-                }
-                for await (key, detail) in group {
-                    if let detail { databaseMetadataByIdentity[key] = detail }
-                }
-            }
-        }
-
+        // Schedule metadata is resolved directly by the app from AniList,
+        // MAL and Kitsu. The catalogue server is not queried by the schedule.
         var runtimeByAniListID: [Int: Int] = [:]
         if resolveRuntime {
             let runtimeMappings = aniListMetadata.compactMap { anilistID, metadata -> (Int, Int)? in
@@ -782,41 +737,26 @@ final class ScheduleViewModel: ObservableObject {
             let metadata = entry.sourceMediaId > 0 ? aniListMetadata[entry.sourceMediaId] : nil
             let malID = entry.animeMALID ?? abs(entry.sourceMediaId)
             let identityKey = entry.sourceMediaId > 0 ? "a:\(entry.sourceMediaId)" : "m:\(malID)"
-            let database = databaseMetadataByIdentity[identityKey]
             let labels = metadata?.genreLabels.isEmpty == false
                 ? (metadata?.genreLabels ?? [])
-                : (!(malLabels[malID] ?? []).isEmpty ? (malLabels[malID] ?? []) : (database?.genreNames ?? []))
+                : (malLabels[malID] ?? [])
             enriched.metadataTags = Array(Set(entry.metadataTags + labels)).sorted()
 
-            let verifiedStudios = metadata?.studioNames.filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ?? []
-            let storedStudios = (database?.productionStudios ?? [])
-                + (database?.productionCompanies ?? [])
-                + (database?.productionNetworks ?? [])
-                + (database?.productionCreators ?? [])
-            let resolvedStudios = verifiedStudios.isEmpty ? Array(Set(storedStudios)).sorted() : verifiedStudios
-            if !resolvedStudios.isEmpty {
-                enriched.productionCompanyNames = resolvedStudios
+            let verifiedStudios = metadata?.studioNames.filter {
+                !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            } ?? []
+            if !verifiedStudios.isEmpty {
+                enriched.productionCompanyNames = verifiedStudios
             }
-            enriched.productionMetadataChecked = !resolvedStudios.isEmpty || entry.productionMetadataChecked
-            let databaseAgeRating = database?.ageRating.flatMap { raw -> MaturityRating? in
-                let value = MaturityRating.ratingForFiltering(certification: raw)
-                return value == .unknown ? nil : value
-            }
-            if let verifiedAgeRating = databaseAgeRating ?? malAgeRatings[malID] {
-                enriched.verifiedMaturityRatingValue = verifiedAgeRating.rawValue
-            }
+            enriched.productionMetadataChecked = !verifiedStudios.isEmpty || entry.productionMetadataChecked
 
             if let country = metadata?.countryOfOrigin?.trimmingCharacters(in: .whitespacesAndNewlines),
                !country.isEmpty {
                 enriched.originCountryCodes = [country.uppercased()]
-            } else if let countries = database?.originCountry, !countries.isEmpty {
-                enriched.originCountryCodes = countries.map { $0.uppercased() }
             }
-            if let rating = metadata?.rating ?? database?.voteAverage { enriched.rating = rating }
-            if let isAdult = metadata?.isAdult ?? database?.adult { enriched.isAdultContent = isAdult }
-            if let runtime = runtimeByAniListID[entry.sourceMediaId]
-                ?? database?.runtimeMinMinutes
-                ?? database?.runtimeMinutes {
+            if let rating = metadata?.rating { enriched.rating = rating }
+            if let isAdult = metadata?.isAdult { enriched.isAdultContent = isAdult }
+            if let runtime = runtimeByAniListID[entry.sourceMediaId] {
                 enriched.runtimeMinutes = runtime
             }
             return enriched
@@ -963,9 +903,8 @@ final class ScheduleViewModel: ObservableObject {
             activeLoadMode = mode
             activeLoadDayCount = requestedDayCount
             currentLocalTimeZone = localTimeZone
-            // The server owns catalogue eligibility and preference changes.
-            // Keep the previous server snapshot visible while the refreshed
-            // server response is loading; never clear titles using local policy.
+            // Keep the previous client-built schedule visible while fresh provider
+            // responses and local metadata enrichment are loading.
             if forceRefresh {
                 posterHydrationAttemptedTMDBIDs.removeAll(keepingCapacity: true)
                 moviePosterHydrationAttemptedTMDBIDs.removeAll(keepingCapacity: true)
@@ -985,9 +924,8 @@ final class ScheduleViewModel: ObservableObject {
                 dayCount: requestedDayCount,
                 forceRefresh: forceRefresh
             )
-            // Schedule content comes from TMDB/DubOnly-credited feeds, while
-            // metadata is enriched in-app so saved preferences can be applied
-            // without treating the database as a schedule source.
+            // Provider fetching, metadata enrichment, preference filtering,
+            // merging and display data are all handled by this iOS client.
             let settings = ProfileSettingsStore.active
             let browsePreferences = BrowseFilterPreferences.load(profile: ProfileManager.shared.activeProfileID)
             let animeBrowse = browsePreferences?.configurationsByMediaType["anime"]
@@ -1620,9 +1558,8 @@ final class ScheduleViewModel: ObservableObject {
                 type: "Anime"
             )
         }
-        // Server filtering has already applied the requested languages, date
-        // window, year floor, genres and provider eligibility. Do not run any
-        // app-side schedule eligibility predicates over these returned rows.
+        // Legacy server-schedule response parsing retained for compatibility;
+        // the active schedule loader does not call this method.
         let serverEntries = original.flatMap { $0.rows }.map { ScheduleEntry(serverRow: $0, dateKind: "original") }
             + dubbed.flatMap { $0.rows }.map { ScheduleEntry(serverRow: $0, dateKind: "dub") }
         // Both date-kind requests can legitimately return the same episode
