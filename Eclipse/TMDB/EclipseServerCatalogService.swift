@@ -443,7 +443,25 @@ actor EclipseServerCatalogService {
                 lastSearchSucceeded = false
                 return nil
             }
-            let mapped = Self.mapResults(rows, requestedMediaType: mediaType)
+            var mapped = Self.mapResults(rows, requestedMediaType: mediaType)
+            if mediaType == "anime" {
+                // Prefer a regular catalogue poster. If the DB only has titleless
+                // hero art or no poster, fall back to the exact stored AniList ID.
+                let posterFallbackIDs = mapped.compactMap { result -> Int? in
+                    guard result.titlelessPosterURL != nil || (result.posterURL == nil && result.posterPath == nil),
+                          let id = result.animeIdentitySeed?.anilistId,
+                          id > 0 else { return nil }
+                    return id
+                }
+                if !posterFallbackIDs.isEmpty {
+                    let posters = await AniListService.shared.fetchAnimePosterArtwork(anilistIDs: posterFallbackIDs)
+                    mapped = mapped.map { result in
+                        guard let id = result.animeIdentitySeed?.anilistId,
+                              let poster = posters[id] else { return result }
+                        return result.withAnimeArtworkURL(poster)
+                    }
+                }
+            }
             let total = (root["total"] as? NSNumber)?.intValue ?? (root["total"] as? Int ?? mapped.count)
             let currentPage = (root["page"] as? NSNumber)?.intValue ?? (root["page"] as? Int ?? max(1, page))
             let limit = (root["limit"] as? NSNumber)?.intValue ?? (root["limit"] as? Int ?? 50)
