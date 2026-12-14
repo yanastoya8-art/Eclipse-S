@@ -967,7 +967,18 @@ actor EclipseServerCatalogService {
                 ?? [:]
             let sourceTMDBID = (sourceIDs["tmdb"] as? NSNumber)?.intValue
                 ?? (sourceIDs["tmdb"] as? String).flatMap(Int.init)
-            let metadataIdentity = (row["metadata"] as? [String: Any]) ?? [:]
+            // The catalogue API may return metadata as JSONB or as a serialized JSON string.
+            // Decode both before reading AniList IDs so the canonical mapping is not lost
+            // merely because the database driver stringified the JSON column.
+            let metadataIdentity: [String: Any] = {
+                if let object = row["metadata"] as? [String: Any] { return object }
+                if let raw = row["metadata"] as? String,
+                   let data = raw.data(using: .utf8),
+                   let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                    return object
+                }
+                return [:]
+            }()
             let metadataIDs = (metadataIdentity["ids"] as? [String: Any]) ?? [:]
             func sourceIdentifier(_ values: [String: Any], key: String) -> Int? {
                 guard let value = values[key], !(value is NSNull) else { return nil }
@@ -979,7 +990,12 @@ actor EclipseServerCatalogService {
                 ?? sourceIdentifier(sourceIDs, key: "anilist_id")
             let sourceAniListFromRow = sourceIdentifier(row, key: "anilistId")
                 ?? sourceIdentifier(row, key: "anilist_id")
+            let nestedAniList = (metadataIdentity["anilist"] as? [String: Any]) ?? [:]
             let sourceAniListFromMetadata = sourceIdentifier(metadataIDs, key: "anilist")
+                ?? sourceIdentifier(metadataIDs, key: "anilistId")
+                ?? sourceIdentifier(metadataIdentity, key: "anilistId")
+                ?? sourceIdentifier(metadataIdentity, key: "anilist_id")
+                ?? sourceIdentifier(nestedAniList, key: "id")
             let sourceAniListID = sourceAniListFromSourceIDs
                 ?? sourceAniListFromRow
                 ?? sourceAniListFromMetadata
@@ -1231,7 +1247,7 @@ actor EclipseServerCatalogService {
             let releaseYear = integer("releaseYear", "release_year")
             let countries = (row["originCountry"] as? [String]) ?? (row["origin_country"] as? [String])
             let artwork = (row["artwork"] as? [String: Any]) ?? [:]
-            let metadataObject = nestedArtwork(row["metadata"])
+            let metadataObject = metadataIdentity
             let metadataArtwork = nestedArtwork(metadataObject["artwork"])
             let artworkURL = artwork["url"] as? String
             let titlelessPosterURL = artwork["titleless"] as? Bool == true
