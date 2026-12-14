@@ -679,8 +679,8 @@ final class ScheduleViewModel: ObservableObject {
             let missingAniListGenres = entry.sourceMediaId <= 0
                 || aniListMetadata[entry.sourceMediaId]?.genreLabels.isEmpty != false
             guard missingAniListGenres else { return nil }
-            let value = entry.animeMALID ?? abs(entry.sourceMediaId)
-            return value > 0 ? value : nil
+            let value = entry.animeMALID ?? (entry.sourceMediaId < 0 ? abs(entry.sourceMediaId) : nil)
+            return value.flatMap { $0 > 0 ? $0 : nil }
         })).sorted()
         var malLabels: [Int: [String]] = [:]
         var malAgeRatings: [Int: MaturityRating] = [:]
