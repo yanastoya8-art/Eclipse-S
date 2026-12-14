@@ -1270,6 +1270,7 @@ actor EclipseServerCatalogService {
             }
             let posterURL = firstCatalogueString([row, artwork, sourceIDs, metadataObject, metadataArtwork],
                 "posterURL", "posterUrl", "poster_url", "imageURL", "imageUrl", "thumbnailURL", "thumbnailUrl", "thumbnail_asset")
+                ?? (posterIsTitleless ? nil : artworkURL)
             let heroArtworkURL = firstCatalogueString([row, artwork, sourceIDs, metadataObject, metadataArtwork],
                 "heroURL", "heroUrl", "hero_asset", "hero_artwork_url", "backdropURL", "backdropUrl", "bannerURL", "bannerUrl")
             let posterPath = string("posterPath", "poster_path")
