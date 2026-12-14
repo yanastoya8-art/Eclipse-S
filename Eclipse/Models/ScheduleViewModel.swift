@@ -693,10 +693,10 @@ final class ScheduleViewModel: ObservableObject {
                 let rating = TMDBMaturityRatingStore.shared.rating(isMovie: entry.isMovie, id: tmdbID)
                 if entry.isMovie {
                     if hideAllAgesMovies && rating == .general { continue }
-                    if hideBelowPG13Movies && (rating == .unknown || rating < .teen) { continue }
+                    if hideBelowPG13Movies && (rating == nil || rating == .unknown || rating.map { $0 < .teen } == true) { continue }
                 } else {
                     if hideAllAgesSeries && rating == .general { continue }
-                    if hideBelowTV14 && (rating == .unknown || rating < .age14) { continue }
+                    if hideBelowTV14 && (rating == nil || rating == .unknown || rating.map { $0 < .age14 } == true) { continue }
                 }
             }
 
