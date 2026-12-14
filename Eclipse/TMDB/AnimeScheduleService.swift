@@ -17,8 +17,12 @@ enum ScheduleReleaseDatePolicy {
         guard !airingTimeWithdrawn else { return false }
         // AI research confirms a calendar date from a cited announcement, but
         // intentionally has no clock time. Do not mistake that for an unknown date.
-        if provider == .aiSpanishDub { return true }
-        return hasKnownAiringTime
+        switch provider {
+        case .aiSpanishDub, .dubOnly, .tsuzuki, .seaDub, .tmdb:
+            return true
+        default:
+            return hasKnownAiringTime
+        }
     }
 
     static func shouldPrefer(
