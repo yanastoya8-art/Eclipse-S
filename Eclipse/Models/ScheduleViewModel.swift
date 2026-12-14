@@ -768,12 +768,14 @@ final class ScheduleViewModel: ObservableObject {
             ) { continue }
 
             if entry.source == .anime {
-                let rating = await EclipseServerCatalogService.shared.fetchAnimeAgeRating(
-                    anilistID: entry.sourceMediaId > 0 ? entry.sourceMediaId : nil,
-                    malID: entry.animeMALID
-                )
-                if hideAllAgesAnime && rating == .general { continue }
-                if hideBelowPG13Anime && (rating == nil || rating == .unknown || rating! < .teen) { continue }
+                if hideAllAgesAnime || hideBelowPG13Anime {
+                    let rating = await EclipseServerCatalogService.shared.fetchAnimeAgeRating(
+                        anilistID: entry.sourceMediaId > 0 ? entry.sourceMediaId : nil,
+                        malID: entry.animeMALID
+                    )
+                    if hideAllAgesAnime && rating == .general { continue }
+                    if hideBelowPG13Anime && (rating == nil || rating == .unknown || rating! < .teen) { continue }
+                }
                 let languageSet = entry.airingLanguages.union(Set([entry.dubLanguage].compactMap { $0?.lowercased() }))
                 let hasSelectedDub = languageSet.contains { $0 == "en" || $0.hasPrefix("en-") || $0 == "es" || $0.hasPrefix("es-") }
                 let nativeMatches = ScheduleAudioLanguagePolicy.matches(
@@ -851,7 +853,13 @@ final class ScheduleViewModel: ObservableObject {
             // Schedule eligibility is an app responsibility. Enrich anime
             // candidates with their mapped AniList/MAL genre labels first;
             // DubOnly/backup feeds do not consistently include genre metadata.
-            let metadataEnrichedEntries = await Self.enrichAnimeScheduleGenreTags(loadResult.entries)
+            let browsePreferences = BrowseFilterPreferences.load(profile: ProfileManager.shared.activeProfileID)
+            let animeGenreConfiguration = browsePreferences?.configurationsByMediaType["anime"]
+            let needsAnimeGenreMetadata = !(animeGenreConfiguration?.selectedGenreKeys.isEmpty ?? true)
+                || !(animeGenreConfiguration?.excludedGenreKeys.isEmpty ?? true)
+            let metadataEnrichedEntries = needsAnimeGenreMetadata
+                ? await Self.enrichAnimeScheduleGenreTags(loadResult.entries)
+                : loadResult.entries
             let settings = ProfileSettingsStore.active
             let needsTVRatings = settings.bool(forKey: "catalogHideAllAgesSeries")
                 || settings.bool(forKey: "catalogHideBelowTV14Shows")
