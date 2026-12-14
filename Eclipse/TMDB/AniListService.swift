@@ -13726,6 +13726,7 @@ extension AniListAnime {
             forKey: .nextAiringEpisode
         )
         relations = try container.decodeIfPresent(AniListRelations.self, forKey: .relations)
+        studios = try container.decodeIfPresent(AniListStudioConnection.self, forKey: .studios)
     }
 }
 
