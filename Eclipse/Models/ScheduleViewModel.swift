@@ -1215,6 +1215,7 @@ final class ScheduleViewModel: ObservableObject {
                 ]
                 if let year { row["releaseYear"] = year }
                 row["rating"] = detail.voteAverage
+                row["adult"] = detail.adult
                 var entry = ScheduleEntry(serverRow: row, dateKind: "original")
                 entry.provider = .tmdb
                 return entry
