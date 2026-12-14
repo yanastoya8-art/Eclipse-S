@@ -919,30 +919,34 @@ final class ScheduleViewModel: ObservableObject {
         var notices: [String] = []
 
         if wantsAnime {
-            var animeResult: AnimeAiringScheduleResult?
+            let boundedDays = min(max(dayCount, 1), 30)
+            var mergedAnimeResult: AnimeAiringScheduleResult?
             do {
                 let primary = try await AnimeScheduleService.shared.fetchSchedule(
-                    daysAhead: min(max(dayCount, 1), 30),
+                    daysAhead: boundedDays,
                     preferredLanguageCode: "en"
                 )
-                if !primary.entries.isEmpty {
-                    animeResult = primary
-                } else {
-                    throw URLError(.badServerResponse)
-                }
+                mergedAnimeResult = primary
             } catch {
-                Logger.shared.log("DubOnly anime schedule unavailable; trying independent dub feeds: \(error.localizedDescription)", type: "Anime")
-                if let fallback = try? await TsuzukiAnimeDubScheduleService.shared.fetchSchedule(daysAhead: min(max(dayCount, 1), 30)),
-                   !fallback.entries.isEmpty {
-                    animeResult = fallback
-                    notices.append("DubOnly schedule unavailable · Showing verified English-dub fallback dates.")
-                } else if let fallback = try? await SeaDubAnimeDubScheduleService.shared.fetchSchedule(daysAhead: min(max(dayCount, 1), 30)),
-                          !fallback.entries.isEmpty {
-                    animeResult = fallback
-                    notices.append("DubOnly schedule unavailable · Showing verified English-dub fallback dates.")
+                Logger.shared.log("DubOnly primary anime timetable unavailable; merging independent verified feeds: \(error.localizedDescription)", type: "Anime")
+            }
+
+            // Do not stop at the first non-empty feed. The primary DubOnly-
+            // credited timetable can be partial; supplement it with independently
+            // verified English-dub feeds so a one-title primary response does not
+            // hide the rest of the selected 7/14/21/30-day window.
+            async let tsuzukiTask = try? await TsuzukiAnimeDubScheduleService.shared.fetchSchedule(daysAhead: boundedDays)
+            async let seaDubTask = try? await SeaDubAnimeDubScheduleService.shared.fetchSchedule(daysAhead: boundedDays)
+            let (tsuzukiResult, seaDubResult) = await (tsuzukiTask, seaDubTask)
+            for fallback in [tsuzukiResult, seaDubResult].compactMap({ $0 }) where !fallback.entries.isEmpty {
+                if let current = mergedAnimeResult {
+                    mergedAnimeResult = AnimeScheduleFallback.mergeEnglishDubSchedules(primary: current, fallback: fallback)
+                } else {
+                    mergedAnimeResult = fallback
                 }
             }
-            guard let animeResult else {
+
+            guard let animeResult = mergedAnimeResult, !animeResult.entries.isEmpty else {
                 throw ScheduleSourceLoadError.retryDeferred("DubOnly anime")
             }
             combinedEntries.append(contentsOf: animeResult.entries.map(ScheduleEntry.init(animeEntry:)))
@@ -985,10 +989,23 @@ final class ScheduleViewModel: ObservableObject {
         let service = TMDBService.shared
         var showsByID: [Int: TMDBTVShow] = [:]
         var requestFailures = 0
+        let calendar = Calendar.current
+        let start = calendar.startOfDay(for: Date())
+        guard let end = calendar.date(byAdding: .day, value: min(max(dayCount, 1), 30), to: start) else {
+            throw URLError(.badServerResponse)
+        }
+        let dateFormatter = DateFormatter()
+        dateFormatter.calendar = calendar
+        dateFormatter.locale = Locale(identifier: "en_US_POSIX")
+        dateFormatter.timeZone = calendar.timeZone
+        dateFormatter.dateFormat = "yyyy-MM-dd"
+        let startDate = dateFormatter.string(from: start)
+        let endDate = dateFormatter.string(from: calendar.date(byAdding: .day, value: -1, to: end) ?? end)
 
-        // TMDB's on-the-air feed supplies currently airing series. Popular
-        // series are added as candidates so a 14/30-day window is not limited
-        // to shows whose next episode falls in the next seven days.
+        // Collect candidates from both the currently-airing feed and TMDB's
+        // episode-air-date discovery window. The previous implementation used
+        // only on-the-air + one popular page, which omitted series whose next
+        // episode was outside the first week or whose first episode is upcoming.
         for page in 1...3 {
             do {
                 for show in try await service.getOnTheAirTVShows(page: page) {
@@ -997,6 +1014,16 @@ final class ScheduleViewModel: ObservableObject {
             } catch {
                 requestFailures += 1
                 Logger.shared.log("TMDB on-the-air page \(page) failed: \(error.localizedDescription)", type: "TMDB")
+            }
+        }
+        for page in 1...3 {
+            do {
+                for show in try await service.getTVShowsAiringBetween(startDate: startDate, endDate: endDate, page: page) {
+                    showsByID[show.id] = show
+                }
+            } catch {
+                requestFailures += 1
+                Logger.shared.log("TMDB episode-date discovery page \(page) failed: \(error.localizedDescription)", type: "TMDB")
             }
         }
         do {
@@ -1009,10 +1036,6 @@ final class ScheduleViewModel: ObservableObject {
         }
 
         guard !showsByID.isEmpty else { throw URLError(.badServerResponse) }
-        let start = Calendar.current.startOfDay(for: Date())
-        guard let end = Calendar.current.date(byAdding: .day, value: min(max(dayCount, 1), 30), to: start) else {
-            throw URLError(.badServerResponse)
-        }
 
         var allEntries: [ScheduleEntry] = []
         var complete = requestFailures == 0
@@ -1049,13 +1072,19 @@ final class ScheduleViewModel: ObservableObject {
     ) async -> (entries: [ScheduleEntry], complete: Bool) {
         do {
             let detail = try await TMDBService.shared.getTVShowDetails(id: showID)
-            guard let nextEpisode = detail.nextEpisodeToAir,
-                  nextEpisode.seasonNumber > 0 else {
+            let seasonNumber: Int
+            if let nextEpisode = detail.nextEpisodeToAir, nextEpisode.seasonNumber > 0 {
+                seasonNumber = nextEpisode.seasonNumber
+            } else if let latestRegularSeason = detail.numberOfSeasons, latestRegularSeason > 0 {
+                // TMDB can omit next_episode_to_air for a newly announced series.
+                // Its latest regular season may still contain dated episodes.
+                seasonNumber = latestRegularSeason
+            } else {
                 return ([], true)
             }
             let season = try await TMDBService.shared.getSeasonDetails(
                 tvShowId: showID,
-                seasonNumber: nextEpisode.seasonNumber
+                seasonNumber: seasonNumber
             )
             let formatter = DateFormatter()
             formatter.calendar = Calendar(identifier: .gregorian)
