@@ -1155,7 +1155,11 @@ final class ScheduleViewModel: ObservableObject {
             }
             guard !requestedSeasons.isEmpty else { return ([], true) }
 
-            let formatter = Self.scheduleDateFormatter
+            let formatter = DateFormatter()
+            formatter.calendar = Calendar(identifier: .gregorian)
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.timeZone = .current
+            formatter.dateFormat = "yyyy-MM-dd"
             var episodes: [TMDBEpisode] = []
             var complete = true
             for seasonNumber in requestedSeasons.sorted() {
@@ -1218,15 +1222,6 @@ final class ScheduleViewModel: ObservableObject {
             return ([], false)
         }
     }
-
-    private static let scheduleDateFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = .current
-        formatter.dateFormat = "yyyy-MM-dd"
-        return formatter
-    }()
 
     @MainActor
     private func serverEntries(
