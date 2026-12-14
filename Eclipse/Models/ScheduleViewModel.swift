@@ -766,9 +766,12 @@ final class ScheduleViewModel: ObservableObject {
     func loadSchedule(
         mode: ScheduleMode,
         localTimeZone: Bool,
+        dayCount: Int? = nil,
         forceRefresh: Bool = false
     ) async {
-        let requestedDayCount = ScheduleWindow.current.rawValue
+        // Use the view's selected window when supplied. This avoids reading a
+        // different UserDefaults suite/profile than ScheduleView's @AppStorage.
+        let requestedDayCount = ScheduleWindow.sanitizedDays(dayCount ?? ScheduleWindow.current.rawValue)
         let loadID = UUID()
         let shouldStart = await MainActor.run { () -> Bool in
             if !forceRefresh,
