@@ -13302,7 +13302,7 @@ struct AniListAnime: Codable {
             "isekai", "reincarnation", "sliceoflife", "supernatural", "psychological",
             "mecha", "sports", "school", "historical", "harem", "mahou shoujo",
             "magicalgirl", "samurai", "superpower", "timetravel", "videogame",
-            "shounen", "shoujo", "seinen", "josei"
+            "shounen", "shoujo", "seinen", "josei", "vampire"
         ].map(Self.normalizedGenreLabel))
 
         let genreLikeTags = (tags ?? [])
