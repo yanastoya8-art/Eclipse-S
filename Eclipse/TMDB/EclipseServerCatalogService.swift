@@ -500,7 +500,7 @@ actor EclipseServerCatalogService {
                     return nil
                 }
                 let identityByIndex: [Int: Int] = Dictionary(uniqueKeysWithValues:
-                    databaseRows.enumerated().compactMap { index, row -> (Int, Int)? in
+                    rows.enumerated().compactMap { index, row -> (Int, Int)? in
                         let source = row["source_ids"] as? [String: Any]
                             ?? row["sourceIds"] as? [String: Any] ?? [:]
                         let metadata = row["metadata"] as? [String: Any] ?? [:]
