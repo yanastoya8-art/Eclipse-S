@@ -49,6 +49,7 @@ actor EclipseServerCatalogService {
 
     static let providerBaseURL = URL(string: "https://eclipse-catalogue-api-production.up.railway.app")!
     private static let databaseBaseURL = URL(string: "https://catalogue-api-production-2d437ab5.up.railway.app")!
+    private static let databaseBrowseBaseURL = URL(string: "https://catalogue-importer-production.up.railway.app")!
     private let baseURL = EclipseServerCatalogService.providerBaseURL
     private var manifest: Manifest?
     private var manifestFetchedAt: Date?
@@ -426,7 +427,7 @@ actor EclipseServerCatalogService {
         // genre query parameters. The database's native filtered listing is
         // /api/v1/admin/titles; use it for catalogue pages, but keep detail
         // lookups on /api/v1/catalogue/{id}.
-        var components = URLComponents(url: Self.databaseBaseURL.appendingPathComponent("api/v1/admin/titles"), resolvingAgainstBaseURL: false)
+        var components = URLComponents(url: Self.databaseBrowseBaseURL.appendingPathComponent("api/v1/admin/titles"), resolvingAgainstBaseURL: false)
         var queryItems = [
             URLQueryItem(name: "type", value: databaseType),
             URLQueryItem(name: "page", value: String(max(1, page))),
