@@ -95,12 +95,16 @@ jobs:
           ANILIST_CLIENT_ID: ${{ secrets.ANILIST_CLIENT_ID }}
           ANILIST_CLIENT_SECRET: ${{ secrets.ANILIST_CLIENT_SECRET }}
           ANILIST_REDIRECT_URI: ${{ secrets.ANILIST_REDIRECT_URI }}
+          ANIMESCHEDULE_API_TOKEN: ${{ secrets.ANIMESCHEDULE_API_TOKEN }}
+          DUBSONLY_API_KEY: ${{ secrets.DUBSONLY_API_KEY }}
         run: |
           set -euo pipefail
           {
             printf 'ANILIST_CLIENT_ID = %s\n' "${ANILIST_CLIENT_ID:-}"
             printf 'ANILIST_CLIENT_SECRET = %s\n' "${ANILIST_CLIENT_SECRET:-}"
             printf 'ANILIST_REDIRECT_URI = %s\n' "${ANILIST_REDIRECT_URI:-}"
+            printf 'ANIMESCHEDULE_API_TOKEN = %s\n' "${ANIMESCHEDULE_API_TOKEN:-}"
+            printf 'DUBSONLY_API_KEY = %s\n' "${DUBSONLY_API_KEY:-}"
           } > Build.local.xcconfig
 
       - name: Parse all iOS app and test Swift sources
