@@ -900,7 +900,7 @@ final class ScheduleViewModel: ObservableObject {
                             timezone: timezone,
                             dateKind: dateKind,
                             libraryAnimeHints: groupTypes.contains("anime") ? libraryAnimeHints : [],
-                            maxPages: 1
+                            maxPages: 10
                         )
                     }
                 }
