@@ -1387,8 +1387,8 @@ actor EclipseServerCatalogService {
         try await fetchCatalogueDetail(identifier: databaseID, idType: "database", mediaType: mediaType)
     }
 
-    /// Resolve detail using the database primary key. AniList and TMDB IDs
-    /// are identity crosswalks only, never detail-row selectors.
+    /// Resolve a database row by its primary key or a supported external-ID
+    /// crosswalk (AniList/MAL/Kitsu/TMDB).
 
     private func fetchCatalogueDetail(identifier: String, idType: String, mediaType: String) async throws -> TMDBSearchResult {
         let normalizedType = mediaType.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
