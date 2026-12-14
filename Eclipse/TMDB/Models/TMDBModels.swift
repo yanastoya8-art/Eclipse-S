@@ -1387,7 +1387,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         )
     }
 
-    func withAnimeArtworkURL(_ url: String?, englishTitle: String? = nil) -> TMDBSearchResult {
+    func withAnimeArtworkURL(_ url: String?, englishTitle: String? = nil, anilistID: Int? = nil) -> TMDBSearchResult {
         let cleanedEnglishTitle = englishTitle?.trimmingCharacters(in: .whitespacesAndNewlines)
         let displayTitle = cleanedEnglishTitle.flatMap { $0.isEmpty ? nil : $0 }
         let hasVerifiedRegularPoster: Bool = {
@@ -1444,7 +1444,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             voteCount: voteCount,
             minimumVoteAverage: minimumVoteAverage,
             isAnimeHint: isAnimeHint,
-            animeIdentitySeed: animeIdentitySeed,
+            animeIdentitySeed: anilistID.flatMap { $0 > 0 ? AnimeMediaIdentitySeed(anilistId: $0, malId: animeIdentitySeed?.malId, kitsuId: animeIdentitySeed?.kitsuId, format: animeIdentitySeed?.format, animeTags: animeIdentitySeed?.animeTags) : nil } ?? animeIdentitySeed,
             animeArtworkURL: url,
             animeLogoURL: animeLogoURL,
             animeTags: animeTags,
