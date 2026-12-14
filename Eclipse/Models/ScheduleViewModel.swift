@@ -1127,28 +1127,54 @@ final class ScheduleViewModel: ObservableObject {
         end: Date
     ) async -> (entries: [ScheduleEntry], complete: Bool) {
         do {
-            let detail = try await TMDBService.shared.getTVShowDetails(id: showID)
-            let seasonNumber: Int
-            if let nextEpisode = detail.nextEpisodeToAir, nextEpisode.seasonNumber > 0 {
-                seasonNumber = nextEpisode.seasonNumber
-            } else if let latestRegularSeason = detail.numberOfSeasons, latestRegularSeason > 0 {
-                // TMDB can omit next_episode_to_air for a newly announced series.
-                // Its latest regular season may still contain dated episodes.
-                seasonNumber = latestRegularSeason
-            } else {
-                return ([], true)
-            }
-            let season = try await TMDBService.shared.getSeasonDetails(
-                tvShowId: showID,
-                seasonNumber: seasonNumber
-            )
-            let formatter = DateFormatter()
-            formatter.calendar = Calendar(identifier: .gregorian)
-            formatter.locale = Locale(identifier: "en_US_POSIX")
-            formatter.timeZone = .current
-            formatter.dateFormat = "yyyy-MM-dd"
+            async let detailTask = TMDBService.shared.getTVShowDetails(id: showID)
+            async let seasonIndexTask = TMDBService.shared.getTVShowWithSeasons(id: showID)
+            let (detail, seasonIndex) = try await (detailTask, seasonIndexTask)
 
-            let episodes = season.episodes.filter { episode in
+            let latestRegularSeason = seasonIndex.seasons
+                .filter { $0.seasonNumber > 0 && $0.episodeCount > 0 }
+                .map(\.seasonNumber)
+                .max()
+            var requestedSeasons = Set<Int>()
+            if let nextSeason = detail.nextEpisodeToAir?.seasonNumber, nextSeason > 0 {
+                requestedSeasons.insert(nextSeason)
+            }
+            if let latestRegularSeason {
+                // A returning series may have future episodes in its latest
+                // season even when TMDB omits next_episode_to_air.
+                requestedSeasons.insert(latestRegularSeason)
+            }
+
+            let calendar = Calendar(identifier: .gregorian)
+            for season in seasonIndex.seasons where season.seasonNumber > 0 && season.episodeCount > 0 {
+                guard let rawDate = season.airDate,
+                      let seasonStart = Self.scheduleDateFormatter.date(from: rawDate),
+                      seasonStart >= calendar.startOfDay(for: start),
+                      seasonStart < end else { continue }
+                requestedSeasons.insert(season.seasonNumber)
+            }
+            guard !requestedSeasons.isEmpty else { return ([], true) }
+
+            let formatter = Self.scheduleDateFormatter
+            var episodes: [TMDBEpisode] = []
+            var complete = true
+            for seasonNumber in requestedSeasons.sorted() {
+                do {
+                    let season = try await TMDBService.shared.getSeasonDetails(
+                        tvShowId: showID,
+                        seasonNumber: seasonNumber
+                    )
+                    episodes.append(contentsOf: season.episodes)
+                } catch {
+                    complete = false
+                    Logger.shared.log(
+                        "TMDB schedule season lookup failed for TV \(showID) S\(seasonNumber): \(error.localizedDescription)",
+                        type: "TMDB"
+                    )
+                }
+            }
+
+            let airingEpisodes = episodes.filter { episode in
                 guard let rawDate = episode.airDate, let date = formatter.date(from: rawDate) else {
                     return false
                 }
@@ -1159,7 +1185,7 @@ final class ScheduleViewModel: ObservableObject {
             let companies = (detail.productionCompanies ?? []).map(\.name)
             let year = detail.firstAirDate.flatMap { Int($0.prefix(4)) }
 
-            let entries = episodes.map { episode -> ScheduleEntry in
+            let entries = airingEpisodes.map { episode -> ScheduleEntry in
                 var artwork: [String: Any] = [:]
                 if let poster { artwork["url"] = poster }
                 var row: [String: Any] = [
@@ -1186,12 +1212,21 @@ final class ScheduleViewModel: ObservableObject {
                 entry.provider = .tmdb
                 return entry
             }
-            return (entries, true)
+            return (ScheduleEntryMergePolicy.earliestByEpisode(entries), complete)
         } catch {
             Logger.shared.log("TMDB schedule lookup failed for TV \(showID): \(error.localizedDescription)", type: "TMDB")
             return ([], false)
         }
     }
+
+    private static let scheduleDateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = .current
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter
+    }()
 
     @MainActor
     private func serverEntries(
