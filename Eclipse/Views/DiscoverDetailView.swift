@@ -59,16 +59,11 @@ struct DiscoverDetailView: View {
     @State private var activePaginationSentinelID: String?
     @State private var loadGeneration = UUID()
     private var displayedItems: [TMDBSearchResult] { items }
-    /// Apply the device-side half of the hybrid catalogue policy before a
-    /// server page is published. This rechecks known runtime, age and producer
-    /// values and starts bounded local enrichment for explicitly pending fields.
+    /// Catalogue eligibility and genre filtering are owned by the database.
+    /// Keep this compatibility helper as a pass-through so Browse never hides
+    /// database rows with a second, device-side filter.
     private func locallyEligible(_ results: [TMDBSearchResult]) -> [TMDBSearchResult] {
-        TMDBContentFilter.shared.filterSearchResults(
-            results,
-            allowUpcomingContent: allowsUpcomingContent,
-            resolveMetadataInBackground: true,
-            allowUnresolvedOptionalMetadata: false
-        )
+        results
     }
     @Environment(\.heroNamespace) private var heroNamespace
 
@@ -260,8 +255,8 @@ struct DiscoverDetailView: View {
         // left titles visible after users changed their eligibility filters.
         .onReceive(NotificationCenter.default.publisher(for: TMDBContentFilter.catalogFiltersDidChangeNotification)) { notification in
             if notification.userInfo?["metadataOnly"] as? Bool == true {
-                // Metadata completion is not a preference change. Re-filter the
-                // retained raw pages locally so pagination and scroll position stay intact.
+                // Metadata completion does not change the database-owned catalogue page.
+                // Keep the current database result set and pagination state intact.
                 Task { @MainActor in
                     items = locallyEligible(serverItemsSnapshot)
                 }
@@ -547,10 +542,8 @@ struct DiscoverDetailView: View {
         let generation = UUID()
         loadGeneration = generation
         Task { @MainActor in
-            // The server applies the primary catalogue filters. Recheck every
-            // returned row locally as well: known runtime, age and production
-            // mismatches must be removed before they enter the visible grid.
-            // Pending metadata starts a local fallback and stays hidden until verified.
+            // Database results are already filtered at the source. Do not apply
+            // a second catalogue eligibility filter in the iOS client.
             let targetVisibleItems = 12
             let maximumPagesPerTrigger = 6
             var scannedPages = 0
