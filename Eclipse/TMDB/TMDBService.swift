@@ -411,7 +411,7 @@ class TMDBService: ObservableObject {
         return ProfileSettingsStore.active.string(forKey: "tmdbLanguage") ?? "en-US"
     }
 
-    private func cachedBackendRequest(for tmdbURL: URL, timeout: TimeInterval) -> URLRequest? {
+    private func cachedBackendRequest(for tmdbURL: URL, timeout: TimeInterval, purpose: String? = nil) -> URLRequest? {
         guard tmdbURL.host?.lowercased() == "api.themoviedb.org",
               tmdbURL.path.hasPrefix("/3/") else { return nil }
         let parameters = Dictionary(grouping: (URLComponents(url: tmdbURL, resolvingAgainstBaseURL: false)?.queryItems ?? [])
@@ -425,12 +425,13 @@ class TMDBService: ObservableObject {
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.httpBody = try? JSONSerialization.data(withJSONObject: [
             "path": tmdbURL.path,
-            "parameters": parameters
+            "parameters": parameters,
+            "purpose": purpose as Any? ?? NSNull()
         ], options: [.sortedKeys])
         return request
     }
 
-    private func throttledData(from url: URL) async throws -> (Data, URLResponse) {
+    private func throttledData(from url: URL, purpose: String? = nil) async throws -> (Data, URLResponse) {
         var configuredRequest = URLRequest(url: url)
         configuredRequest.timeoutInterval = 15
         configuredRequest.setValue("application/json", forHTTPHeaderField: "Accept")
@@ -440,7 +441,7 @@ class TMDBService: ObservableObject {
             configuredRequest.cachePolicy = .reloadIgnoringLocalCacheData
         }
 #endif
-        guard let request = cachedBackendRequest(for: url, timeout: configuredRequest.timeoutInterval) else {
+        guard let request = cachedBackendRequest(for: url, timeout: configuredRequest.timeoutInterval, purpose: purpose) else {
             throw TMDBError.decodingError
         }
         var session = URLSession.shared
@@ -1015,7 +1016,7 @@ class TMDBService: ObservableObject {
         }
     }
 
-    func getTVShowDetails(id: Int) async throws -> TMDBTVShowDetail {
+    func getTVShowDetails(id: Int, forSchedule: Bool = false) async throws -> TMDBTVShowDetail {
         guard RemoteMediaNumericBoundary.positiveIdentifier(id) != nil else {
             throw TMDBError.invalidURL
         }
@@ -1033,7 +1034,7 @@ class TMDBService: ObservableObject {
         }
 
         do {
-            let (data, _) = try await throttledData(from: url)
+            let (data, _) = try await throttledData(from: url, purpose: forSchedule ? "schedule" : nil)
             let tvShowDetail = try JSONDecoder().decode(TMDBTVShowDetail.self, from: data)
             guard tvShowDetail.isValidRemotePayload else {
                 throw TMDBError.decodingError
@@ -1045,7 +1046,7 @@ class TMDBService: ObservableObject {
         }
     }
 
-    func getTVShowWithSeasons(id: Int) async throws -> TMDBTVShowWithSeasons {
+    func getTVShowWithSeasons(id: Int, forSchedule: Bool = false) async throws -> TMDBTVShowWithSeasons {
         guard RemoteMediaNumericBoundary.positiveIdentifier(id) != nil else {
             throw TMDBError.invalidURL
         }
@@ -1063,7 +1064,7 @@ class TMDBService: ObservableObject {
         }
 
         do {
-            let (data, _) = try await throttledData(from: url)
+            let (data, _) = try await throttledData(from: url, purpose: forSchedule ? "schedule" : nil)
             let tvShowDetail = try JSONDecoder().decode(TMDBTVShowWithSeasons.self, from: data)
             guard tvShowDetail.isValidRemotePayload else {
                 throw TMDBError.decodingError
@@ -1075,7 +1076,7 @@ class TMDBService: ObservableObject {
         }
     }
 
-    func getSeasonDetails(tvShowId: Int, seasonNumber: Int) async throws -> TMDBSeasonDetail {
+    func getSeasonDetails(tvShowId: Int, seasonNumber: Int, forSchedule: Bool = false) async throws -> TMDBSeasonDetail {
         guard RemoteMediaNumericBoundary.positiveIdentifier(tvShowId) != nil,
               RemoteMediaNumericBoundary.seasonNumber(seasonNumber, allowsZero: true) != nil else {
             throw TMDBError.invalidURL
@@ -1125,7 +1126,7 @@ class TMDBService: ObservableObject {
             }
 
             do {
-                let (data, _) = try await throttledData(from: url)
+                let (data, _) = try await throttledData(from: url, purpose: forSchedule ? "schedule" : nil)
                 let seasonDetail = try JSONDecoder().decode(TMDBSeasonDetail.self, from: data)
                 guard seasonDetail.isValidRemotePayload,
                       seasonDetail.seasonNumber == seasonNumber else {
@@ -1271,7 +1272,7 @@ class TMDBService: ObservableObject {
         }
     }
 
-    func getPopularTVShows(page: Int = 1) async throws -> [TMDBTVShow] {
+    func getPopularTVShows(page: Int = 1, forSchedule: Bool = false) async throws -> [TMDBTVShow] {
         let urlString = "\(baseURL)/tv/popular?api_key=\(apiKey)&language=\(currentLanguage)&page=\(page)&include_adult=false"
 
         guard let url = URL(string: urlString) else {
@@ -1279,7 +1280,7 @@ class TMDBService: ObservableObject {
         }
 
         do {
-            let (data, _) = try await throttledData(from: url)
+            let (data, _) = try await throttledData(from: url, purpose: forSchedule ? "schedule" : nil)
             let response = try decodeTMDBListResponse(TMDBTVSearchResponse.self, from: data, endpoint: url.path)
             return response.results
         } catch {
@@ -1287,7 +1288,7 @@ class TMDBService: ObservableObject {
         }
     }
 
-    func getOnTheAirTVShows(page: Int = 1) async throws -> [TMDBTVShow] {
+    func getOnTheAirTVShows(page: Int = 1, forSchedule: Bool = false) async throws -> [TMDBTVShow] {
         let urlString = "\(baseURL)/tv/on_the_air?api_key=\(apiKey)&language=\(currentLanguage)&page=\(page)&include_adult=false"
 
         guard let url = URL(string: urlString) else {
@@ -1295,7 +1296,7 @@ class TMDBService: ObservableObject {
         }
 
         do {
-            let (data, _) = try await throttledData(from: url)
+            let (data, _) = try await throttledData(from: url, purpose: forSchedule ? "schedule" : nil)
             let response = try decodeTMDBListResponse(TMDBTVSearchResponse.self, from: data, endpoint: url.path)
             return response.results
         } catch {
@@ -1319,7 +1320,7 @@ class TMDBService: ObservableObject {
         }
     }
 
-    func getTVShowsAiringBetween(startDate: String, endDate: String, page: Int = 1) async throws -> [TMDBTVShow] {
+    func getTVShowsAiringBetween(startDate: String, endDate: String, page: Int = 1, forSchedule: Bool = false) async throws -> [TMDBTVShow] {
         let start = startDate.trimmingCharacters(in: .whitespacesAndNewlines)
         let end = endDate.trimmingCharacters(in: .whitespacesAndNewlines)
         guard start.range(of: #"^\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) != nil,
@@ -1333,7 +1334,7 @@ class TMDBService: ObservableObject {
             URLQueryItem(name: "include_adult", value: "false")
         ])
         do {
-            let (data, _) = try await throttledData(from: url)
+            let (data, _) = try await throttledData(from: url, purpose: forSchedule ? "schedule" : nil)
             let response = try decodeTMDBListResponse(TMDBTVSearchResponse.self, from: data, endpoint: url.path)
             return response.results
         } catch {
