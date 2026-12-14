@@ -687,7 +687,10 @@ final class ScheduleViewModel: ObservableObject {
                     .replacingOccurrences(of: "anime-genre-", with: "")
                     .replacingOccurrences(of: "tv-genre-", with: "")
                     .replacingOccurrences(of: "keyword-", with: "")
-                return tags.contains(candidate) || tags.contains(suffix)
+                if tags.contains(candidate) || tags.contains(suffix) { return true }
+                if (suffix == "action" || suffix == "adventure") && tags.contains("action-and-adventure") { return true }
+                if (suffix == "fantasy" || suffix == "sci-fi") && tags.contains("sci-fi-and-fantasy") { return true }
+                return false
             }
             let included = configuration.selectedGenreKeys
             let excluded = configuration.excludedGenreKeys
