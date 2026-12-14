@@ -1937,7 +1937,7 @@ enum AniMapResponseBoundary {
 enum AniMapLookupTimingPolicy {
     static func timeout(mappingKey: String) -> TimeInterval {
         switch mappingKey {
-        case "anilist": return 1.5
+        case "anilist": return 8
         case "tmdb_show": return 3
         default: return 2
         }
