@@ -6046,7 +6046,7 @@ struct MediaDetailContentView: View {
             let episodes = (activeCatalogueEpisodes)
                 .filter {
                     $0.seasonNumber == seasonNumber
-                        && (!searchResult.isAnime && searchResult.catalogueEpisodeSourceOnly != true || $0.dubbed == true)
+                        && (searchResult.catalogueEpisodeSourceOnly != true || $0.dubbed == true)
                 }
                 .compactMap(tmdbEpisode(from:))
                 .sorted { $0.episodeNumber < $1.episodeNumber }
@@ -8273,7 +8273,7 @@ struct MediaDetailContentView: View {
                         self.seasonDetail = self.selectedSeason.map { season in
                             let rows = catalogueRows.filter {
                                 $0.seasonNumber == season.seasonNumber
-                                    && (!self.searchResult.isAnime && self.searchResult.catalogueEpisodeSourceOnly != true || $0.dubbed == true)
+                                    && (databaseDetail.catalogueEpisodeSourceOnly != true || $0.dubbed == true)
                             }
                             return TMDBSeasonDetail(
                                 id: season.id,
