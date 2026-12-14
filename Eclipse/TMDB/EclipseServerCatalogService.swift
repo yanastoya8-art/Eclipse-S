@@ -1308,49 +1308,131 @@ actor EclipseServerCatalogService {
     private func fetchCatalogueDetail(identifier: String, idType: String, mediaType: String) async throws -> TMDBSearchResult {
         let normalizedType = mediaType.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let normalizedID = identifier.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard ["anime", "series"].contains(normalizedType), !normalizedID.isEmpty else {
+        guard ["anime", "series"].contains(normalizedType),
+              let numericID = Int(normalizedID), numericID > 0 else {
             throw URLError(.badURL)
         }
-        var request = URLRequest(url: baseURL.appendingPathComponent("/api/v1/catalog/detail"))
-        request.httpMethod = "POST"
-        request.timeoutInterval = 25
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
-        var body: [String: Any] = [
-            "mediaType": normalizedType,
-            "idType": idType
+        let databaseType = normalizedType == "anime" ? "anime" : "tv"
+        var components = URLComponents(
+            url: Self.databaseBaseURL.appendingPathComponent("api/v1/catalogue/\(numericID)"),
+            resolvingAgainstBaseURL: false
+        )
+        components?.queryItems = [
+            URLQueryItem(name: "type", value: databaseType),
+            URLQueryItem(name: "source", value: idType),
+            URLQueryItem(name: "databaseOnly", value: "1")
         ]
-        switch idType {
-        case "anilist": body["anilistId"] = Int(normalizedID) ?? 0
-        case "tmdb": body["tmdbId"] = Int(normalizedID) ?? 0
-        default: body["databaseId"] = normalizedID
-        }
-        request.httpBody = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
+        guard let url = components?.url else { throw URLError(.badURL) }
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.timeoutInterval = 30
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("no-store", forHTTPHeaderField: "Cache-Control")
 
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
         guard (200..<300).contains(http.statusCode) else {
             let responseBody = String(data: Data(data.prefix(900)), encoding: .utf8) ?? ""
             Logger.shared.log(
-                "Catalogue detail HTTP \\(http.statusCode) for mediaType=\\(normalizedType), idType=\\(idType), id=\\(normalizedID): \\(responseBody)",
+                "Database detail HTTP \(http.statusCode) for mediaType=\(normalizedType), idType=\(idType), id=\(normalizedID): \(responseBody)",
                 type: "Catalog"
             )
             throw URLError(http.statusCode == 404 ? .fileDoesNotExist : .badServerResponse)
         }
         guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let item = (root["item"] as? [String: Any]) ?? (root["result"] as? [String: Any]) else {
-            Logger.shared.log("Catalogue detail response omitted item for \\(normalizedType)/\\(idType)/\\(normalizedID).", type: "Catalog")
+              var item = (root["item"] as? [String: Any]) ?? (root["result"] as? [String: Any]) else {
+            Logger.shared.log("Database detail response omitted item for \(normalizedType)/\(idType)/\(normalizedID).", type: "Catalog")
             throw URLError(.cannotParseResponse)
         }
 
-        // Reuse the tolerant mapper used by browse. The database row ID stays
-        // distinct from AniList/TMDB IDs and episode rows remain DB-owned.
-        var normalizedItem = item
-        normalizedItem["mediaType"] = normalizedType == "anime" ? "anime" : "tv"
-        guard let mapped = Self.mapResults([normalizedItem], requestedMediaType: normalizedType).first else {
-            let catalogueDetailRowKeys = item.keys.sorted().joined(separator: ", ")
-            let catalogueDetailMappingFailure = "Catalogue detail row could not be mapped for mediaType=\\(normalizedType), idType=\\(idType), id=\\(normalizedID). keys=\\(catalogueDetailRowKeys)"
-            Logger.shared.log(catalogueDetailMappingFailure, type: "Catalog")
+        func object(_ value: Any?) -> [String: Any] {
+            if let value = value as? [String: Any] { return value }
+            if let value = value as? String,
+               let data = value.data(using: .utf8),
+               let decoded = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                return decoded
+            }
+            return [:]
+        }
+        func integer(_ value: Any?) -> Int? {
+            if let number = value as? NSNumber { return number.intValue }
+            if let string = value as? String { return Int(string) }
+            return nil
+        }
+
+        let sourceIDs = object(item["source_ids"] ?? item["sourceIds"])
+        let metadata = object(item["metadata"])
+        let identity = object(metadata["animeIdentitySeed"] ?? metadata["anime_identity_seed"])
+        let canonicalID: Int?
+        let contentID: String?
+        if databaseType == "anime" {
+            canonicalID = integer(sourceIDs["anilist"] ?? sourceIDs["aniList"] ?? sourceIDs["anilistId"])
+                ?? integer(identity["anilistId"])
+                ?? integer(metadata["anilistId"])
+            contentID = canonicalID.map { "anilist:\($0)" }
+        } else {
+            canonicalID = integer(sourceIDs["tmdb"] ?? sourceIDs["tmdbId"] ?? sourceIDs["tmdb_id"])
+                ?? integer(metadata["tmdbId"] ?? metadata["tmdb_id"])
+                ?? (idType == "tmdb" ? numericID : nil)
+            contentID = canonicalID.map { "tmdb:\($0)" }
+        }
+
+        func mapStoredEpisode(_ original: [String: Any]) -> [String: Any] {
+            var episode = original
+            guard let contentID,
+                  let season = integer(episode["season_number"] ?? episode["seasonNumber"]),
+                  let number = integer(episode["episode_number"] ?? episode["episodeNumber"]),
+                  season >= 0, number > 0 else { return episode }
+            let videoID = "\(contentID):\(season):\(number)"
+            let streamURL = "https://pengu.uk/stream/series/\(videoID).json"
+            var episodeSource = object(episode["source_ids"] ?? episode["sourceIds"])
+            episodeSource["penguPlay"] = [
+                "videoId": videoID,
+                "contentId": contentID,
+                "streamURL": streamURL
+            ]
+            episodeSource["penguPlayVideoId"] = videoID
+            episodeSource["penguPlayContentId"] = contentID
+            episodeSource["penguPlayStreamURL"] = streamURL
+            episode["source_ids"] = episodeSource
+            episode["sourceIds"] = episodeSource
+            episode["penguPlayVideoId"] = videoID
+            episode["penguPlayContentId"] = contentID
+            episode["penguPlayStreamURL"] = streamURL
+            return episode
+        }
+
+        // The Database API's databaseOnly mode guarantees that these arrays
+        // contain only rows from catalogue_internal.episodes. Add PenguPlay's
+        // deterministic identity to those rows; never synthesize an episode.
+        let rawEpisodes = (root["allEpisodes"] as? [[String: Any]])
+            ?? (root["episodes"] as? [[String: Any]])
+            ?? (item["allEpisodes"] as? [[String: Any]])
+            ?? (item["episodes"] as? [[String: Any]])
+            ?? []
+        let storedEpisodes = rawEpisodes.map(mapStoredEpisode)
+        let rawSeasons = (root["seasons"] as? [[String: Any]]) ?? (item["seasons"] as? [[String: Any]]) ?? []
+        let storedSeasons = rawSeasons.map { original -> [String: Any] in
+            var season = original
+            if let episodes = season["episodes"] as? [[String: Any]] {
+                season["episodes"] = episodes.map(mapStoredEpisode)
+            }
+            return season
+        }
+
+        item["mediaType"] = normalizedType
+        item["type"] = databaseType
+        item["seasons"] = storedSeasons
+        item["episodes"] = storedEpisodes
+        item["allEpisodes"] = storedEpisodes
+        item["catalogueEpisodeSourceOnly"] = true
+        guard let mapped = Self.mapResults([item], requestedMediaType: normalizedType).first else {
+            let keys = item.keys.sorted().joined(separator: ", ")
+            Logger.shared.log(
+                "Database detail row could not be mapped for mediaType=\(normalizedType), idType=\(idType), id=\(normalizedID). keys=\(keys)",
+                type: "Catalog"
+            )
             throw URLError(.cannotDecodeContentData)
         }
         return mapped
