@@ -394,7 +394,7 @@ actor EclipseServerCatalogService {
                   let configurations = root["configurationsByMediaType"] as? [String: Any] else {
                 return [:]
             }
-            let keys = mediaType == "anime" ? ["anime"] : ["series", "tv", "tvShows", "movie"]
+            let keys = mediaType == "anime" ? ["anime"] : ["series", "tv", "tvShows"]
             guard let stored = keys.compactMap({ configurations[$0] as? [String: Any] }).first else {
                 return [:]
             }
