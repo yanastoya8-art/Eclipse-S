@@ -816,7 +816,7 @@ final class ScheduleViewModel: ObservableObject {
                 guard entry.source == .western, !entry.isMovie, let id = entry.tmdbId, id > 0 else { return nil }
                 return id
             }).map { (isMovie: false, id: $0) }
-            await TMDBMaturityRatingStore.shared.resolve(titles: tvRatingIDs)
+            await TMDBMaturityRatingStore.shared.resolve(tvRatingIDs)
             let entries = await Self.applyLocalScheduleFilters(loadResult.entries)
             let didPublish = await MainActor.run { () -> Bool in
                 guard activeLoadID == loadID else { return false }
@@ -1109,7 +1109,7 @@ final class ScheduleViewModel: ObservableObject {
             let entries = episodes.map { episode -> ScheduleEntry in
                 var artwork: [String: Any] = [:]
                 if let poster { artwork["url"] = poster }
-                let row: [String: Any] = [
+                var row: [String: Any] = [
                     "mediaType": "series",
                     "ids": ["tmdb": showID],
                     "title": detail.name,
@@ -1127,8 +1127,9 @@ final class ScheduleViewModel: ObservableObject {
                     "originalRelease": ["date": episode.airDate ?? ""],
                     "sources": [["id": "tmdb", "url": "https://www.themoviedb.org/tv/\(showID)"]]
                 ]
+                if let year { row["releaseYear"] = year }
+                row["rating"] = detail.voteAverage
                 var entry = ScheduleEntry(serverRow: row, dateKind: "original")
-                if let year { entry.releaseYear = year }
                 entry.provider = .tmdb
                 return entry
             }
