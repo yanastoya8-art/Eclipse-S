@@ -577,6 +577,61 @@ actor EclipseServerCatalogService {
                 )
             }
 
+            // Apply the user's genre preferences locally for Upcoming. TMDB
+            // remains the source for discovery, but its results are not genre-
+            // filtered server-side. This keeps Upcoming independent of the
+            // imported database while preserving the same genre selections.
+            let genreNamesByTMDBID: [Int: String] = [
+                28: "Action", 12: "Adventure", 16: "Animation", 35: "Comedy",
+                80: "Crime", 99: "Documentary", 18: "Drama", 10751: "Family",
+                14: "Fantasy", 36: "History", 27: "Horror", 10402: "Music",
+                9648: "Mystery", 10749: "Romance", 878: "Sci-Fi",
+                10770: "TV Movie", 53: "Thriller", 10752: "War", 37: "Western",
+                10759: "Action & Adventure", 10762: "Kids", 10763: "News",
+                10764: "Reality", 10765: "Sci-Fi & Fantasy", 10766: "Soap",
+                10767: "Talk", 10768: "War & Politics"
+            ]
+            func normalizedGenre(_ value: String) -> String {
+                value.trimmingCharacters(in: .whitespacesAndNewlines)
+                    .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
+            }
+            let includedGenres = isAnime
+                ? ((filters["animeGenres"] as? [String]) ?? [])
+                : ((filters["includedGenreNames"] as? [String]) ?? [])
+            let excludedGenres = isAnime
+                ? ((filters["excludedAnimeGenres"] as? [String]) ?? [])
+                : ((filters["excludedGenreNames"] as? [String]) ?? [])
+            let includedKeywords = isAnime ? ((filters["animeKeywords"] as? [String]) ?? []) : []
+            let excludedKeywords = isAnime ? ((filters["excludedAnimeKeywords"] as? [String]) ?? []) : []
+            let includeGenreKeys = includedGenres.map(normalizedGenre).filter { !$0.isEmpty }
+            let excludeGenreKeys = excludedGenres.map(normalizedGenre).filter { !$0.isEmpty }
+            let includeKeywordKeys = includedKeywords.map(normalizedGenre).filter { !$0.isEmpty }
+            let excludeKeywordKeys = excludedKeywords.map(normalizedGenre).filter { !$0.isEmpty }
+
+            if !includeGenreKeys.isEmpty || !excludeGenreKeys.isEmpty
+                || !includeKeywordKeys.isEmpty || !excludeKeywordKeys.isEmpty {
+                results = results.filter { result in
+                    let names = (result.genreIds ?? []).compactMap { genreNamesByTMDBID[$0] }
+                        .map(normalizedGenre)
+                    let searchableText = normalizedGenre([
+                        result.displayTitle, result.originalName ?? "", result.overview ?? ""
+                    ].joined(separator: " "))
+                    if !includeGenreKeys.isEmpty && !includeGenreKeys.contains(where: { key in
+                        names.contains(where: { $0 == key || $0.contains(key) || key.contains($0) })
+                    }) { return false }
+                    if excludeGenreKeys.contains(where: { key in
+                        names.contains(where: { $0 == key || $0.contains(key) || key.contains($0) })
+                    }) { return false }
+                    if !includeKeywordKeys.isEmpty && !includeKeywordKeys.contains(where: searchableText.contains) {
+                        return false
+                    }
+                    if excludeKeywordKeys.contains(where: searchableText.contains) {
+                        return false
+                    }
+                    return true
+                }
+            }
+
             // Resolve TMDB TV certifications in batches before applying the
             // only allowed Upcoming filter. Anime uses the anime-specific age
             // preference threshold, but still obtains its age data from TMDB.
