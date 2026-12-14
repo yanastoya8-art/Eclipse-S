@@ -1507,15 +1507,24 @@ final class ScheduleViewModel: ObservableObject {
             var complete = true
             for seasonNumber in requestedSeasons.sorted() {
                 do {
-                    let season = try await TMDBService.shared.getSeasonDetails(
-                        tvShowId: showID,
-                        seasonNumber: seasonNumber
-                    )
-                    episodes.append(contentsOf: season.episodes)
+                    do {
+                        let season = try await TMDBService.shared.getSeasonDetails(
+                            tvShowId: showID,
+                            seasonNumber: seasonNumber
+                        )
+                        episodes.append(contentsOf: season.episodes)
+                    } catch {
+                        try? await Task.sleep(nanoseconds: 350_000_000)
+                        let season = try await TMDBService.shared.getSeasonDetails(
+                            tvShowId: showID,
+                            seasonNumber: seasonNumber
+                        )
+                        episodes.append(contentsOf: season.episodes)
+                    }
                 } catch {
                     complete = false
                     Logger.shared.log(
-                        "TMDB schedule season lookup failed for TV \(showID) S\(seasonNumber): \(error.localizedDescription)",
+                        "TMDB schedule season lookup failed after retry for TV \(showID) S\(seasonNumber): \(error.localizedDescription)",
                         type: "TMDB"
                     )
                 }
