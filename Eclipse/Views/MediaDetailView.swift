@@ -6359,7 +6359,7 @@ struct MediaDetailContentView: View {
         guard let row = (databaseCatalogueDetail?.catalogueEpisodes ?? searchResult.catalogueEpisodes ?? []).first(where: {
             $0.seasonNumber == seasonNumber
                 && $0.episodeNumber == episodeNumber
-                && (!searchResult.isAnime && searchResult.catalogueEpisodeSourceOnly != true || $0.dubbed == true)
+                && (searchResult.catalogueEpisodeSourceOnly != true || $0.dubbed == true)
         }) else { return nil }
         return tmdbEpisode(from: row)
     }
