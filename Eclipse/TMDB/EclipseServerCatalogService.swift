@@ -555,80 +555,15 @@ actor EclipseServerCatalogService {
         filters: [String: Any]
     ) async -> EclipseServerBrowseResponse? {
         do {
-            // Upcoming is deliberately a separate TMDB-backed mode. It is not
-            // constrained by the imported database catalogue. Genre selection
-            // is applied here, in the app, to TMDB's announced first-air dates.
-            let shows = try await TMDBService.shared.getUpcomingTVShows(page: page)
             let isAnime = mediaType == "anime"
-            var selectedGenreIDs = Set(filters["genreIds"] as? [Int] ?? [])
-            var excludedGenreIDs = Set(filters["excludedGenreIds"] as? [Int] ?? [])
-            let selectedGenreNames = isAnime
-                ? (filters["animeGenres"] as? [String] ?? [])
-                : (filters["includedGenreNames"] as? [String] ?? [])
-            let excludedGenreNames = isAnime
-                ? (filters["excludedAnimeGenres"] as? [String] ?? [])
-                : (filters["excludedGenreNames"] as? [String] ?? [])
-            if isAnime {
-                // TMDB exposes broad TV genres rather than AniList's full
-                // anime taxonomy. Translate the overlapping genres locally;
-                // the animation genre remains a separate required condition.
-                let animeGenreMap: [String: [Int]] = [
-                    "Action": [10759], "Adventure": [10759], "Comedy": [35], "Drama": [18],
-                    "Fantasy": [10765], "Sci-Fi": [10765], "Mystery": [9648],
-                    "Psychological": [9648, 18], "Romance": [18], "Slice of Life": [18],
-                    "Sports": [10759], "Supernatural": [10765], "Super Power": [10765],
-                    "Mythology": [10765], "Mecha": [10765], "Mahou Shoujo": [10765],
-                    "Historical": [10768], "Music": [10767], "Suspense": [9648],
-                    "Thriller": [9648], "School": [18], "Horror": [9648],
-                    "Vampire": [10765], "Avant Garde": [18], "Gourmet": [18],
-                    "Anime Movies": [16]
-                ]
-                for name in selectedGenreNames {
-                    selectedGenreIDs.formUnion(animeGenreMap[name] ?? [])
-                }
-                for name in excludedGenreNames {
-                    excludedGenreIDs.formUnion(animeGenreMap[name] ?? [])
-                }
-            }
-
-            let selectedYears = Set(filters["selectedYears"] as? [Int] ?? [])
-            let excludedYears = Set(filters["excludedYears"] as? [Int] ?? [])
-            let countries = Set((filters["originCountries"] as? [String] ?? []).map { $0.uppercased() })
-            let ratingFloor = (filters["voteAverageGte"] as? NSNumber)?.doubleValue
-                ?? (filters["voteAverageGte"] as? Double ?? 0)
-
-            var filtered = shows.filter { show in
-                let genres = Set(show.genreIds ?? [])
-                guard !isAnime || genres.contains(16) else { return false }
-                guard selectedGenreIDs.isEmpty || !genres.isDisjoint(with: selectedGenreIDs) else { return false }
-                guard genres.isDisjoint(with: excludedGenreIDs) else { return false }
-                guard let rawDate = show.firstAirDate, rawDate.count >= 4,
-                      let year = Int(rawDate.prefix(4)) else { return false }
-                guard selectedYears.isEmpty || selectedYears.contains(year) else { return false }
-                guard !excludedYears.contains(year) else { return false }
-                let showCountries = Set((show.originCountry ?? []).map { $0.uppercased() })
-                guard countries.isEmpty || !showCountries.isDisjoint(with: countries) else { return false }
-                guard ratingFloor <= 0 || show.voteAverage >= ratingFloor else { return false }
-                return true
-            }
-
-            let sortValue = isAnime
-                ? (filters["animeSort"] as? String ?? filters["sortBy"] as? String ?? "POPULARITY_DESC")
-                : (filters["sortBy"] as? String ?? "popularity.desc")
-            switch sortValue.lowercased() {
-            case "first_air_date.asc", "start_date", "oldest":
-                filtered.sort { ($0.firstAirDate ?? "9999") < ($1.firstAirDate ?? "9999") }
-            case "first_air_date.desc", "start_date_desc", "newest":
-                filtered.sort { ($0.firstAirDate ?? "") > ($1.firstAirDate ?? "") }
-            case "vote_average.desc", "score_desc", "rating":
-                filtered.sort { $0.voteAverage > $1.voteAverage }
-            case "name.asc", "title_romaji":
-                filtered.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-            default:
-                filtered.sort { $0.popularity > $1.popularity }
-            }
-
-            let results = filtered.map { show -> TMDBSearchResult in
+            // Upcoming is a distinct TMDB discovery source for both categories.
+            // It intentionally bypasses the imported database and all catalogue
+            // filters except the user's configured age-rating preferences.
+            let shows = try await TMDBService.shared.getUpcomingTVShows(
+                page: page,
+                animeOnly: isAnime
+            )
+            var results = shows.map { show -> TMDBSearchResult in
                 let result = show.asSearchResult
                 guard isAnime else { return result }
                 return TMDBSearchResult(
@@ -641,8 +576,58 @@ actor EclipseServerCatalogService {
                     originCountry: result.originCountry, voteCount: result.voteCount, isAnimeHint: true
                 )
             }
+
+            // Resolve TMDB TV certifications in batches before applying the
+            // only allowed Upcoming filter. Anime uses the anime-specific age
+            // preference threshold, but still obtains its age data from TMDB.
+            await TMDBMaturityRatingStore.shared.resolve(
+                results.map { (isMovie: false, id: $0.id) }
+            )
+            let defaults = ProfileSettingsStore.active
+            let hideAllAges = defaults.bool(forKey: isAnime
+                ? "catalogHideAllAgesAnime" : "catalogHideAllAgesSeries")
+            let hideBelowMinimum: Bool
+            if isAnime {
+                hideBelowMinimum = defaults.bool(forKey: "catalogHideBelowPG13Anime")
+            } else {
+                let key = "catalogHideBelowTV14Shows"
+                hideBelowMinimum = (defaults.object(forKey: key) as? Bool)
+                    ?? true
+            }
+            let minimum: MaturityRating? = hideBelowMinimum
+                ? (isAnime ? .teen : .age14) : nil
+            let mediaTypeKey = isAnime ? "anime" : "series"
+            let selectedAgeRaw = BrowseFilterPreferences.load(
+                profile: ProfileManager.shared.activeProfileID
+            )?.configurationsByMediaType[mediaTypeKey]?.ageRatingRawValue
+            let selectedAge = BrowseAgeRating(rawValue: selectedAgeRaw ?? "") ?? .all
+
+            results = results.filter { result in
+                guard let rating = TMDBMaturityRatingStore.shared.rating(
+                    isMovie: false,
+                    id: result.id
+                ), rating != .unknown else {
+                    // A missing certification is not proof of eligibility when
+                    // an age preference is active. With no age restrictions,
+                    // keep the announced title visible.
+                    return minimum == nil && !hideAllAges && selectedAge == .all
+                }
+                if hideAllAges && rating == .general { return false }
+                if let minimum, rating < minimum { return false }
+                return BrowsePendingAgeRatingPolicy.shouldInclude(
+                    rating: rating,
+                    isAdult: result.adult == true,
+                    selected: selectedAge
+                )
+            }
+
             lastSearchSucceeded = true
-            return EclipseServerBrowseResponse(results: results, hasMore: shows.count >= 20, isPartial: false, warnings: [])
+            return EclipseServerBrowseResponse(
+                results: results,
+                hasMore: shows.count >= 20,
+                isPartial: false,
+                warnings: []
+            )
         } catch {
             lastSearchSucceeded = false
             Logger.shared.log("TMDB upcoming browse failed for \(mediaType): \(error.localizedDescription)", type: "Catalog")
