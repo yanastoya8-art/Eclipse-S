@@ -1064,19 +1064,17 @@ final class ScheduleViewModel: ObservableObject {
             let boundedDays = min(max(dayCount, 1), 30)
             var mergedAnimeResult: AnimeAiringScheduleResult?
             do {
-                let primary = try await AnimeScheduleService.shared.fetchSchedule(
+                mergedAnimeResult = try await AnimeScheduleService.shared.fetchSchedule(
                     daysAhead: boundedDays,
                     preferredLanguageCode: "en"
                 )
-                mergedAnimeResult = primary
             } catch {
-                Logger.shared.log("DubOnly primary anime timetable unavailable; merging independent verified feeds: \(error.localizedDescription)", type: "Anime")
+                Logger.shared.log("DubOnly primary anime timetable unavailable; trying independent verified feeds: \(error.localizedDescription)", type: "Anime")
             }
 
-            // Do not stop at the first non-empty feed. The primary DubOnly-
-            // credited timetable can be partial; supplement it with independently
-            // verified English-dub feeds so a one-title primary response does not
-            // hide the rest of the selected 7/14/21/30-day window.
+            // Every schedule source is optional. A blocked DubOnly/AnimeSchedule
+            // endpoint must not prevent the independent TV or movie calendars
+            // from loading in Combined mode.
             async let tsuzukiTask = try? await TsuzukiAnimeDubScheduleService.shared.fetchSchedule(daysAhead: boundedDays)
             async let seaDubTask = try? await SeaDubAnimeDubScheduleService.shared.fetchSchedule(daysAhead: boundedDays)
             let (tsuzukiResult, seaDubResult) = await (tsuzukiTask, seaDubTask)
@@ -1088,35 +1086,50 @@ final class ScheduleViewModel: ObservableObject {
                 }
             }
 
-            guard let animeResult = mergedAnimeResult, !animeResult.entries.isEmpty else {
-                throw ScheduleSourceLoadError.retryDeferred("DubOnly anime")
-            }
-            combinedEntries.append(contentsOf: animeResult.entries.map(ScheduleEntry.init(animeEntry:)))
-            let spanishDubEntries = await SpanishDubAIResearchService.shared.research(entries: animeResult.entries)
-            combinedEntries.append(contentsOf: spanishDubEntries.map(ScheduleEntry.init(animeEntry:)))
-            successfulSources.insert(.anime)
-            if animeResult.isAuthoritativeForNotifications {
-                authoritativeSources.insert(.anime)
-            }
-            if let notice = animeResult.notice, !notice.isEmpty {
-                notices.append(notice)
+            if let animeResult = mergedAnimeResult, !animeResult.entries.isEmpty {
+                combinedEntries.append(contentsOf: animeResult.entries.map(ScheduleEntry.init(animeEntry:)))
+                let spanishDubEntries = await SpanishDubAIResearchService.shared.research(entries: animeResult.entries)
+                combinedEntries.append(contentsOf: spanishDubEntries.map(ScheduleEntry.init(animeEntry:)))
+                successfulSources.insert(.anime)
+                if animeResult.isAuthoritativeForNotifications {
+                    authoritativeSources.insert(.anime)
+                }
+                if let notice = animeResult.notice, !notice.isEmpty {
+                    notices.append(notice)
+                }
+            } else {
+                notices.append("Anime dub schedule is temporarily unavailable; other schedule sources can still load.")
+                Logger.shared.log("No usable DubOnly, Tsuzuki or SeaDub anime schedule rows were returned.", type: "Anime")
             }
         }
 
         if wantsTV {
-            let tvResult = try await fetchTMDBTVSchedule(dayCount: dayCount)
-            combinedEntries.append(contentsOf: tvResult.entries)
-            successfulSources.insert(.western)
-            if tvResult.complete {
-                authoritativeSources.insert(.western)
+            do {
+                let tvResult = try await fetchTMDBTVSchedule(dayCount: dayCount)
+                combinedEntries.append(contentsOf: tvResult.entries)
+                successfulSources.insert(.western)
+                if tvResult.complete {
+                    authoritativeSources.insert(.western)
+                }
+                if tvResult.entries.isEmpty {
+                    notices.append("TMDB did not return TV episodes in the selected date window.")
+                }
+            } catch {
+                notices.append("TV schedule is temporarily unavailable.")
+                Logger.shared.log("TMDB TV schedule source failed; continuing with other schedule sources: \(error.localizedDescription)", type: "TMDB")
             }
         }
 
         if wantsMovies {
-            let movieResult = try await serverEntries(for: .movies, dayCount: dayCount, forceRefresh: forceRefresh)
-            combinedEntries.append(contentsOf: movieResult.entries)
-            successfulSources.formUnion(movieResult.successfulSources)
-            authoritativeSources.formUnion(movieResult.authoritativeSources)
+            do {
+                let movieResult = try await serverEntries(for: .movies, dayCount: dayCount, forceRefresh: forceRefresh)
+                combinedEntries.append(contentsOf: movieResult.entries)
+                successfulSources.formUnion(movieResult.successfulSources)
+                authoritativeSources.formUnion(movieResult.authoritativeSources)
+            } catch {
+                notices.append("Movie schedule is temporarily unavailable.")
+                Logger.shared.log("Movie schedule source failed; continuing with other schedule sources: \(error.localizedDescription)", type: "Catalogue")
+            }
         }
 
         return ScheduleLoadResult(
