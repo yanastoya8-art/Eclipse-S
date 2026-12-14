@@ -408,7 +408,7 @@ actor AnimeScheduleService {
         guard (1...30).contains(daysAhead) else { throw AnimeScheduleError.invalidResponse }
         try Task.checkCancellation()
         loadCache(now: now)
-        let deadline = Date().addingTimeInterval(45)
+        let deadline = Date().addingTimeInterval(12)
         let window = ScheduleDateWindow.envelope(dayCount: daysAhead, now: now)
         let weeks = AnimeScheduleWeek.covering(window)
         var rows: [(AnimeScheduleTimetableEntry, Bool)] = []
