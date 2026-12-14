@@ -369,7 +369,7 @@ struct ScheduleEntry: Identifiable, Sendable {
         let dayFormatter = DateFormatter()
         dayFormatter.calendar = Calendar(identifier: .gregorian)
         dayFormatter.locale = Locale(identifier: "en_US_POSIX")
-        dayFormatter.timeZone = TimeZone(secondsFromGMT: 0)
+        dayFormatter.timeZone = display["localDateOnly"] as? Bool == true ? .current : TimeZone(secondsFromGMT: 0)
         dayFormatter.dateFormat = "yyyy-MM-dd"
         let originalInstant = release["instant"] as? String
         let displayInstant = display["instant"] as? String
@@ -1051,7 +1051,7 @@ final class ScheduleViewModel: ObservableObject {
             let formatter = DateFormatter()
             formatter.calendar = Calendar(identifier: .gregorian)
             formatter.locale = Locale(identifier: "en_US_POSIX")
-            formatter.timeZone = TimeZone(secondsFromGMT: 0)
+            formatter.timeZone = .current
             formatter.dateFormat = "yyyy-MM-dd"
 
             let episodes = season.episodes.filter { episode in
@@ -1079,15 +1079,15 @@ final class ScheduleViewModel: ObservableObject {
                     "genres": genres,
                     "originalLanguage": detail.originalLanguage ?? "",
                     "originCountries": detail.originCountry ?? [],
-                    "releaseYear": year ?? 0,
                     "runtimeMinutes": episode.runtime ?? detail.episodeRunTime?.first ?? 0,
                     "productionCompanyNames": companies,
                     "overview": episode.overview ?? detail.overview ?? "",
-                    "displayDate": ["date": episode.airDate ?? "", "basis": "native"],
+                    "displayDate": ["date": episode.airDate ?? "", "basis": "native", "localDateOnly": true],
                     "originalRelease": ["date": episode.airDate ?? ""],
                     "sources": [["id": "tmdb", "url": "https://www.themoviedb.org/tv/\(showID)"]]
                 ]
                 var entry = ScheduleEntry(serverRow: row, dateKind: "original")
+                if let year { entry.releaseYear = year }
                 entry.provider = .tmdb
                 return entry
             }
