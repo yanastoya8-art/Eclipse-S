@@ -1390,6 +1390,36 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
     func withAnimeArtworkURL(_ url: String?, englishTitle: String? = nil) -> TMDBSearchResult {
         let cleanedEnglishTitle = englishTitle?.trimmingCharacters(in: .whitespacesAndNewlines)
         let displayTitle = cleanedEnglishTitle.flatMap { $0.isEmpty ? nil : $0 }
+        let hasVerifiedRegularPoster: Bool = {
+            guard let catalogueMetadataJSON,
+                  let data = catalogueMetadataJSON.data(using: .utf8),
+                  let metadata = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                return false
+            }
+            let artwork = metadata["artwork"] as? [String: Any] ?? [:]
+            let language = String(
+                artwork["titleLanguage"] as? String
+                    ?? metadata["artworkLanguage"] as? String
+                    ?? metadata["titleLanguage"] as? String
+                    ?? ""
+            ).lowercased().split(whereSeparator: { $0 == "-" || $0 == "_" }).first.map(String.init) ?? ""
+            let source = artwork["titleLanguageSource"] as? String
+                ?? metadata["titleLanguageSource"] as? String
+                ?? ""
+            let verified = artwork["titleLanguageVerified"] as? Bool == true
+                || metadata["animeArtworkAssetVerified"] as? Bool == true
+                || metadata["localizedPosterTitleLanguageVerified"] as? Bool == true
+            let titleless = artwork["titleless"] as? Bool == true
+                || artwork["posterTitleless"] as? Bool == true
+                || metadata["posterTitleless"] as? Bool == true
+            return verified && !source.isEmpty && ["en", "es"].contains(language) && !titleless
+        }()
+        // A non-empty legacy posterURL is not proof that its printed title is
+        // English. Prefer AniList's mapped cover unless the database explicitly
+        // verified its own regular English/Spanish poster.
+        let preferredPoster = hasVerifiedRegularPoster
+            ? (posterURL ?? url)
+            : (url ?? posterURL)
         TMDBSearchResult(
             id: id,
             mediaType: mediaType,
@@ -1398,7 +1428,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             originalName: originalName,
             overview: overview,
             posterPath: posterPath,
-            posterURL: (titlelessPosterURL != nil ? (url ?? posterURL) : (posterURL ?? url)),
+            posterURL: preferredPoster,
             heroArtworkURL: heroArtworkURL,
             titleLogoURL: titleLogoURL,
             backdropPath: backdropPath,
