@@ -454,11 +454,11 @@ actor EclipseServerCatalogService {
                     return id
                 }
                 if !posterFallbackIDs.isEmpty {
-                    let posters = await AniListService.shared.fetchAnimePosterArtwork(anilistIDs: posterFallbackIDs)
+                    let artwork = await AniListService.shared.fetchAnimePosterArtwork(anilistIDs: posterFallbackIDs)
                     mapped = mapped.map { result in
                         guard let id = result.animeIdentitySeed?.anilistId,
-                              let poster = posters[id] else { return result }
-                        return result.withAnimeArtworkURL(poster)
+                              let metadata = artwork[id] else { return result }
+                        return result.withAnimeArtworkURL(metadata.posterURL, englishTitle: metadata.englishTitle)
                     }
                 }
             }
