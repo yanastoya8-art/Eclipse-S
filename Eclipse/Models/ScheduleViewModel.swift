@@ -727,7 +727,8 @@ final class ScheduleViewModel: ObservableObject {
                 let needsGenreFallback = metadata?.genreLabels.isEmpty != false
                 let needsStudioFallback = metadata?.studioNames.isEmpty != false
                 let needsRuntimeFallback = resolveRuntime && metadata?.kitsuID == nil
-                return needsGenreFallback || needsStudioFallback || needsRuntimeFallback
+                let needsAgeFallback = resolveAgeRating
+                return needsGenreFallback || needsStudioFallback || needsRuntimeFallback || needsAgeFallback
             }
             .sorted { $0.key < $1.key }
             .prefix(100)
