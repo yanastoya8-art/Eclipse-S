@@ -689,10 +689,18 @@ final class ScheduleViewModel: ObservableObject {
             let key = anilistID.map { "a:\($0)" } ?? "m:\(malID!)"
             lookupByIdentity[key] = (anilistID, malID)
         }
-        let identities = lookupByIdentity.sorted { $0.key < $1.key }
+        let identities = lookupByIdentity
+            .filter { key, ids in
+                let metadata = ids.anilistID.flatMap { aniListMetadata[$0] }
+                let needsStudioFallback = metadata?.studioNames.isEmpty != false
+                let needsRuntimeFallback = resolveRuntime && metadata?.kitsuID == nil
+                return needsStudioFallback || needsRuntimeFallback
+            }
+            .sorted { $0.key < $1.key }
+            .prefix(24)
         var databaseMetadataByIdentity: [String: TMDBSearchResult] = [:]
         for start in stride(from: 0, to: identities.count, by: 6) {
-            let batch = Array(identities[start..<min(start + 6, identities.count)])
+            let batch = Array(identities.dropFirst(start).prefix(6))
             await withTaskGroup(of: (String, TMDBSearchResult?).self) { group in
                 for (key, ids) in batch {
                     group.addTask {
