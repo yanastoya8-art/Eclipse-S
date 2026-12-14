@@ -788,19 +788,19 @@ actor EclipseServerCatalogService {
             databaseRequest.setValue("no-store", forHTTPHeaderField: "Cache-Control")
             databaseRequest.httpBody = try JSONSerialization.data(withJSONObject: preferenceSnapshot, options: [.sortedKeys])
             let (data, response) = try await URLSession.shared.data(for: databaseRequest)
-            guard let http = response as? HTTPURLResponse,
-                  (200..<300).contains(http.statusCode),
-                  let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  root["accepted"] as? Bool == true,
-                  root["preferenceSnapshotPersisted"] as? Bool == true else {
+            let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+            if let http = response as? HTTPURLResponse,
+               (200..<300).contains(http.statusCode),
+               root["accepted"] as? Bool == true,
+               root["preferenceSnapshotPersisted"] as? Bool == true {
+                Logger.shared.log(
+                    "Database persisted launch preferences (revision \(root["revision"] ?? "unknown")).",
+                    type: "Catalog"
+                )
+            } else {
                 let status = (response as? HTTPURLResponse)?.statusCode ?? 0
                 Logger.shared.log("Database did not persist the launch preference snapshot (HTTP \(status)).", type: "Catalog")
-                return
             }
-            Logger.shared.log(
-                "Database persisted launch preferences (revision \(root["revision"] ?? "unknown")).",
-                type: "Catalog"
-            )
         } catch {
             Logger.shared.log("Database launch preference synchronization failed: \(error.localizedDescription)", type: "Catalog")
         }
