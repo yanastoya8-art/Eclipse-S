@@ -884,26 +884,38 @@ final class ScheduleViewModel: ObservableObject {
                 dayCount: requestedDayCount,
                 forceRefresh: forceRefresh
             )
-            // Schedule eligibility is an app responsibility. Enrich anime
-            // candidates with their mapped AniList/MAL genre labels first;
-            // DubOnly/backup feeds do not consistently include genre metadata.
-            let browsePreferences = BrowseFilterPreferences.load(profile: ProfileManager.shared.activeProfileID)
-            let animeGenreConfiguration = browsePreferences?.configurationsByMediaType["anime"]
-            let needsAnimeGenreMetadata = !(animeGenreConfiguration?.selectedGenreKeys.isEmpty ?? true)
-                || !(animeGenreConfiguration?.excludedGenreKeys.isEmpty ?? true)
-            let metadataEnrichedEntries = needsAnimeGenreMetadata
-                ? await Self.enrichAnimeScheduleGenreTags(loadResult.entries)
-                : loadResult.entries
+            // Schedule content comes from TMDB/DubOnly-credited feeds, while
+            // metadata is enriched in-app so saved preferences can be applied
+            // without treating the database as a schedule source.
             let settings = ProfileSettingsStore.active
+            let browsePreferences = BrowseFilterPreferences.load(profile: ProfileManager.shared.activeProfileID)
+            let animeBrowse = browsePreferences?.configurationsByMediaType["anime"]
+            let tvBrowse = browsePreferences?.configurationsByMediaType["tv"]
+            let movieBrowse = browsePreferences?.configurationsByMediaType["movie"]
+            let resolveAnimeRuntime = settings.bool(forKey: "catalogHideUnder20MinuteContent")
+            let metadataEnrichedEntries = await Self.enrichAnimeScheduleMetadata(
+                loadResult.entries,
+                resolveRuntime: resolveAnimeRuntime
+            )
+            let animeAgeFilter = BrowseAgeRating(rawValue: animeBrowse?.ageRatingRawValue ?? BrowseAgeRating.all.rawValue) ?? .all
+            let tvAgeFilter = BrowseAgeRating(rawValue: tvBrowse?.ageRatingRawValue ?? BrowseAgeRating.all.rawValue) ?? .all
+            let movieAgeFilter = BrowseAgeRating(rawValue: movieBrowse?.ageRatingRawValue ?? BrowseAgeRating.all.rawValue) ?? .all
             let needsTVRatings = settings.bool(forKey: "catalogHideAllAgesSeries")
                 || settings.bool(forKey: "catalogHideBelowTV14Shows")
-            if needsTVRatings {
-                let tvRatingIDs = Set(metadataEnrichedEntries.compactMap { entry -> Int? in
-                    guard entry.source == .western, !entry.isMovie, let id = entry.tmdbId, id > 0 else { return nil }
-                    return id
-                }).map { (isMovie: false, id: $0) }
-                await TMDBMaturityRatingStore.shared.resolve(tvRatingIDs)
+                || tvAgeFilter != .all
+            let needsMovieRatings = settings.bool(forKey: "catalogHideAllAgesMovies")
+                || settings.bool(forKey: "catalogHideBelowPG13Movies")
+                || movieAgeFilter != .all
+            if needsTVRatings || needsMovieRatings {
+                let ratingIDs = Set(metadataEnrichedEntries.compactMap { entry -> (isMovie: Bool, id: Int)? in
+                    guard entry.source == .western, let id = entry.tmdbId, id > 0 else { return nil }
+                    if entry.isMovie && needsMovieRatings { return (isMovie: true, id: id) }
+                    if !entry.isMovie && needsTVRatings { return (isMovie: false, id: id) }
+                    return nil
+                })
+                await TMDBMaturityRatingStore.shared.resolve(ratingIDs)
             }
+            _ = animeAgeFilter
             let entries = await Self.applyLocalScheduleFilters(metadataEnrichedEntries)
             let didPublish = await MainActor.run { () -> Bool in
                 guard activeLoadID == loadID else { return false }
