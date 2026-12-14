@@ -309,6 +309,9 @@ struct ScheduleEntry: Identifiable, Sendable {
     var productionMetadataChecked = false
     var rating: Double? = nil
     var isAdultContent: Bool? = nil
+    // Raw MaturityRating value resolved from MAL or the database for anime
+    // schedule eligibility; nil means the rating is still unknown.
+    var verifiedMaturityRatingValue: Int? = nil
     let animeMALID: Int?
     let airingTimeWithdrawn: Bool
     let isMovie: Bool
@@ -654,7 +657,11 @@ final class ScheduleViewModel: ObservableObject {
         return false
     }
 
-    private static func enrichAnimeScheduleMetadata(_ entries: [ScheduleEntry], resolveRuntime: Bool) async -> [ScheduleEntry] {
+    private static func enrichAnimeScheduleMetadata(
+        _ entries: [ScheduleEntry],
+        resolveRuntime: Bool,
+        resolveAgeRating: Bool = false
+    ) async -> [ScheduleEntry] {
         let animeEntries = entries.filter { $0.source == .anime }
         guard !animeEntries.isEmpty else { return entries }
 
@@ -664,6 +671,10 @@ final class ScheduleViewModel: ObservableObject {
         })).sorted()
         let aniListMetadata = await AniListService.shared.fetchAnimeScheduleMetadata(anilistIDs: anilistIDs)
 
+        let allMALIDs = Array(Set(animeEntries.compactMap { entry -> Int? in
+            let value = entry.animeMALID ?? (entry.sourceMediaId < 0 ? abs(entry.sourceMediaId) : nil)
+            return value.flatMap { $0 > 0 ? $0 : nil }
+        })).sorted()
         let malIDs = Array(Set(animeEntries.compactMap { entry -> Int? in
             let missingAniListGenres = entry.sourceMediaId <= 0
                 || aniListMetadata[entry.sourceMediaId]?.genreLabels.isEmpty != false
@@ -672,6 +683,22 @@ final class ScheduleViewModel: ObservableObject {
             return value > 0 ? value : nil
         })).sorted()
         var malLabels: [Int: [String]] = [:]
+        var malAgeRatings: [Int: MaturityRating] = [:]
+        if resolveAgeRating {
+            for start in stride(from: 0, to: allMALIDs.count, by: 4) {
+                let batch = Array(allMALIDs[start..<min(start + 4, allMALIDs.count)])
+                await withTaskGroup(of: (Int, MaturityRating?).self) { group in
+                    for malID in batch {
+                        group.addTask {
+                            (malID, await MALMetadataService.shared.fetchMaturityRating(malID: malID))
+                        }
+                    }
+                    for await (malID, rating) in group {
+                        if let rating, rating != .unknown { malAgeRatings[malID] = rating }
+                    }
+                }
+            }
+        }
         for malID in malIDs {
             let labels = await MALMetadataService.shared.fetchGenreLabels(malID: malID)
             if !labels.isEmpty { malLabels[malID] = labels }
@@ -770,6 +797,13 @@ final class ScheduleViewModel: ObservableObject {
                 enriched.productionCompanyNames = resolvedStudios
             }
             enriched.productionMetadataChecked = !resolvedStudios.isEmpty || entry.productionMetadataChecked
+            let databaseAgeRating = database?.ageRating.flatMap { raw -> MaturityRating? in
+                let value = MaturityRating.ratingForFiltering(certification: raw)
+                return value == .unknown ? nil : value
+            }
+            if let verifiedAgeRating = databaseAgeRating ?? malAgeRatings[malID] {
+                enriched.verifiedMaturityRatingValue = verifiedAgeRating.rawValue
+            }
 
             if let country = metadata?.countryOfOrigin?.trimmingCharacters(in: .whitespacesAndNewlines),
                !country.isEmpty {
@@ -892,9 +926,11 @@ final class ScheduleViewModel: ObservableObject {
                         anilistID: entry.sourceMediaId > 0 ? entry.sourceMediaId : nil,
                         malID: entry.animeMALID
                     )
-                    let rating = databaseMetadata?.ageRating.flatMap {
+                    let databaseRating = databaseMetadata?.ageRating.flatMap {
                         MaturityRating.ratingForFiltering(certification: $0)
                     }
+                    let cachedRating = entry.verifiedMaturityRatingValue.flatMap(MaturityRating.init(rawValue:))
+                    let rating = databaseRating.flatMap { $0 == .unknown ? nil : $0 } ?? cachedRating
                     if hideAllAgesAnime && rating == .general { continue }
                     if hideBelowPG13Anime && (rating == nil || rating == .unknown || rating! < .teen) { continue }
                     if ageFilter != .all && !ageFilter.includes(rating, hasExplicitContent: entry.isAdultContent ?? false) { continue }
@@ -987,9 +1023,13 @@ final class ScheduleViewModel: ObservableObject {
             let tvBrowse = browsePreferences?.configurationsByMediaType["tv"]
             let movieBrowse = browsePreferences?.configurationsByMediaType["movie"]
             let resolveAnimeRuntime = settings.bool(forKey: "catalogHideUnder20MinuteContent")
+            let resolveAnimeAgeRating = settings.bool(forKey: "catalogHideAllAgesAnime")
+                || settings.bool(forKey: "catalogHideBelowPG13Anime")
+                || BrowseAgeRating(rawValue: animeBrowse?.ageRatingRawValue ?? BrowseAgeRating.all.rawValue) != .all
             let metadataEnrichedEntries = await Self.enrichAnimeScheduleMetadata(
                 loadResult.entries,
-                resolveRuntime: resolveAnimeRuntime
+                resolveRuntime: resolveAnimeRuntime,
+                resolveAgeRating: resolveAnimeAgeRating
             )
             let animeAgeFilter = BrowseAgeRating(rawValue: animeBrowse?.ageRatingRawValue ?? BrowseAgeRating.all.rawValue) ?? .all
             let tvAgeFilter = BrowseAgeRating(rawValue: tvBrowse?.ageRatingRawValue ?? BrowseAgeRating.all.rawValue) ?? .all
