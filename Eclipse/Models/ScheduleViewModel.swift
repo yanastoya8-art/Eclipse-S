@@ -1145,21 +1145,20 @@ final class ScheduleViewModel: ObservableObject {
                 requestedSeasons.insert(latestRegularSeason)
             }
 
-            let calendar = Calendar(identifier: .gregorian)
-            for season in seasonIndex.seasons where season.seasonNumber > 0 && season.episodeCount > 0 {
-                guard let rawDate = season.airDate,
-                      let seasonStart = Self.scheduleDateFormatter.date(from: rawDate),
-                      seasonStart >= calendar.startOfDay(for: start),
-                      seasonStart < end else { continue }
-                requestedSeasons.insert(season.seasonNumber)
-            }
-            guard !requestedSeasons.isEmpty else { return ([], true) }
-
             let formatter = DateFormatter()
             formatter.calendar = Calendar(identifier: .gregorian)
             formatter.locale = Locale(identifier: "en_US_POSIX")
             formatter.timeZone = .current
             formatter.dateFormat = "yyyy-MM-dd"
+            let calendar = Calendar(identifier: .gregorian)
+            for season in seasonIndex.seasons where season.seasonNumber > 0 && season.episodeCount > 0 {
+                guard let rawDate = season.airDate,
+                      let seasonStart = formatter.date(from: rawDate),
+                      seasonStart >= calendar.startOfDay(for: start),
+                      seasonStart < end else { continue }
+                requestedSeasons.insert(season.seasonNumber)
+            }
+            guard !requestedSeasons.isEmpty else { return ([], true) }
             var episodes: [TMDBEpisode] = []
             var complete = true
             for seasonNumber in requestedSeasons.sorted() {
