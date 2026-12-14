@@ -679,17 +679,25 @@ final class ScheduleViewModel: ObservableObject {
 
         var runtimeByAniListID: [Int: Int] = [:]
         if resolveRuntime {
-            await withTaskGroup(of: (Int, Int?).self) { group in
-                for (anilistID, metadata) in aniListMetadata {
-                    guard let kitsuID = metadata.kitsuID else { continue }
-                    group.addTask {
-                        let runtime = await KitsuAnimeRuntimeService.shared
-                            .shortestRegularEpisodeRuntimeMinutes(kitsuID: kitsuID)
-                        return (anilistID, runtime)
+            let runtimeMappings = aniListMetadata.compactMap { anilistID, metadata -> (Int, Int)? in
+                guard let kitsuID = metadata.kitsuID else { return nil }
+                return (anilistID, kitsuID)
+            }.sorted { $0.0 < $1.0 }
+            // Keep Kitsu traffic bounded while still resolving the full
+            // schedule window instead of only the first provider page.
+            for start in stride(from: 0, to: runtimeMappings.count, by: 4) {
+                let chunk = Array(runtimeMappings[start..<min(start + 4, runtimeMappings.count)])
+                await withTaskGroup(of: (Int, Int?).self) { group in
+                    for (anilistID, kitsuID) in chunk {
+                        group.addTask {
+                            let runtime = await KitsuAnimeRuntimeService.shared
+                                .shortestRegularEpisodeRuntimeMinutes(kitsuID: kitsuID)
+                            return (anilistID, runtime)
+                        }
                     }
-                }
-                for await (anilistID, runtime) in group {
-                    if let runtime { runtimeByAniListID[anilistID] = runtime }
+                    for await (anilistID, runtime) in group {
+                        if let runtime { runtimeByAniListID[anilistID] = runtime }
+                    }
                 }
             }
         }
