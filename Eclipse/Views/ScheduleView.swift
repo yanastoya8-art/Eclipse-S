@@ -157,6 +157,7 @@ struct ScheduleView: View {
                 await viewModel.loadSchedule(
                     mode: selectedScheduleMode,
                     localTimeZone: showLocalScheduleTime,
+                    dayCount: scheduleWindow.rawValue,
                     forceRefresh: true
                 )
             }
@@ -469,7 +470,7 @@ struct ScheduleView: View {
             actionTitle: "Retry",
             action: {
                 Task {
-                    await viewModel.loadSchedule(mode: selectedScheduleMode, localTimeZone: showLocalScheduleTime, forceRefresh: true)
+                    await viewModel.loadSchedule(mode: selectedScheduleMode, localTimeZone: showLocalScheduleTime, dayCount: scheduleWindow.rawValue, forceRefresh: true)
                 }
             }
         )
