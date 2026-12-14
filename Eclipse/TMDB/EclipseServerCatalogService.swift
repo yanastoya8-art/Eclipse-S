@@ -616,15 +616,17 @@ actor EclipseServerCatalogService {
                     let searchableText = normalizedGenre([
                         result.displayTitle, result.originalName ?? "", result.overview ?? ""
                     ].joined(separator: " "))
-                    if !includeGenreKeys.isEmpty && !includeGenreKeys.contains(where: { key in
+                    let matchesIncludedGenre = includeGenreKeys.contains(where: { key in
                         names.contains(where: { $0 == key || $0.contains(key) || key.contains($0) })
-                    }) { return false }
+                    })
+                    let matchesIncludedKeyword = includeKeywordKeys.contains(where: { searchableText.contains($0) })
+                    if (!includeGenreKeys.isEmpty || !includeKeywordKeys.isEmpty)
+                        && !matchesIncludedGenre && !matchesIncludedKeyword {
+                        return false
+                    }
                     if excludeGenreKeys.contains(where: { key in
                         names.contains(where: { $0 == key || $0.contains(key) || key.contains($0) })
                     }) { return false }
-                    if !includeKeywordKeys.isEmpty && !includeKeywordKeys.contains(where: searchableText.contains) {
-                        return false
-                    }
                     if excludeKeywordKeys.contains(where: searchableText.contains) {
                         return false
                     }
