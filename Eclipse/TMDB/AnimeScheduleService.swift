@@ -1560,3 +1560,95 @@ actor SpanishDubAIResearchService {
         }
     }
 }
+
+
+// Kitsu is the canonical anime runtime source for schedule filtering.
+// Resolve the shortest regular episode runtime, excluding season-zero and
+// zero-numbered specials. Results are cached for the life of the app process.
+actor KitsuAnimeRuntimeService {
+    static let shared = KitsuAnimeRuntimeService()
+
+    private var runtimeCache: [Int: Int] = [:]
+
+    func shortestRegularEpisodeRuntimeMinutes(kitsuID: Int) async -> Int? {
+        guard (1...1_000_000_000).contains(kitsuID) else { return nil }
+        if let cached = runtimeCache[kitsuID] { return cached }
+
+        do {
+            let animeURL = URL(string: "https://kitsu.io/api/edge/anime/\(kitsuID)")!
+            var animeRequest = URLRequest(url: animeURL)
+            animeRequest.timeoutInterval = 10
+            animeRequest.setValue("application/vnd.api+json", forHTTPHeaderField: "Accept")
+            let (animeData, animeResponse) = try await URLSession.shared.data(for: animeRequest)
+            guard let http = animeResponse as? HTTPURLResponse,
+                  (200..<300).contains(http.statusCode),
+                  let animeRoot = try JSONSerialization.jsonObject(with: animeData) as? [String: Any],
+                  let animeDataObject = animeRoot["data"] as? [String: Any],
+                  let attributes = animeDataObject["attributes"] as? [String: Any] else {
+                return nil
+            }
+
+            let subtype = (attributes["subtype"] as? String ?? "").uppercased()
+            guard !["OVA", "SPECIAL", "MOVIE", "MUSIC"].contains(subtype) else { return nil }
+            let fallbackLength = attributes["episodeLength"] as? Int
+            let expectedCount = max(0, attributes["episodeCount"] as? Int ?? 0)
+            guard expectedCount > 0 else {
+                if let fallbackLength, (1...300).contains(fallbackLength) {
+                    runtimeCache[kitsuID] = fallbackLength
+                    return fallbackLength
+                }
+                return nil
+            }
+
+            let pageSize = 20
+            var offset = 0
+            var shortest: Int?
+            while offset < expectedCount {
+                var components = URLComponents(string: "https://kitsu.io/api/edge/anime/\(kitsuID)/episodes")
+                components?.queryItems = [
+                    URLQueryItem(name: "page[limit]", value: String(pageSize)),
+                    URLQueryItem(name: "page[offset]", value: String(offset))
+                ]
+                guard let url = components?.url else { break }
+                var request = URLRequest(url: url)
+                request.timeoutInterval = 10
+                request.setValue("application/vnd.api+json", forHTTPHeaderField: "Accept")
+                let (data, response) = try await URLSession.shared.data(for: request)
+                guard let response = response as? HTTPURLResponse,
+                      (200..<300).contains(response.statusCode),
+                      let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      let episodes = root["data"] as? [[String: Any]],
+                      !episodes.isEmpty else { break }
+
+                for episode in episodes {
+                    guard let episodeAttributes = episode["attributes"] as? [String: Any] else { continue }
+                    let seasonNumber = episodeAttributes["seasonNumber"] as? Int ?? 1
+                    let episodeNumber = episodeAttributes["number"] as? Int ?? 0
+                    guard seasonNumber > 0, episodeNumber > 0,
+                          let length = episodeAttributes["length"] as? Int,
+                          (1...300).contains(length) else { continue }
+                    shortest = min(shortest ?? length, length)
+                }
+
+                // The schedule runtime rule only needs to know whether any
+                // regular episode is shorter than 20 minutes; stop once proven.
+                if let shortest, shortest < 20 { break }
+                offset += episodes.count
+                if episodes.count < pageSize { break }
+            }
+
+            let resolved = shortest ?? fallbackLength
+            if let resolved, (1...300).contains(resolved) {
+                runtimeCache[kitsuID] = resolved
+                return resolved
+            }
+            return nil
+        } catch {
+            Logger.shared.log(
+                "Kitsu: schedule runtime lookup failed for id=\(kitsuID): \(error.localizedDescription)",
+                type: "Anime"
+            )
+            return nil
+        }
+    }
+}
