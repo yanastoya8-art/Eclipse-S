@@ -1534,9 +1534,6 @@ actor EclipseServerCatalogService {
         return nil
     }
 
-    func fetchCatalogueDetail(databaseID: String, mediaType: String) async throws -> TMDBSearchResult {
-        try await fetchCatalogueDetail(identifier: databaseID, idType: "database", mediaType: mediaType)
-    }
 
     /// Resolve a database row by its primary key or a supported external-ID
     /// crosswalk (AniList/MAL/Kitsu/TMDB).
