@@ -1419,7 +1419,7 @@ final class ScheduleViewModel: ObservableObject {
             } catch {
                 // Retry a transient proxy 502 / bad-server-response once.
                 try? await Task.sleep(nanoseconds: 350_000_000)
-                detail = try await TMDBService.shared.getTVShowDetails(id: showID)
+                detail = try await TMDBService.shared.getTVShowDetails(id: showID, forSchedule: true)
             }
             let seasonIndex = try? await TMDBService.shared.getTVShowWithSeasons(id: showID, forSchedule: true)
 
@@ -1466,7 +1466,8 @@ final class ScheduleViewModel: ObservableObject {
                         try? await Task.sleep(nanoseconds: 350_000_000)
                         let season = try await TMDBService.shared.getSeasonDetails(
                             tvShowId: showID,
-                            seasonNumber: seasonNumber
+                            seasonNumber: seasonNumber,
+                            forSchedule: true
                         )
                         episodes.append(contentsOf: season.episodes)
                     }
