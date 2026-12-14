@@ -11622,7 +11622,10 @@ struct AniListAnimeScheduleMetadata: Sendable {
                     node {
                         id
                         idMal
+                        countryOfOrigin
                         externalLinks { site siteId url }
+                        duration
+                        studios { nodes { name isAnimationStudio } }
                         averageScore
                         isAdult
                         genres
@@ -11720,7 +11723,10 @@ struct AniListAnimeScheduleMetadata: Sendable {
         let fragment = """
             id
             idMal
+            countryOfOrigin
             externalLinks { site siteId url }
+            duration
+            studios { nodes { name isAnimationStudio } }
             averageScore
             isAdult
             genres
