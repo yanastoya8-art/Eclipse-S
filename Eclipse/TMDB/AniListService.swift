@@ -11120,6 +11120,19 @@ final class AniListService {
         )
     }
 
+    /// Resolve AniList genres and approved genre-like tags for anime schedule
+    /// entries. Dub schedule feeds often omit genres, but schedule preferences
+    /// still need to be applied locally without dropping every untagged title.
+    func fetchAnimeScheduleGenreLabels(anilistIDs: [Int]) async -> [Int: [String]] {
+        let ids = Array(Set(anilistIDs.filter { (1...1_000_000_000).contains($0) })).sorted()
+        guard !ids.isEmpty else { return [:] }
+        let nodes = await batchFetchAniListNodes(ids: ids)
+        return nodes.reduce(into: [Int: [String]]()) { result, pair in
+            let labels = pair.value.detailGenreLabels
+            if !labels.isEmpty { result[pair.key] = labels }
+        }
+    }
+
     /// Fetch only poster metadata for already-mapped database anime IDs.
     /// This does not discover titles or synthesize seasons/episodes.
     func fetchAnimePosterArtwork(anilistIDs: [Int]) async -> [Int: (posterURL: String?, englishTitle: String?)] {
