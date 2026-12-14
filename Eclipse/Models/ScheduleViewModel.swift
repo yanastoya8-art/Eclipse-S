@@ -1263,7 +1263,7 @@ final class ScheduleViewModel: ObservableObject {
         return (ScheduleEntryMergePolicy.earliestByEpisode(entries), complete)
     }
 
-    private nonisolated static func fetchTMDBMovieScheduleEntry(
+    private static func fetchTMDBMovieScheduleEntry(
         id: Int,
         start: Date,
         end: Date
