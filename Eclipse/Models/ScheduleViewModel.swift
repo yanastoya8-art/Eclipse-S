@@ -677,6 +677,38 @@ final class ScheduleViewModel: ObservableObject {
             if !labels.isEmpty { malLabels[malID] = labels }
         }
 
+        // Fill missing schedule metadata from the same database record the
+        // catalogue uses. AniList schedule rows frequently omit studios/runtime;
+        // treating those omissions as definitive caused every result to be
+        // removed by the user's production/runtime preferences.
+        var lookupByIdentity: [String: (anilistID: Int?, malID: Int?)] = [:]
+        for entry in animeEntries {
+            let anilistID = entry.sourceMediaId > 0 ? entry.sourceMediaId : nil
+            let malID = entry.animeMALID ?? (entry.sourceMediaId < 0 ? abs(entry.sourceMediaId) : nil)
+            guard anilistID != nil || malID != nil else { continue }
+            let key = anilistID.map { "a:\($0)" } ?? "m:\(malID!)"
+            lookupByIdentity[key] = (anilistID, malID)
+        }
+        let identities = lookupByIdentity.sorted { $0.key < $1.key }
+        var databaseMetadataByIdentity: [String: TMDBSearchResult] = [:]
+        for start in stride(from: 0, to: identities.count, by: 6) {
+            let batch = Array(identities[start..<min(start + 6, identities.count)])
+            await withTaskGroup(of: (String, TMDBSearchResult?).self) { group in
+                for (key, ids) in batch {
+                    group.addTask {
+                        let detail = await EclipseServerCatalogService.shared.fetchAnimeScheduleMetadataFromDatabase(
+                            anilistID: ids.anilistID,
+                            malID: ids.malID
+                        )
+                        return (key, detail)
+                    }
+                }
+                for await (key, detail) in group {
+                    if let detail { databaseMetadataByIdentity[key] = detail }
+                }
+            }
+        }
+
         var runtimeByAniListID: [Int: Int] = [:]
         if resolveRuntime {
             let runtimeMappings = aniListMetadata.compactMap { anilistID, metadata -> (Int, Int)? in
@@ -707,25 +739,36 @@ final class ScheduleViewModel: ObservableObject {
             var enriched = entry
             let metadata = entry.sourceMediaId > 0 ? aniListMetadata[entry.sourceMediaId] : nil
             let malID = entry.animeMALID ?? abs(entry.sourceMediaId)
+            let identityKey = entry.sourceMediaId > 0 ? "a:\(entry.sourceMediaId)" : "m:\(malID)"
+            let database = databaseMetadataByIdentity[identityKey]
             let labels = metadata?.genreLabels.isEmpty == false
                 ? (metadata?.genreLabels ?? [])
-                : (malLabels[malID] ?? [])
+                : (!(malLabels[malID] ?? []).isEmpty ? (malLabels[malID] ?? []) : (database?.genreNames ?? []))
             enriched.metadataTags = Array(Set(entry.metadataTags + labels)).sorted()
 
-            if let metadata {
-                enriched.productionCompanyNames = metadata.studioNames
-                enriched.productionMetadataChecked = !metadata.studioNames.isEmpty
-                if let country = metadata.countryOfOrigin?.trimmingCharacters(in: .whitespacesAndNewlines),
-                   !country.isEmpty {
-                    enriched.originCountryCodes = [country.uppercased()]
-                }
-                if let rating = metadata.rating { enriched.rating = rating }
-                if let isAdult = metadata.isAdult { enriched.isAdultContent = isAdult }
-                if let runtime = runtimeByAniListID[entry.sourceMediaId] {
-                    enriched.runtimeMinutes = runtime
-                }
-            } else {
-                enriched.productionMetadataChecked = !entry.productionCompanyNames.isEmpty
+            let verifiedStudios = metadata?.studioNames.filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ?? []
+            let storedStudios = (database?.productionStudios ?? [])
+                + (database?.productionCompanies ?? [])
+                + (database?.productionNetworks ?? [])
+                + (database?.productionCreators ?? [])
+            let resolvedStudios = verifiedStudios.isEmpty ? Array(Set(storedStudios)).sorted() : verifiedStudios
+            if !resolvedStudios.isEmpty {
+                enriched.productionCompanyNames = resolvedStudios
+            }
+            enriched.productionMetadataChecked = !resolvedStudios.isEmpty || entry.productionMetadataChecked
+
+            if let country = metadata?.countryOfOrigin?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !country.isEmpty {
+                enriched.originCountryCodes = [country.uppercased()]
+            } else if let countries = database?.originCountry, !countries.isEmpty {
+                enriched.originCountryCodes = countries.map { $0.uppercased() }
+            }
+            if let rating = metadata?.rating ?? database?.voteAverage { enriched.rating = rating }
+            if let isAdult = metadata?.isAdult ?? database?.adult { enriched.isAdultContent = isAdult }
+            if let runtime = runtimeByAniListID[entry.sourceMediaId]
+                ?? database?.runtimeMinMinutes
+                ?? database?.runtimeMinutes {
+                enriched.runtimeMinutes = runtime
             }
             return enriched
         }
