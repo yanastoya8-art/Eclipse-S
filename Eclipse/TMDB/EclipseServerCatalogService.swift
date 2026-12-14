@@ -383,17 +383,41 @@ actor EclipseServerCatalogService {
         page: Int,
         filters: [String: Any]
     ) async -> EclipseServerBrowseResponse? {
-        if filters["upcomingOnly"] as? Bool == true {
+        // BrowseFilterPreferences is persisted per profile separately from the
+        // transient view filters. Merge the active profile's saved TV/anime
+        // configuration into every database request so the DB receives the
+        // actual selections even when the view model supplies an empty filter map.
+        let savedConfiguration: [String: Any] = await MainActor.run {
+            guard let saved = BrowseFilterPreferences.load(profile: ProfileManager.shared.activeProfileID),
+                  let data = try? JSONEncoder().encode(saved),
+                  let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let configurations = root["configurationsByMediaType"] as? [String: Any] else {
+                return [:]
+            }
+            let key = mediaType == "anime" ? "anime" : "series"
+            return configurations[key] as? [String: Any] ?? [:]
+        }
+        var effectiveFilters = filters
+        for (key, value) in savedConfiguration {
+            let current = effectiveFilters[key]
+            let currentIsEmpty = (current as? [Any])?.isEmpty == true
+                || (current as? String)?.isEmpty == true
+            if current == nil || currentIsEmpty {
+                effectiveFilters[key] = value
+            }
+        }
+
+        if effectiveFilters["upcomingOnly"] as? Bool == true {
             return await browseUpcomingFromTMDB(mediaType: mediaType, page: page, filters: filters)
         }
 
         let databaseType = mediaType == "anime" ? "anime" : "tv"
         let selectedGenres = mediaType == "anime"
-            ? (((filters["animeGenres"] as? [String]) ?? []) + ((filters["animeKeywords"] as? [String]) ?? []))
-            : ((filters["includedGenreNames"] as? [String]) ?? [])
+            ? (((effectiveFilters["animeGenres"] as? [String]) ?? []) + ((effectiveFilters["animeKeywords"] as? [String]) ?? []))
+            : ((effectiveFilters["includedGenreNames"] as? [String]) ?? [])
         let excludedGenres = mediaType == "anime"
-            ? (((filters["excludedAnimeGenres"] as? [String]) ?? []) + ((filters["excludedAnimeKeywords"] as? [String]) ?? []))
-            : ((filters["excludedGenreNames"] as? [String]) ?? [])
+            ? (((effectiveFilters["excludedAnimeGenres"] as? [String]) ?? []) + ((effectiveFilters["excludedAnimeKeywords"] as? [String]) ?? []))
+            : ((effectiveFilters["excludedGenreNames"] as? [String]) ?? [])
         let aliases: [String: [String]] = [
             "Action": ["Action", "Accion", "Action & Adventure"], "Adventure": ["Adventure", "Aventura", "Action & Adventure"],
             "Animation": ["Animation", "Animacion"], "Comedy": ["Comedy", "Comedia"],
@@ -441,26 +465,26 @@ actor EclipseServerCatalogService {
         // Keep catalogue preferences in the database query rather than
         // applying a second eligibility filter to the returned catalogue page.
         let sortValue = mediaType == "anime"
-            ? (filters["animeSort"] as? String ?? filters["sortBy"] as? String)
-            : filters["sortBy"] as? String
+            ? (effectiveFilters["animeSort"] as? String ?? effectiveFilters["sortBy"] as? String)
+            : effectiveFilters["sortBy"] as? String
         if let sortValue, !sortValue.isEmpty {
             queryItems.append(URLQueryItem(name: "sortBy", value: sortValue))
         }
-        let selectedYears = filters["selectedYears"] as? [Int] ?? []
-        let excludedYears = filters["excludedYears"] as? [Int] ?? []
+        let selectedYears = effectiveFilters["selectedYears"] as? [Int] ?? []
+        let excludedYears = effectiveFilters["excludedYears"] as? [Int] ?? []
         queryItems += selectedYears.map { URLQueryItem(name: "year", value: String($0)) }
         queryItems += excludedYears.map { URLQueryItem(name: "excludeYear", value: String($0)) }
-        let countries = filters["originCountries"] as? [String] ?? []
+        let countries = effectiveFilters["originCountries"] as? [String] ?? []
         queryItems += countries.map { URLQueryItem(name: "country", value: $0) }
-        if let rating = filters["voteAverageGte"] as? NSNumber {
+        if let rating = effectiveFilters["voteAverageGte"] as? NSNumber {
             queryItems.append(URLQueryItem(name: "ratingGte", value: rating.stringValue))
-        } else if let rating = filters["voteAverageGte"] as? Double {
+        } else if let rating = effectiveFilters["voteAverageGte"] as? Double {
             queryItems.append(URLQueryItem(name: "ratingGte", value: String(rating)))
         }
-        if let minimumVotes = filters["minimumVoteCount"] as? Int {
+        if let minimumVotes = effectiveFilters["minimumVoteCount"] as? Int {
             queryItems.append(URLQueryItem(name: "minimumVoteCount", value: String(minimumVotes)))
         }
-        if let ageRating = filters["browseAgeRating"] as? String, ageRating != "all" {
+        if let ageRating = effectiveFilters["browseAgeRating"] as? String, ageRating != "all" {
             queryItems.append(URLQueryItem(name: "ageRating", value: ageRating))
         }
         components?.queryItems = queryItems
