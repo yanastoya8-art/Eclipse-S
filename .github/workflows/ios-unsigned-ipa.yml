@@ -280,6 +280,8 @@ jobs:
             printf 'TRAKT_CLIENT_SECRET = %s\n' "${TRAKT_CLIENT_SECRET:-}"
             printf '%s\n' 'TRAKT_REDIRECT_URI = luna:/$()/trakt-callback'
             printf 'SIMKL_CLIENT_ID = %s\n' "${SIMKL_CLIENT_ID:-}"
+            printf 'ANIMESCHEDULE_API_TOKEN = %s\n' "${ANIMESCHEDULE_API_TOKEN:-}"
+            printf 'DUBSONLY_API_KEY = %s\n' "${DUBSONLY_API_KEY:-}"
           } > Build.local.xcconfig
 
       - name: Cache Swift package repositories and binary artifacts
