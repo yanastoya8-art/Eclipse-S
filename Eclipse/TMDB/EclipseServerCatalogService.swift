@@ -1366,10 +1366,11 @@ actor EclipseServerCatalogService {
             url: Self.databaseBaseURL.appendingPathComponent("api/v1/catalogue/\(numericID)"),
             resolvingAgainstBaseURL: false
         )
+        // Database primary-key detail lookups use only the media type.
+        // "source=database" is not a supported crosswalk selector; source is
+        // reserved for external IDs such as AniList, MAL, or TMDB.
         components?.queryItems = [
-            URLQueryItem(name: "type", value: databaseType),
-            URLQueryItem(name: "source", value: idType),
-            URLQueryItem(name: "databaseOnly", value: "1")
+            URLQueryItem(name: "type", value: databaseType)
         ]
         guard let url = components?.url else { throw URLError(.badURL) }
         var request = URLRequest(url: url)
@@ -1389,9 +1390,17 @@ actor EclipseServerCatalogService {
             )
             throw URLError(http.statusCode == 404 ? .fileDoesNotExist : .badServerResponse)
         }
-        guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-              var item = (root["item"] as? [String: Any]) ?? (root["result"] as? [String: Any]) else {
-            Logger.shared.log("Database detail response omitted item for \(normalizedType)/\(idType)/\(normalizedID).", type: "Catalog")
+        guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            Logger.shared.log("Database detail response was not a JSON object for \(normalizedType)/\(idType)/\(normalizedID).", type: "Catalog")
+            throw URLError(.cannotParseResponse)
+        }
+        // The live Database API returns the title object directly. Accept the
+        // legacy { item: ... } / { result: ... } wrappers too, but do not
+        // reject the canonical direct-object response.
+        guard var item = (root["item"] as? [String: Any])
+            ?? (root["result"] as? [String: Any])
+            ?? (root["id"] != nil ? root : nil) else {
+            Logger.shared.log("Database detail response omitted a title for \(normalizedType)/\(idType)/\(normalizedID).", type: "Catalog")
             throw URLError(.cannotParseResponse)
         }
 
