@@ -795,48 +795,6 @@ final class ScheduleViewModel: ObservableObject {
         var output: [ScheduleEntry] = []
         output.reserveCapacity(entries.count)
         for var entry in entries {
-            var animeDatabaseMetadata: TMDBSearchResult?
-            if entry.source == .anime {
-                animeDatabaseMetadata = await EclipseServerCatalogService.shared.fetchAnimeScheduleMetadataFromDatabase(
-                    anilistID: entry.sourceMediaId > 0 ? entry.sourceMediaId : nil,
-                    malID: entry.animeMALID
-                )
-                if let metadata = animeDatabaseMetadata {
-                    let productionNames = [
-                        metadata.productionCompanies ?? [],
-                        metadata.productionNetworks ?? [],
-                        metadata.productionCreators ?? [],
-                        metadata.productionStudios ?? []
-                    ].flatMap { $0 }
-                        .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-                        .filter { !$0.isEmpty }
-                    if !productionNames.isEmpty {
-                        entry.productionCompanyNames = Array(Set(productionNames)).sorted()
-                    }
-                    entry.productionMetadataChecked = metadata.productionMetadataChecked ?? !productionNames.isEmpty
-                    if let runtime = metadata.runtimeMinMinutes ?? metadata.runtimeMinutes, runtime > 0 {
-                        // Anime runtime filtering uses the shortest regular episode
-                        // runtime supplied by the database, never specials/OVAs.
-                        entry.runtimeMinutes = runtime
-                    }
-                    if let rating = metadata.voteAverage { entry.rating = rating }
-                    for tag in (metadata.genreNames ?? []) + (metadata.animeTags ?? [])
-                    where !tag.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                        && !entry.metadataTags.contains(where: { $0.caseInsensitiveCompare(tag) == .orderedSame }) {
-                        entry.metadataTags.append(tag)
-                    }
-                    if let countries = metadata.originCountry, !countries.isEmpty {
-                        entry.originCountryCodes = countries
-                    }
-                    if let language = metadata.originalLanguage, !language.isEmpty {
-                        entry.originalLanguage = language
-                    }
-                    entry.isAdultContent = metadata.adult ?? entry.isAdultContent
-                }
-            }
-            let animeDatabaseRating = animeDatabaseMetadata?.ageRating.flatMap {
-                MaturityRating.ratingForFiltering(certification: $0)
-            }
             let browseConfiguration = entry.source == .anime ? animeBrowse : (entry.isMovie ? movieBrowse : tvBrowse)
             if !matchesBrowseGenres(entry, configuration: browseConfiguration) { continue }
             if let year = entry.releaseYear, year < minimumYear { continue }
@@ -873,7 +831,13 @@ final class ScheduleViewModel: ObservableObject {
             if entry.source == .anime {
                 let needsAnimeAgeRating = hideAllAgesAnime || hideBelowPG13Anime || ageFilter != .all
                 if needsAnimeAgeRating {
-                    let rating = animeDatabaseRating
+                    let databaseMetadata = await EclipseServerCatalogService.shared.fetchAnimeScheduleMetadataFromDatabase(
+                        anilistID: entry.sourceMediaId > 0 ? entry.sourceMediaId : nil,
+                        malID: entry.animeMALID
+                    )
+                    let rating = databaseMetadata?.ageRating.flatMap {
+                        MaturityRating.ratingForFiltering(certification: $0)
+                    }
                     if hideAllAgesAnime && rating == .general { continue }
                     if hideBelowPG13Anime && (rating == nil || rating == .unknown || rating! < .teen) { continue }
                     if ageFilter != .all && !ageFilter.includes(rating, hasExplicitContent: entry.isAdultContent ?? false) { continue }
