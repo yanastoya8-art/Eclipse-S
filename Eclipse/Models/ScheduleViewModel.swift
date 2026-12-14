@@ -743,6 +743,7 @@ final class ScheduleViewModel: ObservableObject {
         let browsePreferences = BrowseFilterPreferences.load(profile: ProfileManager.shared.activeProfileID)
         let animeBrowse = browsePreferences?.configurationsByMediaType["anime"]
         let tvBrowse = browsePreferences?.configurationsByMediaType["tv"]
+        let movieBrowse = browsePreferences?.configurationsByMediaType["movie"]
 
         func normalizedGenreKey(_ value: String) -> String {
             value.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
@@ -786,29 +787,49 @@ final class ScheduleViewModel: ObservableObject {
         var output: [ScheduleEntry] = []
         output.reserveCapacity(entries.count)
         for var entry in entries {
-            let browseConfiguration = entry.source == .anime ? animeBrowse : (entry.isMovie ? nil : tvBrowse)
+            let browseConfiguration = entry.source == .anime ? animeBrowse : (entry.isMovie ? movieBrowse : tvBrowse)
             if !matchesBrowseGenres(entry, configuration: browseConfiguration) { continue }
             if let year = entry.releaseYear, year < minimumYear { continue }
             if entry.releaseYear == nil, entry.source != .anime { /* Keep unknown year; do not infer one. */ }
             let categories = Set(entry.metadataTags.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() })
             if !categories.isDisjoint(with: blockedScheduleCategories) { continue }
-            if hideShortRuntime && !AnimeScheduleRuntimeFilterPolicy.shouldInclude(runtimeMinutes: entry.runtimeMinutes, enabled: true) {
-                continue
-            }
+
+            // Production metadata is mandatory for schedule eligibility.
+            // The optional unofficial-producer preference is an additional
+            // exclusion, not permission to include titles with unknown studios.
+            guard entry.productionMetadataChecked, !entry.productionCompanyNames.isEmpty else { continue }
             if hideUnofficial && TMDBContentFilter.isUnofficialCreatorContent(
                 title: entry.title,
                 overview: entry.overview,
                 productionCompanies: entry.productionCompanyNames
             ) { continue }
 
+            if let browseConfiguration {
+                if browseConfiguration.minimumRating > 0 {
+                    guard let rating = entry.rating, rating >= browseConfiguration.minimumRating else { continue }
+                }
+                let selectedCountries = Set(browseConfiguration.selectedCountryCodes.map { $0.uppercased() })
+                if !selectedCountries.isEmpty {
+                    let entryCountries = Set(entry.originCountryCodes.map { $0.uppercased() })
+                    guard !entryCountries.isEmpty, !entryCountries.isDisjoint(with: selectedCountries) else { continue }
+                }
+            }
+
+            if hideShortRuntime && !AnimeScheduleRuntimeFilterPolicy.shouldInclude(runtimeMinutes: entry.runtimeMinutes, enabled: true) {
+                continue
+            }
+
+            let ageFilter = BrowseAgeRating(rawValue: browseConfiguration?.ageRatingRawValue ?? BrowseAgeRating.all.rawValue) ?? .all
             if entry.source == .anime {
-                if hideAllAgesAnime || hideBelowPG13Anime {
+                let needsAnimeAgeRating = hideAllAgesAnime || hideBelowPG13Anime || ageFilter != .all
+                if needsAnimeAgeRating {
                     let rating = await EclipseServerCatalogService.shared.fetchAnimeAgeRatingFromDatabase(
                         anilistID: entry.sourceMediaId > 0 ? entry.sourceMediaId : nil,
                         malID: entry.animeMALID
                     )
                     if hideAllAgesAnime && rating == .general { continue }
                     if hideBelowPG13Anime && (rating == nil || rating == .unknown || rating! < .teen) { continue }
+                    if ageFilter != .all && !ageFilter.includes(rating, hasExplicitContent: entry.isAdultContent ?? false) { continue }
                 }
                 let languageSet = entry.airingLanguages.union(Set([entry.dubLanguage].compactMap { $0?.lowercased() }))
                 let hasSelectedDub = languageSet.contains { $0 == "en" || $0.hasPrefix("en-") || $0 == "es" || $0.hasPrefix("es-") }
@@ -826,6 +847,11 @@ final class ScheduleViewModel: ObservableObject {
                     if hideAllAgesSeries && rating == .general { continue }
                     if hideBelowTV14 && (rating == nil || rating == .unknown || rating.map { $0 < .age14 } == true) { continue }
                 }
+                if ageFilter != .all && !ageFilter.includes(rating, hasExplicitContent: entry.isAdultContent ?? false) { continue }
+            } else if ageFilter != .all {
+                // A selected age-rating filter cannot be verified without a
+                // source ID and a resolved rating, so fail closed.
+                continue
             }
 
             // Do not show releases whose date is in the future when the
