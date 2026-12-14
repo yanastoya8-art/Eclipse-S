@@ -769,7 +769,7 @@ final class ScheduleViewModel: ObservableObject {
 
             if entry.source == .anime {
                 if hideAllAgesAnime || hideBelowPG13Anime {
-                    let rating = await EclipseServerCatalogService.shared.fetchAnimeAgeRating(
+                    let rating = await EclipseServerCatalogService.shared.fetchAnimeAgeRatingFromDatabase(
                         anilistID: entry.sourceMediaId > 0 ? entry.sourceMediaId : nil,
                         malID: entry.animeMALID
                     )
