@@ -8195,16 +8195,11 @@ struct MediaDetailContentView: View {
                         databaseID: databaseID,
                         mediaType: searchResult.isAnime ? "anime" : "series"
                     )
-                    let catalogueRows = searchResult.isAnime
-                        ? (databaseDetail.catalogueEpisodes ?? [])
-                        : ((databaseDetail.catalogueEpisodes?.isEmpty == false
-                            ? databaseDetail.catalogueEpisodes
-                            : searchResult.catalogueEpisodes) ?? [])
-                    var catalogueSeasons = searchResult.isAnime
-                        ? (databaseDetail.catalogueSeasons ?? [])
-                        : ((databaseDetail.catalogueSeasons?.isEmpty == false
-                            ? databaseDetail.catalogueSeasons
-                            : searchResult.catalogueSeasons) ?? [])
+                    // The database is the sole authority for stored seasons and
+                    // episodes for both anime and TV. An empty database response
+                    // stays empty; never borrow a partial browse payload or provider list.
+                    let catalogueRows = databaseDetail.catalogueEpisodes ?? []
+                    var catalogueSeasons = databaseDetail.catalogueSeasons ?? []
                     if catalogueSeasons.isEmpty {
                         let seasonNumbers = Set(catalogueRows.compactMap(\.seasonNumber)).filter { $0 > 0 }.sorted()
                         catalogueSeasons = seasonNumbers.map { number in
@@ -8221,18 +8216,18 @@ struct MediaDetailContentView: View {
                             )
                         }
                     }
-                    let localGenres = zip(searchResult.genreIds ?? [], searchResult.genreNames ?? [])
+                    let localGenres = zip(databaseDetail.genreIds ?? [], databaseDetail.genreNames ?? [])
                         .map { TMDBGenre(id: $0.0, name: $0.1) }
                     var detail = TMDBTVShowWithSeasons(
                         id: searchResult.id,
-                        name: searchResult.displayTitle,
-                        overview: searchResult.overview,
-                        posterPath: searchResult.posterPath,
-                        backdropPath: searchResult.backdropPath,
-                        firstAirDate: searchResult.firstAirDate,
+                        name: databaseDetail.displayTitle,
+                        overview: databaseDetail.overview,
+                        posterPath: databaseDetail.posterPath,
+                        backdropPath: databaseDetail.backdropPath,
+                        firstAirDate: databaseDetail.firstAirDate,
                         lastAirDate: nil,
-                        voteAverage: searchResult.voteAverage ?? 0,
-                        popularity: searchResult.popularity,
+                        voteAverage: databaseDetail.voteAverage ?? 0,
+                        popularity: databaseDetail.popularity,
                         genres: localGenres,
                         tagline: nil,
                         status: nil,
