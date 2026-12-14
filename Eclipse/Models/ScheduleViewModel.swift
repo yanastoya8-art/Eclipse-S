@@ -1120,7 +1120,7 @@ final class ScheduleViewModel: ObservableObject {
             let (primaryResult, tsuzukiResult, seaDubResult) = await (primaryTask, tsuzukiTask, seaDubTask)
             var mergedAnimeResult = primaryResult
             if primaryResult == nil {
-                Logger.shared.log("DubOnly primary anime timetable unavailable; using independent verified feeds.", type: "Anime")
+                Logger.shared.log("AnimeSchedule.net primary timetable unavailable; independent fallback feeds will be attempted.", type: "Anime")
             }
 
             // Every schedule source is optional. A blocked DubOnly/AnimeSchedule
