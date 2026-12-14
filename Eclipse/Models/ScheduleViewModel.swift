@@ -1319,10 +1319,19 @@ final class ScheduleViewModel: ObservableObject {
     func updateBuckets(with entries: [ScheduleEntry], localTimeZone: Bool, dayCount: Int) {
         let calendar = makeCalendar(localTimeZone: localTimeZone)
         let grouped = Dictionary(grouping: entries) { calendar.startOfDay(for: $0.airingAt) }
-        dayBuckets = grouped.keys.sorted().map { date in
+        let boundedDays = min(max(dayCount, 1), 366)
+        let today = calendar.startOfDay(for: Date())
+        let requestedDates = (0..<boundedDays).compactMap {
+            calendar.date(byAdding: .day, value: $0, to: today)
+        }
+        // Keep empty dates in the selected window. Previously the calendar was
+        // built only from dates that already had entries, so a sparse response
+        // made a 7/14/30-day schedule look as if only today had loaded.
+        let allDates = Array(Set(requestedDates).union(grouped.keys)).sorted()
+        dayBuckets = allDates.map { date in
             DayBucket(date: date, items: (grouped[date] ?? []).sorted { $0.airingAt < $1.airingAt })
         }
-        currentDayAnchor = calendar.startOfDay(for: Date())
+        currentDayAnchor = today
     }
 
     @MainActor
