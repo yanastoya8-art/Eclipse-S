@@ -1260,7 +1260,16 @@ final class ScheduleViewModel: ObservableObject {
         var failures = 0
         for page in 1...3 {
             do {
-                for movie in try await service.getUpcomingMovies(page: page) {
+                let movies: [TMDBMovie]
+                do {
+                    movies = try await service.getUpcomingMovies(page: page)
+                } catch {
+                    // A brief proxy restart can surface as NSURLError -1011.
+                    // Retry once before treating the whole page as unavailable.
+                    try? await Task.sleep(nanoseconds: 350_000_000)
+                    movies = try await service.getUpcomingMovies(page: page)
+                }
+                for movie in movies {
                     guard let rawDate = movie.releaseDate,
                           let date = formatter.date(from: rawDate),
                           date >= start, date < end else { continue }
@@ -1268,7 +1277,7 @@ final class ScheduleViewModel: ObservableObject {
                 }
             } catch {
                 failures += 1
-                Logger.shared.log("TMDB upcoming movie page \(page) failed: \(error.localizedDescription)", type: "TMDB")
+                Logger.shared.log("TMDB upcoming movie page \(page) failed after retry: \(error.localizedDescription)", type: "TMDB")
             }
         }
         guard !candidatesByID.isEmpty else {
@@ -1322,7 +1331,13 @@ final class ScheduleViewModel: ObservableObject {
         end: Date
     ) async -> (ScheduleEntry?, Bool) {
         do {
-            let detail = try await TMDBService.shared.getMovieDetails(id: id)
+            let detail: TMDBMovieDetail
+            do {
+                detail = try await TMDBService.shared.getMovieDetails(id: id)
+            } catch {
+                try? await Task.sleep(nanoseconds: 350_000_000)
+                detail = try await TMDBService.shared.getMovieDetails(id: id)
+            }
             let formatter = DateFormatter()
             formatter.calendar = Calendar(identifier: .gregorian)
             formatter.locale = Locale(identifier: "en_US_POSIX")
@@ -1450,7 +1465,14 @@ final class ScheduleViewModel: ObservableObject {
             // The detail response contains next_episode_to_air and is the
             // minimum data needed for a useful schedule result. A failure in
             // the optional season-index request must not discard that result.
-            let detail = try await TMDBService.shared.getTVShowDetails(id: showID)
+            let detail: TMDBTVShowDetail
+            do {
+                detail = try await TMDBService.shared.getTVShowDetails(id: showID)
+            } catch {
+                // Retry a transient proxy 502 / bad-server-response once.
+                try? await Task.sleep(nanoseconds: 350_000_000)
+                detail = try await TMDBService.shared.getTVShowDetails(id: showID)
+            }
             let seasonIndex = try? await TMDBService.shared.getTVShowWithSeasons(id: showID)
 
             let latestRegularSeason = seasonIndex?.seasons
