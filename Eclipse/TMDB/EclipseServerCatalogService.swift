@@ -1795,7 +1795,9 @@ actor EclipseServerCatalogService {
         item["seasons"] = storedSeasons
         item["episodes"] = storedEpisodes
         item["allEpisodes"] = storedEpisodes
-        item["catalogueEpisodeSourceOnly"] = true
+        // This flag means only episodes verified by a specific dub source, not database ownership.
+        // Database ownership is tracked separately by serverCatalogueVerified.
+        // Do not hide stored episodes merely because dubbed is false or unknown.
         guard let mapped = Self.mapResults([item], requestedMediaType: normalizedType).first else {
             let keys = item.keys.sorted().joined(separator: ", ")
             Logger.shared.log(
