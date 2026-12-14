@@ -13471,7 +13471,8 @@ struct AniListAnime: Codable {
                 format: format,
                 type: type,
                 nextAiringEpisode: nil,
-                relations: relations
+                relations: relations,
+                studios: nil
             )
         }
     }
