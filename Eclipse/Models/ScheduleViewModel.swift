@@ -690,14 +690,20 @@ final class ScheduleViewModel: ObservableObject {
             lookupByIdentity[key] = (anilistID, malID)
         }
         let identities = lookupByIdentity
-            .filter { key, ids in
+            .filter { _, ids in
                 let metadata = ids.anilistID.flatMap { aniListMetadata[$0] }
+                // A schedule row is not eligible for the user's genre or
+                // production rules until those fields have been resolved.
+                // AniList can return studios while omitting genres (or vice
+                // versa), so resolve the database record whenever either is
+                // incomplete instead of checking only missing studios.
+                let needsGenreFallback = metadata?.genreLabels.isEmpty != false
                 let needsStudioFallback = metadata?.studioNames.isEmpty != false
                 let needsRuntimeFallback = resolveRuntime && metadata?.kitsuID == nil
-                return needsStudioFallback || needsRuntimeFallback
+                return needsGenreFallback || needsStudioFallback || needsRuntimeFallback
             }
             .sorted { $0.key < $1.key }
-            .prefix(24)
+            .prefix(100)
         var databaseMetadataByIdentity: [String: TMDBSearchResult] = [:]
         for start in stride(from: 0, to: identities.count, by: 6) {
             let batch = Array(identities.dropFirst(start).prefix(6))
