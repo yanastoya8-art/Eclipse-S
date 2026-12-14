@@ -650,6 +650,40 @@ final class ScheduleViewModel: ObservableObject {
         return false
     }
 
+    private static func enrichAnimeScheduleGenreTags(_ entries: [ScheduleEntry]) async -> [ScheduleEntry] {
+        let anilistIDs = Array(Set(entries.compactMap { entry -> Int? in
+            guard entry.source == .anime, entry.sourceMediaId > 0 else { return nil }
+            return entry.sourceMediaId
+        })).sorted()
+        let aniListLabels = await AniListService.shared.fetchAnimeScheduleGenreLabels(anilistIDs: anilistIDs)
+
+        let malIDs = Array(Set(entries.compactMap { entry -> Int? in
+            guard entry.source == .anime, entry.sourceMediaId <= 0 else { return nil }
+            let value = entry.animeMALID ?? abs(entry.sourceMediaId)
+            return value > 0 ? value : nil
+        })).sorted()
+        var malLabels: [Int: [String]] = [:]
+        for malID in malIDs {
+            let labels = await MALMetadataService.shared.fetchGenreLabels(malID: malID)
+            if !labels.isEmpty { malLabels[malID] = labels }
+        }
+
+        return entries.map { entry in
+            guard entry.source == .anime else { return entry }
+            let labels: [String]
+            if entry.sourceMediaId > 0 {
+                labels = aniListLabels[entry.sourceMediaId] ?? []
+            } else {
+                let malID = entry.animeMALID ?? abs(entry.sourceMediaId)
+                labels = malLabels[malID] ?? []
+            }
+            guard !labels.isEmpty else { return entry }
+            var enriched = entry
+            enriched.metadataTags = Array(Set(entry.metadataTags + labels)).sorted()
+            return enriched
+        }
+    }
+
     private static func applyLocalScheduleFilters(_ entries: [ScheduleEntry]) async -> [ScheduleEntry] {
         let settings = ProfileSettingsStore.active
         let selectedLanguages: Set<String> = [MyDubListLanguage.english.rawValue, MyDubListLanguage.spanish.rawValue]
@@ -809,15 +843,21 @@ final class ScheduleViewModel: ObservableObject {
                 dayCount: requestedDayCount,
                 forceRefresh: forceRefresh
             )
-            // Schedule eligibility is an app responsibility. The server
-            // supplies schedule candidates and supplemental metadata only;
-            // apply the user's schedule policy before publishing or notifying.
-            let tvRatingIDs = Set(loadResult.entries.compactMap { entry -> Int? in
-                guard entry.source == .western, !entry.isMovie, let id = entry.tmdbId, id > 0 else { return nil }
-                return id
-            }).map { (isMovie: false, id: $0) }
-            await TMDBMaturityRatingStore.shared.resolve(tvRatingIDs)
-            let entries = await Self.applyLocalScheduleFilters(loadResult.entries)
+            // Schedule eligibility is an app responsibility. Enrich anime
+            // candidates with their mapped AniList/MAL genre labels first;
+            // DubOnly/backup feeds do not consistently include genre metadata.
+            let metadataEnrichedEntries = await Self.enrichAnimeScheduleGenreTags(loadResult.entries)
+            let settings = ProfileSettingsStore.active
+            let needsTVRatings = settings.bool(forKey: "catalogHideAllAgesSeries")
+                || settings.bool(forKey: "catalogHideBelowTV14Shows")
+            if needsTVRatings {
+                let tvRatingIDs = Set(metadataEnrichedEntries.compactMap { entry -> Int? in
+                    guard entry.source == .western, !entry.isMovie, let id = entry.tmdbId, id > 0 else { return nil }
+                    return id
+                }).map { (isMovie: false, id: $0) }
+                await TMDBMaturityRatingStore.shared.resolve(tvRatingIDs)
+            }
+            let entries = await Self.applyLocalScheduleFilters(metadataEnrichedEntries)
             let didPublish = await MainActor.run { () -> Bool in
                 guard activeLoadID == loadID else { return false }
                 activeLoadID = nil
