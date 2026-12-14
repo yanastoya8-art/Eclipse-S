@@ -1019,21 +1019,21 @@ actor EclipseServerCatalogService {
             request.setValue("no-store", forHTTPHeaderField: "Cache-Control")
             request.httpBody = try JSONSerialization.data(withJSONObject: preferenceSnapshot, options: [.sortedKeys])
             let (data, response) = try await URLSession.shared.data(for: request)
-            guard let http = response as? HTTPURLResponse,
-                  (200..<300).contains(http.statusCode),
-                  let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  root["accepted"] as? Bool == true else {
+            if let http = response as? HTTPURLResponse,
+               (200..<300).contains(http.statusCode),
+               let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+               root["accepted"] as? Bool == true {
+                let received = root["received"] as? [String: Any] ?? [:]
+                let contentReceived = received["contentPreferences"] as? Bool == true
+                let browsingReceived = received["browsingPreferences"] as? Bool == true
+                Logger.shared.log(
+                    "Server synchronized launch preferences: content=\(contentReceived), browsing=\(browsingReceived).",
+                    type: "Catalog"
+                )
+            } else {
                 let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-                Logger.shared.log("Server did not accept the launch preference snapshot (HTTP \(status)).", type: "Catalog")
-                return
+                Logger.shared.log("Server did not accept the launch preference snapshot (HTTP \(status)); continuing with database persistence.", type: "Catalog")
             }
-            let received = root["received"] as? [String: Any] ?? [:]
-            let contentReceived = received["contentPreferences"] as? Bool == true
-            let browsingReceived = received["browsingPreferences"] as? Bool == true
-            Logger.shared.log(
-                "Server synchronized launch preferences: content=\(contentReceived), browsing=\(browsingReceived).",
-                type: "Catalog"
-            )
         } catch {
             Logger.shared.log("Server launch preference synchronization failed: \(error.localizedDescription)", type: "Catalog")
         }
