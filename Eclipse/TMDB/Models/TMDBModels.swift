@@ -1396,7 +1396,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             originalName: originalName,
             overview: overview,
             posterPath: posterPath,
-            posterURL: posterURL,
+            posterURL: (titlelessPosterURL != nil ? (url ?? posterURL) : (posterURL ?? url)),
             heroArtworkURL: heroArtworkURL,
             titleLogoURL: titleLogoURL,
             backdropPath: backdropPath,
