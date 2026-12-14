@@ -2882,10 +2882,10 @@ struct BrowseMediaView: View {
             page: page,
             filters: serverBrowseFilters
         )
-        guard await EclipseServerCatalogService.shared.serverOwnsCatalogues,
-              let response else {
-            // Browse is server-only. A missing response is a retryable failure,
-            // never a reason to run local providers or eligibility checks.
+        guard let response else {
+            // TV and Anime Browse are queried directly from the Database API.
+            // Their success must not depend on the Eclipse server's catalogue
+            // ownership manifest; that server is only a metadata supplement.
             throw URLError(.badServerResponse)
         }
         return BrowsePageResult(results: response.results, hasMore: response.hasMore)
