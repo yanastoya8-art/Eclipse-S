@@ -535,8 +535,35 @@ actor EclipseServerCatalogService {
             let shows = try await TMDBService.shared.getUpcomingTVShows(page: page)
             let isAnime = mediaType == "anime"
             var selectedGenreIDs = Set(filters["genreIds"] as? [Int] ?? [])
-            let excludedGenreIDs = Set(filters["excludedGenreIds"] as? [Int] ?? [])
-            if isAnime { selectedGenreIDs.insert(16) }
+            var excludedGenreIDs = Set(filters["excludedGenreIds"] as? [Int] ?? [])
+            let selectedGenreNames = isAnime
+                ? (filters["animeGenres"] as? [String] ?? [])
+                : (filters["includedGenreNames"] as? [String] ?? [])
+            let excludedGenreNames = isAnime
+                ? (filters["excludedAnimeGenres"] as? [String] ?? [])
+                : (filters["excludedGenreNames"] as? [String] ?? [])
+            if isAnime {
+                // TMDB exposes broad TV genres rather than AniList's full
+                // anime taxonomy. Translate the overlapping genres locally;
+                // the animation genre remains a separate required condition.
+                let animeGenreMap: [String: [Int]] = [
+                    "Action": [10759], "Adventure": [10759], "Comedy": [35], "Drama": [18],
+                    "Fantasy": [10765], "Sci-Fi": [10765], "Mystery": [9648],
+                    "Psychological": [9648, 18], "Romance": [18], "Slice of Life": [18],
+                    "Sports": [10759], "Supernatural": [10765], "Super Power": [10765],
+                    "Mythology": [10765], "Mecha": [10765], "Mahou Shoujo": [10765],
+                    "Historical": [10768], "Music": [10767], "Suspense": [9648],
+                    "Thriller": [9648], "School": [18], "Horror": [9648],
+                    "Vampire": [10765], "Avant Garde": [18], "Gourmet": [18],
+                    "Anime Movies": [16]
+                ]
+                for name in selectedGenreNames {
+                    selectedGenreIDs.formUnion(animeGenreMap[name] ?? [])
+                }
+                for name in excludedGenreNames {
+                    excludedGenreIDs.formUnion(animeGenreMap[name] ?? [])
+                }
+            }
 
             let selectedYears = Set(filters["selectedYears"] as? [Int] ?? [])
             let excludedYears = Set(filters["excludedYears"] as? [Int] ?? [])
@@ -546,6 +573,7 @@ actor EclipseServerCatalogService {
 
             var filtered = shows.filter { show in
                 let genres = Set(show.genreIds ?? [])
+                guard !isAnime || genres.contains(16) else { return false }
                 guard selectedGenreIDs.isEmpty || !genres.isDisjoint(with: selectedGenreIDs) else { return false }
                 guard genres.isDisjoint(with: excludedGenreIDs) else { return false }
                 guard let rawDate = show.firstAirDate, rawDate.count >= 4,
