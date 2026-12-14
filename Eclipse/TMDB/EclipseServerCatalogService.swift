@@ -63,8 +63,8 @@ actor EclipseServerCatalogService {
     // provider page/cursors.
     private var providerPageByRequest: [String: Int] = [:]
     private var providerOffsetByRequest: [String: Int] = [:]
-    private var databaseAnimeAgeRatingCache: [String: MaturityRating] = [:]
-    private var databaseAnimeAgeRatingMisses: Set<String> = []
+    private var databaseAnimeScheduleMetadataCache: [String: TMDBSearchResult] = [:]
+    private var databaseAnimeScheduleMetadataMisses: Set<String> = []
 
     private init() {}
 
@@ -1508,32 +1508,26 @@ actor EclipseServerCatalogService {
         try await fetchCatalogueDetail(identifier: databaseID, idType: "database", mediaType: mediaType)
     }
 
-    func fetchAnimeAgeRatingFromDatabase(anilistID: Int?, malID: Int?) async -> MaturityRating? {
+    func fetchAnimeScheduleMetadataFromDatabase(anilistID: Int?, malID: Int?) async -> TMDBSearchResult? {
         let identifiers: [(Int, String)] = [
             (anilistID ?? 0, "anilist"),
             (malID ?? 0, "mal")
         ].filter { $0.0 > 0 }
         for (identifier, idType) in identifiers {
             let cacheKey = "\(idType):\(identifier)"
-            if let cached = databaseAnimeAgeRatingCache[cacheKey] { return cached }
-            if databaseAnimeAgeRatingMisses.contains(cacheKey) { continue }
+            if let cached = databaseAnimeScheduleMetadataCache[cacheKey] { return cached }
+            if databaseAnimeScheduleMetadataMisses.contains(cacheKey) { continue }
             do {
                 let detail = try await fetchCatalogueDetail(
                     identifier: String(identifier),
                     idType: idType,
                     mediaType: "anime"
                 )
-                guard let certification = detail.ageRating?.trimmingCharacters(in: .whitespacesAndNewlines),
-                      !certification.isEmpty,
-                      let rating = MaturityRating.ratingForFiltering(certification: certification) else {
-                    databaseAnimeAgeRatingMisses.insert(cacheKey)
-                    continue
-                }
-                databaseAnimeAgeRatingCache[cacheKey] = rating
-                return rating
+                databaseAnimeScheduleMetadataCache[cacheKey] = detail
+                return detail
             } catch {
-                databaseAnimeAgeRatingMisses.insert(cacheKey)
-                Logger.shared.log("Database anime age metadata unavailable for \(idType) \(identifier): \(error.localizedDescription)", type: "Anime")
+                databaseAnimeScheduleMetadataMisses.insert(cacheKey)
+                Logger.shared.log("Database anime schedule metadata unavailable for \(idType) \(identifier): \(error.localizedDescription)", type: "Anime")
             }
         }
         return nil
