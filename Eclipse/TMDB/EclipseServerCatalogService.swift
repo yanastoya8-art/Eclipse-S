@@ -48,6 +48,7 @@ actor EclipseServerCatalogService {
     }
 
     static let providerBaseURL = URL(string: "https://eclipse-catalogue-api-production.up.railway.app")!
+    private static let databaseBaseURL = URL(string: "https://catalogue-api-production-2d437ab5.up.railway.app")!
     private let baseURL = EclipseServerCatalogService.providerBaseURL
     private var manifest: Manifest?
     private var manifestFetchedAt: Date?
@@ -257,18 +258,20 @@ actor EclipseServerCatalogService {
     }
 
     func browse(mediaType: String, page: Int, filters: [String: Any]) async -> EclipseServerBrowseResponse? {
-        // The manifest is advisory for Browse: the catalogue endpoint itself
-        // is server-owned and already versioned. Do not make the first visible
-        // page wait behind a cold manifest request (which can take 12 seconds
-        // during a Railway wake-up or transient manifest outage).
+        // Anime and TV are database-owned catalogue types. The app sends genre
+        // selections to the Database API and displays its rows without applying
+        // a second local eligibility filter. Eclipse Server remains the
+        // supplementary metadata service; movies continue through its TMDB path.
+        if mediaType == "anime" || mediaType == "series" {
+            return await browseDatabaseCatalogue(mediaType: mediaType, page: page, filters: filters)
+        }
+
         Task { await self.refreshManifestIfNeeded() }
         let browseStartedAt = ProcessInfo.processInfo.systemUptime
         let preferences = await Self.currentPreferences()
         let profileScope = await MainActor.run {
             ProfileManager.shared.activeProfileID.uuidString.lowercased()
         }
-        // Cursor state is isolated by profile and full request policy. A
-        // profile/filter change cannot continue another request's cursor.
         let requestSignature: String = {
             let payload: [String: Any] = ["preferences": preferences, "filters": filters]
             guard JSONSerialization.isValidJSONObject(payload),
@@ -342,31 +345,19 @@ actor EclipseServerCatalogService {
             let nextPage = root["nextPage"] as? Int
             let nextCursors = root["nextProviderCursors"] as? [String: String] ?? [:]
             if let nextOffset, let nextOffsetPage, nextOffsetPage > serverPage {
-                // The server filled this page with the tail of the current
-                // batch plus rows from the next batch. Resume at the supplied
-                // offset in that next batch and adopt its provider cursors.
                 providerPageByRequest[cursorKey] = nextOffsetPage
                 providerOffsetByRequest[cursorKey] = nextOffset
                 providerCursorsByRequest[cursorKey] = nextCursors
             } else if let nextOffset {
-                // More results remain in the current provider batch. Continue
-                // with the same provider page/cursors and advance only offset.
                 providerOffsetByRequest[cursorKey] = nextOffset
             } else if let nextPage, nextPage > serverPage {
-                // The current filtered batch is drained; now advance the
-                // provider cursors/page and restart the local offset at zero.
                 providerPageByRequest[cursorKey] = nextPage
                 providerOffsetByRequest[cursorKey] = 0
                 providerCursorsByRequest[cursorKey] = nextCursors
             } else {
                 providerOffsetByRequest[cursorKey] = 0
                 providerCursorsByRequest[cursorKey] = [:]
-                if hasMore {
-                    // Older server versions may omit nextPage while still
-                    // advertising hasMore. Continue sequentially rather than
-                    // discarding a valid page and leaving browse stuck.
-                    providerPageByRequest[cursorKey] = serverPage + 1
-                }
+                if hasMore { providerPageByRequest[cursorKey] = serverPage + 1 }
             }
             let mappedResults = Self.mapResults(rows, requestedMediaType: mediaType)
             let elapsedMs = Int((ProcessInfo.processInfo.systemUptime - browseStartedAt) * 1_000)
@@ -376,15 +367,93 @@ actor EclipseServerCatalogService {
                     + " elapsedMs=" + String(elapsedMs) + " hasMore=" + String(hasMore),
                 type: "Catalog"
             )
-            return EclipseServerBrowseResponse(
-                results: mappedResults,
-                hasMore: hasMore,
-                isPartial: isPartial,
-                warnings: warnings
-            )
+            return EclipseServerBrowseResponse(results: mappedResults, hasMore: hasMore, isPartial: isPartial, warnings: warnings)
         } catch {
             lastSearchSucceeded = false
             Logger.shared.log("Server browse request failed for \(mediaType): \(error.localizedDescription)", type: "Catalog")
+            return nil
+        }
+    }
+
+    private func browseDatabaseCatalogue(
+        mediaType: String,
+        page: Int,
+        filters: [String: Any]
+    ) async -> EclipseServerBrowseResponse? {
+        let databaseType = mediaType == "anime" ? "anime" : "tv"
+        let selectedGenres = mediaType == "anime"
+            ? ((filters["animeGenres"] as? [String]) ?? [])
+            : ((filters["includedGenreNames"] as? [String]) ?? [])
+        let excludedGenres = mediaType == "anime"
+            ? ((filters["excludedAnimeGenres"] as? [String]) ?? [])
+            : ((filters["excludedGenreNames"] as? [String]) ?? [])
+        let aliases: [String: [String]] = [
+            "Action": ["Action", "Accion"], "Adventure": ["Adventure", "Aventura"],
+            "Animation": ["Animation", "Animacion"], "Comedy": ["Comedy", "Comedia"],
+            "Crime": ["Crime", "Crimen"], "Drama": ["Drama"], "Family": ["Family", "Familia"],
+            "Mystery": ["Mystery", "Misterio"], "Fantasy": ["Fantasy", "Fantasia"],
+            "Sci-Fi": ["Sci-Fi", "Science Fiction", "Ciencia Ficcion", "Ciencia Ficción"],
+            "Historical": ["Historical", "History", "Historico", "Histórico"],
+            "Horror": ["Horror"], "Mythology": ["Mythology", "Myth", "Folklore"],
+            "Romance": ["Romance"], "Supernatural": ["Supernatural", "Paranormal"],
+            "Superpowers": ["Superpowers", "Superpower"], "School": ["School", "School Life", "Escuela"],
+            "War & Politics": ["War & Politics", "War", "Politics"], "Western": ["Western"]
+        ]
+        func expanded(_ values: [String]) -> [String] {
+            var output: [String] = []
+            for value in values {
+                let key = value.trimmingCharacters(in: .whitespacesAndNewlines)
+                let candidates = aliases.first(where: { $0.key.caseInsensitiveCompare(key) == .orderedSame })?.value ?? [key]
+                for candidate in candidates where !candidate.isEmpty && !output.contains(where: { $0.caseInsensitiveCompare(candidate) == .orderedSame }) {
+                    output.append(candidate)
+                }
+            }
+            return output
+        }
+        var components = URLComponents(url: Self.databaseBaseURL.appendingPathComponent("api/v1/catalogue"), resolvingAgainstBaseURL: false)
+        var queryItems = [
+            URLQueryItem(name: "type", value: databaseType),
+            URLQueryItem(name: "page", value: String(max(1, page))),
+            URLQueryItem(name: "limit", value: "50")
+        ]
+        queryItems += expanded(selectedGenres).map { URLQueryItem(name: "includeGenre", value: $0) }
+        queryItems += expanded(excludedGenres).map { URLQueryItem(name: "excludeGenre", value: $0) }
+        components?.queryItems = queryItems
+        guard let url = components?.url else { return nil }
+        do {
+            var request = URLRequest(url: url)
+            request.httpMethod = "GET"
+            request.timeoutInterval = 25
+            request.cachePolicy = .reloadIgnoringLocalCacheData
+            request.setValue("application/json", forHTTPHeaderField: "Accept")
+            request.setValue("no-store", forHTTPHeaderField: "Cache-Control")
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+                  let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let rows = root["items"] as? [[String: Any]] else {
+                let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+                let body = String(data: Data(data.prefix(900)), encoding: .utf8) ?? ""
+                Logger.shared.log("Database catalogue HTTP \(status) for \(databaseType): \(body)", type: "Catalog")
+                lastSearchSucceeded = false
+                return nil
+            }
+            let mapped = Self.mapResults(rows, requestedMediaType: mediaType)
+            let total = (root["total"] as? NSNumber)?.intValue ?? (root["total"] as? Int ?? mapped.count)
+            let currentPage = (root["page"] as? NSNumber)?.intValue ?? (root["page"] as? Int ?? max(1, page))
+            let limit = (root["limit"] as? NSNumber)?.intValue ?? (root["limit"] as? Int ?? 50)
+            let hasMore = currentPage * max(1, limit) < total
+            lastSearchSucceeded = true
+            Logger.shared.log(
+                "Database browse " + databaseType + " page=" + String(currentPage)
+                    + " mapped=" + String(mapped.count) + "/" + String(rows.count)
+                    + " total=" + String(total) + " includeGenres=" + String(expanded(selectedGenres).count)
+                    + " excludeGenres=" + String(expanded(excludedGenres).count),
+                type: "Catalog"
+            )
+            return EclipseServerBrowseResponse(results: mapped, hasMore: hasMore, isPartial: false, warnings: [])
+        } catch {
+            lastSearchSucceeded = false
+            Logger.shared.log("Database catalogue request failed for \(databaseType): \(error.localizedDescription)", type: "Catalog")
             return nil
         }
     }
