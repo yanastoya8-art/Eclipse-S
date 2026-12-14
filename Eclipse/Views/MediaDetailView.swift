@@ -3007,9 +3007,15 @@ struct MediaDetailContentView: View {
     @MainActor
     private func loadTitlelessHeroBackdrop() async {
         let identity = searchResult.stableIdentity
-        let id = searchResult.id
+        // Anime detail cards use the database row as their local UI identity.
+        // Artwork providers must receive the canonical AniList ID instead.
+        let id = searchResult.isAnime
+            ? (searchResult.animeIdentitySeed?.anilistId ?? searchResult.id)
+            : (searchResult.isDatabaseOwnedEpisodicMedia
+                ? (searchResult.catalogueTMDBID ?? searchResult.id)
+                : searchResult.id)
         let isMovie = searchResult.isMovie
-        guard resolvedHeroBackdropURL == nil, searchResult.heroArtworkURL == nil else { return }
+        guard id > 0, resolvedHeroBackdropURL == nil, searchResult.heroArtworkURL == nil else { return }
 
         // Always resolve the landscape hero through the server. A titleless
         // poster from Browse is only a fallback and must not prevent a real
