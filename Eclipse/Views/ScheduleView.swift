@@ -128,10 +128,10 @@ struct ScheduleView: View {
                     || viewModel.loadedScheduleMode != selectedScheduleMode
                     || viewModel.loadedScheduleDayCount != scheduleWindow.rawValue
                     || viewModel.errorMessage != nil else { return }
-            await viewModel.loadSchedule(mode: selectedScheduleMode, localTimeZone: showLocalScheduleTime)
+            await viewModel.loadSchedule(mode: selectedScheduleMode, localTimeZone: showLocalScheduleTime, dayCount: scheduleWindow.rawValue)
         }
         .refreshable {
-            await viewModel.loadSchedule(mode: selectedScheduleMode, localTimeZone: showLocalScheduleTime, forceRefresh: true)
+            await viewModel.loadSchedule(mode: selectedScheduleMode, localTimeZone: showLocalScheduleTime, dayCount: scheduleWindow.rawValue, forceRefresh: true)
         }
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name("scheduleContentFiltersDidChange"))) { _ in
             guard isActive else {
@@ -142,6 +142,7 @@ struct ScheduleView: View {
                 await viewModel.loadSchedule(
                     mode: selectedScheduleMode,
                     localTimeZone: showLocalScheduleTime,
+                    dayCount: scheduleWindow.rawValue,
                     forceRefresh: true
                 )
             }
@@ -190,6 +191,7 @@ struct ScheduleView: View {
                     await viewModel.loadSchedule(
                         mode: selectedScheduleMode,
                         localTimeZone: showLocalScheduleTime,
+                        dayCount: scheduleWindow.rawValue,
                         forceRefresh: true
                     )
                 }
@@ -348,7 +350,7 @@ struct ScheduleView: View {
         }
 
         guard let targetMode else { return }
-        await viewModel.loadSchedule(mode: targetMode, localTimeZone: showLocalScheduleTime)
+        await viewModel.loadSchedule(mode: targetMode, localTimeZone: showLocalScheduleTime, dayCount: scheduleWindow.rawValue)
         let targetSource: ScheduleSource
         switch targetMode {
         case .anime: targetSource = .anime
