@@ -13322,8 +13322,11 @@ struct AniListAnime: Codable {
     }
 
     var detailStudioNames: [String] {
+        // AniList's isAnimationStudio flag is inconsistently populated.
+        // Every named studio node is production evidence; filtering on the
+        // optional flag incorrectly made many valid anime schedule rows look
+        // as if they had no production company.
         let names = (studios?.nodes ?? [])
-            .filter { $0.isAnimationStudio == true }
             .map { $0.name.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
         return Array(Set(names)).sorted()
