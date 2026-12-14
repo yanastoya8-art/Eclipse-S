@@ -1347,7 +1347,7 @@ final class ScheduleViewModel: ObservableObject {
         // episode was outside the first week or whose first episode is upcoming.
         for page in 1...3 {
             do {
-                for show in try await service.getOnTheAirTVShows(page: page) {
+                for show in try await service.getOnTheAirTVShows(page: page, forSchedule: true) {
                     showsByID[show.id] = show
                 }
             } catch {
@@ -1357,7 +1357,7 @@ final class ScheduleViewModel: ObservableObject {
         }
         for page in 1...3 {
             do {
-                for show in try await service.getTVShowsAiringBetween(startDate: startDate, endDate: endDate, page: page) {
+                for show in try await service.getTVShowsAiringBetween(startDate: startDate, endDate: endDate, page: page, forSchedule: true) {
                     showsByID[show.id] = show
                 }
             } catch {
@@ -1366,7 +1366,7 @@ final class ScheduleViewModel: ObservableObject {
             }
         }
         do {
-            for show in try await service.getPopularTVShows(page: 1) {
+            for show in try await service.getPopularTVShows(page: 1, forSchedule: true) {
                 showsByID[show.id] = show
             }
         } catch {
@@ -1415,13 +1415,13 @@ final class ScheduleViewModel: ObservableObject {
             // the optional season-index request must not discard that result.
             let detail: TMDBTVShowDetail
             do {
-                detail = try await TMDBService.shared.getTVShowDetails(id: showID)
+                detail = try await TMDBService.shared.getTVShowDetails(id: showID, forSchedule: true)
             } catch {
                 // Retry a transient proxy 502 / bad-server-response once.
                 try? await Task.sleep(nanoseconds: 350_000_000)
                 detail = try await TMDBService.shared.getTVShowDetails(id: showID)
             }
-            let seasonIndex = try? await TMDBService.shared.getTVShowWithSeasons(id: showID)
+            let seasonIndex = try? await TMDBService.shared.getTVShowWithSeasons(id: showID, forSchedule: true)
 
             let latestRegularSeason = seasonIndex?.seasons
                 .filter { $0.seasonNumber > 0 && $0.episodeCount > 0 }
@@ -1458,7 +1458,8 @@ final class ScheduleViewModel: ObservableObject {
                     do {
                         let season = try await TMDBService.shared.getSeasonDetails(
                             tvShowId: showID,
-                            seasonNumber: seasonNumber
+                            seasonNumber: seasonNumber,
+                            forSchedule: true
                         )
                         episodes.append(contentsOf: season.episodes)
                     } catch {
