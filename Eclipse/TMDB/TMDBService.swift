@@ -1092,7 +1092,7 @@ class TMDBService: ObservableObject {
         // a Specials season. Some shows have no season 0 even though tracker
         // metadata can refer to a zero-based season; avoid a guaranteed 404.
         if seasonNumber == 0 {
-            let show = try await getTVShowWithSeasons(id: tvShowId)
+            let show = try await getTVShowWithSeasons(id: tvShowId, forSchedule: forSchedule)
             let hasSpecialsSeason = show.seasons.contains { $0.seasonNumber == 0 }
             guard hasSpecialsSeason else {
                 let emptySpecials = TMDBSeasonDetail(
