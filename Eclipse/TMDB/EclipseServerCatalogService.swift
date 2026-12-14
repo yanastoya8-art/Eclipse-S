@@ -1614,10 +1614,12 @@ actor EclipseServerCatalogService {
         let canonicalID: Int?
         let contentID: String?
         if databaseType == "anime" {
-            canonicalID = integer(sourceIDs["anilist"] ?? sourceIDs["aniList"] ?? sourceIDs["anilistId"])
-                ?? integer(identity["anilistId"])
-                ?? integer(metadata["anilistId"])
-            contentID = canonicalID.map { "anilist:\($0)" }
+            // TMDB is the canonical anime season/episode mapping namespace.
+            // The database remains authoritative for which episode rows exist.
+            canonicalID = integer(sourceIDs["tmdb"] ?? sourceIDs["tmdbId"] ?? sourceIDs["tmdb_id"])
+                ?? integer(identity["tmdbId"] ?? identity["tmdb_id"])
+                ?? integer(metadata["tmdbId"] ?? metadata["tmdb_id"])
+            contentID = canonicalID.map { "tmdb:\($0)" }
         } else {
             canonicalID = integer(sourceIDs["tmdb"] ?? sourceIDs["tmdbId"] ?? sourceIDs["tmdb_id"])
                 ?? integer(metadata["tmdbId"] ?? metadata["tmdb_id"])
