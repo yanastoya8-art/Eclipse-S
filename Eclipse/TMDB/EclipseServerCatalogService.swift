@@ -388,12 +388,18 @@ actor EclipseServerCatalogService {
             ? ((filters["excludedAnimeGenres"] as? [String]) ?? [])
             : ((filters["excludedGenreNames"] as? [String]) ?? [])
         let aliases: [String: [String]] = [
-            "Action": ["Action", "Accion"], "Adventure": ["Adventure", "Aventura"],
+            "Action": ["Action", "Accion", "Action & Adventure"], "Adventure": ["Adventure", "Aventura", "Action & Adventure"],
             "Animation": ["Animation", "Animacion"], "Comedy": ["Comedy", "Comedia"],
             "Crime": ["Crime", "Crimen"], "Drama": ["Drama"], "Family": ["Family", "Familia"],
-            "Mystery": ["Mystery", "Misterio"], "Fantasy": ["Fantasy", "Fantasia"],
-            "Sci-Fi": ["Sci-Fi", "Science Fiction", "Ciencia Ficcion", "Ciencia Ficción"],
+            "Mystery": ["Mystery", "Misterio"], "Fantasy": ["Fantasy", "Fantasia", "Sci-Fi & Fantasy"],
+            "Sci-Fi": ["Sci-Fi", "Science Fiction", "Ciencia Ficcion", "Ciencia Ficción", "Sci-Fi & Fantasy"],
             "Historical": ["Historical", "History", "Historico", "Histórico"],
+            "Super Power": ["Super Power", "Superpowers", "Superpower"],
+            "Slice of Life": ["Slice of Life", "Slice-of-Life"],
+            "Boys' Love": ["Boys' Love", "Boys Love", "BL"],
+            "Girls' Love": ["Girls' Love", "Girls Love", "GL"],
+            "Avant Garde": ["Avant Garde", "Avant-Garde"],
+            "Anime Movies": ["Anime Movies", "Movie"],
             "Horror": ["Horror"], "Mythology": ["Mythology", "Myth", "Folklore"],
             "Romance": ["Romance"], "Supernatural": ["Supernatural", "Paranormal"],
             "Superpowers": ["Superpowers", "Superpower"], "School": ["School", "School Life", "Escuela"],
