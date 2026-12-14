@@ -198,6 +198,7 @@ enum ScheduleProvider: String, Codable, Sendable {
     case traktMovie
     case tvMaze
     case aiSpanishDub
+    case tmdb
 
     func metadataCacheKey(mediaID: Int, tmdbID: Int?, entryID: String) -> String {
         if let tmdbID, tmdbID > 0 {
@@ -245,6 +246,7 @@ private struct ScheduleLoadResult {
     let entries: [ScheduleEntry]
     let successfulSources: Set<ScheduleSource>
     let authoritativeSources: Set<ScheduleSource>
+    var notice: String? = nil
 }
 
 private struct AnimeScheduleLoadResult {
@@ -447,7 +449,7 @@ struct ScheduleEntry: Identifiable, Sendable {
             verifiedByLanguage[language, default: []].formUnion(episodeNumbers.filter { $0 > 0 })
         }
         verifiedDubbedEpisodesByLanguage = verifiedByLanguage
-        overview = nil
+        overview = row["overview"] as? String
         metadataTags = (row["genres"] as? [String] ?? []) + (row["tvMazeGenres"] as? [String] ?? [])
         hasKnownAiringTime = parsedInstant != nil
         isStreamingRelease = false
@@ -658,10 +660,51 @@ final class ScheduleViewModel: ObservableObject {
             "news", "podcast", "podcasts"
         ]
         let currentDay = Calendar.current.startOfDay(for: Date())
+        let browsePreferences = BrowseFilterPreferences.load(profile: ProfileManager.shared.activeProfileID)
+        let animeBrowse = browsePreferences?.configurationsByMediaType["anime"]
+        let tvBrowse = browsePreferences?.configurationsByMediaType["tv"]
+
+        func normalizedGenreKey(_ value: String) -> String {
+            value.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
+                .replacingOccurrences(of: "&", with: "and")
+                .replacingOccurrences(of: "[^a-z0-9]+", with: "-", options: .regularExpression)
+                .trimmingCharacters(in: CharacterSet(charactersIn: "-"))
+        }
+        func matchesBrowseGenres(_ entry: ScheduleEntry, configuration: BrowseFilterConfiguration?) -> Bool {
+            guard let configuration else { return true }
+            let idNames: [String: String] = [
+                "tmdb-16": "animation", "tmdb-35": "comedy", "tmdb-80": "crime",
+                "tmdb-99": "documentary", "tmdb-18": "drama", "tmdb-10751": "family",
+                "tmdb-9648": "mystery", "tmdb-10763": "news", "tmdb-10764": "reality",
+                "tmdb-10767": "talk", "tmdb-10768": "war-and-politics",
+                "tmdb-10766": "soap", "tmdb-10762": "kids", "tmdb-37": "western"
+            ]
+            let tags = Set(entry.metadataTags.map(normalizedGenreKey))
+            func matches(_ key: String) -> Bool {
+                let normalized = normalizedGenreKey(key)
+                let candidate = idNames[normalized] ?? normalized
+                let suffix = candidate
+                    .replacingOccurrences(of: "anime-genre-", with: "")
+                    .replacingOccurrences(of: "tv-genre-", with: "")
+                    .replacingOccurrences(of: "keyword-", with: "")
+                return tags.contains(candidate) || tags.contains(suffix)
+            }
+            let included = configuration.selectedGenreKeys
+            let excluded = configuration.excludedGenreKeys
+            if !included.isEmpty && !included.contains(where: matches) { return false }
+            if excluded.contains(where: matches) { return false }
+            if !configuration.selectedYears.isEmpty,
+               let year = entry.releaseYear,
+               !configuration.selectedYears.contains(year) { return false }
+            if configuration.excludedYears.contains(where: { $0 == entry.releaseYear }) { return false }
+            return true
+        }
 
         var output: [ScheduleEntry] = []
         output.reserveCapacity(entries.count)
         for var entry in entries {
+            let browseConfiguration = entry.source == .anime ? animeBrowse : (entry.isMovie ? nil : tvBrowse)
+            if !matchesBrowseGenres(entry, configuration: browseConfiguration) { continue }
             if let year = entry.releaseYear, year < minimumYear { continue }
             if entry.releaseYear == nil, entry.source != .anime { /* Keep unknown year; do not infer one. */ }
             let categories = Set(entry.metadataTags.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() })
@@ -756,6 +799,11 @@ final class ScheduleViewModel: ObservableObject {
             // Schedule eligibility is an app responsibility. The server
             // supplies schedule candidates and supplemental metadata only;
             // apply the user's schedule policy before publishing or notifying.
+            let tvRatingIDs = Set(loadResult.entries.compactMap { entry -> Int? in
+                guard entry.source == .western, !entry.isMovie, let id = entry.tmdbId, id > 0 else { return nil }
+                return id
+            }).map { (isMovie: false, id: $0) }
+            await TMDBMaturityRatingStore.shared.resolve(titles: tvRatingIDs)
             let entries = await Self.applyLocalScheduleFilters(loadResult.entries)
             let didPublish = await MainActor.run { () -> Bool in
                 guard activeLoadID == loadID else { return false }
@@ -764,7 +812,7 @@ final class ScheduleViewModel: ObservableObject {
                 activeLoadDayCount = nil
                 isLoading = false
                 scheduleEntries = entries
-                scheduleNotice = nil
+                scheduleNotice = loadResult.notice
                 loadedScheduleMode = mode
                 loadedScheduleDayCount = requestedDayCount
                 currentDayAnchor = Date()
@@ -836,7 +884,7 @@ final class ScheduleViewModel: ObservableObject {
                 authoritativeSources: result.authoritativeSources.intersection(requiredSources)
             )
         } catch {
-            Logger.shared.log("Server schedule unavailable for notifications: \(error.localizedDescription)", type: "Anime")
+            Logger.shared.log("Schedule source unavailable for notifications: \(error.localizedDescription)", type: "Anime")
             return NotificationScheduleSnapshot(
                 entries: [],
                 dayCount: dayCount,
@@ -848,6 +896,207 @@ final class ScheduleViewModel: ObservableObject {
 
     @MainActor
     private func entries(
+        for mode: ScheduleMode,
+        dayCount: Int,
+        forceRefresh: Bool
+    ) async throws -> ScheduleLoadResult {
+        let wantsAnime = mode == .anime || mode == .combined
+        let wantsTV = mode == .western || mode == .combined
+        let wantsMovies = mode == .movies || mode == .combined
+        var combinedEntries: [ScheduleEntry] = []
+        var successfulSources = Set<ScheduleSource>()
+        var authoritativeSources = Set<ScheduleSource>()
+        var notices: [String] = []
+
+        if wantsAnime {
+            var animeResult: AnimeAiringScheduleResult?
+            do {
+                let primary = try await AnimeScheduleService.shared.fetchSchedule(
+                    daysAhead: min(max(dayCount, 1), 30),
+                    preferredLanguageCode: "en"
+                )
+                if !primary.entries.isEmpty {
+                    animeResult = primary
+                } else {
+                    throw URLError(.badServerResponse)
+                }
+            } catch {
+                Logger.shared.log("DubOnly anime schedule unavailable; trying independent dub feeds: \(error.localizedDescription)", type: "Anime")
+                if let fallback = try? await TsuzukiAnimeDubScheduleService.shared.fetchSchedule(daysAhead: min(max(dayCount, 1), 30)),
+                   !fallback.entries.isEmpty {
+                    animeResult = fallback
+                    notices.append("DubOnly schedule unavailable · Showing verified English-dub fallback dates.")
+                } else if let fallback = try? await SeaDubAnimeDubScheduleService.shared.fetchSchedule(daysAhead: min(max(dayCount, 1), 30)),
+                          !fallback.entries.isEmpty {
+                    animeResult = fallback
+                    notices.append("DubOnly schedule unavailable · Showing verified English-dub fallback dates.")
+                }
+            }
+            guard let animeResult else {
+                throw ScheduleSourceLoadError.retryDeferred("DubOnly anime")
+            }
+            combinedEntries.append(contentsOf: animeResult.entries.map(ScheduleEntry.init(animeEntry:)))
+            successfulSources.insert(.anime)
+            if animeResult.isAuthoritativeForNotifications {
+                authoritativeSources.insert(.anime)
+            }
+            if let notice = animeResult.notice, !notice.isEmpty {
+                notices.append(notice)
+            }
+        }
+
+        if wantsTV {
+            let tvResult = try await fetchTMDBTVSchedule(dayCount: dayCount)
+            combinedEntries.append(contentsOf: tvResult.entries)
+            successfulSources.insert(.western)
+            if tvResult.complete {
+                authoritativeSources.insert(.western)
+            }
+        }
+
+        if wantsMovies {
+            let movieResult = try await serverEntries(for: .movies, dayCount: dayCount, forceRefresh: forceRefresh)
+            combinedEntries.append(contentsOf: movieResult.entries)
+            successfulSources.formUnion(movieResult.successfulSources)
+            authoritativeSources.formUnion(movieResult.authoritativeSources)
+        }
+
+        return ScheduleLoadResult(
+            entries: ScheduleEntryMergePolicy.earliestByEpisode(combinedEntries),
+            successfulSources: successfulSources,
+            authoritativeSources: authoritativeSources,
+            notice: notices.isEmpty ? nil : notices.joined(separator: " · ")
+        )
+    }
+
+    private func fetchTMDBTVSchedule(dayCount: Int) async throws -> (entries: [ScheduleEntry], complete: Bool) {
+        let service = TMDBService.shared
+        var showsByID: [Int: TMDBTVShow] = [:]
+        var requestFailures = 0
+
+        // TMDB's on-the-air feed supplies currently airing series. Popular
+        // series are added as candidates so a 14/30-day window is not limited
+        // to shows whose next episode falls in the next seven days.
+        for page in 1...3 {
+            do {
+                for show in try await service.getOnTheAirTVShows(page: page) {
+                    showsByID[show.id] = show
+                }
+            } catch {
+                requestFailures += 1
+                Logger.shared.log("TMDB on-the-air page \(page) failed: \(error.localizedDescription)", type: "TMDB")
+            }
+        }
+        do {
+            for show in try await service.getPopularTVShows(page: 1) {
+                showsByID[show.id] = show
+            }
+        } catch {
+            requestFailures += 1
+            Logger.shared.log("TMDB popular TV candidates failed: \(error.localizedDescription)", type: "TMDB")
+        }
+
+        guard !showsByID.isEmpty else { throw URLError(.badServerResponse) }
+        let start = Calendar.current.startOfDay(for: Date())
+        guard let end = Calendar.current.date(byAdding: .day, value: min(max(dayCount, 1), 30), to: start) else {
+            throw URLError(.badServerResponse)
+        }
+
+        var allEntries: [ScheduleEntry] = []
+        var complete = requestFailures == 0
+        let showIDs = showsByID.keys.sorted()
+        await withTaskGroup(of: (entries: [ScheduleEntry], complete: Bool).self) { group in
+            var nextIndex = 0
+            let concurrency = min(6, showIDs.count)
+            for _ in 0..<concurrency {
+                let showID = showIDs[nextIndex]
+                nextIndex += 1
+                group.addTask {
+                    await Self.fetchTMDBEpisodes(showID: showID, start: start, end: end)
+                }
+            }
+            while let result = await group.next() {
+                allEntries.append(contentsOf: result.entries)
+                complete = complete && result.complete
+                if nextIndex < showIDs.count {
+                    let showID = showIDs[nextIndex]
+                    nextIndex += 1
+                    group.addTask {
+                        await Self.fetchTMDBEpisodes(showID: showID, start: start, end: end)
+                    }
+                }
+            }
+        }
+        return (ScheduleEntryMergePolicy.earliestByEpisode(allEntries), complete)
+    }
+
+    private static func fetchTMDBEpisodes(
+        showID: Int,
+        start: Date,
+        end: Date
+    ) async -> (entries: [ScheduleEntry], complete: Bool) {
+        do {
+            let detail = try await TMDBService.shared.getTVShowDetails(id: showID)
+            guard let nextEpisode = detail.nextEpisodeToAir,
+                  nextEpisode.seasonNumber > 0 else {
+                return ([], true)
+            }
+            let season = try await TMDBService.shared.getSeasonDetails(
+                tvShowId: showID,
+                seasonNumber: nextEpisode.seasonNumber
+            )
+            let formatter = DateFormatter()
+            formatter.calendar = Calendar(identifier: .gregorian)
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.timeZone = TimeZone(secondsFromGMT: 0)
+            formatter.dateFormat = "yyyy-MM-dd"
+
+            let episodes = season.episodes.filter { episode in
+                guard let rawDate = episode.airDate, let date = formatter.date(from: rawDate) else {
+                    return false
+                }
+                return date >= start && date < end
+            }
+            let poster = detail.fullPosterURL
+            let genres = detail.genres.map(\.name)
+            let companies = (detail.productionCompanies ?? []).map(\.name)
+            let year = detail.firstAirDate.flatMap { Int($0.prefix(4)) }
+
+            let entries = episodes.map { episode -> ScheduleEntry in
+                var artwork: [String: Any] = [:]
+                if let poster { artwork["url"] = poster }
+                let row: [String: Any] = [
+                    "mediaType": "series",
+                    "ids": ["tmdb": showID],
+                    "title": detail.name,
+                    "episode": episode.episodeNumber,
+                    "season": episode.seasonNumber,
+                    "artwork": artwork,
+                    "originalTitle": detail.originalName ?? detail.name,
+                    "genres": genres,
+                    "originalLanguage": detail.originalLanguage ?? "",
+                    "originCountries": detail.originCountry ?? [],
+                    "releaseYear": year ?? 0,
+                    "runtimeMinutes": episode.runtime ?? detail.episodeRunTime?.first ?? 0,
+                    "productionCompanyNames": companies,
+                    "overview": episode.overview ?? detail.overview ?? "",
+                    "displayDate": ["date": episode.airDate ?? "", "basis": "native"],
+                    "originalRelease": ["date": episode.airDate ?? ""],
+                    "sources": [["id": "tmdb", "url": "https://www.themoviedb.org/tv/\(showID)"]]
+                ]
+                var entry = ScheduleEntry(serverRow: row, dateKind: "original")
+                entry.provider = .tmdb
+                return entry
+            }
+            return (entries, true)
+        } catch {
+            Logger.shared.log("TMDB schedule lookup failed for TV \(showID): \(error.localizedDescription)", type: "TMDB")
+            return ([], false)
+        }
+    }
+
+    @MainActor
+    private func serverEntries(
         for mode: ScheduleMode,
         dayCount: Int,
         forceRefresh: Bool
