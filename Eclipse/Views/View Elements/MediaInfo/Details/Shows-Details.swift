@@ -1870,16 +1870,28 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
         if databaseCatalogueIsAuthoritative,
            let cached = catalogueSeasonDetailsByNumber[season.seasonNumber],
            cached.id == season.id {
-            seasonLoadTask?.cancel()
-            seasonLoadGeneration += 1
-            selectedSeason = season
-            seasonDetail = cached
-            isLoadingSeason = false
-            currentSeasonTitle = isAnime ? (animeSeasonTitles?[season.seasonNumber] ?? season.name) : nil
-            if specialEpisodeContext == nil {
-                selectedEpisodeForSearch = preferredEpisodeAfterSeasonLoad(cached)
+            // An empty database response can be a transient/incomplete detail
+            // payload. Never let an empty season cache replace a later complete
+            // payload, and keep previously loaded episodes when switching away
+            // and back to a season.
+            let latestRows = (catalogueEpisodes ?? []).filter {
+                $0.seasonNumber == season.seasonNumber
+                    && (!catalogueEpisodeSourceOnly || $0.dubbed == true)
+                    && ($0.episodeNumber ?? 0) > 0
             }
-            return
+            if !cached.episodes.isEmpty || latestRows.isEmpty {
+                seasonLoadTask?.cancel()
+                seasonLoadGeneration += 1
+                selectedSeason = season
+                seasonDetail = cached
+                isLoadingSeason = false
+                currentSeasonTitle = isAnime ? (animeSeasonTitles?[season.seasonNumber] ?? season.name) : nil
+                if specialEpisodeContext == nil {
+                    selectedEpisodeForSearch = preferredEpisodeAfterSeasonLoad(cached)
+                }
+                return
+            }
+            catalogueSeasonDetailsByNumber.removeValue(forKey: season.seasonNumber)
         }
         guard seasonDetail?.seasonNumber != season.seasonNumber || seasonDetail?.id != season.id else {
             currentSeasonTitle = isAnime ? (animeSeasonTitles?[season.seasonNumber] ?? season.name) : nil
@@ -1941,7 +1953,13 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                         guard !Task.isCancelled,
                               generation == self.seasonLoadGeneration,
                               self.selectedSeason?.id == season.id else { return }
-                        self.catalogueSeasonDetailsByNumber[season.seasonNumber] = detail
+                        if !episodes.isEmpty {
+                            self.catalogueSeasonDetailsByNumber[season.seasonNumber] = detail
+                        } else {
+                            // Do not memoize an empty response: the parent may
+                            // still be hydrating the complete database detail.
+                            self.catalogueSeasonDetailsByNumber.removeValue(forKey: season.seasonNumber)
+                        }
                         self.seasonDetail = detail
                         self.isLoadingSeason = false
                         self.seasonLoadTask = nil
