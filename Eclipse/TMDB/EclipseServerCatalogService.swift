@@ -416,11 +416,17 @@ actor EclipseServerCatalogService {
             }
             return output
         }
-        var components = URLComponents(url: Self.databaseBaseURL.appendingPathComponent("api/v1/catalogue"), resolvingAgainstBaseURL: false)
+        // /api/v1/catalogue is the detail/listing gateway and does not apply
+        // genre query parameters. The database's native filtered listing is
+        // /api/v1/admin/titles; use it for catalogue pages, but keep detail
+        // lookups on /api/v1/catalogue/{id}.
+        var components = URLComponents(url: Self.databaseBaseURL.appendingPathComponent("api/v1/admin/titles"), resolvingAgainstBaseURL: false)
         var queryItems = [
             URLQueryItem(name: "type", value: databaseType),
             URLQueryItem(name: "page", value: String(max(1, page))),
-            URLQueryItem(name: "limit", value: "50")
+            URLQueryItem(name: "limit", value: "50"),
+            URLQueryItem(name: "status", value: "published"),
+            URLQueryItem(name: "includeDetails", value: "0")
         ]
         queryItems += expanded(selectedGenres).map { URLQueryItem(name: "includeGenre", value: $0) }
         queryItems += expanded(excludedGenres).map { URLQueryItem(name: "excludeGenre", value: $0) }
