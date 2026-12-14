@@ -887,6 +887,13 @@ final class ScheduleViewModel: ObservableObject {
         var output: [ScheduleEntry] = []
         output.reserveCapacity(entries.count)
         for var entry in entries {
+            // TMDB contributes only native English- or Spanish-language
+            // releases to the schedule. DubOnly anime rows are already
+            // confirmed by the schedule source and need no second dub check.
+            if entry.source != .anime {
+                let language = entry.originalLanguage?.lowercased()
+                guard language == "en" || language == "es" else { continue }
+            }
             let browseConfiguration = entry.source == .anime ? animeBrowse : (entry.isMovie ? movieBrowse : tvBrowse)
             if !matchesBrowseGenres(entry, configuration: browseConfiguration) { continue }
             if let year = entry.releaseYear, year < minimumYear { continue }
@@ -919,45 +926,7 @@ final class ScheduleViewModel: ObservableObject {
                 continue
             }
 
-            let ageFilter = BrowseAgeRating(rawValue: browseConfiguration?.ageRatingRawValue ?? BrowseAgeRating.all.rawValue) ?? .all
-            if entry.source == .anime {
-                let needsAnimeAgeRating = hideAllAgesAnime || hideBelowPG13Anime || ageFilter != .all
-                if needsAnimeAgeRating {
-                    let databaseMetadata = await EclipseServerCatalogService.shared.fetchAnimeScheduleMetadataFromDatabase(
-                        anilistID: entry.sourceMediaId > 0 ? entry.sourceMediaId : nil,
-                        malID: entry.animeMALID
-                    )
-                    let databaseRating = databaseMetadata?.ageRating.flatMap {
-                        MaturityRating.ratingForFiltering(certification: $0)
-                    }
-                    let cachedRating = entry.verifiedMaturityRatingValue.flatMap(MaturityRating.init(rawValue:))
-                    let rating = databaseRating.flatMap { $0 == .unknown ? nil : $0 } ?? cachedRating
-                    if hideAllAgesAnime && rating == .general { continue }
-                    if hideBelowPG13Anime && (rating == nil || rating == .unknown || rating! < .teen) { continue }
-                    if ageFilter != .all && !ageFilter.includes(rating, hasExplicitContent: entry.isAdultContent ?? false) { continue }
-                }
-                let languageSet = entry.airingLanguages.union(Set([entry.dubLanguage].compactMap { $0?.lowercased() }))
-                let hasSelectedDub = languageSet.contains { $0 == "en" || $0.hasPrefix("en-") || $0 == "es" || $0.hasPrefix("es-") }
-                let nativeMatches = ScheduleAudioLanguagePolicy.matches(
-                    originalLanguage: entry.originalLanguage,
-                    selectedLanguages: selectedLanguages
-                )
-                if !hasSelectedDub && !nativeMatches { continue }
-            } else if let tmdbID = entry.tmdbId, tmdbID > 0 {
-                let rating = TMDBMaturityRatingStore.shared.rating(isMovie: entry.isMovie, id: tmdbID)
-                if entry.isMovie {
-                    if hideAllAgesMovies && rating == .general { continue }
-                    if hideBelowPG13Movies && (rating == nil || rating == .unknown || rating.map { $0 < .teen } == true) { continue }
-                } else {
-                    if hideAllAgesSeries && rating == .general { continue }
-                    if hideBelowTV14 && (rating == nil || rating == .unknown || rating.map { $0 < .age14 } == true) { continue }
-                }
-                if ageFilter != .all && !ageFilter.includes(rating, hasExplicitContent: entry.isAdultContent ?? false) { continue }
-            } else if ageFilter != .all {
-                // A selected age-rating filter cannot be verified without a
-                // source ID and a resolved rating, so fail closed.
-                continue
-            }
+            // Age-rating filters are catalogue-only and never exclude schedule rows.
 
             // Do not show releases whose date is in the future when the
             // matching schedule preference hides unreleased content.
@@ -1024,36 +993,14 @@ final class ScheduleViewModel: ObservableObject {
             let tvBrowse = browsePreferences?.configurationsByMediaType["tv"]
             let movieBrowse = browsePreferences?.configurationsByMediaType["movie"]
             let resolveAnimeRuntime = settings.bool(forKey: "catalogHideUnder20MinuteContent")
-            let resolveAnimeAgeRating = settings.bool(forKey: "catalogHideAllAgesAnime")
-                || settings.bool(forKey: "catalogHideBelowPG13Anime")
-                || BrowseAgeRating(rawValue: animeBrowse?.ageRatingRawValue ?? BrowseAgeRating.all.rawValue) != .all
+            // Schedule entries intentionally bypass all catalogue age-rating
+            // preferences. A release calendar is informational and must not
+            // disappear because a profile's browsing maturity filter is set.
             let metadataEnrichedEntries = await Self.enrichAnimeScheduleMetadata(
                 loadResult.entries,
                 resolveRuntime: resolveAnimeRuntime,
-                resolveAgeRating: resolveAnimeAgeRating
+                resolveAgeRating: false
             )
-            let animeAgeFilter = BrowseAgeRating(rawValue: animeBrowse?.ageRatingRawValue ?? BrowseAgeRating.all.rawValue) ?? .all
-            let tvAgeFilter = BrowseAgeRating(rawValue: tvBrowse?.ageRatingRawValue ?? BrowseAgeRating.all.rawValue) ?? .all
-            let movieAgeFilter = BrowseAgeRating(rawValue: movieBrowse?.ageRatingRawValue ?? BrowseAgeRating.all.rawValue) ?? .all
-            let needsTVRatings = settings.bool(forKey: "catalogHideAllAgesSeries")
-                || settings.bool(forKey: "catalogHideBelowTV14Shows")
-                || tvAgeFilter != .all
-            let needsMovieRatings = settings.bool(forKey: "catalogHideAllAgesMovies")
-                || settings.bool(forKey: "catalogHideBelowPG13Movies")
-                || movieAgeFilter != .all
-            if needsTVRatings || needsMovieRatings {
-                // TMDBMaturityRatingStore.resolve deduplicates these IDs internally.
-                // Keep the compacted tuple array here: Swift does not make tuples
-                // Hashable, so wrapping it in Set prevents the iOS archive compiling.
-                let ratingIDs = metadataEnrichedEntries.compactMap { entry -> (isMovie: Bool, id: Int)? in
-                    guard entry.source == .western, let id = entry.tmdbId, id > 0 else { return nil }
-                    if entry.isMovie && needsMovieRatings { return (isMovie: true, id: id) }
-                    if !entry.isMovie && needsTVRatings { return (isMovie: false, id: id) }
-                    return nil
-                }
-                await TMDBMaturityRatingStore.shared.resolve(ratingIDs)
-            }
-            _ = animeAgeFilter
             let entries = await Self.applyLocalScheduleFilters(metadataEnrichedEntries)
             let didPublish = await MainActor.run { () -> Bool in
                 guard activeLoadID == loadID else { return false }
