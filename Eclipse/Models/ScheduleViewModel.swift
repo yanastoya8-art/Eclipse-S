@@ -944,12 +944,15 @@ final class ScheduleViewModel: ObservableObject {
                 || settings.bool(forKey: "catalogHideBelowPG13Movies")
                 || movieAgeFilter != .all
             if needsTVRatings || needsMovieRatings {
-                let ratingIDs = Set(metadataEnrichedEntries.compactMap { entry -> (isMovie: Bool, id: Int)? in
+                // TMDBMaturityRatingStore.resolve deduplicates these IDs internally.
+                // Keep the compacted tuple array here: Swift does not make tuples
+                // Hashable, so wrapping it in Set prevents the iOS archive compiling.
+                let ratingIDs = metadataEnrichedEntries.compactMap { entry -> (isMovie: Bool, id: Int)? in
                     guard entry.source == .western, let id = entry.tmdbId, id > 0 else { return nil }
                     if entry.isMovie && needsMovieRatings { return (isMovie: true, id: id) }
                     if !entry.isMovie && needsTVRatings { return (isMovie: false, id: id) }
                     return nil
-                })
+                }
                 await TMDBMaturityRatingStore.shared.resolve(ratingIDs)
             }
             _ = animeAgeFilter
