@@ -11122,16 +11122,21 @@ final class AniListService {
 
     /// Fetch only poster metadata for already-mapped database anime IDs.
     /// This does not discover titles or synthesize seasons/episodes.
-    func fetchAnimePosterArtwork(anilistIDs: [Int]) async -> [Int: String] {
+    func fetchAnimePosterArtwork(anilistIDs: [Int]) async -> [Int: (posterURL: String?, englishTitle: String?)] {
         let ids = Array(Set(anilistIDs.filter { (1...1_000_000_000).contains($0) })).sorted()
         guard !ids.isEmpty else { return [:] }
         let nodes = await batchFetchAniListNodes(ids: Array(ids.prefix(50)))
-        return nodes.reduce(into: [Int: String]()) { result, pair in
-            guard let url = pair.value.coverImage?.preferredURL(),
-                  let parsed = URL(string: url),
-                  parsed.scheme?.lowercased() == "https",
-                  parsed.host?.lowercased() == "s4.anilist.co" else { return }
-            result[pair.key] = parsed.absoluteString
+        return nodes.reduce(into: [Int: (posterURL: String?, englishTitle: String?)]()) { result, pair in
+            let poster: String? = pair.value.coverImage?.preferredURL().flatMap { raw in
+                guard let parsed = URL(string: raw),
+                      parsed.scheme?.lowercased() == "https",
+                      parsed.host?.lowercased() == "s4.anilist.co" else { return nil }
+                return parsed.absoluteString
+            }
+            let rawEnglish = pair.value.title.english?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let english = rawEnglish.flatMap { $0.isEmpty ? nil : AniListTitlePicker.cleanedTitle($0) }
+            guard poster != nil || english != nil else { return }
+            result[pair.key] = (posterURL: poster, englishTitle: english)
         }
     }
 
