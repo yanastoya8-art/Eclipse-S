@@ -307,6 +307,8 @@ struct ScheduleEntry: Identifiable, Sendable {
     var runtimeMinutes: Int?
     var productionCompanyNames: [String] = []
     var productionMetadataChecked = false
+    var rating: Double? = nil
+    var isAdultContent: Bool? = nil
     let animeMALID: Int?
     let airingTimeWithdrawn: Bool
     let isMovie: Bool
@@ -468,7 +470,9 @@ struct ScheduleEntry: Identifiable, Sendable {
         releaseYear = row["releaseYear"] as? Int
         runtimeMinutes = row["runtimeMinutes"] as? Int
         productionCompanyNames = row["productionCompanyNames"] as? [String] ?? []
-        productionMetadataChecked = true
+        productionMetadataChecked = !productionCompanyNames.isEmpty
+        rating = (row["rating"] as? NSNumber)?.doubleValue ?? (row["voteAverage"] as? NSNumber)?.doubleValue
+        isAdultContent = row["adult"] as? Bool ?? row["isAdult"] as? Bool
         animeMALID = mal
         airingTimeWithdrawn = false
         isMovie = mediaType == "movie"
