@@ -11120,6 +11120,34 @@ final class AniListService {
         )
     }
 
+struct AniListAnimeScheduleMetadata: Sendable {
+    let genreLabels: [String]
+    let kitsuID: Int?
+    let studioNames: [String]
+    let countryOfOrigin: String?
+    let rating: Double?
+    let isAdult: Bool?
+}
+
+    /// Fetch AniList genres, studios, country, rating and Kitsu crosswalk for
+    /// schedule candidates without inventing any catalogue or episode records.
+    func fetchAnimeScheduleMetadata(anilistIDs: [Int]) async -> [Int: AniListAnimeScheduleMetadata] {
+        let ids = Array(Set(anilistIDs.filter { (1...1_000_000_000).contains($0) })).sorted()
+        guard !ids.isEmpty else { return [:] }
+        let nodes = await batchFetchAniListNodes(ids: ids)
+        return nodes.reduce(into: [Int: AniListAnimeScheduleMetadata]()) { result, pair in
+            let anime = pair.value
+            result[pair.key] = AniListAnimeScheduleMetadata(
+                genreLabels: anime.detailGenreLabels,
+                kitsuID: anime.kitsuId,
+                studioNames: anime.detailStudioNames,
+                countryOfOrigin: anime.countryOfOrigin,
+                rating: anime.averageScore.map { Double($0) / 10.0 },
+                isAdult: anime.isAdult
+            )
+        }
+    }
+
     /// Resolve AniList genres and approved genre-like tags for anime schedule
     /// entries. Dub schedule feeds often omit genres, but schedule preferences
     /// still need to be applied locally without dropping every untagged title.
@@ -11569,7 +11597,10 @@ final class AniListService {
         let fragment = """
             id
             idMal
+            countryOfOrigin
             externalLinks { site siteId url }
+            duration
+            studios { nodes { name isAnimationStudio } }
             averageScore
             isAdult
             genres
@@ -13272,15 +13303,24 @@ struct AniListAnime: Codable {
     let type: String?
     let nextAiringEpisode: AniListNextAiringEpisode?
     let relations: AniListRelations?
+    let studios: AniListStudioConnection?
 
     private enum CodingKeys: String, CodingKey {
         case id, idMal, countryOfOrigin, externalLinks, averageScore, isAdult, genres, tags, title
         case episodes, duration, status, startDate, endDate, seasonYear, season, coverImage, format, type
-        case nextAiringEpisode, relations
+        case nextAiringEpisode, relations, studios
     }
 
     var kitsuId: Int? {
         Self.kitsuId(from: externalLinks)
+    }
+
+    var detailStudioNames: [String] {
+        let names = (studios?.nodes ?? [])
+            .filter { $0.isAnimationStudio == true }
+            .map { $0.name.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        return Array(Set(names)).sorted()
     }
 
     var detailGenreLabels: [String] {
@@ -13346,6 +13386,15 @@ struct AniListAnime: Codable {
         private enum CodingKeys: String, CodingKey {
             case name, rank, isMediaSpoiler
         }
+    }
+
+    struct AniListStudioConnection: Codable {
+        let nodes: [AniListStudio]?
+    }
+
+    struct AniListStudio: Codable {
+        let name: String
+        let isAnimationStudio: Bool?
     }
 
     struct AniListNextAiringEpisode: Codable {
