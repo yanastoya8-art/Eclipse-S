@@ -276,6 +276,7 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
     @State private var currentSeasonTitle: String?
     @State private var seasonLoadTask: Task<Void, Never>?
     @State private var seasonLoadGeneration = 0
+    @State private var catalogueSeasonDetailsByNumber: [Int: TMDBSeasonDetail] = [:]
     @State private var selectedEpisodePageStartByKey: [String: Int] = [:]
     @State private var hydratedAnimeEpisodePageKeys = Set<String>()
     @State private var episodeClassificationsBySeason: [Int: AnimeEpisodeClassifications] = [:]
@@ -1866,6 +1867,20 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
     }
 
     private func loadSeasonDetails(tvShowId: Int, season: TMDBSeason) {
+        if databaseCatalogueIsAuthoritative,
+           let cached = catalogueSeasonDetailsByNumber[season.seasonNumber],
+           cached.id == season.id {
+            seasonLoadTask?.cancel()
+            seasonLoadGeneration += 1
+            selectedSeason = season
+            seasonDetail = cached
+            isLoadingSeason = false
+            currentSeasonTitle = isAnime ? (animeSeasonTitles?[season.seasonNumber] ?? season.name) : nil
+            if specialEpisodeContext == nil {
+                selectedEpisodeForSearch = preferredEpisodeAfterSeasonLoad(cached)
+            }
+            return
+        }
         guard seasonDetail?.seasonNumber != season.seasonNumber || seasonDetail?.id != season.id else {
             currentSeasonTitle = isAnime ? (animeSeasonTitles?[season.seasonNumber] ?? season.name) : nil
             isLoadingSeason = false
@@ -1891,7 +1906,7 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
 
                 let databaseSeasonEpisodes = (catalogueEpisodes ?? []).filter {
                     $0.seasonNumber == season.seasonNumber
-                        && ((!isAnime && !catalogueEpisodeSourceOnly) || $0.dubbed == true)
+                        && (!catalogueEpisodeSourceOnly || $0.dubbed == true)
                         && ($0.episodeNumber ?? 0) > 0
                 }
                 if databaseCatalogueIsAuthoritative || !databaseSeasonEpisodes.isEmpty {
@@ -1926,6 +1941,7 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                         guard !Task.isCancelled,
                               generation == self.seasonLoadGeneration,
                               self.selectedSeason?.id == season.id else { return }
+                        self.catalogueSeasonDetailsByNumber[season.seasonNumber] = detail
                         self.seasonDetail = detail
                         self.isLoadingSeason = false
                         self.seasonLoadTask = nil
