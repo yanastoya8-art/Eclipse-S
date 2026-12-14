@@ -1420,7 +1420,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         let preferredPoster = hasVerifiedRegularPoster
             ? (posterURL ?? url)
             : (url ?? posterURL)
-        TMDBSearchResult(
+        return TMDBSearchResult(
             id: id,
             mediaType: mediaType,
             title: displayTitle ?? title,
@@ -2185,9 +2185,15 @@ struct TMDBSeason: Codable, Identifiable {
     }
 
     var fullPosterURL: String? {
-        if let posterURL, let url = URL(string: posterURL), url.scheme?.lowercased() == "https", url.host != nil { return url.absoluteString }
-        guard let posterPath else { return nil }
-        return TMDBImageRequestPolicy.urlString(for: posterPath, kind: .poster)
+        // Season artwork is authoritative from TMDB. Prefer its season poster
+        // path over catalogue/AniList poster URL overrides.
+        if let posterPath {
+            return TMDBImageRequestPolicy.urlString(for: posterPath, kind: .poster)
+        }
+        if let posterURL, let url = URL(string: posterURL), url.scheme?.lowercased() == "https", url.host != nil {
+            return url.absoluteString
+        }
+        return nil
     }
 }
 
@@ -2249,9 +2255,15 @@ struct TMDBSeasonDetail: Codable, Identifiable {
     }
 
     var fullPosterURL: String? {
-        if let posterURL, let url = URL(string: posterURL), url.scheme?.lowercased() == "https", url.host != nil { return url.absoluteString }
-        guard let posterPath else { return nil }
-        return TMDBImageRequestPolicy.urlString(for: posterPath, kind: .poster)
+        // Season artwork is authoritative from TMDB. Prefer its season poster
+        // path over catalogue/AniList poster URL overrides.
+        if let posterPath {
+            return TMDBImageRequestPolicy.urlString(for: posterPath, kind: .poster)
+        }
+        if let posterURL, let url = URL(string: posterURL), url.scheme?.lowercased() == "https", url.host != nil {
+            return url.absoluteString
+        }
+        return nil
     }
 }
 
