@@ -63,6 +63,8 @@ actor EclipseServerCatalogService {
     // provider page/cursors.
     private var providerPageByRequest: [String: Int] = [:]
     private var providerOffsetByRequest: [String: Int] = [:]
+    private var databaseAnimeAgeRatingCache: [String: MaturityRating] = [:]
+    private var databaseAnimeAgeRatingMisses: Set<String> = []
 
     private init() {}
 
@@ -1350,14 +1352,50 @@ actor EclipseServerCatalogService {
         try await fetchCatalogueDetail(identifier: databaseID, idType: "database", mediaType: mediaType)
     }
 
+    func fetchAnimeAgeRatingFromDatabase(anilistID: Int?, malID: Int?) async -> MaturityRating? {
+        let identifiers: [(Int, String)] = [
+            (anilistID ?? 0, "anilist"),
+            (malID ?? 0, "mal")
+        ].filter { $0.0 > 0 }
+        for (identifier, idType) in identifiers {
+            let cacheKey = "\(idType):\(identifier)"
+            if let cached = databaseAnimeAgeRatingCache[cacheKey] { return cached }
+            if databaseAnimeAgeRatingMisses.contains(cacheKey) { continue }
+            do {
+                let detail = try await fetchCatalogueDetail(
+                    identifier: String(identifier),
+                    idType: idType,
+                    mediaType: "anime"
+                )
+                guard let certification = detail.ageRating?.trimmingCharacters(in: .whitespacesAndNewlines),
+                      !certification.isEmpty,
+                      let rating = MaturityRating.ratingForFiltering(certification: certification) else {
+                    databaseAnimeAgeRatingMisses.insert(cacheKey)
+                    continue
+                }
+                databaseAnimeAgeRatingCache[cacheKey] = rating
+                return rating
+            } catch {
+                databaseAnimeAgeRatingMisses.insert(cacheKey)
+                Logger.shared.log("Database anime age metadata unavailable for \(idType) \(identifier): \(error.localizedDescription)", type: "Anime")
+            }
+        }
+        return nil
+    }
+
+    func fetchCatalogueDetail(databaseID: String, mediaType: String) async throws -> TMDBSearchResult {
+        try await fetchCatalogueDetail(identifier: databaseID, idType: "database", mediaType: mediaType)
+    }
+
     /// Resolve detail using the database primary key. AniList and TMDB IDs
     /// are identity crosswalks only, never detail-row selectors.
 
     private func fetchCatalogueDetail(identifier: String, idType: String, mediaType: String) async throws -> TMDBSearchResult {
         let normalizedType = mediaType.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let normalizedID = identifier.trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalizedIDType = idType.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard ["anime", "series"].contains(normalizedType),
-              idType == "database",
+              ["database", "anilist", "mal", "kitsu", "tmdb"].contains(normalizedIDType),
               let numericID = Int(normalizedID), numericID > 0 else {
             throw URLError(.badURL)
         }
@@ -1366,12 +1404,13 @@ actor EclipseServerCatalogService {
             url: Self.databaseBaseURL.appendingPathComponent("api/v1/catalogue/\(numericID)"),
             resolvingAgainstBaseURL: false
         )
-        // Database primary-key detail lookups use only the media type.
-        // "source=database" is not a supported crosswalk selector; source is
-        // reserved for external IDs such as AniList, MAL, or TMDB.
-        components?.queryItems = [
-            URLQueryItem(name: "type", value: databaseType)
-        ]
+        // Primary-key lookups omit source; external AniList/MAL/Kitsu/TMDB
+        // identifiers explicitly select their crosswalk namespace.
+        var queryItems = [URLQueryItem(name: "type", value: databaseType)]
+        if normalizedIDType != "database" {
+            queryItems.append(URLQueryItem(name: "source", value: normalizedIDType))
+        }
+        components?.queryItems = queryItems
         guard let url = components?.url else { throw URLError(.badURL) }
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
