@@ -1256,7 +1256,7 @@ final class ScheduleViewModel: ObservableObject {
         let showIDs = showsByID.keys.sorted()
         await withTaskGroup(of: (entries: [ScheduleEntry], complete: Bool).self) { group in
             var nextIndex = 0
-            let concurrency = min(6, showIDs.count)
+            let concurrency = min(3, showIDs.count)
             for _ in 0..<concurrency {
                 let showID = showIDs[nextIndex]
                 nextIndex += 1
@@ -1285,11 +1285,13 @@ final class ScheduleViewModel: ObservableObject {
         end: Date
     ) async -> (entries: [ScheduleEntry], complete: Bool) {
         do {
-            async let detailTask = TMDBService.shared.getTVShowDetails(id: showID)
-            async let seasonIndexTask = TMDBService.shared.getTVShowWithSeasons(id: showID)
-            let (detail, seasonIndex) = try await (detailTask, seasonIndexTask)
+            // The detail response contains next_episode_to_air and is the
+            // minimum data needed for a useful schedule result. A failure in
+            // the optional season-index request must not discard that result.
+            let detail = try await TMDBService.shared.getTVShowDetails(id: showID)
+            let seasonIndex = try? await TMDBService.shared.getTVShowWithSeasons(id: showID)
 
-            let latestRegularSeason = seasonIndex.seasons
+            let latestRegularSeason = seasonIndex?.seasons
                 .filter { $0.seasonNumber > 0 && $0.episodeCount > 0 }
                 .map(\.seasonNumber)
                 .max()
@@ -1309,7 +1311,7 @@ final class ScheduleViewModel: ObservableObject {
             formatter.timeZone = .current
             formatter.dateFormat = "yyyy-MM-dd"
             let calendar = Calendar(identifier: .gregorian)
-            for season in seasonIndex.seasons where season.seasonNumber > 0 && season.episodeCount > 0 {
+            for season in seasonIndex?.seasons ?? [] where season.seasonNumber > 0 && season.episodeCount > 0 {
                 guard let rawDate = season.airDate,
                       let seasonStart = formatter.date(from: rawDate),
                       seasonStart >= calendar.startOfDay(for: start),
@@ -1335,6 +1337,21 @@ final class ScheduleViewModel: ObservableObject {
                 }
             }
 
+            // TMDB occasionally rejects a season-detail request while
+            // still providing a valid next_episode_to_air on the show detail.
+            // Preserve that exact TMDB episode as a fallback; do not fabricate
+            // episode numbers or dates.
+            if let nextEpisode = detail.nextEpisodeToAir,
+               requestedSeasons.contains(nextEpisode.seasonNumber),
+               let rawDate = nextEpisode.airDate,
+               let nextDate = formatter.date(from: rawDate),
+               nextDate >= start, nextDate < end,
+               !episodes.contains(where: {
+                   $0.seasonNumber == nextEpisode.seasonNumber
+                       && $0.episodeNumber == nextEpisode.episodeNumber
+               }) {
+                episodes.append(nextEpisode)
+            }
             let airingEpisodes = episodes.filter { episode in
                 guard let rawDate = episode.airDate, let date = formatter.date(from: rawDate) else {
                     return false
