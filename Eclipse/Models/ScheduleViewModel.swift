@@ -331,6 +331,13 @@ struct ScheduleEntry: Identifiable, Sendable {
         id = "anime-media-\(animeEntry.mediaId)-episode-\(animeEntry.episode)"
         source = .anime
         provider = animeEntry.scheduleProvider ?? .aniList
+        if [.dubOnly, .tsuzuki, .seaDub, .aiSpanishDub].contains(provider) {
+            isDubbedRelease = true
+            let language = provider == .aiSpanishDub ? "es" : "en"
+            dubLanguage = language
+            dubReleaseStatus = "confirmed"
+            airingLanguages = [language]
+        }
         sourceMediaId = animeEntry.mediaId
         title = animeEntry.title
         airingAt = animeEntry.airingAt
@@ -939,6 +946,8 @@ final class ScheduleViewModel: ObservableObject {
                 throw ScheduleSourceLoadError.retryDeferred("DubOnly anime")
             }
             combinedEntries.append(contentsOf: animeResult.entries.map(ScheduleEntry.init(animeEntry:)))
+            let spanishDubEntries = await SpanishDubAIResearchService.shared.research(entries: animeResult.entries)
+            combinedEntries.append(contentsOf: spanishDubEntries.map(ScheduleEntry.init(animeEntry:)))
             successfulSources.insert(.anime)
             if animeResult.isAuthoritativeForNotifications {
                 authoritativeSources.insert(.anime)
