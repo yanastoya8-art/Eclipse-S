@@ -11120,6 +11120,21 @@ final class AniListService {
         )
     }
 
+    /// Fetch only poster metadata for already-mapped database anime IDs.
+    /// This does not discover titles or synthesize seasons/episodes.
+    func fetchAnimePosterArtwork(anilistIDs: [Int]) async -> [Int: String] {
+        let ids = Array(Set(anilistIDs.filter { (1...1_000_000_000).contains($0) })).sorted()
+        guard !ids.isEmpty else { return [:] }
+        let nodes = await batchFetchAniListNodes(ids: Array(ids.prefix(50)))
+        return nodes.reduce(into: [Int: String]()) { result, pair in
+            guard let url = pair.value.coverImage?.preferredURL(),
+                  let parsed = URL(string: url),
+                  parsed.scheme?.lowercased() == "https",
+                  parsed.host?.lowercased() == "s4.anilist.co" else { return }
+            result[pair.key] = parsed.absoluteString
+        }
+    }
+
     func fetchAnimeBannerImage(anilistID: Int) async -> String? {
         guard (1...1_000_000_000).contains(anilistID) else { return nil }
         let query = """
