@@ -394,13 +394,31 @@ actor EclipseServerCatalogService {
                   let configurations = root["configurationsByMediaType"] as? [String: Any] else {
                 return [:]
             }
-            let keys = mediaType == "anime" ? ["anime"] : ["series", "tv", "tvShows"]
-            for key in keys {
-                if let configuration = configurations[key] as? [String: Any] {
-                    return configuration
-                }
+            let keys = mediaType == "anime" ? ["anime"] : ["series", "tv", "tvShows", "movie"]
+            guard let stored = keys.compactMap({ configurations[$0] as? [String: Any] }).first else {
+                return [:]
             }
-            return [:]
+            var configuration = stored
+            let selectedGenres = stored["selectedGenreKeys"] as? [String] ?? []
+            let excludedGenres = stored["excludedGenreKeys"] as? [String] ?? []
+            if mediaType == "anime" {
+                if configuration["animeGenres"] == nil { configuration["animeGenres"] = selectedGenres }
+                if configuration["excludedAnimeGenres"] == nil { configuration["excludedAnimeGenres"] = excludedGenres }
+            } else {
+                if configuration["includedGenreNames"] == nil { configuration["includedGenreNames"] = selectedGenres }
+                if configuration["excludedGenreNames"] == nil { configuration["excludedGenreNames"] = excludedGenres }
+            }
+            if configuration["selectedYears"] == nil { configuration["selectedYears"] = stored["selectedYears"] }
+            if configuration["excludedYears"] == nil { configuration["excludedYears"] = stored["excludedYears"] }
+            if configuration["originCountries"] == nil { configuration["originCountries"] = stored["selectedCountryCodes"] }
+            if configuration["browseAgeRating"] == nil { configuration["browseAgeRating"] = stored["ageRatingRawValue"] }
+            if configuration["voteAverageGte"] == nil { configuration["voteAverageGte"] = stored["minimumRating"] }
+            if mediaType == "anime" {
+                if configuration["animeSort"] == nil { configuration["animeSort"] = stored["sortRawValue"] }
+            } else if configuration["sortBy"] == nil {
+                configuration["sortBy"] = stored["sortRawValue"]
+            }
+            return configuration
         }
         var effectiveFilters = filters
         for (key, value) in savedConfiguration {
