@@ -1216,7 +1216,7 @@ actor EclipseServerCatalogService {
                 return "/" + parts.dropFirst(3).joined(separator: "/")
             }
             let posterURL = firstCatalogueString([row, artwork, sourceIDs, metadataObject, metadataArtwork],
-                "posterURL", "posterUrl", "poster_url", "imageURL", "imageUrl", "thumbnailURL", "thumbnailUrl")
+                "posterURL", "posterUrl", "poster_url", "imageURL", "imageUrl", "thumbnailURL", "thumbnailUrl", "thumbnail_asset")
             let heroArtworkURL = firstCatalogueString([row, artwork, sourceIDs, metadataObject, metadataArtwork],
                 "heroURL", "heroUrl", "hero_asset", "hero_artwork_url", "backdropURL", "backdropUrl", "bannerURL", "bannerUrl")
             let posterPath = string("posterPath", "poster_path")
@@ -1230,7 +1230,7 @@ actor EclipseServerCatalogService {
                 title: string("title"),
                 name: string("name") ?? (mediaType == "tv" ? string("title") : nil),
                 originalName: string("originalName", "original_name"),
-                overview: string("overview"),
+                overview: string("overview", "synopsis", "description"),
                 posterPath: posterPath,
                 posterURL: posterURL,
                 heroArtworkURL: heroArtworkURL,
@@ -1293,22 +1293,14 @@ actor EclipseServerCatalogService {
         try await fetchCatalogueDetail(identifier: databaseID, idType: "database", mediaType: mediaType)
     }
 
-    /// Resolve detail directly against the database's canonical external IDs.
-    /// AniList is the anime identity root; TMDB is only the TV crosswalk.
-    func fetchCatalogueDetail(anilistID: Int, mediaType: String = "anime") async throws -> TMDBSearchResult {
-        guard anilistID > 0 else { throw URLError(.badURL) }
-        return try await fetchCatalogueDetail(identifier: String(anilistID), idType: "anilist", mediaType: mediaType)
-    }
-
-    func fetchCatalogueDetail(tmdbID: Int, mediaType: String = "series") async throws -> TMDBSearchResult {
-        guard tmdbID > 0, tmdbID <= Int(Int32.max) else { throw URLError(.badURL) }
-        return try await fetchCatalogueDetail(identifier: String(tmdbID), idType: "tmdb", mediaType: mediaType)
-    }
+    /// Resolve detail using the database primary key. AniList and TMDB IDs
+    /// are identity crosswalks only, never detail-row selectors.
 
     private func fetchCatalogueDetail(identifier: String, idType: String, mediaType: String) async throws -> TMDBSearchResult {
         let normalizedType = mediaType.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let normalizedID = identifier.trimmingCharacters(in: .whitespacesAndNewlines)
         guard ["anime", "series"].contains(normalizedType),
+              idType == "database",
               let numericID = Int(normalizedID), numericID > 0 else {
             throw URLError(.badURL)
         }
