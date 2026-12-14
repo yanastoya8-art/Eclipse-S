@@ -11202,7 +11202,7 @@ final class AniListService {
         }
         let isDetailReadyPath = AniListRequestContext.isDetailReadyPath
         let rateLimitDeadline = isDetailReadyPath
-            ? Date().addingTimeInterval(2.5)
+            ? Date().addingTimeInterval(8)
             : nil
         var directRequest = URLRequest(url: graphQLEndpoint)
         directRequest.httpMethod = "POST"
