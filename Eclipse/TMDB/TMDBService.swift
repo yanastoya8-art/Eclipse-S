@@ -426,7 +426,7 @@ class TMDBService: ObservableObject {
         request.httpBody = try? JSONSerialization.data(withJSONObject: [
             "path": tmdbURL.path,
             "parameters": parameters,
-            "purpose": purpose as Any? ?? NSNull()
+            "purpose": purpose.map { $0 as Any } ?? NSNull()
         ], options: [.sortedKeys])
         return request
     }
