@@ -382,10 +382,10 @@ actor EclipseServerCatalogService {
     ) async -> EclipseServerBrowseResponse? {
         let databaseType = mediaType == "anime" ? "anime" : "tv"
         let selectedGenres = mediaType == "anime"
-            ? ((filters["animeGenres"] as? [String]) ?? [])
+            ? (((filters["animeGenres"] as? [String]) ?? []) + ((filters["animeKeywords"] as? [String]) ?? []))
             : ((filters["includedGenreNames"] as? [String]) ?? [])
         let excludedGenres = mediaType == "anime"
-            ? ((filters["excludedAnimeGenres"] as? [String]) ?? [])
+            ? (((filters["excludedAnimeGenres"] as? [String]) ?? []) + ((filters["excludedAnimeKeywords"] as? [String]) ?? []))
             : ((filters["excludedGenreNames"] as? [String]) ?? [])
         let aliases: [String: [String]] = [
             "Action": ["Action", "Accion", "Action & Adventure"], "Adventure": ["Adventure", "Aventura", "Action & Adventure"],
