@@ -483,23 +483,48 @@ actor EclipseServerCatalogService {
             }
             var mapped = Self.mapResults(rows, requestedMediaType: mediaType)
             if mediaType == "anime" {
-                // Resolve the English display title for every database row that
-                // already carries an AniList identity. Previously this lookup
-                // ran only when the poster URL was missing/titleless, leaving
-                // database slugs such as "fool-night" as the card title.
-                // withAnimeArtworkURL preserves an existing verified regular
-                // poster and uses AniList cover art only when the DB has no
-                // suitable poster (or has explicitly marked it titleless).
-                let animeArtworkLookupIDs = mapped.compactMap { result -> Int? in
-                    guard let id = result.animeIdentitySeed?.anilistId, id > 0 else { return nil }
-                    return id
+                // The Database API keeps AniList IDs in source_ids and inside
+                // metadata.animeIdentitySeed; its browse projection does not
+                // consistently promote those fields to anime_identity_seed.
+                // Resolve from the raw database row by index so every stored
+                // AniList identity can hydrate its English title and cover.
+                func positiveID(_ value: Any?) -> Int? {
+                    if let number = value as? NSNumber {
+                        let value = number.intValue
+                        return value > 0 ? value : nil
+                    }
+                    if let string = value as? String, let value = Int(string), value > 0 {
+                        return value
+                    }
+                    return nil
                 }
+                let identityByIndex: [Int: Int] = Dictionary(uniqueKeysWithValues:
+                    databaseRows.enumerated().compactMap { index, row -> (Int, Int)? in
+                        let source = row["source_ids"] as? [String: Any]
+                            ?? row["sourceIds"] as? [String: Any] ?? [:]
+                        let metadata = row["metadata"] as? [String: Any] ?? [:]
+                        let seed = metadata["animeIdentitySeed"] as? [String: Any] ?? [:]
+                        let ids = metadata["ids"] as? [String: Any] ?? [:]
+                        let anilist = metadata["anilist"] as? [String: Any]
+                            ?? metadata["aniList"] as? [String: Any] ?? [:]
+                        guard let id = positiveID(
+                            source["anilist"] ?? source["aniList"] ?? source["anilistId"]
+                                ?? seed["anilistId"] ?? seed["aniListId"] ?? ids["anilist"] ?? anilist["id"]
+                        ) else { return nil }
+                        return (index, id)
+                    }
+                )
+                let animeArtworkLookupIDs = Array(Set(identityByIndex.values)).sorted()
                 if !animeArtworkLookupIDs.isEmpty {
                     let artwork = await AniListService.shared.fetchAnimePosterArtwork(anilistIDs: animeArtworkLookupIDs)
-                    mapped = mapped.map { result in
-                        guard let id = result.animeIdentitySeed?.anilistId,
-                              let metadata = artwork[id] else { return result }
-                        return result.withAnimeArtworkURL(metadata.posterURL, englishTitle: metadata.englishTitle)
+                    mapped = mapped.enumerated().map { index, result in
+                        guard let id = identityByIndex[index] else { return result }
+                        let metadata = artwork[id]
+                        return result.withAnimeArtworkURL(
+                            metadata?.posterURL,
+                            englishTitle: metadata?.englishTitle,
+                            anilistID: id
+                        )
                     }
                 }
             }
