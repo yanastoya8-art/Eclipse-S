@@ -1319,6 +1319,28 @@ class TMDBService: ObservableObject {
         }
     }
 
+    func getTVShowsAiringBetween(startDate: String, endDate: String, page: Int = 1) async throws -> [TMDBTVShow] {
+        let start = startDate.trimmingCharacters(in: .whitespacesAndNewlines)
+        let end = endDate.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard start.range(of: #"^\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) != nil,
+              end.range(of: #"^\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) != nil,
+              start <= end else { throw TMDBError.invalidURL }
+        let url = try tmdbURL(path: "/discover/tv", queryItems: [
+            URLQueryItem(name: "page", value: String(min(max(page, 1), 500))),
+            URLQueryItem(name: "sort_by", value: "popularity.desc"),
+            URLQueryItem(name: "air_date.gte", value: start),
+            URLQueryItem(name: "air_date.lte", value: end),
+            URLQueryItem(name: "include_adult", value: "false")
+        ])
+        do {
+            let (data, _) = try await throttledData(from: url)
+            let response = try decodeTMDBListResponse(TMDBTVSearchResponse.self, from: data, endpoint: url.path)
+            return response.results
+        } catch {
+            throw TMDBError.wrapping(error)
+        }
+    }
+
     func getUpcomingTVShows(page: Int = 1) async throws -> [TMDBTVShow] {
         let tomorrow = fastAnimeDateString(AppCalendar.current.date(byAdding: .day, value: 1, to: Date()) ?? Date())
         let url = try tmdbURL(path: "/discover/tv", queryItems: [
