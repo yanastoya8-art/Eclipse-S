@@ -394,8 +394,13 @@ actor EclipseServerCatalogService {
                   let configurations = root["configurationsByMediaType"] as? [String: Any] else {
                 return [:]
             }
-            let key = mediaType == "anime" ? "anime" : "series"
-            return configurations[key] as? [String: Any] ?? [:]
+            let keys = mediaType == "anime" ? ["anime"] : ["series", "tv", "tvShows"]
+            for key in keys {
+                if let configuration = configurations[key] as? [String: Any] {
+                    return configuration
+                }
+            }
+            return [:]
         }
         var effectiveFilters = filters
         for (key, value) in savedConfiguration {
@@ -408,7 +413,7 @@ actor EclipseServerCatalogService {
         }
 
         if effectiveFilters["upcomingOnly"] as? Bool == true {
-            return await browseUpcomingFromTMDB(mediaType: mediaType, page: page, filters: filters)
+            return await browseUpcomingFromTMDB(mediaType: mediaType, page: page, filters: effectiveFilters)
         }
 
         let databaseType = mediaType == "anime" ? "anime" : "tv"
