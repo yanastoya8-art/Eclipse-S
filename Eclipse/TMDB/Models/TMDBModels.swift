@@ -1387,12 +1387,14 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         )
     }
 
-    func withAnimeArtworkURL(_ url: String?) -> TMDBSearchResult {
+    func withAnimeArtworkURL(_ url: String?, englishTitle: String? = nil) -> TMDBSearchResult {
+        let cleanedEnglishTitle = englishTitle?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let displayTitle = cleanedEnglishTitle.flatMap { $0.isEmpty ? nil : $0 }
         TMDBSearchResult(
             id: id,
             mediaType: mediaType,
-            title: title,
-            name: name,
+            title: displayTitle ?? title,
+            name: displayTitle ?? name,
             originalName: originalName,
             overview: overview,
             posterPath: posterPath,
