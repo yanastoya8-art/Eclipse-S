@@ -32,12 +32,21 @@ enum AnimeScheduleLanguageLookupPolicy {
         _ entries: [ScheduleEntry],
         selectedLanguages: Set<String>
     ) -> [ScheduleEntry] {
-        // Native-language eligibility is already decided by the server.
-        entries
+        guard !selectedLanguages.isEmpty else { return entries }
+        return entries.filter { entry in
+            let languages = entry.airingLanguages.union(Set([entry.dubLanguage].compactMap { $0?.lowercased() }))
+            if languages.contains(where: { $0 == "en" || $0.hasPrefix("en-") || $0 == "es" || $0.hasPrefix("es-") }) {
+                return true
+            }
+            return ScheduleAudioLanguagePolicy.matches(
+                originalLanguage: entry.originalLanguage,
+                selectedLanguages: selectedLanguages
+            )
+        }
     }
 }
 
-/// Schedule runtime eligibility mirrors the server's strict numeric gate.
+/// Schedule runtime eligibility is evaluated on-device from each schedule row.
 /// Unknown runtime is not evidence that an episode satisfies the minimum.
 enum AnimeScheduleRuntimeFilterPolicy {
     static func resolvedRuntime(providerRuntimeMinutes: Int?, nativeRuntimeMinutes: Int?) -> Int? {
@@ -632,6 +641,75 @@ final class ScheduleViewModel: ObservableObject {
         return false
     }
 
+    private static func applyLocalScheduleFilters(_ entries: [ScheduleEntry]) async -> [ScheduleEntry] {
+        let settings = ProfileSettingsStore.active
+        let selectedLanguages: Set<String> = [MyDubListLanguage.english.rawValue, MyDubListLanguage.spanish.rawValue]
+        let hideShortRuntime = settings.bool(forKey: "catalogHideUnder20MinuteContent")
+        let hideUnofficial = settings.bool(forKey: "catalogHideUnofficialContent")
+        let hideAllAgesMovies = settings.bool(forKey: "catalogHideAllAgesMovies")
+        let hideAllAgesSeries = settings.bool(forKey: "catalogHideAllAgesSeries")
+        let hideBelowPG13Movies = settings.bool(forKey: "catalogHideBelowPG13Movies")
+        let hideBelowTV14 = settings.bool(forKey: "catalogHideBelowTV14Shows")
+        let hideAllAgesAnime = settings.bool(forKey: "catalogHideAllAgesAnime")
+        let hideBelowPG13Anime = settings.bool(forKey: "catalogHideBelowPG13Anime")
+        let minimumYear = 1994
+        let blockedScheduleCategories: Set<String> = [
+            "reality", "documentary", "talk", "talk show", "musical", "musicals",
+            "news", "podcast", "podcasts"
+        ]
+        let currentDay = Calendar.current.startOfDay(for: Date())
+
+        var output: [ScheduleEntry] = []
+        output.reserveCapacity(entries.count)
+        for var entry in entries {
+            if let year = entry.releaseYear, year < minimumYear { continue }
+            if entry.releaseYear == nil, entry.source != .anime { /* Keep unknown year; do not infer one. */ }
+            let categories = Set(entry.metadataTags.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() })
+            if !categories.isDisjoint(with: blockedScheduleCategories) { continue }
+            if hideShortRuntime && !AnimeScheduleRuntimeFilterPolicy.shouldInclude(runtimeMinutes: entry.runtimeMinutes, enabled: true) {
+                continue
+            }
+            if hideUnofficial && TMDBContentFilter.isUnofficialCreatorContent(
+                title: entry.title,
+                overview: entry.overview,
+                productionCompanies: entry.productionCompanyNames
+            ) { continue }
+
+            if entry.source == .anime {
+                let rating = await EclipseServerCatalogService.shared.fetchAnimeAgeRating(
+                    anilistID: entry.sourceMediaId > 0 ? entry.sourceMediaId : nil,
+                    malID: entry.animeMALID
+                )
+                if hideAllAgesAnime && rating == .general { continue }
+                if hideBelowPG13Anime && (rating == nil || rating == .unknown || rating! < .teen) { continue }
+                let languageSet = entry.airingLanguages.union(Set([entry.dubLanguage].compactMap { $0?.lowercased() }))
+                let hasSelectedDub = languageSet.contains { $0 == "en" || $0.hasPrefix("en-") || $0 == "es" || $0.hasPrefix("es-") }
+                let nativeMatches = ScheduleAudioLanguagePolicy.matches(
+                    originalLanguage: entry.originalLanguage,
+                    selectedLanguages: selectedLanguages
+                )
+                if !hasSelectedDub && !nativeMatches { continue }
+            } else if let tmdbID = entry.tmdbId, tmdbID > 0 {
+                let rating = TMDBMaturityRatingStore.shared.rating(isMovie: entry.isMovie, id: tmdbID)
+                if entry.isMovie {
+                    if hideAllAgesMovies && rating == .general { continue }
+                    if hideBelowPG13Movies && (rating == .unknown || rating < .teen) { continue }
+                } else {
+                    if hideAllAgesSeries && rating == .general { continue }
+                    if hideBelowTV14 && (rating == .unknown || rating < .age14) { continue }
+                }
+            }
+
+            // Do not show releases whose date is in the future when the
+            // matching schedule preference hides unreleased content.
+            let hideUnreleasedKey = entry.isMovie ? "catalogHideUnreleasedMovies" : (entry.source == .anime ? "catalogHideUnreleasedAnime" : "catalogHideUnreleasedTVShows")
+            if settings.bool(forKey: hideUnreleasedKey),
+               Calendar.current.startOfDay(for: entry.airingAt) > currentDay { continue }
+            output.append(entry)
+        }
+        return output
+    }
+
     func loadSchedule(
         mode: ScheduleMode,
         localTimeZone: Bool,
@@ -675,11 +753,10 @@ final class ScheduleViewModel: ObservableObject {
                 dayCount: requestedDayCount,
                 forceRefresh: forceRefresh
             )
-            // The server catalogue owns schedule eligibility (language,
-            // age, runtime, production status, genre and provider rules).
-            // Preserve every returned entry here; the app only renders and
-            // performs the explicitly retained episode-level anime dub check.
-            let entries = loadResult.entries
+            // Schedule eligibility is an app responsibility. The server
+            // supplies schedule candidates and supplemental metadata only;
+            // apply the user's schedule policy before publishing or notifying.
+            let entries = await Self.applyLocalScheduleFilters(loadResult.entries)
             let didPublish = await MainActor.run { () -> Bool in
                 guard activeLoadID == loadID else { return false }
                 activeLoadID = nil
