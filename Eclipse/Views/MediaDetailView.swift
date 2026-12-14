@@ -8177,35 +8177,18 @@ struct MediaDetailContentView: View {
                     }
 
                 } else if searchResult.isAnime || searchResult.isDatabaseOwnedEpisodicMedia {
-                    // Browse cards are compact. Fetch the canonical database row
-                    // only for the opened detail page. Anime must resolve by its
-                    // stored AniList ID; TV must resolve by its exact TMDB crosswalk.
-                    // Never treat a database primary key as either provider ID.
-                    let databaseDetail: TMDBSearchResult
-                    if searchResult.isAnime {
-                        // Episode lists are database-owned. Resolve the row only by
-                        // its canonical AniList identity; never substitute a local
-                        // database primary key or ask AniList to discover episodes.
-                        guard let anilistID = searchResult.animeIdentitySeed?.anilistId,
-                              anilistID > 0 else {
-                            throw URLError(.cannotFindHost)
-                        }
-                        databaseDetail = try await EclipseServerCatalogService.shared.fetchCatalogueDetail(
-                            anilistID: anilistID,
-                            mediaType: "anime"
-                        )
-                    } else {
-                        // TV episode lists are database-owned and keyed by the
-                        // exact TMDB crosswalk stored on the database record.
-                        guard let tmdbID = searchResult.catalogueTMDBID,
-                              tmdbID > 0, tmdbID <= Int(Int32.max) else {
-                            throw URLError(.cannotFindHost)
-                        }
-                        databaseDetail = try await EclipseServerCatalogService.shared.fetchCatalogueDetail(
-                            tmdbID: tmdbID,
-                            mediaType: "series"
-                        )
+                    // The database row ID selects the detail record. Its stored
+                    // AniList/TMDB crosswalks are used only for identity and
+                    // provider mapping; neither provider may expand its episodes.
+                    guard let databaseID = searchResult.databaseId,
+                          let numericDatabaseID = Int(databaseID),
+                          numericDatabaseID > 0 else {
+                        throw URLError(.cannotFindHost)
                     }
+                    let databaseDetail = try await EclipseServerCatalogService.shared.fetchCatalogueDetail(
+                        databaseID: databaseID,
+                        mediaType: searchResult.isAnime ? "anime" : "series"
+                    )
                     let catalogueRows = searchResult.isAnime
                         ? (databaseDetail.catalogueEpisodes ?? [])
                         : ((databaseDetail.catalogueEpisodes?.isEmpty == false
