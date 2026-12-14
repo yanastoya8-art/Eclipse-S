@@ -1611,11 +1611,26 @@ actor EclipseServerCatalogService {
                 runtimeMinutes: integer("runtimeMinutes", "runtime_minutes"),
                 runtimeMinMinutes: integer("runtimeMinMinutes", "runtime_min_minutes"),
                 runtimeMaxMinutes: integer("runtimeMaxMinutes", "runtime_max_minutes"),
-                productionCompanies: (row["productionCompanies"] as? [String]) ?? (row["production_companies"] as? [String]),
-                productionNetworks: (row["productionNetworks"] as? [String]) ?? (row["production_networks"] as? [String]),
-                productionCreators: (row["productionCreators"] as? [String]) ?? (row["production_creators"] as? [String]),
-                productionStudios: (row["productionStudios"] as? [String]) ?? (row["production_studios"] as? [String]),
-                productionMetadataChecked: (row["productionMetadataChecked"] as? Bool) ?? (row["production_metadata_checked"] as? Bool),
+                productionCompanies: (row["productionCompanies"] as? [String])
+                    ?? (row["production_companies"] as? [String])
+                    ?? (metadataObject["productionCompanies"] as? [String])
+                    ?? (metadataObject["production_companies"] as? [String]),
+                productionNetworks: (row["productionNetworks"] as? [String])
+                    ?? (row["production_networks"] as? [String])
+                    ?? (metadataObject["productionNetworks"] as? [String])
+                    ?? (metadataObject["production_networks"] as? [String]),
+                productionCreators: (row["productionCreators"] as? [String])
+                    ?? (row["production_creators"] as? [String])
+                    ?? (metadataObject["productionCreators"] as? [String])
+                    ?? (metadataObject["production_creators"] as? [String]),
+                productionStudios: (row["productionStudios"] as? [String])
+                    ?? (row["production_studios"] as? [String])
+                    ?? (metadataObject["productionStudios"] as? [String])
+                    ?? (metadataObject["production_studios"] as? [String]),
+                productionMetadataChecked: (row["productionMetadataChecked"] as? Bool)
+                    ?? (row["production_metadata_checked"] as? Bool)
+                    ?? (metadataObject["productionMetadataChecked"] as? Bool)
+                    ?? (metadataObject["production_metadata_checked"] as? Bool),
                 databaseId: databaseID,
                 catalogueTMDBID: sourceTMDBID ?? catalogueInt(row["tmdbId"] ?? row["tmdb_id"]),
                 catalogueSeasons: catalogueSeasons,
