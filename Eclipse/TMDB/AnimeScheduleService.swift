@@ -82,9 +82,9 @@ enum AnimeScheduleError: Error, LocalizedError {
     var errorDescription: String? {
         switch self {
         case .unconfigured: return "AnimeSchedule.net's public timetable API is not configured for this request."
-        case .invalidResponse: return "The DubOnly English dub schedule returned an invalid response."
+        case .invalidResponse: return "AnimeSchedule.net returned an invalid English-dub timetable response."
         case .http(let status): return "DubOnly English dub schedule request failed (HTTP \(status))."
-        case .unavailable: return "DubOnly has no available English dub timetable for these dates."
+        case .unavailable: return "AnimeSchedule.net has no available English-dub timetable for these dates."
         }
     }
 }
