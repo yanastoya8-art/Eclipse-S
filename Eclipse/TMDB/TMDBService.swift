@@ -1341,26 +1341,31 @@ class TMDBService: ObservableObject {
         }
     }
 
-    func getUpcomingTVShows(page: Int = 1) async throws -> [TMDBTVShow] {
+    func getUpcomingTVShows(page: Int = 1, animeOnly: Bool = false) async throws -> [TMDBTVShow] {
         let tomorrow = fastAnimeDateString(AppCalendar.current.date(byAdding: .day, value: 1, to: Date()) ?? Date())
-        let url = try tmdbURL(path: "/discover/tv", queryItems: [
+        var queryItems = [
             URLQueryItem(name: "page", value: "\(page)"),
             URLQueryItem(name: "sort_by", value: "popularity.desc"),
             URLQueryItem(name: "first_air_date.gte", value: tomorrow),
             URLQueryItem(name: "include_adult", value: "false")
-        ])
+        ]
+        if animeOnly {
+            // Upcoming anime is a separate TMDB discovery, not a subset of the
+            // imported database catalogue. Require TMDB's animation genre and
+            // Japanese origin so ordinary animated western series are omitted.
+            queryItems.append(URLQueryItem(name: "with_genres", value: "16"))
+            queryItems.append(URLQueryItem(name: "with_origin_country", value: "JP"))
+        }
+        let url = try tmdbURL(path: "/discover/tv", queryItems: queryItems)
 
         do {
             let (data, _) = try await throttledData(from: url)
             let response = try decodeTMDBListResponse(TMDBTVSearchResponse.self, from: data, endpoint: url.path)
-            guard let tomorrowDate = fastAnimeDate(from: tomorrow) else {
-                return response.results
-            }
-
+            guard let tomorrowDate = fastAnimeDate(from: tomorrow) else { return [] }
+            // TMDB must provide a real, announced date. Unknown/TBA dates never
+            // enter Upcoming, even if a discovery response contains the row.
             return response.results.filter { show in
-                guard let firstAirDate = fastAnimeDate(from: show.firstAirDate) else {
-                    return false
-                }
+                guard let firstAirDate = fastAnimeDate(from: show.firstAirDate) else { return false }
                 return firstAirDate >= tomorrowDate
             }
         } catch {
