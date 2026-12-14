@@ -451,16 +451,19 @@ actor EclipseServerCatalogService {
             }
             var mapped = Self.mapResults(rows, requestedMediaType: mediaType)
             if mediaType == "anime" {
-                // Prefer a regular catalogue poster. If the DB only has titleless
-                // hero art or no poster, fall back to the exact stored AniList ID.
-                let posterFallbackIDs = mapped.compactMap { result -> Int? in
-                    guard result.titlelessPosterURL != nil || (result.posterURL == nil && result.posterPath == nil),
-                          let id = result.animeIdentitySeed?.anilistId,
-                          id > 0 else { return nil }
+                // Resolve the English display title for every database row that
+                // already carries an AniList identity. Previously this lookup
+                // ran only when the poster URL was missing/titleless, leaving
+                // database slugs such as "fool-night" as the card title.
+                // withAnimeArtworkURL preserves an existing verified regular
+                // poster and uses AniList cover art only when the DB has no
+                // suitable poster (or has explicitly marked it titleless).
+                let animeArtworkLookupIDs = mapped.compactMap { result -> Int? in
+                    guard let id = result.animeIdentitySeed?.anilistId, id > 0 else { return nil }
                     return id
                 }
-                if !posterFallbackIDs.isEmpty {
-                    let artwork = await AniListService.shared.fetchAnimePosterArtwork(anilistIDs: posterFallbackIDs)
+                if !animeArtworkLookupIDs.isEmpty {
+                    let artwork = await AniListService.shared.fetchAnimePosterArtwork(anilistIDs: animeArtworkLookupIDs)
                     mapped = mapped.map { result in
                         guard let id = result.animeIdentitySeed?.anilistId,
                               let metadata = artwork[id] else { return result }
