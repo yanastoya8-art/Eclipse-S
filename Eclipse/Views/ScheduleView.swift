@@ -636,7 +636,7 @@ struct ScheduleView: View {
         Button {
             guard !viewModel.isLoading else { return }
             Task {
-                await viewModel.loadSchedule(mode: selectedScheduleMode, localTimeZone: showLocalScheduleTime, forceRefresh: true)
+                await viewModel.loadSchedule(mode: selectedScheduleMode, localTimeZone: showLocalScheduleTime, dayCount: scheduleWindow.rawValue, forceRefresh: true)
             }
         } label: {
             Label("Refresh", systemImage: "arrow.clockwise")
