@@ -658,7 +658,10 @@ final class ScheduleViewModel: ObservableObject {
         let aniListLabels = await AniListService.shared.fetchAnimeScheduleGenreLabels(anilistIDs: anilistIDs)
 
         let malIDs = Array(Set(entries.compactMap { entry -> Int? in
-            guard entry.source == .anime, entry.sourceMediaId <= 0 else { return nil }
+            guard entry.source == .anime else { return nil }
+            let aniListMissingGenres = entry.sourceMediaId <= 0
+                || aniListLabels[entry.sourceMediaId]?.isEmpty != false
+            guard aniListMissingGenres else { return nil }
             let value = entry.animeMALID ?? abs(entry.sourceMediaId)
             return value > 0 ? value : nil
         })).sorted()
@@ -672,7 +675,9 @@ final class ScheduleViewModel: ObservableObject {
             guard entry.source == .anime else { return entry }
             let labels: [String]
             if entry.sourceMediaId > 0 {
-                labels = aniListLabels[entry.sourceMediaId] ?? []
+                let aniList = aniListLabels[entry.sourceMediaId] ?? []
+                let malID = entry.animeMALID
+                labels = aniList.isEmpty ? (malID.flatMap { malLabels[$0] } ?? []) : aniList
             } else {
                 let malID = entry.animeMALID ?? abs(entry.sourceMediaId)
                 labels = malLabels[malID] ?? []
