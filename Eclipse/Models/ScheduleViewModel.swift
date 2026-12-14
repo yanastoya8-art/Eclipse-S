@@ -659,8 +659,7 @@ final class ScheduleViewModel: ObservableObject {
 
     private static func enrichAnimeScheduleMetadata(
         _ entries: [ScheduleEntry],
-        resolveRuntime: Bool,
-        resolveAgeRating: Bool = false
+        resolveRuntime: Bool
     ) async -> [ScheduleEntry] {
         let animeEntries = entries.filter { $0.source == .anime }
         guard !animeEntries.isEmpty else { return entries }
@@ -671,10 +670,6 @@ final class ScheduleViewModel: ObservableObject {
         })).sorted()
         let aniListMetadata = await AniListService.shared.fetchAnimeScheduleMetadata(anilistIDs: anilistIDs)
 
-        let allMALIDs = Array(Set(animeEntries.compactMap { entry -> Int? in
-            let value = entry.animeMALID ?? (entry.sourceMediaId < 0 ? abs(entry.sourceMediaId) : nil)
-            return value.flatMap { $0 > 0 ? $0 : nil }
-        })).sorted()
         let malIDs = Array(Set(animeEntries.compactMap { entry -> Int? in
             let missingAniListGenres = entry.sourceMediaId <= 0
                 || aniListMetadata[entry.sourceMediaId]?.genreLabels.isEmpty != false
@@ -683,22 +678,6 @@ final class ScheduleViewModel: ObservableObject {
             return value.flatMap { $0 > 0 ? $0 : nil }
         })).sorted()
         var malLabels: [Int: [String]] = [:]
-        var malAgeRatings: [Int: MaturityRating] = [:]
-        if resolveAgeRating {
-            for start in stride(from: 0, to: allMALIDs.count, by: 4) {
-                let batch = Array(allMALIDs[start..<min(start + 4, allMALIDs.count)])
-                await withTaskGroup(of: (Int, MaturityRating?).self) { group in
-                    for malID in batch {
-                        group.addTask {
-                            (malID, await MALMetadataService.shared.fetchMaturityRating(malID: malID))
-                        }
-                    }
-                    for await (malID, rating) in group {
-                        if let rating, rating != .unknown { malAgeRatings[malID] = rating }
-                    }
-                }
-            }
-        }
         for malID in malIDs {
             let labels = await MALMetadataService.shared.fetchGenreLabels(malID: malID)
             if !labels.isEmpty { malLabels[malID] = labels }
@@ -936,8 +915,7 @@ final class ScheduleViewModel: ObservableObject {
             // disappear because a profile's browsing maturity filter is set.
             let metadataEnrichedEntries = await Self.enrichAnimeScheduleMetadata(
                 loadResult.entries,
-                resolveRuntime: resolveAnimeRuntime,
-                resolveAgeRating: false
+                resolveRuntime: resolveAnimeRuntime
             )
             let entries = await Self.applyLocalScheduleFilters(metadataEnrichedEntries)
             let didPublish = await MainActor.run { () -> Bool in
