@@ -1037,6 +1037,39 @@ actor EclipseServerCatalogService {
         } catch {
             Logger.shared.log("Server launch preference synchronization failed: \(error.localizedDescription)", type: "Catalog")
         }
+
+        // Persist the same active profile snapshot in the database workspace.
+        // The provider API has no DATABASE_URL in this deployment, while the
+        // database browse service owns the shared PostgreSQL connection used
+        // by the maintenance job.
+        do {
+            var databaseRequest = URLRequest(
+                url: Self.databaseBrowseBaseURL.appendingPathComponent("/api/v1/catalogue/preferences")
+            )
+            databaseRequest.httpMethod = "POST"
+            databaseRequest.cachePolicy = .reloadIgnoringLocalCacheData
+            databaseRequest.timeoutInterval = 12
+            databaseRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            databaseRequest.setValue("application/json", forHTTPHeaderField: "Accept")
+            databaseRequest.setValue("no-store", forHTTPHeaderField: "Cache-Control")
+            databaseRequest.httpBody = try JSONSerialization.data(withJSONObject: preferenceSnapshot, options: [.sortedKeys])
+            let (databaseData, databaseResponse) = try await URLSession.shared.data(for: databaseRequest)
+            guard let databaseHTTP = databaseResponse as? HTTPURLResponse,
+                  (200..<300).contains(databaseHTTP.statusCode),
+                  let databaseRoot = try JSONSerialization.jsonObject(with: databaseData) as? [String: Any],
+                  databaseRoot["accepted"] as? Bool == true,
+                  databaseRoot["preferenceSnapshotPersisted"] as? Bool == true else {
+                let status = (databaseResponse as? HTTPURLResponse)?.statusCode ?? 0
+                Logger.shared.log("Database did not persist the launch preference snapshot (HTTP \(status)).", type: "Catalog")
+                return
+            }
+            Logger.shared.log(
+                "Database persisted launch preferences (revision \(databaseRoot["preferenceRevision"] ?? "unknown")).",
+                type: "Catalog"
+            )
+        } catch {
+            Logger.shared.log("Database launch preference persistence failed: \(error.localizedDescription)", type: "Catalog")
+        }
         await manifestRefresh.value
     }
 
