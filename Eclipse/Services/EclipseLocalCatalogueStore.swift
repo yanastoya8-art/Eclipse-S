@@ -211,9 +211,15 @@ actor EclipseInAppCatalogueImporter {
     static let shared = EclipseInAppCatalogueImporter()
     private let apiBase = URL(string: "https://catalogue-importer-production.up.railway.app")!
     private var running = false
+    private let lastSuccessfulSyncKey = "eclipse.localCatalogue.lastSuccessfulSync"
+    private let minimumSyncInterval: TimeInterval = 6 * 60 * 60
 
-    func run() async {
-        guard !running else { return }
+    func run() async -> Bool {
+        guard !running else { return false }
+        if let lastSync = UserDefaults.standard.object(forKey: lastSuccessfulSyncKey) as? Date,
+           Date().timeIntervalSince(lastSync) < minimumSyncInterval {
+            return true
+        }
         running = true
         defer { running = false }
         do {
@@ -225,11 +231,15 @@ actor EclipseInAppCatalogueImporter {
                 try await EclipseLocalCatalogueDatabase.shared.saveCheckpoint("episodes:\(episodeTotal)", for: "\(type).episodes")
             }
             let counts = try await EclipseLocalCatalogueDatabase.shared.counts()
+            UserDefaults.standard.set(Date(), forKey: lastSuccessfulSyncKey)
             Logger.shared.log("Local catalogue mirror synced: \(counts.titles) titles, \(counts.episodes) episodes. Remote source remains authoritative during migration.", type: "Catalog")
+            return true
         } catch is CancellationError {
             Logger.shared.log("Local catalogue sync paused; it will resume on the next launch/background opportunity.", type: "Catalog")
+            return false
         } catch {
             Logger.shared.log("Local catalogue sync failed: \(error.localizedDescription)", type: "Catalog")
+            return false
         }
     }
 
@@ -313,8 +323,8 @@ enum EclipseCatalogueBackgroundWork {
             }
             task.expirationHandler = { work.cancel() }
             Task {
-                await work.value
-                task.setTaskCompleted(success: !work.isCancelled)
+                let succeeded = await work.value
+                task.setTaskCompleted(success: succeeded && !work.isCancelled)
             }
         }
     }
