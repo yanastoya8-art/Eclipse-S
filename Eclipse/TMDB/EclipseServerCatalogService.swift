@@ -18,7 +18,7 @@ struct EclipseServerBrowseResponse {
 actor EclipseServerCatalogService {
     static let shared = EclipseServerCatalogService()
 
-    static let providerBaseURL = URL(string: "https://eclipse-catalogue-api-production.up.railway.app")!
+    static let providerBaseURL = URL(string: "https://catalogue-api-production-2d437ab5.up.railway.app")!
     private let baseURL = EclipseServerCatalogService.providerBaseURL
     private var launchGeneration = UUID().uuidString
     private var lastSearchSucceeded = false
