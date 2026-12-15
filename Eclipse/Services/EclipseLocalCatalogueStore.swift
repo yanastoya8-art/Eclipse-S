@@ -62,6 +62,14 @@ actor EclipseLocalCatalogueDatabase {
                 updated_at TEXT NOT NULL,
                 PRIMARY KEY(media_type, title_id, season_number, episode_number)
             );
+            CREATE TABLE IF NOT EXISTS catalogue_maintenance_state (
+                media_type TEXT NOT NULL,
+                title_id INTEGER NOT NULL,
+                last_checked_at TEXT NOT NULL,
+                status TEXT NOT NULL,
+                error TEXT,
+                PRIMARY KEY(media_type, title_id)
+            );
             CREATE TABLE IF NOT EXISTS catalogue_sync_state (
                 key TEXT PRIMARY KEY,
                 value TEXT NOT NULL,
@@ -206,6 +214,96 @@ actor EclipseLocalCatalogueDatabase {
             }
             sqlite3_bind_text(statement, 6, ISO8601DateFormatter().string(from: Date()), -1, SQLITE_TRANSIENT)
             guard sqlite3_step(statement) == SQLITE_DONE else { throw Self.databaseError(handle, operation: "upsert_episode") }
+        }
+        shouldCommit = true
+    }
+
+    func nextTitlesForMaintenance(mediaType: String, limit: Int) throws -> [[String: Any]] {
+        try openIfNeeded()
+        guard let handle else { throw Self.databaseError(nil, operation: "not_open") }
+        let sql = """
+            SELECT t.payload FROM catalogue_titles t
+            LEFT JOIN catalogue_maintenance_state m
+              ON m.media_type=t.media_type AND m.title_id=t.database_id
+            WHERE t.media_type=? AND (
+              m.last_checked_at IS NULL OR
+              m.last_checked_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-7 days')
+            )
+            ORDER BY COALESCE(m.last_checked_at,'1970-01-01T00:00:00Z') ASC, t.database_id ASC
+            LIMIT ?
+            """
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(handle, sql, -1, &statement, nil) == SQLITE_OK, let statement else {
+            throw Self.databaseError(handle, operation: "prepare_maintenance_queue")
+        }
+        defer { sqlite3_finalize(statement) }
+        sqlite3_bind_text(statement, 1, mediaType, -1, SQLITE_TRANSIENT)
+        sqlite3_bind_int(statement, 2, Int32(max(1, limit)))
+        var rows: [[String: Any]] = []
+        while sqlite3_step(statement) == SQLITE_ROW {
+            guard let bytes = sqlite3_column_blob(statement, 0) else { continue }
+            let length = Int(sqlite3_column_bytes(statement, 0))
+            let data = Data(bytes: bytes, count: length)
+            if let row = try JSONSerialization.jsonObject(with: data) as? [String: Any] { rows.append(row) }
+        }
+        return rows
+    }
+
+    func markTitleMaintained(mediaType: String, titleID: Int, status: String, error: String? = nil) throws {
+        try openIfNeeded()
+        guard let handle else { throw Self.databaseError(nil, operation: "not_open") }
+        let sql = """
+            INSERT INTO catalogue_maintenance_state(media_type,title_id,last_checked_at,status,error)
+            VALUES(?,?,?,?,?)
+            ON CONFLICT(media_type,title_id) DO UPDATE SET
+              last_checked_at=excluded.last_checked_at,status=excluded.status,error=excluded.error
+            """
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(handle, sql, -1, &statement, nil) == SQLITE_OK, let statement else {
+            throw Self.databaseError(handle, operation: "prepare_maintenance_state")
+        }
+        defer { sqlite3_finalize(statement) }
+        sqlite3_bind_text(statement, 1, mediaType, -1, SQLITE_TRANSIENT)
+        sqlite3_bind_int64(statement, 2, sqlite3_int64(titleID))
+        sqlite3_bind_text(statement, 3, ISO8601DateFormatter().string(from: Date()), -1, SQLITE_TRANSIENT)
+        sqlite3_bind_text(statement, 4, status, -1, SQLITE_TRANSIENT)
+        if let error { sqlite3_bind_text(statement, 5, error, -1, SQLITE_TRANSIENT) } else { sqlite3_bind_null(statement, 5) }
+        guard sqlite3_step(statement) == SQLITE_DONE else { throw Self.databaseError(handle, operation: "save_maintenance_state") }
+    }
+
+    func insertMissingEpisodes(_ rows: [[String: Any]], mediaType: String) throws {
+        try openIfNeeded()
+        guard let handle else { throw Self.databaseError(nil, operation: "not_open") }
+        try execute("BEGIN IMMEDIATE TRANSACTION")
+        var shouldCommit = false
+        defer { try? execute(shouldCommit ? "COMMIT" : "ROLLBACK") }
+        let sql = """
+            INSERT INTO catalogue_episodes(media_type,title_id,season_number,episode_number,payload,updated_at)
+            VALUES(?,?,?,?,?,?)
+            ON CONFLICT(media_type,title_id,season_number,episode_number) DO NOTHING
+            """
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(handle, sql, -1, &statement, nil) == SQLITE_OK, let statement else {
+            throw Self.databaseError(handle, operation: "prepare_missing_episode_insert")
+        }
+        defer { sqlite3_finalize(statement) }
+        for row in rows {
+            guard let titleID = Self.intValue(row["title_id"] ?? row["titleId"]),
+                  let season = Self.intValue(row["season_number"] ?? row["seasonNumber"]),
+                  let episode = Self.intValue(row["episode_number"] ?? row["episodeNumber"]),
+                  titleID > 0, season > 0, episode > 0 else { continue }
+            let data = try JSONSerialization.data(withJSONObject: row, options: [.sortedKeys, .fragmentsAllowed])
+            sqlite3_reset(statement)
+            sqlite3_clear_bindings(statement)
+            sqlite3_bind_text(statement, 1, mediaType, -1, SQLITE_TRANSIENT)
+            sqlite3_bind_int64(statement, 2, sqlite3_int64(titleID))
+            sqlite3_bind_int(statement, 3, Int32(season))
+            sqlite3_bind_int(statement, 4, Int32(episode))
+            _ = data.withUnsafeBytes { bytes in
+                sqlite3_bind_blob(statement, 5, bytes.baseAddress, Int32(bytes.count), SQLITE_TRANSIENT)
+            }
+            sqlite3_bind_text(statement, 6, ISO8601DateFormatter().string(from: Date()), -1, SQLITE_TRANSIENT)
+            guard sqlite3_step(statement) == SQLITE_DONE else { throw Self.databaseError(handle, operation: "insert_missing_episode") }
         }
         shouldCommit = true
     }
@@ -464,3 +562,107 @@ enum EclipseCatalogueBackgroundWork {
     }
 }
 #endif
+
+actor EclipseInAppCatalogueMaintenance {
+    static let shared = EclipseInAppCatalogueMaintenance()
+    private var running = false
+
+    func runBatch(limitPerMediaType: Int = 5) async -> Bool {
+        guard !running else { return false }
+        running = true
+        defer { running = false }
+        var successful = true
+        for (databaseType, mediaType) in [("anime", "anime"), ("tv", "series")] {
+            do {
+                let titles = try await EclipseLocalCatalogueDatabase.shared.nextTitlesForMaintenance(
+                    mediaType: mediaType, limit: limitPerMediaType
+                )
+                for row in titles {
+                    guard !Task.isCancelled else { return false }
+                    let id = Self.intValue(row["id"] ?? row["database_id"])
+                    guard let id, id > 0, let tmdbID = Self.tmdbID(from: row) else {
+                        if let id, id > 0 {
+                            try await EclipseLocalCatalogueDatabase.shared.markTitleMaintained(
+                                mediaType: mediaType, titleID: id, status: "skipped_no_tmdb_id"
+                            )
+                        }
+                        continue
+                    }
+                    do {
+                        let show = try await TMDBService.shared.getTVShowWithSeasons(
+                            id: tmdbID, forSchedule: false, forEpisodeRecovery: true
+                        )
+                        var seasonRows: [[String: Any]] = []
+                        var episodeRows: [[String: Any]] = []
+                        for season in show.seasons where season.seasonNumber > 0 {
+                            try Task.checkCancellation()
+                            let detail = try await TMDBService.shared.getSeasonDetails(
+                                tvShowId: tmdbID, seasonNumber: season.seasonNumber,
+                                forSchedule: false, forEpisodeRecovery: true
+                            )
+                            seasonRows.append([
+                                "title_id": id, "season_number": season.seasonNumber,
+                                "season_title": season.name, "release_date": season.airDate as Any? ?? NSNull(),
+                                "episode_count": detail.episodes.count,
+                                "source_ids": ["tmdbSeasonId": season.id],
+                                "metadata": ["posterURL": season.fullPosterURL as Any? ?? NSNull()]
+                            ])
+                            for episode in detail.episodes where episode.episodeNumber > 0 {
+                                episodeRows.append([
+                                    "title_id": id, "season_number": episode.seasonNumber,
+                                    "episode_number": episode.episodeNumber,
+                                    "title": episode.name, "synopsis": episode.overview as Any? ?? NSNull(),
+                                    "air_date": episode.airDate as Any? ?? NSNull(),
+                                    "runtime_minutes": episode.runtime as Any? ?? NSNull(),
+                                    "title_type": databaseType,
+                                    "source_ids": [
+                                        "tmdbEpisodeId": episode.id,
+                                        "stillURL": episode.stillURL as Any? ?? NSNull()
+                                    ]
+                                ])
+                            }
+                        }
+                        try await EclipseLocalCatalogueDatabase.shared.upsertSeasons(seasonRows, mediaType: mediaType)
+                        try await EclipseLocalCatalogueDatabase.shared.insertMissingEpisodes(episodeRows, mediaType: mediaType)
+                        try await EclipseLocalCatalogueDatabase.shared.markTitleMaintained(
+                            mediaType: mediaType, titleID: id, status: "checked"
+                        )
+                    } catch is CancellationError {
+                        return false
+                    } catch {
+                        successful = false
+                        try? await EclipseLocalCatalogueDatabase.shared.markTitleMaintained(
+                            mediaType: mediaType, titleID: id, status: "error", error: error.localizedDescription
+                        )
+                    }
+                }
+            } catch {
+                successful = false
+                Logger.shared.log("Local \(databaseType) maintenance queue failed: \(error.localizedDescription)", type: "Catalog")
+            }
+        }
+        return successful
+    }
+
+    private static func intValue(_ value: Any?) -> Int? {
+        if let number = value as? NSNumber { return number.intValue }
+        if let string = value as? String { return Int(string) }
+        return nil
+    }
+
+    private static func objectValue(_ value: Any?) -> [String: Any] {
+        if let object = value as? [String: Any] { return object }
+        if let string = value as? String, let data = string.data(using: .utf8),
+           let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] { return object }
+        return [:]
+    }
+
+    private static func tmdbID(from row: [String: Any]) -> Int? {
+        let metadata = objectValue(row["metadata"])
+        let sourceIDs = objectValue(row["source_ids"] ?? row["sourceIds"])
+        let tmdb = objectValue(metadata["tmdb"])
+        return intValue(sourceIDs["tmdb"] ?? sourceIDs["tmdbId"] ?? row["tmdb_id"]
+                        ?? row["tmdbId"] ?? metadata["tmdbId"] ?? tmdb["id"])
+    }
+}
+
