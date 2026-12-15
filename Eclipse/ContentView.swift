@@ -753,7 +753,7 @@ struct ExperimentalContentView: View {
             guard !visibleTabs.contains(selectedTab) else { return }
             let preferred: ExperimentalMediaTab = ProfileSettingsStore.device.bool(forKey: "openAppInLibrary")
                 ? .library
-                : .schedule
+                : .library
             selectedTab = visibleTabs.contains(preferred) ? preferred : (visibleTabs.first ?? .library)
         }
         .onReceive(glassAppearance.$bottomBarColor.dropFirst()) { _ in
