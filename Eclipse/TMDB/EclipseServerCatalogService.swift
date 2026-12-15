@@ -2038,13 +2038,82 @@ actor EclipseServerCatalogService {
         // This flag means only episodes verified by a specific dub source, not database ownership.
         // Database ownership is tracked separately by serverCatalogueVerified.
         // Do not hide stored episodes merely because dubbed is false or unknown.
-        guard let mapped = Self.mapResults([item], requestedMediaType: normalizedType).first else {
+        guard var mapped = Self.mapResults([item], requestedMediaType: normalizedType).first else {
             let keys = item.keys.sorted().joined(separator: ", ")
             Logger.shared.log(
                 "Database detail row could not be mapped for mediaType=\(normalizedType), idType=\(idType), id=\(normalizedID). keys=\(keys)",
                 type: "Catalog"
             )
             throw URLError(.cannotDecodeContentData)
+        }
+
+        // Local SQLite detail rows may be behind the live TMDB inventory.
+        // Fill only missing seasons/episodes from the exact stored TMDB ID;
+        // never fuzzy-search by title and never overwrite verified catalogue rows.
+        let tmdbID = integer(sourceIDs["tmdb"] ?? sourceIDs["tmdbId"] ?? sourceIDs["tmdb_id"]
+            ?? metadata["tmdbId"] ?? metadata["tmdb_id"] ?? identity["tmdbId"] ?? item["tmdb_id"])
+        let tmdbResourceType = String(metadata["tmdbMediaType"] ?? sourceIDs["tmdbMediaType"]
+            ?? identity["tmdbMediaType"] ?? "tv").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if let tmdbID, tmdbID > 0, tmdbResourceType != "movie" {
+            do {
+                let show = try await TMDBService.shared.getTVShowWithSeasons(
+                    id: tmdbID, forSchedule: false, forEpisodeRecovery: true
+                )
+                var seasons = mapped.catalogueSeasons ?? []
+                var episodes = mapped.catalogueEpisodes ?? []
+                var episodeKeys = Set(episodes.compactMap { episode -> String? in
+                    guard let season = episode.seasonNumber, let number = episode.episodeNumber else { return nil }
+                    return "\(season):\(number)"
+                })
+                let storedSeasonNumbers = Set(seasons.compactMap(\.seasonNumber))
+                for season in show.seasons where season.seasonNumber >= 0 {
+                    try Task.checkCancellation()
+                    let existingCount = episodes.filter { $0.seasonNumber == season.seasonNumber }.count
+                    if storedSeasonNumbers.contains(season.seasonNumber)
+                        && existingCount >= season.episodeCount { continue }
+                    let detail = try await TMDBService.shared.getSeasonDetails(
+                        tvShowId: tmdbID, seasonNumber: season.seasonNumber,
+                        forSchedule: false, forEpisodeRecovery: true
+                    )
+                    if !storedSeasonNumbers.contains(season.seasonNumber) {
+                        seasons.append(TMDBCatalogueSeason(
+                            id: season.id, seasonNumber: season.seasonNumber, name: season.name,
+                            episodeCount: detail.episodes.count, airDate: season.airDate,
+                            runtimeMinutes: nil, posterURL: season.fullPosterURL, heroURL: nil
+                        ))
+                    }
+                    for episode in detail.episodes where episode.episodeNumber > 0 {
+                        let key = "\(episode.seasonNumber):\(episode.episodeNumber)"
+                        guard episodeKeys.insert(key).inserted else { continue }
+                        episodes.append(TMDBCatalogueEpisode(
+                            id: episode.id, seasonNumber: episode.seasonNumber,
+                            episodeNumber: episode.episodeNumber, title: episode.name,
+                            synopsis: episode.overview, airDate: episode.airDate,
+                            runtimeMinutes: episode.runtime, dubbed: nil, dubProvider: nil,
+                            language: nil, stillURL: episode.stillURL, thumbnailURL: episode.stillURL,
+                            seasonPosterURL: season.fullPosterURL
+                        ))
+                    }
+                }
+                mapped.catalogueSeasons = seasons.sorted {
+                    ($0.seasonNumber ?? -1) < ($1.seasonNumber ?? -1)
+                }
+                mapped.catalogueEpisodes = episodes.sorted {
+                    (($0.seasonNumber ?? 0), ($0.episodeNumber ?? 0))
+                      < (($1.seasonNumber ?? 0), ($1.episodeNumber ?? 0))
+                }
+                Logger.shared.log(
+                    "TMDB detail hydration for \(normalizedType)/\(normalizedID): seasons=\(seasons.count), episodes=\(episodes.count)",
+                    type: "Catalog"
+                )
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                Logger.shared.log(
+                    "TMDB detail hydration failed for \(normalizedType)/\(normalizedID): \(error.localizedDescription)",
+                    type: "TMDB"
+                )
+            }
         }
         return mapped
     }
