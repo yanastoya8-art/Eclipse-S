@@ -620,6 +620,8 @@ actor EclipseInAppCatalogueImporter {
             try Task.checkCancellation()
             try await importTVBatch()
             try Task.checkCancellation()
+            try await importGlobalCuevanaBatch()
+            try Task.checkCancellation()
             try await importAnimeBatch()
             let maintenanceSucceeded = await EclipseInAppCatalogueMaintenance.shared.runBatch()
             let counts = try await EclipseLocalCatalogueDatabase.shared.counts()
@@ -689,6 +691,68 @@ actor EclipseInAppCatalogueImporter {
             }
         } else {
             defaults.set(nextOffset, forKey: "eclipse.localCatalogue.tv.offset")
+        }
+    }
+
+    private func importGlobalCuevanaBatch() async throws {
+        let defaults = UserDefaults.standard
+        let page = max(1, defaults.integer(forKey: "eclipse.localCatalogue.tv.globalPage"))
+        let offset = max(0, defaults.integer(forKey: "eclipse.localCatalogue.tv.globalOffset"))
+        let response = try await TMDBService.shared.discoverMedia(
+            mediaType: "tv",
+            sortBy: "popularity.desc",
+            minimumVoteCount: 1,
+            page: page
+        )
+        let candidates = response.results
+        guard !candidates.isEmpty else {
+            defaults.set(response.hasMore ? page + 1 : 1, forKey: "eclipse.localCatalogue.tv.globalPage")
+            defaults.set(0, forKey: "eclipse.localCatalogue.tv.globalOffset")
+            return
+        }
+        let batch = Array(candidates.dropFirst(offset).prefix(titlesPerBatch))
+        for candidate in batch {
+            try Task.checkCancellation()
+            await importTMDBShow(
+                tmdbID: candidate.id,
+                mediaType: "series",
+                animeIdentity: nil,
+                animeGenres: [],
+                animeTags: []
+            )
+        }
+        let nextOffset = offset + batch.count
+        if nextOffset >= candidates.count {
+            defaults.set(response.hasMore ? page + 1 : 1, forKey: "eclipse.localCatalogue.tv.globalPage")
+            defaults.set(0, forKey: "eclipse.localCatalogue.tv.globalOffset")
+        } else {
+            defaults.set(nextOffset, forKey: "eclipse.localCatalogue.tv.globalOffset")
+        }
+    }
+
+    private func verifyCuevana(tmdbID: Int, title: String, year: Int) async -> Bool {
+        guard var components = URLComponents(
+            url: EclipseServerCatalogService.providerBaseURL.appendingPathComponent("/api/v1/catalog/cuevana3"),
+            resolvingAgainstBaseURL: false
+        ) else { return false }
+        components.queryItems = [
+            URLQueryItem(name: "seriesSearch", value: "1"),
+            URLQueryItem(name: "tmdbId", value: String(tmdbID)),
+            URLQueryItem(name: "query", value: title),
+            URLQueryItem(name: "year", value: String(year))
+        ]
+        guard let url = components.url else { return false }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 18
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+                  let root = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false }
+            return root["provider"] as? String == "Cuevana3" && root["found"] as? Bool == true
+        } catch {
+            Logger.shared.log("Cuevana verification failed for TMDB:\(tmdbID): \(error.localizedDescription)", type: "Catalog")
+            return false
         }
     }
 
@@ -835,6 +899,15 @@ actor EclipseInAppCatalogueImporter {
             guard let certified, certified.1 >= .teen else {
                 try? await EclipseLocalCatalogueDatabase.shared.deleteTitle(mediaType: localType, databaseID: tmdbID)
                 return
+            }
+
+            let directImportCountries: Set<String> = ["US", "CA", "AU", "GB", "MX", "ES", "AR", "CU"]
+            let titleCountries = Set((detail.originCountry ?? []).map { $0.uppercased() })
+            if !isAnime && titleCountries.isDisjoint(with: directImportCountries) {
+                guard await verifyCuevana(tmdbID: tmdbID, title: detail.name, year: year) else {
+                    try? await EclipseLocalCatalogueDatabase.shared.deleteTitle(mediaType: localType, databaseID: tmdbID)
+                    return
+                }
             }
 
             let companies = (detail.productionCompanies ?? []).map(\.name).filter { !$0.isEmpty }
