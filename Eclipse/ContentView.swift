@@ -207,8 +207,6 @@ struct ContentView: View {
     @State private var showingSettings = false
     @State private var showingReleaseAlert = false
     @State private var showingAniListFallbackAlert = false
-    @State private var pendingNotificationDetail: PendingNotificationDetail?
-    @State private var loadingNotificationDetail = false
     @State private var playerInterfaceCoverage = PlayerInterfaceCoverageState()
     @State private var browsePreloadReady = false
 #if !os(tvOS)
@@ -338,14 +336,6 @@ struct ContentView: View {
                 BrowseCatalogPreloadHost()
             }
         }
-#if !os(tvOS)
-        .fullScreenCover(item: $pendingNotificationDetail) { pending in
-            MediaDetailView(
-                searchResult: pending.result,
-                initialNotificationSelection: pending.selection
-            )
-        }
-#endif
         .animation(.spring(response: 0.35, dampingFraction: 0.86), value: showingSettings)
 #if !os(tvOS)
         .fullScreenCover(item: $pendingNotificationDetail) { pending in
@@ -705,6 +695,8 @@ struct ExperimentalContentView: View {
     @State private var showingSettings = false
     @State private var showingReleaseAlert = false
     @State private var showingAniListFallbackAlert = false
+    @State private var pendingNotificationDetail: PendingNotificationDetail?
+    @State private var loadingNotificationDetail = false
     @State private var playerInterfaceCoverage = PlayerInterfaceCoverageState()
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openURL) private var openURL
@@ -778,6 +770,14 @@ struct ExperimentalContentView: View {
         }
         .preferredColorScheme(.dark)
         .animation(.spring(response: 0.35, dampingFraction: 0.86), value: showingSettings)
+#if !os(tvOS)
+        .fullScreenCover(item: $pendingNotificationDetail) { pending in
+            MediaDetailView(
+                searchResult: pending.result,
+                initialNotificationSelection: pending.selection
+            )
+        }
+#endif
         .task { await runBackgroundAutoChecks() }
         .onChange(of: scenePhase) { newPhase in
             publishScenePhase(newPhase)
