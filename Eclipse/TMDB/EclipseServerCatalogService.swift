@@ -546,6 +546,15 @@ actor EclipseServerCatalogService {
                     let metadata = row["metadata"] as? [String: Any] ?? [:]
                     let genreValues = localStringValues(row["genres"] ?? metadata["genres"])
                     let normalizedGenres = Set(genreValues.map { $0.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current) })
+                    let animeIdentity = localObject(metadata["animeIdentitySeed"] ?? metadata["anime_identity_seed"])
+                    let animeTags = localStringValues(row["animeTags"] ?? metadata["animeTags"] ?? animeIdentity["animeTags"])
+                    if mediaType == "anime" {
+                        let forbiddenText = (genreValues + animeTags + [String(describing: row["title"] ?? row["name"] ?? "")])
+                            .joined(separator: " ").lowercased()
+                        if ["hentai", "yaoi", "yuri", "boys love", "girls love"].contains(where: { forbiddenText.contains($0) }) {
+                            return false
+                        }
+                    }
                     let genreIDs = Set(localStringValues(row["genre_ids"] ?? row["genreIds"] ?? metadata["genre_ids"]).map { $0.lowercased() })
                     func genreMatches(_ key: String) -> Bool {
                         if normalizedGenres.contains(key) || genreIDs.contains(key) { return true }
@@ -564,32 +573,32 @@ actor EclipseServerCatalogService {
                     if !countries.isEmpty && countries.isDisjoint(with: rowCountries) { return false }
                     guard let rating = localNumber(row["rating"], row["vote_average"], metadata["rating"]), rating >= minimumRating else { return false }
                     let ageValue = String(describing: row["age_rating"] ?? row["ageRating"] ?? metadata["ageRating"] ?? "")
+                    guard let actualAge = ageRank(ageValue), actualAge >= 13 else { return false }
                     if !minimumAgeSetting.isEmpty && minimumAgeSetting != "all" {
-                        guard let requiredAge = ageRank(minimumAgeSetting), let actualAge = ageRank(ageValue), actualAge >= requiredAge else { return false }
+                        guard let requiredAge = ageRank(minimumAgeSetting), actualAge >= requiredAge else { return false }
                     }
                     if !maximumAgeSetting.isEmpty && maximumAgeSetting != "all" {
-                        guard let maximumAgeRank = ageRank(maximumAgeSetting), let actualAge = ageRank(ageValue), actualAge <= maximumAgeRank else { return false }
+                        guard let maximumAgeRank = ageRank(maximumAgeSetting), actualAge <= maximumAgeRank else { return false }
                     }
                     let runtime = localNumber(row["shortestEpisodeRuntime"], row["shortest_episode_runtime"],
                         row["runtimeMinMinutes"], row["runtime_min_minutes"], row["runtimeMinutes"], row["runtime_minutes"],
                         metadata["shortestEpisodeRuntime"], metadata["episodeRuntimeMinutes"], metadata["runtimeMinutes"])
-                    if let runtime {
-                        if let minimumRuntime, runtime < minimumRuntime { return false }
-                        if let maximumRuntime, runtime > maximumRuntime { return false }
-                    }
-                    if requireVerifiedProduction {
-                        let productionChecked = (row["productionMetadataChecked"] as? Bool)
-                            ?? (row["production_metadata_checked"] as? Bool)
-                            ?? (metadata["productionMetadataChecked"] as? Bool)
-                        let productionExempt = (row["productionFilterExempt"] as? Bool)
-                            ?? (row["production_filter_exempt"] as? Bool)
-                            ?? (metadata["productionFilterExempt"] as? Bool) ?? false
-                        let production = localStringValues(row["productionCompanies"] ?? row["production_companies"]
-                            ?? row["productionNetworks"] ?? row["production_networks"]
-                            ?? row["productionStudios"] ?? row["production_studios"]
-                            ?? metadata["productionCompanies"] ?? metadata["productionStudios"])
-                        if !productionExempt && (productionChecked != true || production.isEmpty) { return false }
-                    }
+                    guard let runtime, runtime >= 20 else { return false }
+                    if let minimumRuntime, runtime < minimumRuntime { return false }
+                    if let maximumRuntime, runtime > maximumRuntime { return false }
+                    let productionChecked = (row["productionMetadataChecked"] as? Bool)
+                        ?? (row["production_metadata_checked"] as? Bool)
+                        ?? (metadata["productionMetadataChecked"] as? Bool)
+                    let production = localStringValues(row["productionCompanies"])
+                        + localStringValues(row["production_companies"])
+                        + localStringValues(row["productionNetworks"])
+                        + localStringValues(row["production_networks"])
+                        + localStringValues(row["productionStudios"])
+                        + localStringValues(row["production_studios"])
+                        + localStringValues(metadata["productionCompanies"])
+                        + localStringValues(metadata["productionNetworks"])
+                        + localStringValues(metadata["productionStudios"])
+                    guard productionChecked == true, !production.isEmpty else { return false }
                     return true
                 }
                 let sortValue = mediaType == "anime"
