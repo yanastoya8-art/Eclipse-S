@@ -1860,6 +1860,8 @@ actor EclipseServerCatalogService {
                 let show = try await TMDBService.shared.getTVShowWithSeasons(
                     id: tmdbID, forSchedule: false, forEpisodeRecovery: true
                 )
+                // Status is live detail metadata only; never write it to SQLite.
+                mapped.tmdbStatus = show.status
                 var seasons = mapped.catalogueSeasons ?? []
                 var episodes = mapped.catalogueEpisodes ?? []
                 var episodeKeys = Set(episodes.compactMap { episode -> String? in
