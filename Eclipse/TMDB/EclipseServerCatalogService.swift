@@ -48,8 +48,6 @@ actor EclipseServerCatalogService {
     }
 
     static let providerBaseURL = URL(string: "https://eclipse-catalogue-api-production.up.railway.app")!
-    private static let databaseBaseURL = URL(string: "https://catalogue-api-production-2d437ab5.up.railway.app")!
-    private static let databaseBrowseBaseURL = URL(string: "https://catalogue-importer-production.up.railway.app")!
     private let baseURL = EclipseServerCatalogService.providerBaseURL
     private var manifest: Manifest?
     private var manifestFetchedAt: Date?
@@ -507,8 +505,7 @@ actor EclipseServerCatalogService {
                 ?? (row["first_air_date"] as? String) ?? (metadata["releaseDate"] as? String)
                 ?? (metadata["firstAirDate"] as? String) ?? ""
         }
-        if (try? await EclipseLocalCatalogueDatabase.shared.mirrorIsComplete()) == true {
-            do {
+        do {
                 let localType = mediaType == "anime" ? "anime" : "series"
                 let allRows = try await EclipseLocalCatalogueDatabase.shared.loadAllTitles(mediaType: localType)
                 let includes = Set(expanded(selectedGenres).map { $0.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current) })
@@ -618,124 +615,7 @@ actor EclipseServerCatalogService {
                 Logger.shared.log("Local SQLite browse failed; falling back to catalogue API: \(error.localizedDescription)", type: "Catalog")
             }
         }
-        // /api/v1/catalogue is the detail/listing gateway and does not apply
-        // genre query parameters. The database's native filtered listing is
-        // /api/v1/admin/titles; use it for catalogue pages, but keep detail
-        // lookups on /api/v1/catalogue/{id}.
-        var components = URLComponents(url: Self.databaseBrowseBaseURL.appendingPathComponent("api/v1/admin/titles"), resolvingAgainstBaseURL: false)
-        var queryItems = [
-            URLQueryItem(name: "type", value: databaseType),
-            URLQueryItem(name: "page", value: String(max(1, page))),
-            URLQueryItem(name: "limit", value: "50"),
-            URLQueryItem(name: "status", value: "published"),
-            URLQueryItem(name: "includeDetails", value: "0")
-        ]
-        queryItems += expanded(selectedGenres).map { URLQueryItem(name: "includeGenre", value: $0) }
-        queryItems += expanded(excludedGenres).map { URLQueryItem(name: "excludeGenre", value: $0) }
 
-        // Keep catalogue preferences in the database query rather than
-        // applying a second eligibility filter to the returned catalogue page.
-        let sortValue = mediaType == "anime"
-            ? (effectiveFilters["animeSort"] as? String ?? effectiveFilters["sortBy"] as? String)
-            : effectiveFilters["sortBy"] as? String
-        if let sortValue, !sortValue.isEmpty {
-            queryItems.append(URLQueryItem(name: "sortBy", value: sortValue))
-        }
-        let selectedYears = effectiveFilters["selectedYears"] as? [Int] ?? []
-        let excludedYears = effectiveFilters["excludedYears"] as? [Int] ?? []
-        queryItems += selectedYears.map { URLQueryItem(name: "year", value: String($0)) }
-        queryItems += excludedYears.map { URLQueryItem(name: "excludeYear", value: String($0)) }
-        let countries = effectiveFilters["originCountries"] as? [String] ?? []
-        queryItems += countries.map { URLQueryItem(name: "country", value: $0) }
-        if let rating = effectiveFilters["voteAverageGte"] as? NSNumber {
-            queryItems.append(URLQueryItem(name: "ratingGte", value: rating.stringValue))
-        } else if let rating = effectiveFilters["voteAverageGte"] as? Double {
-            queryItems.append(URLQueryItem(name: "ratingGte", value: String(rating)))
-        }
-        if let minimumVotes = effectiveFilters["minimumVoteCount"] as? Int {
-            queryItems.append(URLQueryItem(name: "minimumVoteCount", value: String(minimumVotes)))
-        }
-        if let ageRating = effectiveFilters["browseAgeRating"] as? String, ageRating != "all" {
-            queryItems.append(URLQueryItem(name: "ageRating", value: ageRating))
-        }
-        components?.queryItems = queryItems
-        guard let url = components?.url else { return nil }
-        do {
-            var request = URLRequest(url: url)
-            request.httpMethod = "GET"
-            request.timeoutInterval = 25
-            request.cachePolicy = .reloadIgnoringLocalCacheData
-            request.setValue("application/json", forHTTPHeaderField: "Accept")
-            request.setValue("no-store", forHTTPHeaderField: "Cache-Control")
-            let (data, response) = try await URLSession.shared.data(for: request)
-            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-                  let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let rows = root["items"] as? [[String: Any]] else {
-                let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-                let body = String(data: Data(data.prefix(900)), encoding: .utf8) ?? ""
-                Logger.shared.log("Database catalogue HTTP \(status) for \(databaseType): \(body)", type: "Catalog")
-                lastSearchSucceeded = false
-                return nil
-            }
-            var mapped = Self.mapResults(rows, requestedMediaType: mediaType)
-            // A missing thumbnail is filled only with an English title-bearing
-            // Full-HD TMDB poster. Do not substitute AniList/Kitsu covers or
-            // unlabelled TMDB artwork for catalogue cards.
-            let posterFallbacks: [(index: Int, tmdbID: Int, resourceType: String)] =
-                mapped.enumerated().compactMap { index, result in
-                    guard result.posterURL == nil, let tmdbID = result.catalogueTMDBID,
-                          tmdbID > 0 else { return nil }
-                    var metadata: [String: Any] = [:]
-                    if let raw = result.catalogueMetadataJSON?.data(using: .utf8),
-                       let parsed = try? JSONSerialization.jsonObject(with: raw) as? [String: Any] {
-                        metadata = parsed
-                    }
-                    let sourceType = String(describing: metadata["tmdbMediaType"] ?? "")
-                        .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-                    let resourceType = sourceType == "movie" ? "movie" : "tv"
-                    return (index, tmdbID, resourceType)
-                }
-            if !posterFallbacks.isEmpty {
-                await withTaskGroup(of: (Int, String?).self) { group in
-                    for fallback in posterFallbacks {
-                        group.addTask {
-                            let artwork = await TMDBService.shared.getEnglishFullHDTitlePoster(
-                                id: fallback.tmdbID, mediaType: fallback.resourceType
-                            )
-                            return (fallback.index, artwork)
-                        }
-                    }
-                    for await (index, artwork) in group {
-                        guard let artwork else { continue }
-                        mapped[index] = mapped[index].withAnimeArtworkURL(artwork.url)
-                        if let databaseID = mapped[index].databaseId {
-                            let localMediaType = mapped[index].mediaType == "anime" ? "anime" : "series"
-                            try? await EclipseLocalCatalogueDatabase.shared.updateTitlePoster(
-                                databaseID: databaseID, mediaType: localMediaType,
-                                posterURL: artwork.url, width: artwork.width, height: artwork.height
-                            )
-                        }
-                    }
-                }
-            }
-            let total = (root["total"] as? NSNumber)?.intValue ?? (root["total"] as? Int ?? mapped.count)
-            let currentPage = (root["page"] as? NSNumber)?.intValue ?? (root["page"] as? Int ?? max(1, page))
-            let limit = (root["limit"] as? NSNumber)?.intValue ?? (root["limit"] as? Int ?? 50)
-            let hasMore = currentPage * max(1, limit) < total
-            lastSearchSucceeded = true
-            Logger.shared.log(
-                "Database browse " + databaseType + " page=" + String(currentPage)
-                    + " mapped=" + String(mapped.count) + "/" + String(rows.count)
-                    + " total=" + String(total) + " includeGenres=" + String(expanded(selectedGenres).count)
-                    + " excludeGenres=" + String(expanded(excludedGenres).count),
-                type: "Catalog"
-            )
-            return EclipseServerBrowseResponse(results: mapped, hasMore: hasMore, isPartial: false, warnings: [])
-        } catch {
-            lastSearchSucceeded = false
-            Logger.shared.log("Database catalogue request failed for \(databaseType): \(error.localizedDescription)", type: "Catalog")
-            return nil
-        }
     }
 
     private func browseUpcomingFromTMDB(
@@ -1241,38 +1121,7 @@ actor EclipseServerCatalogService {
             Logger.shared.log("Server launch preference synchronization failed: \(error.localizedDescription)", type: "Catalog")
         }
 
-        // Persist the same active profile snapshot in the database workspace.
-        // The provider API has no DATABASE_URL in this deployment, while the
-        // database browse service owns the shared PostgreSQL connection used
-        // by the maintenance job.
-        do {
-            var databaseRequest = URLRequest(
-                url: Self.databaseBrowseBaseURL.appendingPathComponent("/api/v1/catalogue/preferences")
-            )
-            databaseRequest.httpMethod = "POST"
-            databaseRequest.cachePolicy = .reloadIgnoringLocalCacheData
-            databaseRequest.timeoutInterval = 12
-            databaseRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            databaseRequest.setValue("application/json", forHTTPHeaderField: "Accept")
-            databaseRequest.setValue("no-store", forHTTPHeaderField: "Cache-Control")
-            databaseRequest.httpBody = try JSONSerialization.data(withJSONObject: preferenceSnapshot, options: [.sortedKeys])
-            let (databaseData, databaseResponse) = try await URLSession.shared.data(for: databaseRequest)
-            guard let databaseHTTP = databaseResponse as? HTTPURLResponse,
-                  (200..<300).contains(databaseHTTP.statusCode),
-                  let databaseRoot = try JSONSerialization.jsonObject(with: databaseData) as? [String: Any],
-                  databaseRoot["accepted"] as? Bool == true,
-                  databaseRoot["preferenceSnapshotPersisted"] as? Bool == true else {
-                let status = (databaseResponse as? HTTPURLResponse)?.statusCode ?? 0
-                Logger.shared.log("Database did not persist the launch preference snapshot (HTTP \(status)).", type: "Catalog")
-                return
-            }
-            Logger.shared.log(
-                "Database persisted launch preferences (revision \(databaseRoot["preferenceRevision"] ?? "unknown")).",
-                type: "Catalog"
-            )
-        } catch {
-            Logger.shared.log("Database launch preference persistence failed: \(error.localizedDescription)", type: "Catalog")
-        }
+
         await manifestRefresh.value
     }
 
@@ -1955,57 +1804,17 @@ actor EclipseServerCatalogService {
             throw URLError(.badURL)
         }
         let databaseType = normalizedType == "anime" ? "anime" : "tv"
-        var components = URLComponents(
-            url: Self.databaseBaseURL.appendingPathComponent("api/v1/catalogue/\(numericID)"),
-            resolvingAgainstBaseURL: false
-        )
-        // Primary-key lookups omit source; external AniList/MAL/Kitsu/TMDB
-        // identifiers explicitly select their crosswalk namespace.
-        var queryItems = [URLQueryItem(name: "type", value: databaseType)]
-        if normalizedIDType != "database" {
-            queryItems.append(URLQueryItem(name: "source", value: normalizedIDType))
+        guard normalizedIDType == "database" else {
+            throw URLError(.fileDoesNotExist)
         }
-        components?.queryItems = queryItems
-        guard let url = components?.url else { throw URLError(.badURL) }
-        var request = URLRequest(url: url)
-        request.httpMethod = "GET"
-        request.timeoutInterval = 30
-        request.cachePolicy = .reloadIgnoringLocalCacheData
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
-        request.setValue("no-store", forHTTPHeaderField: "Cache-Control")
-
         let localMediaType = databaseType == "anime" ? "anime" : "series"
-        let localItem: [String: Any]?
-        if normalizedIDType == "database",
-           (try? await EclipseLocalCatalogueDatabase.shared.mirrorIsComplete()) == true {
-            localItem = try? await EclipseLocalCatalogueDatabase.shared.loadTitleDetail(
-                mediaType: localMediaType, databaseID: numericID
-            )
-        } else {
-            localItem = nil
+        guard let root = try await EclipseLocalCatalogueDatabase.shared.loadTitleDetail(
+            mediaType: localMediaType, databaseID: numericID
+        ) else {
+            Logger.shared.log("Local SQLite detail not found for \(normalizedType)/\(numericID).", type: "Catalog")
+            throw URLError(.fileDoesNotExist)
         }
-
-        let root: [String: Any]
-        if let localItem {
-            root = localItem
-            Logger.shared.log("Local SQLite detail loaded for \(normalizedType)/\(numericID).", type: "Catalog")
-        } else {
-            let (data, response) = try await URLSession.shared.data(for: request)
-            guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
-            guard (200..<300).contains(http.statusCode) else {
-                let responseBody = String(data: Data(data.prefix(900)), encoding: .utf8) ?? ""
-                Logger.shared.log(
-                    "Database detail HTTP \(http.statusCode) for mediaType=\(normalizedType), idType=\(idType), id=\(normalizedID): \(responseBody)",
-                    type: "Catalog"
-                )
-                throw URLError(http.statusCode == 404 ? .fileDoesNotExist : .badServerResponse)
-            }
-            guard let decoded = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-                Logger.shared.log("Database detail response was not a JSON object for \(normalizedType)/\(idType)/\(normalizedID).", type: "Catalog")
-                throw URLError(.cannotParseResponse)
-            }
-            root = decoded
-        }
+        Logger.shared.log("Local SQLite detail loaded for \(normalizedType)/\(numericID).", type: "Catalog")
         // The live Database API returns the title object directly. Accept the
         // legacy { item: ... } / { result: ... } wrappers too, but do not
         // reject the canonical direct-object response.
