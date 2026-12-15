@@ -1332,6 +1332,9 @@ actor EclipseServerCatalogService {
                 || metadataArtwork["backdropTitleless"] as? Bool == true
                 || metadataObject["heroTitleless"] as? Bool == true
                 || metadataObject["backdropTitleless"] as? Bool == true
+            let heroTitlelessVerified = artwork["heroTitlelessVerified"] as? Bool == true
+                || metadataArtwork["heroTitlelessVerified"] as? Bool == true
+                || metadataObject["heroTitlelessVerified"] as? Bool == true
             let fullHDBackdrop = nestedArtwork(nestedArtwork(metadataObject["englishFullHdArtwork"])["backdrop"])
             let heroWidth = (artwork["heroWidth"] as? NSNumber)?.doubleValue
                 ?? (fullHDBackdrop["width"] as? NSNumber)?.doubleValue
@@ -1339,7 +1342,7 @@ actor EclipseServerCatalogService {
                 ?? (fullHDBackdrop["height"] as? NSNumber)?.doubleValue
             let heroCandidate = firstCatalogueString([row, artwork, sourceIDs, metadataObject, metadataArtwork],
                 "heroURL", "heroUrl", "hero_asset", "hero_artwork_url", "backdropURL", "backdropUrl", "bannerURL", "bannerUrl")
-            let heroArtworkURL = heroTitleless
+            let heroArtworkURL = heroTitleless && heroTitlelessVerified
                 && (heroSource.hasPrefix("tmdb") || heroSource.hasPrefix("fanart"))
                 && (heroWidth ?? 0) >= 1920 && (heroHeight ?? 0) >= 1080
                 && approvedArtworkHost(heroCandidate) ? heroCandidate : nil
