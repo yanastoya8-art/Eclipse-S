@@ -1740,6 +1740,8 @@ actor EclipseServerCatalogService {
                 || (metadataArtwork["posterTitleless"] as? Bool == true)
                 || (artwork["titleless"] as? Bool == true)
                 || (metadataArtwork["titleless"] as? Bool == true)
+                || (metadataObject["posterTitleless"] as? Bool == true)
+                || (metadataObject["titleless"] as? Bool == true)
             func approvedArtworkHost(_ value: String?) -> Bool {
                 guard let value, let components = URLComponents(string: value),
                       components.scheme?.lowercased() == "https",
@@ -1753,20 +1755,20 @@ actor EclipseServerCatalogService {
                       components.scheme == "https",
                       components.host == "image.tmdb.org" else { return nil }
                 let parts = components.path.split(separator: "/")
-                guard parts.count >= 5,
+                guard parts.count >= 4,
                       parts[0] == "t",
                       parts[1] == "p",
                       sizes.contains(String(parts[2])) else { return nil }
                 return "/" + parts.dropFirst(3).joined(separator: "/")
             }
             let fullHDPoster = nestedArtwork(nestedArtwork(metadataObject["englishFullHdArtwork"])["poster"])
-            let posterLanguage = String(artwork["posterLanguage"] ?? artwork["titleLanguage"]
+            let posterLanguage = (catalogueString(artwork["posterLanguage"] ?? artwork["titleLanguage"]
                 ?? metadataArtwork["posterLanguage"] ?? metadataArtwork["titleLanguage"]
-                ?? metadataObject["animeArtworkAssetLanguage"] ?? metadataObject["posterLanguage"] ?? "")
+                ?? metadataObject["animeArtworkAssetLanguage"] ?? metadataObject["posterLanguage"]) ?? "")
                 .lowercased().split(separator: "-").first.map(String.init) ?? ""
-            let posterSource = String(artwork["titleLanguageSource"] ?? artwork["posterSource"]
+            let posterSource = (catalogueString(artwork["titleLanguageSource"] ?? artwork["posterSource"]
                 ?? metadataArtwork["titleLanguageSource"] ?? metadataObject["titleLanguageSource"]
-                ?? metadataObject["animeArtworkAssetSource"] ?? fullHDPoster["source"] ?? "")
+                ?? metadataObject["animeArtworkAssetSource"] ?? fullHDPoster["source"]) ?? "")
                 .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             let posterVerified = artwork["titleLanguageVerified"] as? Bool == true
                 || artwork["titleBearingPosterVerified"] as? Bool == true
@@ -1786,14 +1788,16 @@ actor EclipseServerCatalogService {
                 && (posterWidth ?? 0) >= 1080 && (posterHeight ?? 0) >= 1920
                 && approvedArtworkHost(posterCandidate) ? posterCandidate : nil
             let titlelessPosterURL: String? = nil
-            let heroSource = String(artwork["heroArtworkSource"] ?? artwork["backdropSource"]
+            let heroSource = (catalogueString(artwork["heroArtworkSource"] ?? artwork["backdropSource"]
                 ?? metadataArtwork["heroArtworkSource"] ?? metadataArtwork["backdropSource"]
-                ?? nestedArtwork(nestedArtwork(metadataObject["englishFullHdArtwork"])["backdrop"])["source"] ?? "")
+                ?? nestedArtwork(nestedArtwork(metadataObject["englishFullHdArtwork"])["backdrop"])["source"]) ?? "")
                 .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             let heroTitleless = artwork["heroTitleless"] as? Bool == true
                 || artwork["backdropTitleless"] as? Bool == true
                 || metadataArtwork["heroTitleless"] as? Bool == true
                 || metadataArtwork["backdropTitleless"] as? Bool == true
+                || metadataObject["heroTitleless"] as? Bool == true
+                || metadataObject["backdropTitleless"] as? Bool == true
             let fullHDBackdrop = nestedArtwork(nestedArtwork(metadataObject["englishFullHdArtwork"])["backdrop"])
             let heroWidth = (artwork["heroWidth"] as? NSNumber)?.doubleValue
                 ?? (fullHDBackdrop["width"] as? NSNumber)?.doubleValue
@@ -1805,12 +1809,12 @@ actor EclipseServerCatalogService {
                 && (heroSource.hasPrefix("tmdb") || heroSource.hasPrefix("fanart"))
                 && (heroWidth ?? 0) >= 1920 && (heroHeight ?? 0) >= 1080
                 && approvedArtworkHost(heroCandidate) ? heroCandidate : nil
-            let logoLanguage = String(artwork["titleLogoLanguage"] ?? artwork["logoLanguage"]
+            let logoLanguage = (catalogueString(artwork["titleLogoLanguage"] ?? artwork["logoLanguage"]
                 ?? metadataArtwork["titleLogoLanguage"] ?? metadataObject["titleLogoLanguage"]
-                ?? metadataObject["logoLanguage"] ?? "")
+                ?? metadataObject["logoLanguage"]) ?? "")
                 .lowercased().split(separator: "-").first.map(String.init) ?? ""
-            let logoSource = String(artwork["titleLogoSource"] ?? metadataArtwork["titleLogoSource"]
-                ?? metadataObject["titleLogoSource"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let logoSource = (catalogueString(artwork["titleLogoSource"] ?? metadataArtwork["titleLogoSource"]
+                ?? metadataObject["titleLogoSource"]) ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             let logoCandidate = firstCatalogueString([row, artwork, sourceIDs, metadataObject, metadataArtwork],
                 "titleLogoURL", "title_logo_url", "title_logo_asset", "titleLogoAsset", "titleLogo", "title_logo",
                 "logoURL", "logoUrl", "logo_url", "logo_asset", "logoAsset", "logo", "clearLogo", "clear_logo")
