@@ -984,7 +984,7 @@ actor EclipseInAppCatalogueImporter {
                 }
                 audioEvidenceSource = "MyDubList verified English/Spanish dub"
             } else if isDirectCountryTitle {
-                let spoken = Set((detail.languages ?? []) + [detail.originalLanguage ?? ""]
+                let spoken = Set(((detail.languages ?? []) + [detail.originalLanguage ?? ""])
                     .map { $0.lowercased().trimmingCharacters(in: .whitespacesAndNewlines) })
                 verifiedAudioLanguages = ["en", "es"].filter { spoken.contains($0) }
                 guard !verifiedAudioLanguages.isEmpty else {
@@ -1031,9 +1031,9 @@ actor EclipseInAppCatalogueImporter {
                     seasonNumber: season.seasonNumber,
                     forEpisodeRecovery: true
                 )
-                if season.episodeCount > 0 && seasonDetail.episodes.isEmpty {
+                if season.episodeCount > 0 && seasonDetail.episodes.count < season.episodeCount {
                     throw NSError(domain: "EclipseInAppCatalogueImporter", code: 22,
-                                  userInfo: [NSLocalizedDescriptionKey: "TMDB season \(season.seasonNumber) returned no episodes."])
+                                  userInfo: [NSLocalizedDescriptionKey: "TMDB season \(season.seasonNumber) is incomplete: expected \(season.episodeCount), received \(seasonDetail.episodes.count)."])
                 }
                 seasonRows.append([
                     "id": season.id,
@@ -1126,7 +1126,10 @@ actor EclipseInAppCatalogueImporter {
                 "tvImportSourcePolicy": isDirectCountryTitle ? "tmdb-native-country" : (isAnime ? "mydublist-title-dub" : "cuevana3-series-spanish"),
                 "myDubListVerified": isAnime,
                 "englishFullHdArtwork": englishArtwork,
-                "genresSource": isAnime ? ["AniList", "MAL", "Kitsu"] : ["TMDB"]
+                "genresSource": isAnime
+                    ? (["AniList"] + (animeIdentity?.malId != nil ? ["MAL"] : []) + (animeIdentity?.kitsuId != nil ? ["Kitsu"] : []))
+                    : ["TMDB"],
+                "animeGenresBySource": isAnime ? ["AniListAndMAL": animeGenres, "Kitsu": animeGenres.filter { _ in animeIdentity?.kitsuId != nil }] : [:]
             ]
             var sourceIDs: [String: Any] = [
                 "tmdb": tmdbID,
