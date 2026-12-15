@@ -516,8 +516,8 @@ actor EclipseServerCatalogService {
             // real production, runtime and country metadata instead of guesses
             // from a discovery card. This is intentionally independent of the
             // imported SQLite catalogue.
-            var detailPolicy: [Int: (runtime: Int?, production: [String], countries: [String], year: Int?, originalLanguage: String?)] = [:]
-            await withTaskGroup(of: (Int, (Int?, [String], [String], Int?, String?)?).self) { group in
+            var detailPolicy: [Int: (runtime: Int?, production: [String], countries: [String], year: Int?, originalLanguage: String?, spokenLanguages: [String])] = [:]
+            await withTaskGroup(of: (Int, (Int?, [String], [String], Int?, String?, [String])?).self) { group in
                 for result in results {
                     group.addTask {
                         do {
@@ -526,14 +526,16 @@ actor EclipseServerCatalogService {
                                 let companies = (detail.productionCompanies ?? []).map(\\.name)
                                 let countries = (detail.productionCountries ?? []).map(\\.iso3166_1)
                                 let year = Int(String((detail.releaseDate ?? "").prefix(4)))
-                                return (result.id, (detail.runtime, companies, countries, year, detail.originalLanguage))
+                                return (result.id, (detail.runtime, companies, countries, year, detail.originalLanguage,
+                                    detail.spokenLanguages?.map(\.iso6391) ?? []))
                             } else {
                                 let detail = try await TMDBService.shared.getTVShowDetails(id: result.id, forceRefresh: true)
                                 let companies = ((detail.productionCompanies ?? []) + (detail.networks ?? [])).map(\\.name)
                                 let countries = detail.originCountry ?? []
                                 let year = Int(String((detail.firstAirDate ?? "").prefix(4)))
                                 let runtime = detail.episodeRunTime?.filter { $0 > 0 }.min()
-                                return (result.id, (runtime, companies, countries, year, detail.originalLanguage))
+                                return (result.id, (runtime, companies, countries, year, detail.originalLanguage,
+                                    detail.languages ?? []))
                             }
                         } catch {
                             return (result.id, nil)
@@ -542,7 +544,7 @@ actor EclipseServerCatalogService {
                 }
                 for await (id, value) in group {
                     if let value {
-                        detailPolicy[id] = (value.0, value.1, value.2, value.3, value.4)
+                        detailPolicy[id] = (value.0, value.1, value.2, value.3, value.4, value.5)
                     }
                 }
             }
@@ -636,8 +638,9 @@ actor EclipseServerCatalogService {
                         ?? filters["languageCodes"] as? [String] ?? ["en", "es"])
                         .map { $0.lowercased().split(separator: "-").first.map(String.init) ?? $0.lowercased() }
                     let allowedLanguages = Set(requestedLanguages)
-                    guard let language = detail.originalLanguage?.lowercased(),
-                          allowedLanguages.contains(language) else { return false }
+                    let spokenLanguages = Set((detail.spokenLanguages + [detail.originalLanguage].compactMap { $0 })
+                        .map { $0.lowercased() })
+                    guard !spokenLanguages.isDisjoint(with: allowedLanguages) else { return false }
                 }
                 return true
             }
