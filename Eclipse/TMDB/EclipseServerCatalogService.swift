@@ -369,7 +369,7 @@ actor EclipseServerCatalogService {
                         + localStringValues(metadata["productionStudios"])
                     guard productionChecked == true, !production.isEmpty else { return false }
                     let productionText = production.joined(separator: " ").lowercased()
-                    if ["unofficial", "fanmade", "fan-made", "fan made", "unverified"].contains(where: { productionText.contains($0) }) {
+                    if ["unofficial", "unoficial", "unknown", "fanmade", "fan-made", "fan made", "unverified"].contains(where: { productionText.contains($0) }) {
                         return false
                     }
                     let audioLanguages = localStringValues(row["audioLanguages"] ?? metadata["audioLanguages"])
