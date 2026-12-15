@@ -602,6 +602,7 @@ actor EclipseInAppCatalogueImporter {
                 let genres = (row["genres"] as? [String] ?? [])
                     + (row["animeTags"] as? [String] ?? [])
                     + (metadata["animeTags"] as? [String] ?? [])
+                    + [title, String(describing: row["overview"] ?? metadata["overview"] ?? "")]
                 let audio = (row["audioLanguages"] as? [String] ?? [])
                     + (metadata["audioLanguages"] as? [String] ?? [])
                 let audioVerified = (row["audioEvidenceVerified"] as? Bool == true)
@@ -621,6 +622,10 @@ actor EclipseInAppCatalogueImporter {
                     && ageTier >= .teen
                     && (runtime ?? 0) >= 20
                     && productionChecked && !companies.isEmpty
+                    && !companies.joined(separator: " ").lowercased().contains("unofficial")
+                    && !companies.joined(separator: " ").lowercased().contains("fanmade")
+                    && !companies.joined(separator: " ").lowercased().contains("fan made")
+                    && !companies.joined(separator: " ").lowercased().contains("unverified")
                     && !hasEditorialGenre && !forbiddenAnime
                     && audioVerified && audio.contains(where: { ["en", "es"].contains($0.lowercased()) })
                     && (mediaType != "anime" || myDubListVerified)
@@ -952,14 +957,18 @@ actor EclipseInAppCatalogueImporter {
 
             let companies = (detail.productionCompanies ?? []).map(\.name).filter { !$0.isEmpty }
             let networks = (detail.networks ?? []).map(\.name).filter { !$0.isEmpty }
-            guard !companies.isEmpty || !networks.isEmpty else {
+            let productionNames = (companies + networks).joined(separator: " ").lowercased()
+            guard !companies.isEmpty || !networks.isEmpty,
+                  !["unofficial", "fanmade", "fan made", "unverified"].contains(where: { productionNames.contains($0) }) else {
                 try? await EclipseLocalCatalogueDatabase.shared.deleteTitle(mediaType: localType, databaseID: tmdbID)
                 return
             }
 
             let editorialGenres = Set(["documentary", "talk", "talk show", "musical", "music", "news", "podcast"])
             let tmdbGenres = detail.genres.map(\.name)
-            guard !tmdbGenres.contains(where: { editorialGenres.contains($0.lowercased()) }) else {
+            let editorialWords = (tmdbGenres + [detail.name, detail.overview ?? ""]).joined(separator: " ")
+                .lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }
+            guard !editorialGenres.contains(where: { editorialWords.contains($0) }) else {
                 try? await EclipseLocalCatalogueDatabase.shared.deleteTitle(mediaType: localType, databaseID: tmdbID)
                 return
             }
