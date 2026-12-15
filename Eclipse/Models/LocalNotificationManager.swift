@@ -1978,104 +1978,20 @@ final class LocalNotificationManager: NSObject, ObservableObject {
         guard selectionIsCurrent(generation) else { return false }
         guard let snapshot = subscriptions.first(where: { $0.id == subscriptionID }) else { return false }
         switch snapshot.source {
-        case .anime:
-            let positiveMediaIDs = snapshot.animeMediaIDs.filter { $0 > 0 }
-            guard !positiveMediaIDs.isEmpty else { return false }
-            let graph = await AniListService.shared.fetchNotificationSeasons(
-                startingMediaIDs: Array(positiveMediaIDs),
-                tmdbShowId: snapshot.tmdbID
-            )
-            guard selectionIsCurrent(generation) else { return false }
-            let seasons = graph.seasons
-
-            guard graph.isComplete || !seasons.isEmpty else { return false }
+        case .anime, .western:
+            guard let detail = try? await TMDBService.shared.getTVShowWithSeasons(
+                id: snapshot.tmdbID, forSchedule: false, forEpisodeRecovery: true
+            ) else { return false }
             guard selectionIsCurrent(generation) else { return false }
             guard var subscription = subscriptions.first(where: { $0.id == subscriptionID }),
-                  subscription.source == .anime else { return false }
-            let priorIDs = subscription.animeMediaIDs.union(subscription.animeSpecialMediaIDs)
-            let regularIDs = Set(seasons.filter { !$0.isDetachedSpecial }.map(\.id))
-            let specialIDs = Set(seasons.filter(\.isDetachedSpecial).map(\.id))
-            subscription.animeMediaIDs.subtract(specialIDs)
-            subscription.animeSpecialMediaIDs.subtract(regularIDs)
-            subscription.animeMediaIDs.formUnion(regularIDs)
-            subscription.animeSpecialMediaIDs.formUnion(specialIDs)
-            let refreshedPremiereIDs = Set(
-                seasons
-                    .filter { !$0.isDetachedSpecial }
-                    .map { "anilist-\($0.id)" }
-            )
-            if graph.isComplete {
-                subscription.seasonPremieres.removeAll { $0.id.hasPrefix("anilist-") }
-            } else {
-                subscription.seasonPremieres.removeAll {
-                    $0.id.hasPrefix("anilist-") && refreshedPremiereIDs.contains($0.id)
-                }
-            }
-            let canAnnounceNewSeasons = announceNew
-                && subscription.futureSeasonNotifications
-                && subscription.hasCompleteAnimeSeasonBaseline
-            var announcements: [(
-                title: String,
-                seasonLabel: String,
-                seasonID: String,
-                sourceMediaID: Int?,
-                seasonNumber: Int?
-            )] = []
-
-            for season in seasons where season.isUpcoming && !season.isDetachedSpecial {
-                if let premiereDate = season.premiereDate {
-                    let premiere = LocalSeasonPremiere(
-                        id: "anilist-\(season.id)",
-                        title: season.title,
-                        seasonLabel: season.seasonLabel,
-                        premiereDate: premiereDate,
-                        hasExactTime: false,
-                        seasonNumber: seasonNumber(from: season.seasonLabel),
-                        sourceMediaID: season.id
-                    )
-                    upsertPremiere(premiere, in: &subscription)
-                }
-                if canAnnounceNewSeasons, !priorIDs.contains(season.id) {
-                    announcements.append((
-                        season.title,
-                        season.seasonLabel,
-                        "anilist-\(season.id)",
-                        season.id,
-                        seasonNumber(from: season.seasonLabel)
-                    ))
-                }
-            }
-            if graph.isComplete {
-                subscription.hasCompleteAnimeSeasonBaseline = true
-            }
-            guard let index = subscriptions.firstIndex(where: { $0.id == subscriptionID }) else { return false }
-            subscriptions[index] = subscription
-            persistState()
-
-            for announcement in announcements {
-                guard selectionIsCurrent(generation) else { return false }
-                guard subscriptions.first(where: { $0.id == subscriptionID })?.futureSeasonNotifications == true else { break }
-                await deliverSeasonAnnouncement(
-                    title: announcement.title,
-                    seasonLabel: announcement.seasonLabel,
-                    subscriptionID: subscriptionID,
-                    seasonID: announcement.seasonID,
-                    sourceMediaID: announcement.sourceMediaID,
-                    seasonNumber: announcement.seasonNumber
-                )
-            }
-            return true
-
-        case .western:
-            guard let detail = try? await TMDBService.shared.getTVShowWithSeasons(id: snapshot.tmdbID) else { return false }
-            guard selectionIsCurrent(generation) else { return false }
-            guard var subscription = subscriptions.first(where: { $0.id == subscriptionID }),
-                  subscription.source == .western else { return false }
+                  subscription.source == snapshot.source else { return false }
             let seasons = detail.seasons.filter { $0.seasonNumber > 0 }
             let priorIDs = subscription.knownWesternSeasonIDs
+            let hasBaseline = snapshot.source == .anime
+                ? subscription.hasCompleteAnimeSeasonBaseline : subscription.hasCompleteWesternSeasonBaseline
             let canAnnounceNewSeasons = announceNew
                 && subscription.futureSeasonNotifications
-                && subscription.hasCompleteWesternSeasonBaseline
+                && hasBaseline
             subscription.knownWesternSeasonIDs.formUnion(seasons.map(\.id))
             subscription.titleAliases = normalizedAliases(subscription.titleAliases + [detail.name, detail.originalName ?? ""])
 
@@ -2113,7 +2029,11 @@ final class LocalNotificationManager: NSObject, ObservableObject {
                     ))
                 }
             }
-            subscription.hasCompleteWesternSeasonBaseline = true
+            if snapshot.source == .anime {
+                subscription.hasCompleteAnimeSeasonBaseline = true
+            } else {
+                subscription.hasCompleteWesternSeasonBaseline = true
+            }
             guard let index = subscriptions.firstIndex(where: { $0.id == subscriptionID }) else { return false }
             subscriptions[index] = subscription
             persistState()
