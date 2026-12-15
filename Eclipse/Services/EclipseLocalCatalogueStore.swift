@@ -886,9 +886,12 @@ actor EclipseInAppCatalogueImporter {
             .filter { !$0.isEmpty }
         let wordSet = Set(words)
         let normalized = " " + words.joined(separator: " ") + " "
-        return ["hentai", "yaoi", "yaori", "yuri"].contains(where: { wordSet.contains($0) })
+        return ["hentai", "yaoi", "yaori", "yuri", "shounen ai", "shoujo ai"]
+            .contains(where: { normalized.contains(" \($0) ") || normalized.hasPrefix("\($0) ") || normalized.hasSuffix(" \($0)") || normalized == $0 })
             || normalized.contains(" boys love ")
             || normalized.contains(" girls love ")
+            || normalized.contains(" boy love ")
+            || normalized.contains(" girl love ")
     }
 
     private func importTMDBShow(
