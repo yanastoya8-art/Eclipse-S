@@ -1633,7 +1633,7 @@ actor EclipseServerCatalogService {
                         forSchedule: false, forEpisodeRecovery: true, forceRefresh: true
                     )
                     seasonRowsToPersist.append([
-                        "title_id": localTitleID as Any? ?? NSNull(),
+                        "title_id": localTitleID ?? 0,
                         "season_number": season.seasonNumber,
                         "season_title": season.name,
                         "release_date": season.airDate as Any? ?? NSNull(),
@@ -1661,19 +1661,19 @@ actor EclipseServerCatalogService {
                             thumbnailURL: episode.stillURL, seasonPosterURL: season.fullPosterURL
                         ))
                         episodeRowsToPersist.append([
-                            "title_id": localTitleID as Any? ?? NSNull(),
+                            "title_id": localTitleID ?? 0,
                             "season_number": episode.seasonNumber,
                             "episode_number": episode.episodeNumber,
                             "title": episode.name,
                             "synopsis": episode.overview as Any? ?? NSNull(),
                             "air_date": episode.airDate as Any? ?? NSNull(),
                             "runtime_minutes": episode.runtime as Any? ?? NSNull(),
-                            "dubbed": titleDubLanguages.isEmpty ? NSNull() : true as Any,
-                            "dub_provider": titleDubLanguages.isEmpty ? NSNull() : titleDubProvider as Any,
+                            "dubbed": titleDubLanguages.isEmpty ? (NSNull() as Any) : (true as Any),
+                            "dub_provider": titleDubLanguages.isEmpty ? (NSNull() as Any) : (titleDubProvider as Any),
                             "dub_languages": titleDubLanguages,
                             "audio_languages": titleDubLanguages,
                             "language": titleDubLanguages.first as Any? ?? NSNull(),
-                            "title_type": localMediaType,
+                            "title_type": databaseType,
                             "source_ids": [
                                 "provider": titleDubProvider,
                                 "catalogSource": "TMDB",
