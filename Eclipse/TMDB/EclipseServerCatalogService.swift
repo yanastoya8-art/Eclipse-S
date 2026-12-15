@@ -455,6 +455,7 @@ actor EclipseServerCatalogService {
             let isMovie = mediaType == "movie"
             let isAnime = mediaType == "anime"
             let isTV = !isMovie
+            let isUpcoming = filters["upcomingOnly"] as? Bool == true
             let resultsFromTMDB: [TMDBSearchResult]
             if isMovie {
                 if filters["upcomingOnly"] as? Bool == true {
@@ -489,8 +490,8 @@ actor EclipseServerCatalogService {
             // real production, runtime and country metadata instead of guesses
             // from a discovery card. This is intentionally independent of the
             // imported SQLite catalogue.
-            var detailPolicy: [Int: (runtime: Int?, production: [String], countries: [String], year: Int?)] = [:]
-            await withTaskGroup(of: (Int, (Int?, [String], [String], Int?)?).self) { group in
+            var detailPolicy: [Int: (runtime: Int?, production: [String], countries: [String], year: Int?, originalLanguage: String?)] = [:]
+            await withTaskGroup(of: (Int, (Int?, [String], [String], Int?, String?)?).self) { group in
                 for result in results {
                     group.addTask {
                         do {
@@ -499,14 +500,14 @@ actor EclipseServerCatalogService {
                                 let companies = (detail.productionCompanies ?? []).map(\\.name)
                                 let countries = (detail.productionCountries ?? []).map(\\.iso3166_1)
                                 let year = Int(String((detail.releaseDate ?? "").prefix(4)))
-                                return (result.id, (detail.runtime, companies, countries, year))
+                                return (result.id, (detail.runtime, companies, countries, year, detail.originalLanguage))
                             } else {
                                 let detail = try await TMDBService.shared.getTVShowDetails(id: result.id)
                                 let companies = ((detail.productionCompanies ?? []) + (detail.networks ?? [])).map(\\.name)
                                 let countries = detail.originCountry ?? []
                                 let year = Int(String((detail.firstAirDate ?? "").prefix(4)))
                                 let runtime = detail.episodeRunTime?.filter { $0 > 0 }.min()
-                                return (result.id, (runtime, companies, countries, year))
+                                return (result.id, (runtime, companies, countries, year, detail.originalLanguage))
                             }
                         } catch {
                             return (result.id, nil)
@@ -515,7 +516,7 @@ actor EclipseServerCatalogService {
                 }
                 for await (id, value) in group {
                     if let value {
-                        detailPolicy[id] = (value.0, value.1, value.2, value.3)
+                        detailPolicy[id] = (value.0, value.1, value.2, value.3, value.4)
                     }
                 }
             }
@@ -591,7 +592,24 @@ actor EclipseServerCatalogService {
                     let policyText = normalized([result.displayTitle, searchable, genres.joined(separator: " ")].joined(separator: " "))
                     let words = Set(policyText.components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty })
                     if ["hentai", "yaoi", "yaori", "yuri"].contains(where: words.contains)
-                        || policyText.contains("boys love") || policyText.contains("girls love") { return false }
+                        || policyText.contains("boys love") || policyText.contains("girls love")
+                        || policyText.contains("shounen ai") || policyText.contains("shoujo ai") { return false }
+                }
+                // Standard movie browsing honors the user's rating and
+                // English/Spanish language requirements. Upcoming deliberately
+                // skips only those two filters; age, year, country, runtime,
+                // production and genre preferences above still apply.
+                if isMovie && !isUpcoming {
+                    let minimumStars = max(6.0,
+                        (filters["minimumRating"] as? NSNumber)?.doubleValue
+                            ?? (filters["voteAverageGte"] as? NSNumber)?.doubleValue ?? 6.0)
+                    if result.voteAverage < minimumStars { return false }
+                    let requestedLanguages = (filters["originalLanguages"] as? [String]
+                        ?? filters["languageCodes"] as? [String] ?? ["en", "es"])
+                        .map { $0.lowercased().split(separator: "-").first.map(String.init) ?? $0.lowercased() }
+                    let allowedLanguages = Set(requestedLanguages)
+                    guard let language = detail.originalLanguage?.lowercased(),
+                          allowedLanguages.contains(language) else { return false }
                 }
                 return true
             }
