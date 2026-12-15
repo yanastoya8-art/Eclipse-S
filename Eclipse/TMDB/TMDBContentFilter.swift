@@ -230,21 +230,21 @@ final class MyDubListDubFilter: @unchecked Sendable {
     private static let cachedSpanishMALIDsKey = "myDubListCachedSpanishMALIDsV1"
     private static let cachedSpanishAniListIDsKey = "myDubListCachedSpanishAniListIDsV1"
 
-    private struct ServerLanguageIndex: Decodable {
+    private struct MyDubListLanguageIndex: Decodable {
         let available: Bool
         let malIds: [Int]
         let aniListIds: [Int]
     }
 
-    private struct ServerLanguageIndexes: Decodable {
-        let english: ServerLanguageIndex
-        let spanish: ServerLanguageIndex
+    private struct MyDubListLanguageIndexes: Decodable {
+        let english: MyDubListLanguageIndex
+        let spanish: MyDubListLanguageIndex
     }
 
-    private struct ServerIndexResponse: Decodable {
+    private struct MyDubListIndexResponse: Decodable {
         let source: String
         let mappingAvailable: Bool
-        let languages: ServerLanguageIndexes
+        let languages: MyDubListLanguageIndexes
     }
 
     private let lock = NSLock()
@@ -446,17 +446,17 @@ final class MyDubListDubFilter: @unchecked Sendable {
         }.filter { $0 > 0 && $0 <= 100_000_000 })).sorted()
     }
 
-    private static func fetchMyDubListIndex() async throws -> ServerIndexResponse {
+    private static func fetchMyDubListIndex() async throws -> MyDubListIndexResponse {
         async let englishIDs = fetchMyDubListIDs(language: "english")
         async let spanishIDs = fetchMyDubListIDs(language: "spanish")
         let english = try await englishIDs
         let spanish = try await spanishIDs
-        return ServerIndexResponse(
+        return MyDubListIndexResponse(
             source: "MyDubList",
             mappingAvailable: false,
-            languages: ServerLanguageIndexes(
-                english: ServerLanguageIndex(available: true, malIds: english, aniListIds: []),
-                spanish: ServerLanguageIndex(available: true, malIds: spanish, aniListIds: [])
+            languages: MyDubListLanguageIndexes(
+                english: MyDubListLanguageIndex(available: true, malIds: english, aniListIds: []),
+                spanish: MyDubListLanguageIndex(available: true, malIds: spanish, aniListIds: [])
             )
         )
     }
@@ -464,7 +464,7 @@ final class MyDubListDubFilter: @unchecked Sendable {
     func shouldInclude(_ result: TMDBSearchResult) -> Bool {
         // Audio-language eligibility is server-owned for every catalogue type.
         // Do not reject titles by original language, provider tag, or a local
-        // MyDubList snapshot: the server has already applied English OR Spanish
+        // MyDubList snapshot: the on-device importer has already applied English OR Spanish
         // audio eligibility and may use Kitsu identities without MAL/AniList
         // crosswalks. Keep this compatibility method permissive for older
         // catalogue call sites.
