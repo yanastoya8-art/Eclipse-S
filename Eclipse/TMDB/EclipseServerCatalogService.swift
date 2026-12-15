@@ -1600,13 +1600,12 @@ actor EclipseServerCatalogService {
             .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if let tmdbID, tmdbID > 0, tmdbResourceType != "movie" {
             do {
-                // Status is deliberately fetched live from TMDB whenever the
-                // detail page opens; it is not persisted in the local catalogue.
-                let show = try await TMDBService.shared.getTVShowWithSeasons(
-                    id: tmdbID, forSchedule: false, forEpisodeRecovery: true, forceRefresh: true
+                // Fetch status directly from TMDB on every detail open. This
+                // lightweight request is not persisted in SQLite.
+                let liveDetail = try await TMDBService.shared.getTVShowDetails(
+                    id: tmdbID, forSchedule: false, forceRefresh: true
                 )
-                // Status is live detail metadata only; never write it to SQLite.
-                mapped.tmdbStatus = show.status
+                mapped.tmdbStatus = liveDetail.status
                 var seasons = mapped.catalogueSeasons ?? []
                 var episodes = mapped.catalogueEpisodes ?? []
                 let localMediaType = normalizedType == "anime" ? "anime" : "series"
@@ -1623,7 +1622,15 @@ actor EclipseServerCatalogService {
                     return "\(season):\(number)"
                 })
                 let storedSeasonNumbers = Set(seasons.compactMap(\.seasonNumber))
-                for season in show.seasons where season.seasonNumber >= 0 {
+                let needsEpisodeHydration = liveDetail.seasons.contains { season in
+                    let existingCount = episodes.filter { $0.seasonNumber == season.seasonNumber }.count
+                    return !storedSeasonNumbers.contains(season.seasonNumber) || existingCount < season.episodeCount
+                }
+                if needsEpisodeHydration {
+                    let show = try await TMDBService.shared.getTVShowWithSeasons(
+                        id: tmdbID, forSchedule: false, forEpisodeRecovery: true, forceRefresh: true
+                    )
+                    for season in show.seasons where season.seasonNumber >= 0 {
                     try Task.checkCancellation()
                     let existingCount = episodes.filter { $0.seasonNumber == season.seasonNumber }.count
                     if storedSeasonNumbers.contains(season.seasonNumber)
@@ -1684,6 +1691,7 @@ actor EclipseServerCatalogService {
                             ]
                         ])
                     }
+                }
                 }
                 if let localTitleID, localTitleID > 0 {
                     try await EclipseLocalCatalogueDatabase.shared.upsertSeasons(
