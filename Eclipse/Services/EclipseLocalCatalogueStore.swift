@@ -1168,8 +1168,11 @@ actor EclipseInAppCatalogueImporter {
                 "myDubListLicense": isAnime ? ("CC BY 4.0" as Any) : NSNull(),
                 "englishFullHdArtwork": englishArtwork,
                 "genresSource": isAnime
-                    ? (["AniList"] + (animeIdentity?.malId != nil ? ["MAL"] : []) + (!kitsuGenreNames.isEmpty ? ["Kitsu"] : []))
+                    ? (((animeIdentity?.anilistId ?? 0) > 0 ? ["AniList"] : [])
+                        + (animeIdentity?.malId != nil ? ["MAL"] : [])
+                        + (!kitsuGenreNames.isEmpty ? ["Kitsu"] : []))
                     : ["TMDB"],
+                "tmdbGenres": tmdbGenres,
                 "animeGenresBySource": isAnime
                     ? ["AniListAndMAL": animeProviderGenres, "Kitsu": kitsuGenreNames]
                     : [:]
@@ -1192,7 +1195,7 @@ actor EclipseInAppCatalogueImporter {
                     "animeTags": animeTags
                 ]
             }
-            let genres = isAnime ? Array(Set(animeGenres + tmdbGenres)).sorted() : tmdbGenres
+            let genres = isAnime ? Array(Set(animeGenres)).sorted() : tmdbGenres
             let titleRow: [String: Any] = [
                 "id": tmdbID,
                 "database_id": tmdbID,
