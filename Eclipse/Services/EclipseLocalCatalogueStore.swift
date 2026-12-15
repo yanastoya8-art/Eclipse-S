@@ -91,6 +91,16 @@ actor EclipseLocalCatalogueDatabase {
         }
     }
 
+    private static func bindText(_ statement: OpaquePointer, _ index: Int32, _ value: String?) {
+        guard let value else {
+            sqlite3_bind_null(statement, index)
+            return
+        }
+        value.withCString { pointer in
+            sqlite3_bind_text(statement, index, pointer, -1, SQLITE_TRANSIENT)
+        }
+    }
+
     private static func databaseError(_ database: OpaquePointer?, operation: String) -> NSError {
         let message = database.map { String(cString: sqlite3_errmsg($0)) } ?? "SQLite unavailable"
         return NSError(domain: "EclipseLocalCatalogueDatabase", code: 2,
@@ -129,16 +139,16 @@ actor EclipseLocalCatalogueDatabase {
             let rating = Self.doubleValue(row["rating"] ?? row["vote_average"] ?? metadata["rating"])
             sqlite3_reset(statement)
             sqlite3_clear_bindings(statement)
-            sqlite3_bind_text(statement, 1, mediaType, -1, SQLITE_TRANSIENT)
+            Self.bindText(statement, 1, mediaType)
             sqlite3_bind_int64(statement, 2, sqlite3_int64(id))
             if let tmdb { sqlite3_bind_int64(statement, 3, sqlite3_int64(tmdb)) } else { sqlite3_bind_null(statement, 3) }
-            sqlite3_bind_text(statement, 4, title, -1, SQLITE_TRANSIENT)
+            Self.bindText(statement, 4, title)
             if let year { sqlite3_bind_int(statement, 5, Int32(year)) } else { sqlite3_bind_null(statement, 5) }
             if let rating { sqlite3_bind_double(statement, 6, rating) } else { sqlite3_bind_null(statement, 6) }
             _ = data.withUnsafeBytes { bytes in
                 sqlite3_bind_blob(statement, 7, bytes.baseAddress, Int32(bytes.count), SQLITE_TRANSIENT)
             }
-            sqlite3_bind_text(statement, 8, ISO8601DateFormatter().string(from: Date()), -1, SQLITE_TRANSIENT)
+            Self.bindText(statement, 8, ISO8601DateFormatter().string(from: Date()))
             guard sqlite3_step(statement) == SQLITE_DONE else { throw Self.databaseError(handle, operation: "upsert_title") }
         }
         shouldCommit = true
@@ -168,13 +178,13 @@ actor EclipseLocalCatalogueDatabase {
             let data = try JSONSerialization.data(withJSONObject: row, options: [.sortedKeys, .fragmentsAllowed])
             sqlite3_reset(statement)
             sqlite3_clear_bindings(statement)
-            sqlite3_bind_text(statement, 1, mediaType, -1, SQLITE_TRANSIENT)
+            Self.bindText(statement, 1, mediaType)
             sqlite3_bind_int64(statement, 2, sqlite3_int64(titleID))
             sqlite3_bind_int(statement, 3, Int32(season))
             _ = data.withUnsafeBytes { bytes in
                 sqlite3_bind_blob(statement, 4, bytes.baseAddress, Int32(bytes.count), SQLITE_TRANSIENT)
             }
-            sqlite3_bind_text(statement, 5, ISO8601DateFormatter().string(from: Date()), -1, SQLITE_TRANSIENT)
+            Self.bindText(statement, 5, ISO8601DateFormatter().string(from: Date()))
             guard sqlite3_step(statement) == SQLITE_DONE else { throw Self.databaseError(handle, operation: "upsert_season") }
         }
         shouldCommit = true
@@ -205,14 +215,14 @@ actor EclipseLocalCatalogueDatabase {
             let data = try JSONSerialization.data(withJSONObject: row, options: [.sortedKeys, .fragmentsAllowed])
             sqlite3_reset(statement)
             sqlite3_clear_bindings(statement)
-            sqlite3_bind_text(statement, 1, mediaType, -1, SQLITE_TRANSIENT)
+            Self.bindText(statement, 1, mediaType)
             sqlite3_bind_int64(statement, 2, sqlite3_int64(titleID))
             sqlite3_bind_int(statement, 3, Int32(season))
             sqlite3_bind_int(statement, 4, Int32(episode))
             _ = data.withUnsafeBytes { bytes in
                 sqlite3_bind_blob(statement, 5, bytes.baseAddress, Int32(bytes.count), SQLITE_TRANSIENT)
             }
-            sqlite3_bind_text(statement, 6, ISO8601DateFormatter().string(from: Date()), -1, SQLITE_TRANSIENT)
+            Self.bindText(statement, 6, ISO8601DateFormatter().string(from: Date()))
             guard sqlite3_step(statement) == SQLITE_DONE else { throw Self.databaseError(handle, operation: "upsert_episode") }
         }
         shouldCommit = true
@@ -238,7 +248,7 @@ actor EclipseLocalCatalogueDatabase {
                 throw Self.databaseError(handle, operation: "prepare_local_detail")
             }
             defer { sqlite3_finalize(statement) }
-            sqlite3_bind_text(statement, 1, mediaType, -1, SQLITE_TRANSIENT)
+            Self.bindText(statement, 1, mediaType)
             sqlite3_bind_int64(statement, 2, sqlite3_int64(databaseID))
             var rows: [[String: Any]] = []
             while sqlite3_step(statement) == SQLITE_ROW {
@@ -263,7 +273,7 @@ actor EclipseLocalCatalogueDatabase {
         guard sqlite3_prepare_v2(handle, "SELECT payload FROM catalogue_titles WHERE media_type=? ORDER BY database_id", -1, &statement, nil) == SQLITE_OK,
               let statement else { throw Self.databaseError(handle, operation: "prepare_local_browse") }
         defer { sqlite3_finalize(statement) }
-        sqlite3_bind_text(statement, 1, mediaType, -1, SQLITE_TRANSIENT)
+        Self.bindText(statement, 1, mediaType)
         var rows: [[String: Any]] = []
         while sqlite3_step(statement) == SQLITE_ROW {
             guard let bytes = sqlite3_column_blob(statement, 0) else { continue }
@@ -293,7 +303,7 @@ actor EclipseLocalCatalogueDatabase {
             throw Self.databaseError(handle, operation: "prepare_maintenance_queue")
         }
         defer { sqlite3_finalize(statement) }
-        sqlite3_bind_text(statement, 1, mediaType, -1, SQLITE_TRANSIENT)
+        Self.bindText(statement, 1, mediaType)
         sqlite3_bind_int(statement, 2, Int32(max(1, limit)))
         var rows: [[String: Any]] = []
         while sqlite3_step(statement) == SQLITE_ROW {
@@ -319,11 +329,11 @@ actor EclipseLocalCatalogueDatabase {
             throw Self.databaseError(handle, operation: "prepare_maintenance_state")
         }
         defer { sqlite3_finalize(statement) }
-        sqlite3_bind_text(statement, 1, mediaType, -1, SQLITE_TRANSIENT)
+        Self.bindText(statement, 1, mediaType)
         sqlite3_bind_int64(statement, 2, sqlite3_int64(titleID))
-        sqlite3_bind_text(statement, 3, ISO8601DateFormatter().string(from: Date()), -1, SQLITE_TRANSIENT)
-        sqlite3_bind_text(statement, 4, status, -1, SQLITE_TRANSIENT)
-        if let error { sqlite3_bind_text(statement, 5, error, -1, SQLITE_TRANSIENT) } else { sqlite3_bind_null(statement, 5) }
+        Self.bindText(statement, 3, ISO8601DateFormatter().string(from: Date()))
+        Self.bindText(statement, 4, status)
+        if let error { Self.bindText(statement, 5, error) } else { sqlite3_bind_null(statement, 5) }
         guard sqlite3_step(statement) == SQLITE_DONE else { throw Self.databaseError(handle, operation: "save_maintenance_state") }
     }
 
@@ -351,14 +361,14 @@ actor EclipseLocalCatalogueDatabase {
             let data = try JSONSerialization.data(withJSONObject: row, options: [.sortedKeys, .fragmentsAllowed])
             sqlite3_reset(statement)
             sqlite3_clear_bindings(statement)
-            sqlite3_bind_text(statement, 1, mediaType, -1, SQLITE_TRANSIENT)
+            Self.bindText(statement, 1, mediaType)
             sqlite3_bind_int64(statement, 2, sqlite3_int64(titleID))
             sqlite3_bind_int(statement, 3, Int32(season))
             sqlite3_bind_int(statement, 4, Int32(episode))
             _ = data.withUnsafeBytes { bytes in
                 sqlite3_bind_blob(statement, 5, bytes.baseAddress, Int32(bytes.count), SQLITE_TRANSIENT)
             }
-            sqlite3_bind_text(statement, 6, ISO8601DateFormatter().string(from: Date()), -1, SQLITE_TRANSIENT)
+            Self.bindText(statement, 6, ISO8601DateFormatter().string(from: Date()))
             guard sqlite3_step(statement) == SQLITE_DONE else { throw Self.databaseError(handle, operation: "insert_missing_episode") }
         }
         shouldCommit = true
@@ -376,9 +386,9 @@ actor EclipseLocalCatalogueDatabase {
             throw Self.databaseError(handle, operation: "prepare_checkpoint")
         }
         defer { sqlite3_finalize(statement) }
-        sqlite3_bind_text(statement, 1, key, -1, SQLITE_TRANSIENT)
-        sqlite3_bind_text(statement, 2, value, -1, SQLITE_TRANSIENT)
-        sqlite3_bind_text(statement, 3, ISO8601DateFormatter().string(from: Date()), -1, SQLITE_TRANSIENT)
+        Self.bindText(statement, 1, key)
+        Self.bindText(statement, 2, value)
+        Self.bindText(statement, 3, ISO8601DateFormatter().string(from: Date()))
         guard sqlite3_step(statement) == SQLITE_DONE else { throw Self.databaseError(handle, operation: "save_checkpoint") }
     }
 
@@ -391,7 +401,7 @@ actor EclipseLocalCatalogueDatabase {
                 throw Self.databaseError(handle, operation: "prepare_scoped_count")
             }
             defer { sqlite3_finalize(statement) }
-            sqlite3_bind_text(statement, 1, mediaType, -1, SQLITE_TRANSIENT)
+            Self.bindText(statement, 1, mediaType)
             guard sqlite3_step(statement) == SQLITE_ROW else { throw Self.databaseError(handle, operation: "scoped_count") }
             return Int(sqlite3_column_int64(statement, 0))
         }
