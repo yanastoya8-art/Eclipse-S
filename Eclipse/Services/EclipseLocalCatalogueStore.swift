@@ -221,6 +221,8 @@ actor EclipseInAppCatalogueImporter {
                 try Task.checkCancellation()
                 let total = try await syncTitles(type: type)
                 try await EclipseLocalCatalogueDatabase.shared.saveCheckpoint("titles:\(total)", for: "\(type).titles")
+                let episodeTotal = try await syncEpisodes(type: type)
+                try await EclipseLocalCatalogueDatabase.shared.saveCheckpoint("episodes:\(episodeTotal)", for: "\(type).episodes")
             }
             let counts = try await EclipseLocalCatalogueDatabase.shared.counts()
             Logger.shared.log("Local catalogue mirror synced: \(counts.titles) titles, \(counts.episodes) episodes. Remote source remains authoritative during migration.", type: "Catalog")
@@ -229,6 +231,36 @@ actor EclipseInAppCatalogueImporter {
         } catch {
             Logger.shared.log("Local catalogue sync failed: \(error.localizedDescription)", type: "Catalog")
         }
+    }
+
+    private func syncEpisodes(type: String) async throws -> Int {
+        var page = 1
+        var total = 0
+        while true {
+            try Task.checkCancellation()
+            var components = URLComponents(url: apiBase.appendingPathComponent("/api/v1/admin/episodes"), resolvingAgainstBaseURL: false)!
+            components.queryItems = [
+                URLQueryItem(name: "type", value: type),
+                URLQueryItem(name: "page", value: String(page)),
+                URLQueryItem(name: "limit", value: "500")
+            ]
+            var request = URLRequest(url: components.url!)
+            request.timeoutInterval = 30
+            request.setValue("application/json", forHTTPHeaderField: "Accept")
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+                  let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let rows = root["items"] as? [[String: Any]] else {
+                throw NSError(domain: "EclipseInAppCatalogueImporter", code: 2,
+                              userInfo: [NSLocalizedDescriptionKey: "Episode export returned an invalid response for \(type), page \(page)."])
+            }
+            try await EclipseLocalCatalogueDatabase.shared.upsertEpisodes(rows, mediaType: type == "tv" ? "series" : "anime")
+            let reportedTotal = (root["total"] as? NSNumber)?.intValue ?? rows.count
+            total = max(total, reportedTotal)
+            if rows.isEmpty || page * 500 >= reportedTotal { break }
+            page += 1
+        }
+        return total
     }
 
     private func syncTitles(type: String) async throws -> Int {
