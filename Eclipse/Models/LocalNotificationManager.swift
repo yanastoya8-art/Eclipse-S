@@ -1084,14 +1084,17 @@ final class LocalNotificationManager: NSObject, ObservableObject {
     ) async -> LocalNotificationActionResult {
         let generation = selectionEpoch.capture()
         guard canEditSelections, selectionIsCurrent(generation) else { return unavailableSelectionResult }
+        // Following a title enables all TMDB lifecycle alerts: new seasons,
+        // season premieres, and individual episode air dates.
+        let shouldNotifyFutureSeasons = episodeNotifications || shouldNotifyFutureSeasons
         let id = subscriptionID(source: source, tmdbID: tmdbID)
         var existing = subscriptions.first(where: { $0.id == id })
         var isTurningOnEpisodes = episodeNotifications && existing?.episodeNotifications != true
         var isTurningOffEpisodes = !episodeNotifications && existing?.episodeNotifications == true
-        var isTurningOnFutureSeasons = futureSeasonNotifications && existing?.futureSeasonNotifications != true
-        var isTurningOffFutureSeasons = !futureSeasonNotifications && existing?.futureSeasonNotifications == true
+        var isTurningOnFutureSeasons = shouldNotifyFutureSeasons && existing?.shouldNotifyFutureSeasons != true
+        var isTurningOffFutureSeasons = !shouldNotifyFutureSeasons && existing?.shouldNotifyFutureSeasons == true
 
-        if source == .anime, futureSeasonNotifications, tmdbID <= 0 {
+        if source == .anime, shouldNotifyFutureSeasons, tmdbID <= 0 {
             return .unavailable("Future-season notifications require a TMDB show ID.")
         }
 
@@ -1103,11 +1106,11 @@ final class LocalNotificationManager: NSObject, ObservableObject {
             existing = subscriptions.first(where: { $0.id == id })
             isTurningOnEpisodes = episodeNotifications && existing?.episodeNotifications != true
             isTurningOffEpisodes = !episodeNotifications && existing?.episodeNotifications == true
-            isTurningOnFutureSeasons = futureSeasonNotifications && existing?.futureSeasonNotifications != true
-            isTurningOffFutureSeasons = !futureSeasonNotifications && existing?.futureSeasonNotifications == true
+            isTurningOnFutureSeasons = shouldNotifyFutureSeasons && existing?.shouldNotifyFutureSeasons != true
+            isTurningOffFutureSeasons = !shouldNotifyFutureSeasons && existing?.shouldNotifyFutureSeasons == true
         }
 
-        if !episodeNotifications && !futureSeasonNotifications {
+        if !episodeNotifications && !shouldNotifyFutureSeasons {
             subscriptions.removeAll { $0.id == id }
             removeFutureMetadataRefreshState(for: id)
             persistState()
@@ -1125,7 +1128,7 @@ final class LocalNotificationManager: NSObject, ObservableObject {
             animeSpecialMediaIDs: animeSpecialMediaIDs,
             knownWesternSeasonIDs: westernSeasonIDs,
             episodeNotifications: episodeNotifications,
-            futureSeasonNotifications: futureSeasonNotifications
+            shouldNotifyFutureSeasons: shouldNotifyFutureSeasons
         )
         subscription.title = title
         subscription.titleAliases = normalizedAliases(titleAliases + [title] + subscription.titleAliases)
@@ -1135,7 +1138,7 @@ final class LocalNotificationManager: NSObject, ObservableObject {
         subscription.animeSpecialMediaIDs.formUnion(animeSpecialMediaIDs)
         subscription.knownWesternSeasonIDs.formUnion(westernSeasonIDs)
         subscription.episodeNotifications = episodeNotifications
-        subscription.futureSeasonNotifications = futureSeasonNotifications
+        subscription.shouldNotifyFutureSeasons = shouldNotifyFutureSeasons
         if isTurningOnFutureSeasons {
             switch source {
             case .anime:
@@ -1152,7 +1155,7 @@ final class LocalNotificationManager: NSObject, ObservableObject {
         }
         sortAndPersistState()
 
-        if !futureSeasonNotifications && !(source == .anime && episodeNotifications) {
+        if !shouldNotifyFutureSeasons && !(source == .anime && episodeNotifications) {
             removeFutureMetadataRefreshState(for: id)
         }
 
