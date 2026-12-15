@@ -52,11 +52,10 @@ private func autoUpdateSkyStreamSourcesIfNeeded() async {
 
 
 enum MainAppSection: String, CaseIterable, Identifiable {
-    case schedule, downloads, search, library
+    case downloads, search, library
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .schedule: return "Schedule"
         case .downloads: return "Downloads"
         case .search: return "Search"
         case .library: return "Library"
@@ -64,7 +63,6 @@ enum MainAppSection: String, CaseIterable, Identifiable {
     }
     var systemImage: String {
         switch self {
-        case .schedule: return "calendar"
         case .downloads: return "arrow.down.circle.fill"
         case .search: return "magnifyingglass"
         case .library: return "books.vertical.fill"
@@ -95,7 +93,7 @@ final class MainTabConfiguration: ObservableObject {
         if ProfileSettingsStore.device.bool(forKey: "openAppInLibrary"), !visible.contains(.library) {
             visible.append(.library)
         }
-        visibleSections = visible.isEmpty ? [.schedule] : visible
+        visibleSections = visible.isEmpty ? [.library] : visible
         let savedOrder = defaults.stringArray(forKey: orderKey) ?? []
         let decoded = savedOrder.compactMap(MainAppSection.init(rawValue:))
         orderedSections = (decoded + all.filter { !decoded.contains($0) }).reduce(into: [MainAppSection]()) { result, item in
@@ -135,7 +133,7 @@ final class MainTabConfiguration: ObservableObject {
         // is the only visible section and the user also hides the empty Downloads
         // tab. Keep a stable fallback tab instead of letting SwiftUI render an
         // invalid selection during the first launch frame.
-        return displayed.isEmpty ? [.schedule] : displayed
+        return displayed.isEmpty ? [.library] : displayed
     }
 }
 
@@ -477,10 +475,6 @@ struct ContentView: View {
         TabView(selection: $selectedTab) {
             ForEach(tabConfiguration.tabsForDisplay) { section in
                 switch section {
-                case .schedule:
-                    Tab("Schedule", systemImage: "calendar", value: AppTab.schedule) {
-                        ScheduleView(isActive: selectedTab == .schedule)
-                    }
                 case .downloads:
                     Tab("Downloads", systemImage: "arrow.down.circle.fill", value: AppTab.downloads) {
                         DownloadsView()
@@ -830,10 +824,6 @@ struct ExperimentalContentView: View {
             ForEach(tabConfiguration.tabsForDisplay) { section in
                 Group {
                     switch section {
-                    case .schedule:
-                        ScheduleView(isActive: selectedTab == .schedule)
-                            .tabItem { Image(systemName: section.systemImage); Text(section.title) }
-                            .tag(ExperimentalMediaTab.schedule)
                     case .downloads:
                         DownloadsView()
                             .tabItem { Image(systemName: section.systemImage); Text(section.title) }
