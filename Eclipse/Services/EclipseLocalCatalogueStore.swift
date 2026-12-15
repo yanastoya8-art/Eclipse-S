@@ -635,6 +635,8 @@ actor EclipseInAppCatalogueImporter {
                     && (runtime ?? 0) >= 20
                     && productionChecked && !companies.isEmpty
                     && !companies.joined(separator: " ").lowercased().contains("unofficial")
+                    && !companies.joined(separator: " ").lowercased().contains("unoficial")
+                    && !companies.joined(separator: " ").lowercased().contains("unknown")
                     && !companies.joined(separator: " ").lowercased().contains("fanmade")
                     && !companies.joined(separator: " ").lowercased().contains("fan-made")
                     && !companies.joined(separator: " ").lowercased().contains("fan made")
@@ -992,7 +994,7 @@ actor EclipseInAppCatalogueImporter {
             let companies = Array(Set(tmdbCompanies)).sorted()
             let productionNames = (companies + networks).joined(separator: " ").lowercased()
             guard !companies.isEmpty || !networks.isEmpty,
-                  !["unofficial", "fanmade", "fan-made", "fan made", "unverified"].contains(where: { productionNames.contains($0) }) else {
+                  !["unofficial", "unoficial", "unknown", "fanmade", "fan-made", "fan made", "unverified"].contains(where: { productionNames.contains($0) }) else {
                 try? await EclipseLocalCatalogueDatabase.shared.deleteTitle(mediaType: localType, databaseID: tmdbID)
                 return
             }
