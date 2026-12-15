@@ -1609,6 +1609,15 @@ actor EclipseServerCatalogService {
                 mapped.tmdbStatus = show.status
                 var seasons = mapped.catalogueSeasons ?? []
                 var episodes = mapped.catalogueEpisodes ?? []
+                let localMediaType = normalizedType == "anime" ? "anime" : "series"
+                let localTitleID = integer(item["id"] ?? item["database_id"] ?? item["databaseId"] ?? normalizedID)
+                let titleDubLanguages = ((metadata["audioLanguages"] as? [String])
+                    ?? (metadata["dubLanguages"] as? [String]) ?? [])
+                    .map { $0.lowercased() }.filter { $0 == "en" || $0 == "es" }
+                let titleDubProvider = (metadata["audioEvidenceSource"] as? String)
+                    ?? (normalizedType == "anime" ? "MyDubList" : "TMDB")
+                var seasonRowsToPersist: [[String: Any]] = []
+                var episodeRowsToPersist: [[String: Any]] = []
                 var episodeKeys = Set(episodes.compactMap { episode -> String? in
                     guard let season = episode.seasonNumber, let number = episode.episodeNumber else { return nil }
                     return "\(season):\(number)"
@@ -1623,6 +1632,15 @@ actor EclipseServerCatalogService {
                         tvShowId: tmdbID, seasonNumber: season.seasonNumber,
                         forSchedule: false, forEpisodeRecovery: true, forceRefresh: true
                     )
+                    seasonRowsToPersist.append([
+                        "title_id": localTitleID as Any? ?? NSNull(),
+                        "season_number": season.seasonNumber,
+                        "season_title": season.name,
+                        "release_date": season.airDate as Any? ?? NSNull(),
+                        "episode_count": detail.episodes.count,
+                        "source_ids": ["tmdbSeasonId": season.id],
+                        "metadata": ["posterURL": season.fullPosterURL as Any? ?? NSNull()]
+                    ])
                     if !storedSeasonNumbers.contains(season.seasonNumber) {
                         seasons.append(TMDBCatalogueSeason(
                             id: season.id, seasonNumber: season.seasonNumber, name: season.name,
@@ -1637,11 +1655,43 @@ actor EclipseServerCatalogService {
                             id: episode.id, seasonNumber: episode.seasonNumber,
                             episodeNumber: episode.episodeNumber, title: episode.name,
                             synopsis: episode.overview, airDate: episode.airDate,
-                            runtimeMinutes: episode.runtime, dubbed: nil, dubProvider: nil,
-                            language: nil, stillURL: episode.stillURL, thumbnailURL: episode.stillURL,
-                            seasonPosterURL: season.fullPosterURL
+                            runtimeMinutes: episode.runtime, dubbed: titleDubLanguages.isEmpty ? nil : true,
+                            dubProvider: titleDubLanguages.isEmpty ? nil : titleDubProvider,
+                            language: titleDubLanguages.first, stillURL: episode.stillURL,
+                            thumbnailURL: episode.stillURL, seasonPosterURL: season.fullPosterURL
                         ))
+                        episodeRowsToPersist.append([
+                            "title_id": localTitleID as Any? ?? NSNull(),
+                            "season_number": episode.seasonNumber,
+                            "episode_number": episode.episodeNumber,
+                            "title": episode.name,
+                            "synopsis": episode.overview as Any? ?? NSNull(),
+                            "air_date": episode.airDate as Any? ?? NSNull(),
+                            "runtime_minutes": episode.runtime as Any? ?? NSNull(),
+                            "dubbed": titleDubLanguages.isEmpty ? NSNull() : true as Any,
+                            "dub_provider": titleDubLanguages.isEmpty ? NSNull() : titleDubProvider as Any,
+                            "dub_languages": titleDubLanguages,
+                            "audio_languages": titleDubLanguages,
+                            "language": titleDubLanguages.first as Any? ?? NSNull(),
+                            "title_type": localMediaType,
+                            "source_ids": [
+                                "provider": titleDubProvider,
+                                "catalogSource": "TMDB",
+                                "tmdbEpisodeId": episode.id,
+                                "stillURL": episode.stillURL as Any? ?? NSNull(),
+                                "dubLanguages": titleDubLanguages,
+                                "audioLanguages": titleDubLanguages
+                            ]
+                        ])
                     }
+                }
+                if let localTitleID, localTitleID > 0 {
+                    try await EclipseLocalCatalogueDatabase.shared.upsertSeasons(
+                        seasonRowsToPersist, mediaType: localMediaType
+                    )
+                    try await EclipseLocalCatalogueDatabase.shared.insertMissingEpisodes(
+                        episodeRowsToPersist, mediaType: localMediaType
+                    )
                 }
                 mapped.catalogueSeasons = seasons.sorted {
                     ($0.seasonNumber ?? -1) < ($1.seasonNumber ?? -1)
