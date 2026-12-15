@@ -867,6 +867,40 @@ class TMDBService: ObservableObject {
         }
     }
 
+    func findEpisodeByIMDbId(_ imdbId: String) async throws -> TMDBFindEpisodeResult? {
+        guard let validatedID = EpisodeExternalIdentity.validatedIMDbID(imdbId) else { return nil }
+        let cacheKey = "tmdbFindEpisodeByIMDb_\(validatedID)"
+        if let cached: TMDBFindEpisodeResult = detailCache.get(key: cacheKey) {
+            return cached.isValid ? cached : nil
+        }
+
+        let encodedID = validatedID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? validatedID
+        guard var components = URLComponents(string: "\(baseURL)/find/\(encodedID)") else {
+            throw TMDBError.invalidURL
+        }
+        components.queryItems = [
+            URLQueryItem(name: "api_key", value: apiKey),
+            URLQueryItem(name: "language", value: currentLanguage),
+            URLQueryItem(name: "external_source", value: "imdb_id")
+        ]
+        guard let url = components.url else { throw TMDBError.invalidURL }
+
+        do {
+            let (data, _) = try await throttledData(from: url)
+            try Task.checkCancellation()
+            let response = try JSONDecoder().decode(TMDBFindResponse.self, from: data)
+            guard response.episodeResults.count == 1,
+                  let episode = response.episodeResults.first,
+                  episode.isValid,
+                  response.movieResults.isEmpty,
+                  response.tvResults.isEmpty else { return nil }
+            detailCache.set(key: cacheKey, value: episode)
+            return episode
+        } catch {
+            throw TMDBError.wrapping(error)
+        }
+    }
+
     func getEpisodeExternalIdentity(
         tvShowId: Int, seasonNumber: Int, episodeNumber: Int, expectedEpisodeID: Int
     ) async throws -> EpisodeExternalIdentity {
