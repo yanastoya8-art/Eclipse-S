@@ -410,7 +410,6 @@ struct SoraApp: App {
 #if os(iOS)
             .onAppear {
                 Task(priority: .utility) {
-                    await EclipseServerCatalogService.shared.refreshOnAppLaunch()
                     await EclipseInAppCatalogueImporter.shared.run()
                     EclipseCatalogueBackgroundWork.schedule()
                 }
@@ -424,8 +423,7 @@ struct SoraApp: App {
                 if newPhase == .active {
                     trackerManager.checkForExpiredTrackerSessions()
                     Task(priority: .utility) {
-                        await EclipseServerCatalogService.shared.refreshOnAppLaunch()
-                        await EclipseInAppCatalogueImporter.shared.run()
+                            await EclipseInAppCatalogueImporter.shared.run()
                         EclipseCatalogueBackgroundWork.schedule()
                     }
                     MediaStateSyncBootstrap.syncOnActivation()
