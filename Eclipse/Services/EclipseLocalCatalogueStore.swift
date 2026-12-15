@@ -602,7 +602,7 @@ actor EclipseInAppCatalogueImporter {
                 let genres = (row["genres"] as? [String] ?? [])
                     + (row["animeTags"] as? [String] ?? [])
                     + (metadata["animeTags"] as? [String] ?? [])
-                    + [title, String(describing: row["overview"] ?? metadata["overview"] ?? "")]
+                    + [title]
                 let audio = (row["audioLanguages"] as? [String] ?? [])
                     + (metadata["audioLanguages"] as? [String] ?? [])
                 let audioVerified = (row["audioEvidenceVerified"] as? Bool == true)
@@ -966,13 +966,13 @@ actor EclipseInAppCatalogueImporter {
 
             let editorialGenres = Set(["documentary", "talk", "talk show", "musical", "music", "news", "podcast"])
             let tmdbGenres = detail.genres.map(\.name)
-            let editorialWords = (tmdbGenres + [detail.name, detail.overview ?? ""]).joined(separator: " ")
+            let editorialWords = (tmdbGenres + [detail.name]).joined(separator: " ")
                 .lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }
             guard !editorialGenres.contains(where: { editorialWords.contains($0) }) else {
                 try? await EclipseLocalCatalogueDatabase.shared.deleteTitle(mediaType: localType, databaseID: tmdbID)
                 return
             }
-            if isAnime && Self.isForbiddenAnime(genres: animeGenres + animeTags, title: detail.name) {
+            if isAnime && Self.isForbiddenAnime(genres: animeGenres + animeTags, title: detail.name + " " + (detail.overview ?? "")) {
                 try? await EclipseLocalCatalogueDatabase.shared.deleteTitle(mediaType: localType, databaseID: tmdbID)
                 return
             }
