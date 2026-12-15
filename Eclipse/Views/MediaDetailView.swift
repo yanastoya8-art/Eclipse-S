@@ -8602,10 +8602,13 @@ struct MediaDetailContentView: View {
                     return
                 } else {
                     var detail: TMDBTVShowWithSeasons
-                    if searchResult.isAnime {
-                        // Anivault and other anime catalogue IDs are provider/AniList identities,
-                        // not TMDB IDs. Build a lightweight detail shell and resolve
-                        // the actual anime structure from AniList/MAL below.
+                    if searchResult.isAnime, let linkedTMDBID = searchResult.catalogueTMDBID {
+                        // The stored anime identity is crosswalked to TMDB; use
+                        // TMDB for live status and episode/season metadata.
+                        detail = try await tmdbService.getTVShowWithSeasons(id: linkedTMDBID)
+                    } else if searchResult.isAnime {
+                        // Legacy provider-only rows without a TMDB crosswalk can
+                        // render a shell, but cannot claim a TMDB status.
                         detail = TMDBTVShowWithSeasons(
                             id: searchResult.id,
                             name: searchResult.displayTitle,
