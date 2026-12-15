@@ -638,6 +638,9 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
     /// Marks a Cuevana-verified title whose full season/episode inventory is still sourced from TMDB.
     let catalogueEpisodeSourceOnly: Bool?
     let catalogueMetadataJSON: String?
+    /// Live status is fetched from TMDB when opening a TV/anime detail page;
+    /// it is deliberately not persisted in the local catalogue.
+    var tmdbStatus: String? = nil
 
     var isServerCatalogueVerified: Bool { serverCatalogueVerified == true }
 
