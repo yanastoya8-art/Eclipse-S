@@ -214,8 +214,8 @@ struct ContentView: View {
            availableTabs.contains(.library) {
             return .library
         }
-        let firstAvailable = availableTabs.first ?? .schedule
-        return AppTab(rawValue: firstAvailable.rawValue) ?? .schedule
+        let firstAvailable = availableTabs.first ?? .library
+        return AppTab(rawValue: firstAvailable.rawValue) ?? .library
     }
 
     init(onStartupReady: @escaping () -> Void = {}) {
@@ -373,8 +373,8 @@ struct ContentView: View {
             let availableTabs = available.compactMap { AppTab(rawValue: $0.rawValue) }
             guard !availableTabs.contains(selectedTab) else { return }
             let preferred = ProfileSettingsStore.device.bool(forKey: "openAppInLibrary")
-                ? AppTab.library : availableTabs.first ?? .schedule
-            selectedTab = availableTabs.contains(preferred) ? preferred : (availableTabs.first ?? .schedule)
+                ? AppTab.library : availableTabs.first ?? .library
+            selectedTab = availableTabs.contains(preferred) ? preferred : (availableTabs.first ?? .library)
         }
         .onChange(of: showingSettings) { _ in
             updatePerformanceSurface()
@@ -601,10 +601,6 @@ struct ContentView: View {
             ForEach(tabConfiguration.tabsForDisplay) { section in
                 Group {
                     switch section {
-                    case .schedule:
-                        ScheduleView(isActive: selectedTab == .schedule)
-                            .tabItem { Image(systemName: section.systemImage); Text(section.title) }
-                            .tag(AppTab.schedule)
                     case .downloads:
                         DownloadsView()
                             .tabItem { Image(systemName: section.systemImage); Text(section.title) }
@@ -671,7 +667,7 @@ struct ExperimentalContentView: View {
            availableTabs.contains(.library) {
             return .library
         }
-        return availableTabs.first ?? .schedule
+        return availableTabs.first ?? .library
     }
 
     init(onStartupReady: @escaping () -> Void = {}) {
@@ -761,7 +757,7 @@ struct ExperimentalContentView: View {
             let preferred: ExperimentalMediaTab = ProfileSettingsStore.device.bool(forKey: "openAppInLibrary")
                 ? .library
                 : .schedule
-            selectedTab = visibleTabs.contains(preferred) ? preferred : (visibleTabs.first ?? .schedule)
+            selectedTab = visibleTabs.contains(preferred) ? preferred : (visibleTabs.first ?? .library)
         }
         .onReceive(glassAppearance.$bottomBarColor.dropFirst()) { _ in
             configureTabBarAppearance()
