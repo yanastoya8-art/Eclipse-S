@@ -84,7 +84,7 @@ class AppDelegate: NSObject, UIApplicationDelegate {
     private func handleAnimeScheduleRefresh(_ task: BGAppRefreshTask) {
         scheduleNextAnimeScheduleRefresh()
         let refreshWork = Task {
-            await ScheduleViewModel.shared.refreshCalendarIfNeeded()
+            await LocalNotificationManager.shared.refreshSchedulesIfNeeded(force: true)
         }
         task.expirationHandler = { refreshWork.cancel() }
         Task {
@@ -164,8 +164,6 @@ struct SoraApp: App {
 
     @State private var startupReady = false
     @State private var startupFallbackScheduled = false
-    @State private var schedulePrefetchScheduled = false
-    @State private var scheduleWarmupComplete = false
     @State private var showSplash = true
     @State private var showProfilePicker: Bool
     @State private var didEvaluateLaunchPicker = false
@@ -433,18 +431,14 @@ struct SoraApp: App {
                     MediaStateSyncBootstrap.syncOnActivation()
                     ExperimentalCloudSyncManager.shared.syncOnActivationIfNeeded(reason: "active")
                     Task {
-                        _ = await ScheduleViewModel.shared.refreshCalendarIfNeeded()
                         await LocalNotificationManager.shared.refreshAuthorizationStatus()
                         await LocalNotificationManager.shared.syncDeliveredNotificationHistory()
-                        guard scheduleWarmupComplete else { return }
                         await LocalNotificationManager.shared.refreshSchedulesIfNeeded()
                     }
                 }
             }
             .onReceive(notificationMaintenanceTimer) { _ in
                 guard scenePhase == .active else { return }
-                Task { _ = await ScheduleViewModel.shared.refreshCalendarIfNeeded() }
-                guard scheduleWarmupComplete else { return }
                 let today = AppCalendar.current.startOfDay(for: Date())
                 guard today != lastNotificationMaintenanceDay else { return }
                 lastNotificationMaintenanceDay = today
@@ -489,36 +483,7 @@ struct SoraApp: App {
         Task(priority: .utility) {
             try? await Task.sleep(nanoseconds: 2_000_000_000)
             guard !Task.isCancelled else { return }
-            _ = await ScheduleViewModel.shared.refreshCalendarIfNeeded()
-        }
-        warmSchedulesAfterStartup()
-    }
-
-    private func warmSchedulesAfterStartup() {
-        guard !schedulePrefetchScheduled else { return }
-        schedulePrefetchScheduled = true
-
-        Task(priority: .utility) {
-
-            try? await Task.sleep(nanoseconds: 2_500_000_000)
-            guard !Task.isCancelled else { return }
-            // Daily refresh is scheduled independently by markStartupReady().
-#if os(tvOS)
-            let requestedDayCount = ScheduleWindow.current.rawValue
-            _ = await ScheduleViewModel.shared.notificationScheduleSnapshot(
-                dayCount: requestedDayCount
-            )
-#else
-
-            let requestedDayCount = ScheduleWindow.current.rawValue
-            let snapshot = await ScheduleViewModel.shared.notificationScheduleSnapshot(
-                dayCount: requestedDayCount
-            )
-#if os(iOS)
-            await LocalNotificationManager.shared.consumeStartupScheduleSnapshot(snapshot)
-#endif
-            await MainActor.run { scheduleWarmupComplete = true }
-#endif
+            await LocalNotificationManager.shared.refreshSchedulesIfNeeded(force: true)
         }
     }
 
