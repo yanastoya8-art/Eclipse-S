@@ -5396,13 +5396,13 @@ private struct SearchPrivacySettingsView: View {
 
 #if os(iOS)
             Section {
-                Toggle("Continue catalogue sync in background", isOn: $catalogueBackgroundSyncEnabled)
+                Toggle("Continue catalogue import in background", isOn: $catalogueBackgroundSyncEnabled)
                     .accessibilityIdentifier("settings.catalogue.backgroundSync")
                     .onChange(of: catalogueBackgroundSyncEnabled) { enabled in
                         if enabled { EclipseCatalogueBackgroundWork.schedule() }
                     }
             } footer: {
-                Text("Allows Eclipse to request iOS background processing for catalogue syncing after you leave the app. iOS decides when background time is granted; continuous execution is not guaranteed.")
+                Text("Allows Eclipse to request iOS background processing for its on-device TMDB catalogue import after you leave the app. iOS decides when background time is granted; continuous execution is not guaranteed.")
             }
 #endif
 
