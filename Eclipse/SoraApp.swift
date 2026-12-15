@@ -431,7 +431,7 @@ struct SoraApp: App {
                     Task {
                         await LocalNotificationManager.shared.refreshAuthorizationStatus()
                         await LocalNotificationManager.shared.syncDeliveredNotificationHistory()
-                        await LocalNotificationManager.shared.refreshSchedulesIfNeeded()
+                        await LocalNotificationManager.shared.refreshSchedulesIfNeeded(force: true)
                     }
                 }
             }
@@ -443,7 +443,7 @@ struct SoraApp: App {
                 guard LocalNotificationManager.shared.hasNotificationSelections else { return }
                 Task {
 
-                    await LocalNotificationManager.shared.refreshSchedulesIfNeeded()
+                    await LocalNotificationManager.shared.refreshSchedulesIfNeeded(force: true)
                 }
             }
             .onReceive(cloudSyncMaintenanceTimer) { _ in
