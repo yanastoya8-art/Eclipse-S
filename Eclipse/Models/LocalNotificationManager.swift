@@ -2015,9 +2015,10 @@ final class LocalNotificationManager: NSObject, ObservableObject {
                         sourceMediaID: season.id
                     ), in: &subscription)
                 }
-                if canAnnounceNewSeasons,
-                   !priorIDs.contains(season.id),
-                   season.airDate == nil || (date ?? .distantFuture) > Date() {
+                // A newly discovered season is itself a TMDB announcement.
+                // Notify even if TMDB's premiere date is already in the past
+                // (the app may have been offline when the season first aired).
+                if canAnnounceNewSeasons, !priorIDs.contains(season.id) {
                     announcements.append((
                         detail.name,
                         "Season \(season.seasonNumber)",
