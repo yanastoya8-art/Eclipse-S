@@ -920,15 +920,15 @@ actor EclipseInAppCatalogueImporter {
             }
 
             let ratings = detail.contentRatings?.results ?? []
-            let tmdbCertification = ratings.compactMap { item -> (String, MaturityRating)? in
+            let tmdbCertification = ratings.compactMap { item -> (String, MaturityRating, String)? in
                 let rating = MaturityRating.classify(certification: item.rating, region: item.iso31661)
                 guard rating != .unknown else { return nil }
-                return (item.rating, rating)
+                return (item.rating, rating, item.iso31661)
             }.max { $0.1 < $1.1 }
-            let animeProviderCertification: (String, MaturityRating)? = {
+            let animeProviderCertification: (String, MaturityRating, String)? = {
                 guard isAnime, let animeAgeRating else { return nil }
                 let rating = MaturityRating.classify(certification: animeAgeRating, region: "US")
-                return rating == .unknown ? nil : (animeAgeRating, rating)
+                return rating == .unknown ? nil : (animeAgeRating, rating, "US")
             }()
             let certified = [tmdbCertification, animeProviderCertification]
                 .compactMap { $0 }.max { $0.1 < $1.1 }
@@ -1096,6 +1096,7 @@ actor EclipseInAppCatalogueImporter {
                 "tmdbMediaType": "tv",
                 "releaseDate": detail.firstAirDate as Any? ?? NSNull(),
                 "ageRating": certified.0,
+                "ageRatingRegion": certified.2,
                 "runtimeMinutes": shortestRuntime,
                 "shortestEpisodeRuntime": shortestRuntime,
                 "productionCompanies": companies,
@@ -1159,6 +1160,7 @@ actor EclipseInAppCatalogueImporter {
                 "genres": genres,
                 "origin_country": detail.originCountry ?? [],
                 "age_rating": certified.0,
+                "age_rating_region": certified.2,
                 "runtime_minutes": shortestRuntime,
                 "shortest_episode_runtime": shortestRuntime,
                 "production_companies": companies,
