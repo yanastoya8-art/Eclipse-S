@@ -1598,6 +1598,11 @@ actor EclipseServerCatalogService {
             let releaseYear = integer("releaseYear", "release_year", "year")
                 ?? metadataInteger("releaseYear", "release_year", "firstAirYear", "first_air_year", "year")
                 ?? metadataReleaseDate.flatMap { Int($0.prefix(4)) }
+            let rawCatalogueRating = double("voteAverage", "vote_average", "rating")
+                ?? metadataDouble("voteAverage", "vote_average", "rating", "tmdbVoteAverage", "tmdb_vote_average")
+            let catalogueRating = isAnime == true
+                ? rawCatalogueRating.map { $0 > 10 && $0 <= 100 ? $0 / 10 : $0 }
+                : rawCatalogueRating
             let countries = (row["originCountry"] as? [String]) ?? (row["origin_country"] as? [String])
             let artwork = (row["artwork"] as? [String: Any]) ?? [:]
             let metadataObject = metadataIdentity
@@ -1659,8 +1664,7 @@ actor EclipseServerCatalogService {
                     ? (string("browseReleaseDate", "browse_release_date") ?? metadataReleaseDate
                         ?? releaseYear.map { String(format: "%04d-01-01", $0) })
                     : nil),
-                voteAverage: double("voteAverage", "vote_average")
-                    ?? metadataDouble("voteAverage", "vote_average", "tmdbVoteAverage", "tmdb_vote_average"),
+                voteAverage: catalogueRating,
                 popularity: double("popularity") ?? 0,
                 adult: row["adult"] as? Bool,
                 genreIds: genres,
