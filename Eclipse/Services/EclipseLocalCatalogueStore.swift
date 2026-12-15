@@ -595,8 +595,10 @@ actor EclipseInAppCatalogueImporter {
                     ?? (metadata["shortestEpisodeRuntime"] as? NSNumber)?.doubleValue
                 let companies = (row["production_companies"] as? [String] ?? [])
                     + (row["production_networks"] as? [String] ?? [])
+                    + (row["production_studios"] as? [String] ?? [])
                     + (metadata["productionCompanies"] as? [String] ?? [])
                     + (metadata["productionNetworks"] as? [String] ?? [])
+                    + (metadata["productionStudios"] as? [String] ?? [])
                 let productionChecked = (row["production_metadata_checked"] as? Bool)
                     ?? (metadata["productionMetadataChecked"] as? Bool) ?? false
                 let genres = (row["genres"] as? [String] ?? [])
