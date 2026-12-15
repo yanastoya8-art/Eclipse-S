@@ -3033,7 +3033,22 @@ struct MediaDetailContentView: View {
                 ? (searchResult.catalogueTMDBID ?? searchResult.id)
                 : searchResult.id)
         let isMovie = searchResult.isMovie
+        let canonicalTMDBID = databaseCatalogueDetail?.catalogueTMDBID
+            ?? searchResult.catalogueTMDBID
+            ?? ((isMovie || !searchResult.isAnime || searchResult.isDatabaseOwnedEpisodicMedia) ? searchResult.id : 0)
         guard id > 0, resolvedHeroBackdropURL == nil, searchResult.heroArtworkURL == nil else { return }
+
+        // Prefer a TMDB backdrop whose text-free status is confirmed by OCR.
+        // Anime provider IDs are never sent to TMDB as if they were TMDB IDs.
+        if canonicalTMDBID > 0,
+           let tmdbHero = await TMDBService.shared.getTitlelessFullHDBackdrop(
+                id: canonicalTMDBID, mediaType: isMovie ? "movie" : "tv"
+           ) {
+            guard !Task.isCancelled, searchResult.stableIdentity == identity,
+                  resolvedHeroBackdropURL == nil else { return }
+            resolvedHeroBackdropURL = tmdbHero.url
+            return
+        }
 
         // Always resolve the landscape hero through the server. A titleless
         // poster from Browse is only a fallback and must not prevent a real
@@ -3069,9 +3084,7 @@ struct MediaDetailContentView: View {
         let artworkCacheKey = artworkCacheComponents.joined(separator: "|")
         let candidate = await TitlelessHeroArtworkService.shared.firstTitlelessURL(
             cacheKey: artworkCacheKey,
-            tmdbID: databaseCatalogueDetail?.catalogueTMDBID
-                ?? searchResult.catalogueTMDBID
-                ?? (searchResult.isAnime ? 0 : id),
+            tmdbID: canonicalTMDBID,
             artworkLookupID: searchResult.isAnime
                 ? id
                 : (searchResult.isDatabaseOwnedEpisodicMedia
