@@ -2115,8 +2115,10 @@ actor EclipseServerCatalogService {
         // never fuzzy-search by title and never overwrite verified catalogue rows.
         let tmdbID = integer(sourceIDs["tmdb"] ?? sourceIDs["tmdbId"] ?? sourceIDs["tmdb_id"]
             ?? metadata["tmdbId"] ?? metadata["tmdb_id"] ?? identity["tmdbId"] ?? item["tmdb_id"])
-        let tmdbResourceType = String(metadata["tmdbMediaType"] ?? sourceIDs["tmdbMediaType"]
-            ?? identity["tmdbMediaType"] ?? "tv").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let tmdbResourceType = ((metadata["tmdbMediaType"] as? String)
+            ?? (sourceIDs["tmdbMediaType"] as? String)
+            ?? (identity["tmdbMediaType"] as? String) ?? "tv")
+            .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if let tmdbID, tmdbID > 0, tmdbResourceType != "movie" {
             do {
                 let show = try await TMDBService.shared.getTVShowWithSeasons(
