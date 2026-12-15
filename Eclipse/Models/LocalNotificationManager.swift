@@ -50,7 +50,7 @@ enum AnimeScheduleNotificationPolicy {
         return numbers.allSatisfy { number in
             entries.contains {
                 $0.source == .anime && $0.animeMediaIDs.contains(mediaID) && $0.episode == number
-                    && ($0.hasKnownAiringTime || $0.airingTimeWithdrawn)
+                    && ($0.hasKnownAiringTime || $0.airingTimeWithdrawn || $0.provider == .tmdb)
             }
         }
     }
