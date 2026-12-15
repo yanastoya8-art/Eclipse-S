@@ -381,23 +381,25 @@ actor EclipseServerCatalogService {
                 let maximumRuntimeMap = preferenceObject(contentPreferences["maximumRuntimeMinutesByMediaType"])
                 let minimumRuntime = localNumber(minimumRuntimeMap[mediaPreferenceKey], effectiveFilters["minimumRuntimeMinutes"])
                 let maximumRuntime = localNumber(maximumRuntimeMap[mediaPreferenceKey], effectiveFilters["maximumRuntimeMinutes"])
-                func ageRank(_ value: String) -> Int? {
-                    let key = value.lowercased()
-                        .replacingOccurrences(of: "+", with: "plus")
-                        .components(separatedBy: CharacterSet.alphanumerics.inverted)
-                        .filter { !$0.isEmpty }.joined()
-                    if let number = Int(key) { return number }
-                    let map = [
-                        "g": 0, "tvy": 0, "tvy7": 7, "pg": 10, "tvpg": 10,
-                        "pg13": 13, "tv14": 14, "r": 17, "tvma": 17, "nc17": 18,
-                        "18": 18, "18a": 18, "12a": 12, "14a": 14, "15a": 15,
-                        "b": 12, "b15": 15, "c": 18, "d": 16, "dplus": 16,
-                        "ua13plus": 13, "ua16plus": 16, "m": 15, "ma15": 15,
-                        "ma15plus": 15, "r13": 13, "r15": 15, "r15plus": 15,
-                        "r16": 16, "r17": 17, "r18plus": 18, "pg12": 12,
-                        "vm14": 14, "vm18": 18, "t": 13, "19": 19
-                    ]
-                    return map[key]
+                func ageRank(_ value: String, region: String? = nil) -> Int? {
+                    let rating = MaturityRating.classify(certification: value, region: region)
+                    switch rating {
+                    case .general: return 0
+                    case .age6: return 6
+                    case .age7: return 7
+                    case .age8: return 8
+                    case .age9: return 9
+                    case .age10: return 10
+                    case .age11: return 11
+                    case .age12: return 12
+                    case .teen: return 13
+                    case .age14: return 14
+                    case .mature: return 15
+                    case .age16: return 16
+                    case .age17: return 17
+                    case .adult: return 18
+                    case .unknown: return nil
+                    }
                 }
                 let queryFilter = (effectiveFilters["query"] as? String ?? "")
                     .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
@@ -455,7 +457,8 @@ actor EclipseServerCatalogService {
                     if !countries.isEmpty && countries.isDisjoint(with: rowCountries) { return false }
                     guard let rating = localNumber(row["rating"], row["vote_average"], metadata["rating"]), rating >= minimumRating else { return false }
                     let ageValue = String(describing: row["age_rating"] ?? row["ageRating"] ?? metadata["ageRating"] ?? "")
-                    guard let actualAge = ageRank(ageValue), actualAge >= 13 else { return false }
+                    let ageRegion = localStringValues(row["origin_country"] ?? row["originCountry"]).first
+                    guard let actualAge = ageRank(ageValue, region: ageRegion), actualAge >= 13 else { return false }
                     if !minimumAgeSetting.isEmpty && minimumAgeSetting != "all" {
                         guard let requiredAge = ageRank(minimumAgeSetting), actualAge >= requiredAge else { return false }
                     }
