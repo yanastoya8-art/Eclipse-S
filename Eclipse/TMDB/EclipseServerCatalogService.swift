@@ -908,9 +908,12 @@ actor EclipseServerCatalogService {
             }
         }
         do {
-            let images = mediaType == "movie"
-                ? try await TMDBService.shared.getMovieImages(id: id, preferredLanguage: "en")
-                : try await TMDBService.shared.getTVShowImages(id: id, preferredLanguage: "en")
+            let images: TMDBImagesResponse
+            if mediaType == "movie" {
+                images = try await TMDBService.shared.getMovieImages(id: id, preferredLanguage: "en")
+            } else {
+                images = try await TMDBService.shared.getTVShowImages(id: id, preferredLanguage: "en")
+            }
             guard let backdrop = images.backdrops?.filter({
                 $0.iso6391 == nil && $0.width >= 1920 && $0.height >= 1080
             }).max(by: { $0.width * $0.height < $1.width * $1.height }) else { return nil }
