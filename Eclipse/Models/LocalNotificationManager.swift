@@ -1091,13 +1091,8 @@ final class LocalNotificationManager: NSObject, ObservableObject {
         var isTurningOnFutureSeasons = futureSeasonNotifications && existing?.futureSeasonNotifications != true
         var isTurningOffFutureSeasons = !futureSeasonNotifications && existing?.futureSeasonNotifications == true
 
-        if source == .anime, futureSeasonNotifications {
-            let knownIDs = animeMediaIDs.union(existing?.animeMediaIDs ?? [])
-            guard knownIDs.contains(where: { $0 > 0 }) else {
-                return .unavailable(
-                    "Future-season checks need an AniList identity. Existing confirmed episode reminders are kept, but estimated MyAnimeList schedule rows cannot create new alerts."
-                )
-            }
+        if source == .anime, futureSeasonNotifications, tmdbID <= 0 {
+            return .unavailable("Future-season notifications require a TMDB show ID.")
         }
 
         if isTurningOnEpisodes || isTurningOnFutureSeasons {
@@ -2470,7 +2465,10 @@ final class LocalNotificationManager: NSObject, ObservableObject {
         guard localSource(for: entry.source) == subscription.source else { return false }
         switch subscription.source {
         case .anime:
-            let knownAnimeIDs = subscription.animeMediaIDs.union(subscription.animeSpecialMediaIDs)
+            let knownAnimeIDs = subscription.animeMediaIDs
+                .union(subscription.animeSpecialMediaIDs)
+                .union([subscription.tmdbID])
+            if entry.tmdbId == subscription.tmdbID { return true }
             return AnimeScheduleNotificationPolicy.matches(entry, knownIDs: knownAnimeIDs, aliases: subscription.titleAliases)
         case .western:
             if entry.tmdbId == subscription.tmdbID { return true }
