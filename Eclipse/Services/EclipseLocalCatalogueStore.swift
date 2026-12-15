@@ -464,6 +464,10 @@ actor EclipseInAppCatalogueImporter {
                 try Task.checkCancellation()
                 let localType = type == "tv" ? "series" : "anime"
                 let total = try await syncTitles(type: type)
+                guard total > 0 else {
+                    throw NSError(domain: "EclipseInAppCatalogueImporter", code: 7,
+                                  userInfo: [NSLocalizedDescriptionKey: "Refusing to mark an empty \(type) export as a complete local mirror."])
+                }
                 let localTitleCount = try await EclipseLocalCatalogueDatabase.shared.counts(for: localType).titles
                 guard localTitleCount >= total else {
                     throw NSError(domain: "EclipseInAppCatalogueImporter", code: 3,
@@ -471,6 +475,10 @@ actor EclipseInAppCatalogueImporter {
                 }
                 try await EclipseLocalCatalogueDatabase.shared.saveCheckpoint("titles:\(total)", for: "\(type).titles")
                 let seasonTotal = try await syncSeasons(type: type)
+                guard seasonTotal > 0 else {
+                    throw NSError(domain: "EclipseInAppCatalogueImporter", code: 8,
+                                  userInfo: [NSLocalizedDescriptionKey: "Refusing to accept an empty \(type) season export."])
+                }
                 let localSeasonCount = try await EclipseLocalCatalogueDatabase.shared.counts(for: localType).seasons
                 guard localSeasonCount >= seasonTotal else {
                     throw NSError(domain: "EclipseInAppCatalogueImporter", code: 6,
@@ -478,6 +486,10 @@ actor EclipseInAppCatalogueImporter {
                 }
                 try await EclipseLocalCatalogueDatabase.shared.saveCheckpoint("seasons:\(seasonTotal)", for: "\(type).seasons")
                 let episodeTotal = try await syncEpisodes(type: type)
+                guard episodeTotal > 0 else {
+                    throw NSError(domain: "EclipseInAppCatalogueImporter", code: 9,
+                                  userInfo: [NSLocalizedDescriptionKey: "Refusing to accept an empty \(type) episode export."])
+                }
                 let localEpisodeCount = try await EclipseLocalCatalogueDatabase.shared.counts(for: localType).episodes
                 guard localEpisodeCount >= episodeTotal else {
                     throw NSError(domain: "EclipseInAppCatalogueImporter", code: 4,
