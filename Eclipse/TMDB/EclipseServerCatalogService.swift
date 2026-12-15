@@ -112,6 +112,9 @@ actor EclipseServerCatalogService {
         if mediaType == "anime" || mediaType == "series" {
             return await browseLocalCatalogue(mediaType: mediaType, page: page, filters: filters)
         }
+        if mediaType == "movie" {
+            return await browseUpcomingFromTMDB(mediaType: mediaType, page: page, filters: filters)
+        }
 
         let browseStartedAt = ProcessInfo.processInfo.systemUptime
         let preferences = await Self.currentPreferences()
@@ -568,7 +571,15 @@ actor EclipseServerCatalogService {
             let isTV = !isMovie
             let resultsFromTMDB: [TMDBSearchResult]
             if isMovie {
-                resultsFromTMDB = try await TMDBService.shared.getUpcomingMovies(page: page).map(\\.asSearchResult)
+                if filters["upcomingOnly"] as? Bool == true {
+                    resultsFromTMDB = try await TMDBService.shared.getUpcomingMovies(page: page).map(\\.asSearchResult)
+                } else {
+                    let sort = filters["sortBy"] as? String ?? "popularity.desc"
+                    let response = try await TMDBService.shared.discoverMedia(
+                        mediaType: "movie", sortBy: sort, minimumVoteCount: 1, page: page
+                    )
+                    resultsFromTMDB = response.results
+                }
             } else {
                 resultsFromTMDB = try await TMDBService.shared.getUpcomingTVShows(
                     page: page, animeOnly: isAnime
