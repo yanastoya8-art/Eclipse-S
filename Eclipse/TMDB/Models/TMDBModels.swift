@@ -160,19 +160,43 @@ struct TMDBSearchResponse: Decodable {
     }
 }
 
+struct TMDBFindEpisodeResult: Decodable, Sendable {
+    let id: Int
+    let showId: Int
+    let seasonNumber: Int
+    let episodeNumber: Int
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case showId = "show_id"
+        case seasonNumber = "season_number"
+        case episodeNumber = "episode_number"
+    }
+
+    var isValid: Bool {
+        RemoteMediaNumericBoundary.positiveIdentifier(id) != nil
+            && RemoteMediaNumericBoundary.positiveIdentifier(showId) != nil
+            && RemoteMediaNumericBoundary.seasonNumber(seasonNumber, allowsZero: false) != nil
+            && RemoteMediaNumericBoundary.episodeNumber(episodeNumber) != nil
+    }
+}
+
 struct TMDBFindResponse: Decodable {
     let movieResults: [TMDBMovie]
     let tvResults: [TMDBTVShow]
+    let episodeResults: [TMDBFindEpisodeResult]
 
     enum CodingKeys: String, CodingKey {
         case movieResults = "movie_results"
         case tvResults = "tv_results"
+        case episodeResults = "tv_episode_results"
     }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         movieResults = (try container.decodeIfPresent(TMDBLossyDecodableArray<TMDBMovie>.self, forKey: .movieResults))?.elements ?? []
         tvResults = (try container.decodeIfPresent(TMDBLossyDecodableArray<TMDBTVShow>.self, forKey: .tvResults))?.elements ?? []
+        episodeResults = (try container.decodeIfPresent(TMDBLossyDecodableArray<TMDBFindEpisodeResult>.self, forKey: .episodeResults))?.elements ?? []
     }
 }
 
@@ -429,9 +453,11 @@ struct TMDBCatalogueEpisode: Codable, Hashable, Sendable {
     let thumbnailURL: String?
     let seasonPosterURL: String?
     let seasonHeroURL: String?
+    let imdbId: String?
 
     enum CodingKeys: String, CodingKey {
         case id, title, synopsis, dubbed, language, stillURL, thumbnailURL, seasonPosterURL, seasonHeroURL
+        case imdbId = "imdb_id"
         case seasonNumber = "season_number"
         case episodeNumber = "episode_number"
         case airDate = "air_date"
@@ -454,6 +480,8 @@ struct TMDBCatalogueEpisode: Codable, Hashable, Sendable {
         case seasonHeroSnake = "season_hero_url"
         case seasonPosterUrl = "seasonPosterUrl"
         case seasonHeroUrl = "seasonHeroUrl"
+        case imdbId = "imdbId"
+        case imdbSnake = "imdb_id"
     }
 
     init(
@@ -470,7 +498,8 @@ struct TMDBCatalogueEpisode: Codable, Hashable, Sendable {
         stillURL: String? = nil,
         thumbnailURL: String? = nil,
         seasonPosterURL: String? = nil,
-        seasonHeroURL: String? = nil
+        seasonHeroURL: String? = nil,
+        imdbId: String? = nil
     ) {
         self.id = id
         self.seasonNumber = seasonNumber
@@ -486,6 +515,7 @@ struct TMDBCatalogueEpisode: Codable, Hashable, Sendable {
         self.thumbnailURL = thumbnailURL
         self.seasonPosterURL = seasonPosterURL
         self.seasonHeroURL = seasonHeroURL
+        self.imdbId = imdbId
     }
 
     init(from decoder: Decoder) throws {
@@ -526,6 +556,9 @@ struct TMDBCatalogueEpisode: Codable, Hashable, Sendable {
         seasonHeroURL = try container.decodeIfPresent(String.self, forKey: .seasonHeroURL)
             ?? alternate.decodeIfPresent(String.self, forKey: .seasonHeroSnake)
             ?? alternate.decodeIfPresent(String.self, forKey: .seasonHeroUrl)
+        imdbId = try container.decodeIfPresent(String.self, forKey: .imdbId)
+            ?? alternate.decodeIfPresent(String.self, forKey: .imdbId)
+            ?? alternate.decodeIfPresent(String.self, forKey: .imdbSnake)
     }
 
     private static func decodeInteger<Key: CodingKey>(
