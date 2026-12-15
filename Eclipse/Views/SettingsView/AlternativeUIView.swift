@@ -290,19 +290,6 @@ struct AlternativeUIView: View {
             }
 
             NavigationLink {
-                AppearanceSettingsSubpage(title: "Schedule", sectionKey: "schedule", initialSearchTarget: initialSearchTarget) {
-                    scheduleAppearanceSection
-                        .eclipseExperimentalSettingsRows()
-                }
-            } label: {
-                appearanceCategoryLabel(
-                    title: "Schedule",
-                    description: "Customize schedule cards and release-time badges.",
-                    systemImage: "calendar"
-                )
-            }
-
-            NavigationLink {
                 AppearanceSettingsSubpage(title: "Library", sectionKey: "library", initialSearchTarget: initialSearchTarget) {
                     librarySection
                         .eclipseExperimentalSettingsRows()
