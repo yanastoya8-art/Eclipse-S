@@ -581,166 +581,424 @@ actor EclipseLocalCatalogueDatabase {
 
 actor EclipseInAppCatalogueImporter {
     static let shared = EclipseInAppCatalogueImporter()
-    private let apiBase = URL(string: "https://catalogue-importer-production.up.railway.app")!
+
+    private let countries = ["US", "CA", "AU", "GB", "MX", "ES", "AR", "CU"]
+    private let titlesPerBatch = 4
     private var running = false
-    private let lastSuccessfulSyncKey = "eclipse.localCatalogue.lastSuccessfulSync"
-    private let minimumSyncInterval: TimeInterval = 6 * 60 * 60
+    private var myDubEnglish: Set<Int>?
+    private var myDubSpanish: Set<Int>?
+
+    private init() {}
 
     func run() async -> Bool {
         guard !running else { return false }
         running = true
         defer { running = false }
-        if let lastSync = UserDefaults.standard.object(forKey: lastSuccessfulSyncKey) as? Date,
-           Date().timeIntervalSince(lastSync) < minimumSyncInterval {
-            return await EclipseInAppCatalogueMaintenance.shared.runBatch()
-        }
         do {
-            for type in ["anime", "tv"] {
-                try Task.checkCancellation()
-                let localType = type == "tv" ? "series" : "anime"
-                let total = try await syncTitles(type: type)
-                guard total > 0 else {
-                    throw NSError(domain: "EclipseInAppCatalogueImporter", code: 7,
-                                  userInfo: [NSLocalizedDescriptionKey: "Refusing to mark an empty \(type) export as a complete local mirror."])
-                }
-                let localTitleCount = try await EclipseLocalCatalogueDatabase.shared.counts(for: localType).titles
-                guard localTitleCount >= total else {
-                    throw NSError(domain: "EclipseInAppCatalogueImporter", code: 3,
-                                  userInfo: [NSLocalizedDescriptionKey: "Local title verification failed for \(type): expected at least \(total), found \(localTitleCount)."])
-                }
-                try await EclipseLocalCatalogueDatabase.shared.saveCheckpoint("titles:\(total)", for: "\(type).titles")
-                let seasonTotal = try await syncSeasons(type: type)
-                guard seasonTotal > 0 else {
-                    throw NSError(domain: "EclipseInAppCatalogueImporter", code: 8,
-                                  userInfo: [NSLocalizedDescriptionKey: "Refusing to accept an empty \(type) season export."])
-                }
-                let localSeasonCount = try await EclipseLocalCatalogueDatabase.shared.counts(for: localType).seasons
-                guard localSeasonCount >= seasonTotal else {
-                    throw NSError(domain: "EclipseInAppCatalogueImporter", code: 6,
-                                  userInfo: [NSLocalizedDescriptionKey: "Local season verification failed for \(type): expected at least \(seasonTotal), found \(localSeasonCount)."])
-                }
-                try await EclipseLocalCatalogueDatabase.shared.saveCheckpoint("seasons:\(seasonTotal)", for: "\(type).seasons")
-                let episodeTotal = try await syncEpisodes(type: type)
-                guard episodeTotal > 0 else {
-                    throw NSError(domain: "EclipseInAppCatalogueImporter", code: 9,
-                                  userInfo: [NSLocalizedDescriptionKey: "Refusing to accept an empty \(type) episode export."])
-                }
-                let localEpisodeCount = try await EclipseLocalCatalogueDatabase.shared.counts(for: localType).episodes
-                guard localEpisodeCount >= episodeTotal else {
-                    throw NSError(domain: "EclipseInAppCatalogueImporter", code: 4,
-                                  userInfo: [NSLocalizedDescriptionKey: "Local episode verification failed for \(type): expected at least \(episodeTotal), found \(localEpisodeCount)."])
-                }
-                try await EclipseLocalCatalogueDatabase.shared.saveCheckpoint("episodes:\(episodeTotal)", for: "\(type).episodes")
-            }
-            try await EclipseLocalCatalogueDatabase.shared.saveCheckpoint("true", for: "mirror.complete")
+            try Task.checkCancellation()
+            try await importTVBatch()
+            try Task.checkCancellation()
+            try await importAnimeBatch()
             let maintenanceSucceeded = await EclipseInAppCatalogueMaintenance.shared.runBatch()
             let counts = try await EclipseLocalCatalogueDatabase.shared.counts()
-            UserDefaults.standard.set(Date(), forKey: lastSuccessfulSyncKey)
-            Logger.shared.log("Local catalogue mirror synced: \(counts.titles) titles, \(counts.seasons) seasons, \(counts.episodes) episodes; native maintenance batch \(maintenanceSucceeded ? "completed" : "has retryable errors").", type: "Catalog")
-            return maintenanceSucceeded
+            Logger.shared.log(
+                "On-device TMDB catalogue: \(counts.titles) titles, \(counts.seasons) seasons, \(counts.episodes) episodes. Maintenance \(maintenanceSucceeded ? "completed" : "will retry").",
+                type: "Catalog"
+            )
+            return true
         } catch is CancellationError {
-            Logger.shared.log("Local catalogue sync paused; it will resume on the next launch/background opportunity.", type: "Catalog")
+            Logger.shared.log("On-device catalogue import paused; saved page cursors will resume it later.", type: "Catalog")
             return false
         } catch {
-            Logger.shared.log("Local catalogue sync failed: \(error.localizedDescription)", type: "Catalog")
-            let maintenanceSucceeded = await EclipseInAppCatalogueMaintenance.shared.runBatch()
-            return maintenanceSucceeded
+            Logger.shared.log("On-device catalogue import failed: \(error.localizedDescription)", type: "Catalog")
+            return false
         }
     }
 
-    private func syncSeasons(type: String) async throws -> Int {
-        var page = 1
-        var total = 0
-        while true {
-            try Task.checkCancellation()
-            var components = URLComponents(url: apiBase.appendingPathComponent("/api/v1/admin/seasons"), resolvingAgainstBaseURL: false)!
-            components.queryItems = [
-                URLQueryItem(name: "type", value: type),
-                URLQueryItem(name: "page", value: String(page)),
-                URLQueryItem(name: "limit", value: "500")
-            ]
-            var request = URLRequest(url: components.url!)
-            request.timeoutInterval = 30
-            request.setValue("application/json", forHTTPHeaderField: "Accept")
-            let (data, response) = try await URLSession.shared.data(for: request)
-            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-                  let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let rows = root["items"] as? [[String: Any]] else {
-                throw NSError(domain: "EclipseInAppCatalogueImporter", code: 5,
-                              userInfo: [NSLocalizedDescriptionKey: "Season export returned an invalid response for \(type), page \(page)."])
+    private func importTVBatch() async throws {
+        let defaults = UserDefaults.standard
+        var countryIndex = max(0, defaults.integer(forKey: "eclipse.localCatalogue.tv.countryIndex"))
+        if countryIndex >= countries.count { countryIndex = 0 }
+        let country = countries[countryIndex]
+        let page = max(1, defaults.integer(forKey: "eclipse.localCatalogue.tv.page"))
+        let offset = max(0, defaults.integer(forKey: "eclipse.localCatalogue.tv.offset"))
+
+        let response = try await TMDBService.shared.discoverMedia(
+            mediaType: "tv",
+            originCountries: [country],
+            sortBy: "popularity.desc",
+            minimumVoteCount: 1,
+            page: page
+        )
+        let candidates = response.results
+        guard !candidates.isEmpty else {
+            if response.hasMore {
+                defaults.set(page + 1, forKey: "eclipse.localCatalogue.tv.page")
+                defaults.set(0, forKey: "eclipse.localCatalogue.tv.offset")
+            } else {
+                defaults.set((countryIndex + 1) % countries.count, forKey: "eclipse.localCatalogue.tv.countryIndex")
+                defaults.set(1, forKey: "eclipse.localCatalogue.tv.page")
+                defaults.set(0, forKey: "eclipse.localCatalogue.tv.offset")
             }
-            try await EclipseLocalCatalogueDatabase.shared.upsertSeasons(rows, mediaType: type == "tv" ? "series" : "anime")
-            let reportedTotal = (root["total"] as? NSNumber)?.intValue ?? rows.count
-            total = max(total, reportedTotal)
-            if rows.isEmpty || page * 500 >= reportedTotal { break }
-            page += 1
+            return
         }
-        return total
+
+        let batch = Array(candidates.dropFirst(offset).prefix(titlesPerBatch))
+        for candidate in batch {
+            try Task.checkCancellation()
+            await importTMDBShow(
+                tmdbID: candidate.id,
+                mediaType: "series",
+                animeIdentity: nil,
+                animeGenres: [],
+                animeTags: []
+            )
+        }
+
+        let nextOffset = offset + batch.count
+        if nextOffset >= candidates.count {
+            if response.hasMore {
+                defaults.set(page + 1, forKey: "eclipse.localCatalogue.tv.page")
+                defaults.set(0, forKey: "eclipse.localCatalogue.tv.offset")
+            } else {
+                defaults.set((countryIndex + 1) % countries.count, forKey: "eclipse.localCatalogue.tv.countryIndex")
+                defaults.set(1, forKey: "eclipse.localCatalogue.tv.page")
+                defaults.set(0, forKey: "eclipse.localCatalogue.tv.offset")
+            }
+        } else {
+            defaults.set(nextOffset, forKey: "eclipse.localCatalogue.tv.offset")
+        }
     }
 
-    private func syncEpisodes(type: String) async throws -> Int {
-        var page = 1
-        var total = 0
-        while true {
-            try Task.checkCancellation()
-            var components = URLComponents(url: apiBase.appendingPathComponent("/api/v1/admin/episodes"), resolvingAgainstBaseURL: false)!
-            components.queryItems = [
-                URLQueryItem(name: "type", value: type),
-                URLQueryItem(name: "page", value: String(page)),
-                URLQueryItem(name: "limit", value: "500")
-            ]
-            var request = URLRequest(url: components.url!)
-            request.timeoutInterval = 30
-            request.setValue("application/json", forHTTPHeaderField: "Accept")
-            let (data, response) = try await URLSession.shared.data(for: request)
-            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-                  let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let rows = root["items"] as? [[String: Any]] else {
-                throw NSError(domain: "EclipseInAppCatalogueImporter", code: 2,
-                              userInfo: [NSLocalizedDescriptionKey: "Episode export returned an invalid response for \(type), page \(page)."])
-            }
-            try await EclipseLocalCatalogueDatabase.shared.upsertEpisodes(rows, mediaType: type == "tv" ? "series" : "anime")
-            let reportedTotal = (root["total"] as? NSNumber)?.intValue ?? rows.count
-            total = max(total, reportedTotal)
-            if rows.isEmpty || page * 500 >= reportedTotal { break }
-            page += 1
+    private func importAnimeBatch() async throws {
+        let defaults = UserDefaults.standard
+        let page = max(1, defaults.integer(forKey: "eclipse.localCatalogue.anime.page"))
+        let offset = max(0, defaults.integer(forKey: "eclipse.localCatalogue.anime.offset"))
+        guard let result = await AnimeMetadataService.shared.fetchAnimeCatalogPageWithMAL(
+            .popular,
+            page: page,
+            limit: 50,
+            tmdbService: TMDBService.shared
+        ) else {
+            throw NSError(domain: "EclipseInAppCatalogueImporter", code: 20,
+                          userInfo: [NSLocalizedDescriptionKey: "AniList/MAL anime discovery is temporarily unavailable."])
         }
-        return total
+
+        let candidates = result.results
+        guard !candidates.isEmpty else {
+            defaults.set(result.hasMore ? page + 1 : 1, forKey: "eclipse.localCatalogue.anime.page")
+            defaults.set(0, forKey: "eclipse.localCatalogue.anime.offset")
+            return
+        }
+        let english = try await myDubbedIDs(language: "english")
+        let spanish = try await myDubbedIDs(language: "spanish")
+        let batch = Array(candidates.dropFirst(offset).prefix(titlesPerBatch))
+        for candidate in batch {
+            try Task.checkCancellation()
+            guard candidate.mediaType == "tv",
+                  let identity = candidate.animeIdentitySeed,
+                  let malID = identity.malId,
+                  english.contains(malID) || spanish.contains(malID) else {
+                if let identity = candidate.animeIdentitySeed {
+                    try? await EclipseLocalCatalogueDatabase.shared.deleteTitle(mediaType: "anime", databaseID: candidate.id)
+                }
+                continue
+            }
+            var genres = candidate.genreNames ?? []
+            let tags = candidate.animeTags ?? identity.animeTags ?? []
+            genres.append(contentsOf: tags)
+            if let kitsuID = identity.kitsuId {
+                genres.append(contentsOf: await kitsuGenres(kitsuID: kitsuID))
+            }
+            if Self.isForbiddenAnime(genres: genres, title: candidate.name ?? candidate.title ?? "") {
+                try? await EclipseLocalCatalogueDatabase.shared.deleteTitle(mediaType: "anime", databaseID: candidate.id)
+                continue
+            }
+            await importTMDBShow(
+                tmdbID: candidate.id,
+                mediaType: "anime",
+                animeIdentity: identity,
+                animeGenres: Array(Set(genres)).sorted(),
+                animeTags: tags
+            )
+        }
+
+        let nextOffset = offset + batch.count
+        if nextOffset >= candidates.count {
+            defaults.set(result.hasMore ? page + 1 : 1, forKey: "eclipse.localCatalogue.anime.page")
+            defaults.set(0, forKey: "eclipse.localCatalogue.anime.offset")
+        } else {
+            defaults.set(nextOffset, forKey: "eclipse.localCatalogue.anime.offset")
+        }
     }
 
-    private func syncTitles(type: String) async throws -> Int {
-        var page = 1
-        var total = 0
-        while true {
-            try Task.checkCancellation()
-            var components = URLComponents(url: apiBase.appendingPathComponent("/api/v1/admin/titles"), resolvingAgainstBaseURL: false)!
-            components.queryItems = [
-                URLQueryItem(name: "type", value: type),
-                URLQueryItem(name: "status", value: "published"),
-                URLQueryItem(name: "sync", value: "1"),
-                URLQueryItem(name: "page", value: String(page)),
-                URLQueryItem(name: "limit", value: "50")
-            ]
-            var request = URLRequest(url: components.url!)
-            request.timeoutInterval = 30
-            request.setValue("application/json", forHTTPHeaderField: "Accept")
+    private func myDubbedIDs(language: String) async throws -> Set<Int> {
+        if language == "english", let cached = myDubEnglish { return cached }
+        if language == "spanish", let cached = myDubSpanish { return cached }
+        guard let url = URL(string: "https://raw.githubusercontent.com/Joelis57/MyDubList/main/dubs/confidence/low/dubbed_\(language).json") else {
+            throw URLError(.badURL)
+        }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 20
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+              let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let rawIDs = root["dubbed"] as? [Any] else {
+            throw NSError(domain: "EclipseInAppCatalogueImporter", code: 21,
+                          userInfo: [NSLocalizedDescriptionKey: "MyDubList \(language) dataset could not be verified."])
+        }
+        let ids = Set(rawIDs.compactMap { value -> Int? in
+            if let number = value as? NSNumber { return number.intValue }
+            if let string = value as? String { return Int(string) }
+            return nil
+        }.filter { $0 > 0 })
+        if language == "english" { myDubEnglish = ids } else { myDubSpanish = ids }
+        return ids
+    }
+
+    private func kitsuGenres(kitsuID: Int) async -> [String] {
+        guard kitsuID > 0, let url = URL(string: "https://kitsu.io/api/edge/anime/\(kitsuID)?include=categories") else { return [] }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 12
+        request.setValue("application/vnd.api+json", forHTTPHeaderField: "Accept")
+        do {
             let (data, response) = try await URLSession.shared.data(for: request)
             guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
                   let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let rows = root["items"] as? [[String: Any]] else {
-                throw NSError(domain: "EclipseInAppCatalogueImporter", code: 1,
-                              userInfo: [NSLocalizedDescriptionKey: "Catalogue export returned an invalid response for \(type), page \(page)."])
-            }
-            try await EclipseLocalCatalogueDatabase.shared.upsertTitles(rows, mediaType: type == "tv" ? "series" : "anime")
-            let reportedTotal = (root["total"] as? NSNumber)?.intValue ?? rows.count
-            total = max(total, reportedTotal)
-            if rows.isEmpty || page * 50 >= reportedTotal { break }
-            page += 1
+                  let included = root["included"] as? [[String: Any]] else { return [] }
+            return included.compactMap { item in
+                let attributes = item["attributes"] as? [String: Any] ?? [:]
+                return (attributes["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            }.filter { !$0.isEmpty }
+        } catch {
+            Logger.shared.log("Kitsu genre lookup failed for \(kitsuID): \(error.localizedDescription)", type: "Anime")
+            return []
         }
-        return total
+    }
+
+    private static func isForbiddenAnime(genres: [String], title: String) -> Bool {
+        let normalized = (genres + [title]).joined(separator: " ").lowercased()
+            .components(separatedBy: CharacterSet.alphanumerics.inverted)
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+        let forbidden = ["hentai", "yaoi", "yuri", "boys love", "girls love", "boys love", "girls love"]
+        return forbidden.contains { normalized.contains($0) }
+    }
+
+    private func importTMDBShow(
+        tmdbID: Int,
+        mediaType: String,
+        animeIdentity: AnimeMediaIdentitySeed?,
+        animeGenres: [String],
+        animeTags: [String]
+    ) async {
+        let localType = mediaType == "anime" ? "anime" : "series"
+        do {
+            let detail = try await TMDBService.shared.getTVShowDetails(id: tmdbID)
+            let year = Int(String(detail.firstAirDate?.prefix(4) ?? ""))
+            let isAnime = mediaType == "anime"
+            guard let year, year >= 1994, detail.voteAverage >= 6,
+                  detail.adult == false else {
+                try? await EclipseLocalCatalogueDatabase.shared.deleteTitle(mediaType: localType, databaseID: tmdbID)
+                return
+            }
+
+            let ratings = detail.contentRatings?.results ?? []
+            let certified = ratings.compactMap { item -> (String, MaturityRating)? in
+                let rating = MaturityRating.classify(certification: item.rating, region: item.iso31661)
+                guard rating != .unknown else { return nil }
+                return (item.rating, rating)
+            }.max { $0.1 < $1.1 }
+            guard let certified, certified.1 >= .teen else {
+                try? await EclipseLocalCatalogueDatabase.shared.deleteTitle(mediaType: localType, databaseID: tmdbID)
+                return
+            }
+
+            let companies = (detail.productionCompanies ?? []).map(\.name).filter { !$0.isEmpty }
+            let networks = (detail.networks ?? []).map(\.name).filter { !$0.isEmpty }
+            guard !companies.isEmpty || !networks.isEmpty else {
+                try? await EclipseLocalCatalogueDatabase.shared.deleteTitle(mediaType: localType, databaseID: tmdbID)
+                return
+            }
+
+            let editorialGenres = Set(["documentary", "talk show", "musical", "music", "news", "podcast"])
+            let tmdbGenres = detail.genres.map(\.name)
+            guard !tmdbGenres.contains(where: { editorialGenres.contains($0.lowercased()) }) else {
+                try? await EclipseLocalCatalogueDatabase.shared.deleteTitle(mediaType: localType, databaseID: tmdbID)
+                return
+            }
+            if isAnime && Self.isForbiddenAnime(genres: animeGenres + animeTags, title: detail.name) {
+                try? await EclipseLocalCatalogueDatabase.shared.deleteTitle(mediaType: localType, databaseID: tmdbID)
+                return
+            }
+
+            let show = try await TMDBService.shared.getTVShowWithSeasons(id: tmdbID, forEpisodeRecovery: true)
+            guard !show.seasons.isEmpty else { throw URLError(.cannotDecodeContentData) }
+            var seasonRows: [[String: Any]] = []
+            var episodeRows: [[String: Any]] = []
+            var regularRuntimes: [Int] = []
+            for season in show.seasons.sorted(by: { $0.seasonNumber < $1.seasonNumber }) {
+                try Task.checkCancellation()
+                let seasonDetail = try await TMDBService.shared.getSeasonDetails(
+                    tvShowId: tmdbID,
+                    seasonNumber: season.seasonNumber,
+                    forEpisodeRecovery: true
+                )
+                if season.episodeCount > 0 && seasonDetail.episodes.isEmpty {
+                    throw NSError(domain: "EclipseInAppCatalogueImporter", code: 22,
+                                  userInfo: [NSLocalizedDescriptionKey: "TMDB season \(season.seasonNumber) returned no episodes."])
+                }
+                seasonRows.append([
+                    "id": season.id,
+                    "title_id": tmdbID,
+                    "season_number": season.seasonNumber,
+                    "name": season.name,
+                    "episode_count": seasonDetail.episodes.count,
+                    "air_date": season.airDate as Any? ?? NSNull(),
+                    "poster_url": season.fullPosterURL as Any? ?? NSNull()
+                ])
+                for episode in seasonDetail.episodes {
+                    let runtime = episode.runtime
+                    let titleText = episode.name.lowercased()
+                    let isAnimeSpecial = isAnime && (season.seasonNumber == 0
+                        || ["ova", "special", "recap", "summary", "preview"].contains(where: { titleText.contains($0) }))
+                    if !isAnimeSpecial {
+                        guard let runtime, runtime > 0 else {
+                            throw NSError(domain: "EclipseInAppCatalogueImporter", code: 23,
+                                          userInfo: [NSLocalizedDescriptionKey: "TMDB episode runtime is missing for \(detail.name)."])
+                        }
+                        regularRuntimes.append(runtime)
+                    }
+                    episodeRows.append([
+                        "id": episode.id,
+                        "title_id": tmdbID,
+                        "season_number": episode.seasonNumber,
+                        "episode_number": episode.episodeNumber,
+                        "title": episode.name,
+                        "overview": episode.overview as Any? ?? NSNull(),
+                        "air_date": episode.airDate as Any? ?? NSNull(),
+                        "runtime_minutes": runtime as Any? ?? NSNull(),
+                        "still_url": episode.fullStillURL as Any? ?? NSNull(),
+                        "thumbnail_url": episode.fullStillURL as Any? ?? NSNull()
+                    ])
+                }
+            }
+            guard !episodeRows.isEmpty, let shortestRuntime = regularRuntimes.min(), shortestRuntime >= 20 else {
+                try? await EclipseLocalCatalogueDatabase.shared.deleteTitle(mediaType: localType, databaseID: tmdbID)
+                return
+            }
+
+            var artwork: [String: Any] = [:]
+            var englishArtwork: [String: Any] = [:]
+            if let poster = await TMDBService.shared.getEnglishFullHDTitlePoster(id: tmdbID, mediaType: "tv") {
+                artwork["posterURL"] = poster.url
+                artwork["posterLanguage"] = "en"
+                artwork["titleLanguageSource"] = "TMDB"
+                artwork["titleLanguageVerified"] = true
+                artwork["posterWidth"] = poster.width
+                artwork["posterHeight"] = poster.height
+                artwork["posterTitleless"] = false
+                englishArtwork["poster"] = ["url": poster.url, "width": poster.width, "height": poster.height, "source": "TMDB"]
+            }
+            if let images = try? await TMDBService.shared.getTVShowImages(id: tmdbID, preferredLanguage: "en") {
+                if let logo = images.logos?.filter({ $0.iso6391?.lowercased() == "en" })
+                    .max(by: { $0.width * $0.height < $1.width * $1.height }) {
+                    let url = TMDBService.tmdbImageBaseURL + logo.filePath
+                    artwork["titleLogoURL"] = url
+                    artwork["titleLogoLanguage"] = "en"
+                    artwork["titleLogoSource"] = "TMDB"
+                }
+                if let hero = images.backdrops?.filter({
+                    $0.iso6391 == nil && $0.width >= 1920 && $0.height >= 1080
+                }).max(by: { $0.width * $0.height < $1.width * $1.height }) {
+                    artwork["heroURL"] = TMDBService.tmdbImageBaseURL + hero.filePath
+                    artwork["heroArtworkSource"] = "TMDB"
+                    artwork["heroTitleless"] = true
+                    artwork["heroWidth"] = hero.width
+                    artwork["heroHeight"] = hero.height
+                    englishArtwork["backdrop"] = [
+                        "url": TMDBService.tmdbImageBaseURL + hero.filePath,
+                        "width": hero.width, "height": hero.height, "source": "TMDB"
+                    ]
+                }
+            }
+
+            var metadata: [String: Any] = [
+                "tmdbMediaType": "tv",
+                "releaseDate": detail.firstAirDate as Any? ?? NSNull(),
+                "ageRating": certified.0,
+                "runtimeMinutes": shortestRuntime,
+                "shortestEpisodeRuntime": shortestRuntime,
+                "productionCompanies": companies,
+                "productionNetworks": networks,
+                "productionMetadataChecked": true,
+                "productionFilterExempt": false,
+                "englishFullHdArtwork": englishArtwork,
+                "genresSource": isAnime ? ["AniList", "MAL", "Kitsu"] : ["TMDB"]
+            ]
+            var sourceIDs: [String: Any] = ["tmdb": tmdbID]
+            if let animeIdentity {
+                sourceIDs["anilist"] = animeIdentity.anilistId
+                if let malID = animeIdentity.malId { sourceIDs["mal"] = malID }
+                if let kitsuID = animeIdentity.kitsuId { sourceIDs["kitsu"] = kitsuID }
+                metadata["animeIdentitySeed"] = [
+                    "anilistId": animeIdentity.anilistId,
+                    "malId": animeIdentity.malId as Any? ?? NSNull(),
+                    "kitsuId": animeIdentity.kitsuId as Any? ?? NSNull(),
+                    "format": animeIdentity.format as Any? ?? NSNull(),
+                    "animeTags": animeTags
+                ]
+            }
+            let genres = isAnime ? Array(Set(animeGenres + tmdbGenres)).sorted() : tmdbGenres
+            let titleRow: [String: Any] = [
+                "id": tmdbID,
+                "database_id": tmdbID,
+                "tmdb_id": tmdbID,
+                "type": isAnime ? "anime" : "tv",
+                "mediaType": isAnime ? "anime" : "tv",
+                "title": detail.name,
+                "name": detail.name,
+                "originalName": detail.originalName as Any? ?? NSNull(),
+                "overview": detail.overview as Any? ?? NSNull(),
+                "firstAirDate": detail.firstAirDate as Any? ?? NSNull(),
+                "releaseDate": detail.firstAirDate as Any? ?? NSNull(),
+                "release_year": year,
+                "vote_average": detail.voteAverage,
+                "rating": detail.voteAverage,
+                "popularity": detail.popularity,
+                "adult": detail.adult,
+                "genre_ids": detail.genres.map(\.id),
+                "genres": genres,
+                "origin_country": detail.originCountry ?? [],
+                "age_rating": certified.0,
+                "runtime_minutes": shortestRuntime,
+                "shortest_episode_runtime": shortestRuntime,
+                "production_companies": companies,
+                "production_networks": networks,
+                "production_metadata_checked": true,
+                "production_filter_exempt": false,
+                "source_ids": sourceIDs,
+                "metadata": metadata,
+                "artwork": artwork,
+                "animeIdentitySeed": metadata["animeIdentitySeed"] as Any? ?? NSNull(),
+                "animeTags": animeTags
+            ]
+
+            try await EclipseLocalCatalogueDatabase.shared.upsertTitles([titleRow], mediaType: localType)
+            try await EclipseLocalCatalogueDatabase.shared.upsertSeasons(seasonRows, mediaType: localType)
+            try await EclipseLocalCatalogueDatabase.shared.upsertEpisodes(episodeRows, mediaType: localType)
+            Logger.shared.log(
+                "Imported local \(mediaType) TMDB:\(tmdbID), seasons=\(seasonRows.count), episodes=\(episodeRows.count), shortest=\(shortestRuntime)m.",
+                type: "Catalog"
+            )
+        } catch is CancellationError {
+            return
+        } catch {
+            Logger.shared.log("Local \(mediaType) TMDB import failed for \(tmdbID): \(error.localizedDescription)", type: "Catalog")
+        }
     }
 }
-
 #if os(iOS)
 enum EclipseCatalogueBackgroundWork {
     static let identifier = "\(Bundle.main.bundleIdentifier ?? "app.Eclipse.Soupy").catalogue-processing"
