@@ -886,7 +886,6 @@ actor EclipseInAppCatalogueImporter {
         let words = (genres + [title]).joined(separator: " ").lowercased()
             .components(separatedBy: CharacterSet.alphanumerics.inverted)
             .filter { !$0.isEmpty }
-        let wordSet = Set(words)
         let normalized = " " + words.joined(separator: " ") + " "
         return ["hentai", "yaoi", "yaori", "yuri", "shounen ai", "shoujo ai"]
             .contains(where: { normalized.contains(" \($0) ") || normalized.hasPrefix("\($0) ") || normalized.hasSuffix(" \($0)") || normalized == $0 })
