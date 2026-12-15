@@ -45,6 +45,14 @@ actor EclipseLocalCatalogueDatabase {
                 updated_at TEXT NOT NULL,
                 PRIMARY KEY(media_type, database_id)
             );
+            CREATE TABLE IF NOT EXISTS catalogue_seasons (
+                media_type TEXT NOT NULL,
+                title_id INTEGER NOT NULL,
+                season_number INTEGER NOT NULL,
+                payload BLOB NOT NULL,
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY(media_type, title_id, season_number)
+            );
             CREATE TABLE IF NOT EXISTS catalogue_episodes (
                 media_type TEXT NOT NULL,
                 title_id INTEGER NOT NULL,
@@ -60,6 +68,7 @@ actor EclipseLocalCatalogueDatabase {
                 updated_at TEXT NOT NULL
             );
             CREATE INDEX IF NOT EXISTS catalogue_titles_year_idx ON catalogue_titles(media_type, release_year);
+            CREATE INDEX IF NOT EXISTS catalogue_seasons_title_idx ON catalogue_seasons(media_type, title_id, season_number);
             CREATE INDEX IF NOT EXISTS catalogue_episodes_title_idx ON catalogue_episodes(media_type, title_id, season_number, episode_number);
             """)
     }
@@ -123,6 +132,42 @@ actor EclipseLocalCatalogueDatabase {
             }
             sqlite3_bind_text(statement, 8, ISO8601DateFormatter().string(from: Date()), -1, SQLITE_TRANSIENT)
             guard sqlite3_step(statement) == SQLITE_DONE else { throw Self.databaseError(handle, operation: "upsert_title") }
+        }
+        shouldCommit = true
+    }
+
+    func upsertSeasons(_ rows: [[String: Any]], mediaType: String) throws {
+        try openIfNeeded()
+        guard let handle else { throw Self.databaseError(nil, operation: "not_open") }
+        try execute("BEGIN IMMEDIATE TRANSACTION")
+        var shouldCommit = false
+        defer { try? execute(shouldCommit ? "COMMIT" : "ROLLBACK") }
+        let sql = """
+            INSERT INTO catalogue_seasons(media_type,title_id,season_number,payload,updated_at)
+            VALUES(?,?,?,?,?)
+            ON CONFLICT(media_type,title_id,season_number)
+            DO UPDATE SET payload=excluded.payload,updated_at=excluded.updated_at
+            """
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(handle, sql, -1, &statement, nil) == SQLITE_OK, let statement else {
+            throw Self.databaseError(handle, operation: "prepare_season_upsert")
+        }
+        defer { sqlite3_finalize(statement) }
+        for row in rows {
+            guard let titleID = Self.intValue(row["title_id"] ?? row["titleId"]),
+                  let season = Self.intValue(row["season_number"] ?? row["seasonNumber"]),
+                  titleID > 0, season >= 0 else { continue }
+            let data = try JSONSerialization.data(withJSONObject: row, options: [.sortedKeys, .fragmentsAllowed])
+            sqlite3_reset(statement)
+            sqlite3_clear_bindings(statement)
+            sqlite3_bind_text(statement, 1, mediaType, -1, SQLITE_TRANSIENT)
+            sqlite3_bind_int64(statement, 2, sqlite3_int64(titleID))
+            sqlite3_bind_int(statement, 3, Int32(season))
+            _ = data.withUnsafeBytes { bytes in
+                sqlite3_bind_blob(statement, 4, bytes.baseAddress, Int32(bytes.count), SQLITE_TRANSIENT)
+            }
+            sqlite3_bind_text(statement, 5, ISO8601DateFormatter().string(from: Date()), -1, SQLITE_TRANSIENT)
+            guard sqlite3_step(statement) == SQLITE_DONE else { throw Self.databaseError(handle, operation: "upsert_season") }
         }
         shouldCommit = true
     }
@@ -256,6 +301,8 @@ actor EclipseInAppCatalogueImporter {
                                   userInfo: [NSLocalizedDescriptionKey: "Local title verification failed for \(type): expected at least \(total), found \(localTitleCount)."])
                 }
                 try await EclipseLocalCatalogueDatabase.shared.saveCheckpoint("titles:\(total)", for: "\(type).titles")
+                let seasonTotal = try await syncSeasons(type: type)
+                try await EclipseLocalCatalogueDatabase.shared.saveCheckpoint("seasons:\(seasonTotal)", for: "\(type).seasons")
                 let episodeTotal = try await syncEpisodes(type: type)
                 let localEpisodeCount = try await EclipseLocalCatalogueDatabase.shared.counts(for: localType).episodes
                 guard localEpisodeCount >= episodeTotal else {
@@ -275,6 +322,36 @@ actor EclipseInAppCatalogueImporter {
             Logger.shared.log("Local catalogue sync failed: \(error.localizedDescription)", type: "Catalog")
             return false
         }
+    }
+
+    private func syncSeasons(type: String) async throws -> Int {
+        var page = 1
+        var total = 0
+        while true {
+            try Task.checkCancellation()
+            var components = URLComponents(url: apiBase.appendingPathComponent("/api/v1/admin/seasons"), resolvingAgainstBaseURL: false)!
+            components.queryItems = [
+                URLQueryItem(name: "type", value: type),
+                URLQueryItem(name: "page", value: String(page)),
+                URLQueryItem(name: "limit", value: "500")
+            ]
+            var request = URLRequest(url: components.url!)
+            request.timeoutInterval = 30
+            request.setValue("application/json", forHTTPHeaderField: "Accept")
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+                  let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let rows = root["items"] as? [[String: Any]] else {
+                throw NSError(domain: "EclipseInAppCatalogueImporter", code: 5,
+                              userInfo: [NSLocalizedDescriptionKey: "Season export returned an invalid response for \(type), page \(page)."])
+            }
+            try await EclipseLocalCatalogueDatabase.shared.upsertSeasons(rows, mediaType: type == "tv" ? "series" : "anime")
+            let reportedTotal = (root["total"] as? NSNumber)?.intValue ?? rows.count
+            total = max(total, reportedTotal)
+            if rows.isEmpty || page * 500 >= reportedTotal { break }
+            page += 1
+        }
+        return total
     }
 
     private func syncEpisodes(type: String) async throws -> Int {
