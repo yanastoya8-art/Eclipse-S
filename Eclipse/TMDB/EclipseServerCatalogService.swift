@@ -1556,9 +1556,22 @@ actor EclipseServerCatalogService {
             let metadataSources: [[String: Any]] = [
                 metadataIdentity,
                 metadataIdentity["tmdb"] as? [String: Any] ?? [:],
+                metadataIdentity["tmdbMetadata"] as? [String: Any] ?? [:],
+                metadataIdentity["tmdb_metadata"] as? [String: Any] ?? [:],
                 metadataIdentity["details"] as? [String: Any] ?? [:],
                 metadataIdentity["metadata"] as? [String: Any] ?? [:]
             ]
+            func metadataString(_ keys: String...) -> String? {
+                for source in metadataSources {
+                    for key in keys {
+                        if let value = source[key] as? String {
+                            let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+                            if !trimmed.isEmpty { return trimmed }
+                        }
+                    }
+                }
+                return nil
+            }
             func metadataInteger(_ keys: String...) -> Int? {
                 for source in metadataSources {
                     for key in keys {
@@ -1579,8 +1592,12 @@ actor EclipseServerCatalogService {
                 }
                 return nil
             }
-            let releaseYear = integer("releaseYear", "release_year")
+            let metadataReleaseDate = metadataString(
+                "releaseDate", "release_date", "firstAirDate", "first_air_date", "airDate", "air_date"
+            )
+            let releaseYear = integer("releaseYear", "release_year", "year")
                 ?? metadataInteger("releaseYear", "release_year", "firstAirYear", "first_air_year", "year")
+                ?? metadataReleaseDate.flatMap { Int($0.prefix(4)) }
             let countries = (row["originCountry"] as? [String]) ?? (row["origin_country"] as? [String])
             let artwork = (row["artwork"] as? [String: Any]) ?? [:]
             let metadataObject = metadataIdentity
@@ -1635,11 +1652,11 @@ actor EclipseServerCatalogService {
                     "logoURL", "logoUrl", "logo_url", "logo_asset", "logoAsset", "logo", "clearLogo", "clear_logo"),
                 backdropPath: backdropPath,
                 releaseDate: string("releaseDate", "release_date") ?? (mediaType == "movie"
-                    ? (string("browseReleaseDate", "browse_release_date")
+                    ? (string("browseReleaseDate", "browse_release_date") ?? metadataReleaseDate
                         ?? releaseYear.map { String(format: "%04d-01-01", $0) })
                     : nil),
                 firstAirDate: string("firstAirDate", "first_air_date") ?? (mediaType == "tv"
-                    ? (string("browseReleaseDate", "browse_release_date")
+                    ? (string("browseReleaseDate", "browse_release_date") ?? metadataReleaseDate
                         ?? releaseYear.map { String(format: "%04d-01-01", $0) })
                     : nil),
                 voteAverage: double("voteAverage", "vote_average")
