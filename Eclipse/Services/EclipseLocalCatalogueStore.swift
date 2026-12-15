@@ -954,6 +954,14 @@ actor EclipseInAppCatalogueImporter {
             let detail = try await TMDBService.shared.getTVShowDetails(id: tmdbID)
             let year = Int(String(detail.firstAirDate?.prefix(4) ?? ""))
             let isAnime = mediaType == "anime"
+            let detailCountries = Set((detail.originCountry ?? []).map { $0.uppercased() })
+            let isAsianAnimation = detail.genres.contains(where: { $0.id == 16 })
+                && (!detailCountries.isDisjoint(with: ["JP", "CN", "KR"])
+                    || ["ja", "zh", "ko"].contains((detail.originalLanguage ?? "").lowercased()))
+            if !isAnime && isAsianAnimation {
+                try? await EclipseLocalCatalogueDatabase.shared.deleteTitle(mediaType: localType, databaseID: tmdbID)
+                return
+            }
             guard let year, year >= 1994, detail.voteAverage >= 6,
                   detail.adult == false else {
                 try? await EclipseLocalCatalogueDatabase.shared.deleteTitle(mediaType: localType, databaseID: tmdbID)
