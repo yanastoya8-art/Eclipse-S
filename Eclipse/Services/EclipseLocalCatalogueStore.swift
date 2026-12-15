@@ -154,6 +154,86 @@ actor EclipseLocalCatalogueDatabase {
         shouldCommit = true
     }
 
+    func updateTitlePoster(databaseID: String, mediaType: String, posterURL: String,
+                            width: Int, height: Int) throws {
+        try openIfNeeded()
+        guard let handle, let id = Int64(databaseID), id > 0,
+              width >= 1080, height >= 1920,
+              let components = URLComponents(string: posterURL),
+              components.scheme == "https", components.host == "image.tmdb.org" else { return }
+        let selectSQL = "SELECT payload FROM catalogue_titles WHERE media_type=? AND database_id=? LIMIT 1"
+        var select: OpaquePointer?
+        guard sqlite3_prepare_v2(handle, selectSQL, -1, &select, nil) == SQLITE_OK, let select else {
+            throw Self.databaseError(handle, operation: "prepare_poster_read")
+        }
+        defer { sqlite3_finalize(select) }
+        Self.bindText(select, 1, mediaType)
+        sqlite3_bind_int64(select, 2, id)
+        guard sqlite3_step(select) == SQLITE_ROW,
+              let bytes = sqlite3_column_blob(select, 0) else { return }
+        let count = Int(sqlite3_column_bytes(select, 0))
+        guard count > 0 else { return }
+        let data = Data(bytes: bytes, count: count)
+        guard var row = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
+        var artwork = row["artwork"] as? [String: Any] ?? [:]
+        artwork["url"] = posterURL
+        artwork["posterURL"] = posterURL
+        artwork["thumbnailURL"] = posterURL
+        artwork["posterWidth"] = width
+        artwork["posterHeight"] = height
+        artwork["posterLanguage"] = "en"
+        artwork["titleLanguage"] = "en"
+        artwork["titleLanguageVerified"] = true
+        artwork["titleBearingPosterVerified"] = true
+        artwork["titleLanguageSource"] = "TMDB English title poster"
+        artwork["posterTitleless"] = false
+        artwork["titleless"] = false
+        row["artwork"] = artwork
+        row["posterURL"] = posterURL
+        row["posterUrl"] = posterURL
+        row["thumbnailURL"] = posterURL
+        row["thumbnailUrl"] = posterURL
+        row["thumbnail_asset"] = posterURL
+        row["posterTitleless"] = false
+        var metadata = row["metadata"] as? [String: Any] ?? [:]
+        metadata["posterURL"] = posterURL
+        metadata["posterLanguage"] = "en"
+        metadata["posterTitleLanguageVerified"] = true
+        metadata["posterTitleless"] = false
+        metadata["titleLanguageSource"] = "TMDB English title poster"
+        var artworkVersion = metadata["englishFullHdArtwork"] as? [String: Any] ?? [:]
+        artworkVersion["poster"] = [
+            "url": posterURL, "width": width, "height": height, "source": "TMDB", "language": "en"
+        ]
+        metadata["englishFullHdArtwork"] = artworkVersion
+        metadata["englishFullHdArtworkVersion"] = "tmdb-fanart-en-fhd-v14"
+        if mediaType == "anime" {
+            metadata["animeArtworkAssetURL"] = posterURL
+            metadata["animeArtworkAssetVerified"] = true
+            metadata["animeArtworkAssetLanguage"] = "en"
+            metadata["animeArtworkAssetSource"] = "TMDB"
+            row["animeArtworkURL"] = posterURL
+            row["anime_artwork_url"] = posterURL
+        }
+        row["metadata"] = metadata
+        let updated = try JSONSerialization.data(withJSONObject: row, options: [.sortedKeys, .fragmentsAllowed])
+        let updateSQL = "UPDATE catalogue_titles SET payload=?,updated_at=? WHERE media_type=? AND database_id=?"
+        var update: OpaquePointer?
+        guard sqlite3_prepare_v2(handle, updateSQL, -1, &update, nil) == SQLITE_OK, let update else {
+            throw Self.databaseError(handle, operation: "prepare_poster_update")
+        }
+        defer { sqlite3_finalize(update) }
+        _ = updated.withUnsafeBytes { buffer in
+            sqlite3_bind_blob(update, 1, buffer.baseAddress, Int32(buffer.count), SQLITE_TRANSIENT)
+        }
+        Self.bindText(update, 2, ISO8601DateFormatter().string(from: Date()))
+        Self.bindText(update, 3, mediaType)
+        sqlite3_bind_int64(update, 4, id)
+        guard sqlite3_step(update) == SQLITE_DONE else {
+            throw Self.databaseError(handle, operation: "update_poster")
+        }
+    }
+
     func upsertSeasons(_ rows: [[String: Any]], mediaType: String) throws {
         try openIfNeeded()
         guard let handle else { throw Self.databaseError(nil, operation: "not_open") }
