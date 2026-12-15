@@ -766,15 +766,10 @@ actor EclipseServerCatalogService {
                 return url.absoluteString
             }
         }
-        do {
-            let resolved = await TMDBService.shared.getTitlelessFullHDBackdrop(
-                id: id, mediaType: mediaType == "movie" ? "movie" : "tv"
-            )
-            return resolved?.url
-        } catch {
-            Logger.shared.log("TMDB titleless hero lookup failed for \(mediaType):\(id): \(error.localizedDescription)", type: "TMDB")
-            return nil
-        }
+        let resolved = await TMDBService.shared.getTitlelessFullHDBackdrop(
+            id: id, mediaType: mediaType == "movie" ? "movie" : "tv"
+        )
+        return resolved?.url
     }
 
     func fetchFanartProvider(mediaType: String, id: String) async -> Data? {
