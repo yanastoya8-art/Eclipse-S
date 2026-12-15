@@ -417,7 +417,7 @@ class TMDBService: ObservableObject {
         let parameters = Dictionary(grouping: (URLComponents(url: tmdbURL, resolvingAgainstBaseURL: false)?.queryItems ?? [])
             .filter { $0.name != "api_key" }, by: \.name)
             .mapValues { $0.compactMap(\.value) }
-        let serverURL = URL(string: "https://eclipse-catalogue-api-production.up.railway.app/api/v1/provider/tmdb")!
+        let serverURL = URL(string: "https://catalogue-api-production-2d437ab5.up.railway.app/api/v1/provider/tmdb")!
         var request = URLRequest(url: serverURL)
         request.httpMethod = "POST"
         request.timeoutInterval = timeout
@@ -3756,7 +3756,7 @@ actor VerifiedDubCatalogueService {
     }
 
     private func aniDubCatalogueURL(language: String, page: Int, sort: String, backend: Bool) -> URL? {
-        guard backend, var components = URLComponents(string: "https://eclipse-catalogue-api-production.up.railway.app") else { return nil }
+        guard backend, var components = URLComponents(string: "https://catalogue-api-production-2d437ab5.up.railway.app") else { return nil }
         components.path = "/api/v1/catalog/anidub"
         components.queryItems = [
             URLQueryItem(name: "language", value: language),
@@ -4278,7 +4278,7 @@ actor VerifiedDubCatalogueService {
     private func anikotoBackendURL(for catalogueURL: URL) -> URL? {
         guard catalogueURL.host?.lowercased() == "anikoto.cz"
                 || catalogueURL.host?.lowercased() == "www.anikoto.cz",
-              var components = URLComponents(string: "https://eclipse-catalogue-api-production.up.railway.app") else { return nil }
+              var components = URLComponents(string: "https://catalogue-api-production-2d437ab5.up.railway.app") else { return nil }
         components.path = "/api/v1/catalog/anikoto"
         components.queryItems = [URLQueryItem(name: "url", value: catalogueURL.absoluteString)]
         guard let url = components.url, url.absoluteString.utf8.count <= 8_000 else { return nil }
@@ -4684,7 +4684,7 @@ actor MDBListCatalogService {
         cursor: String?,
         tmdbService: TMDBService
     ) async -> CachedPage? {
-        let configuredBase = "https://eclipse-catalogue-api-production.up.railway.app"
+        let configuredBase = "https://catalogue-api-production-2d437ab5.up.railway.app"
         guard var components = URLComponents(string: configuredBase.trimmingCharacters(in: .whitespacesAndNewlines)),
               components.scheme?.lowercased() == "https",
               components.host != nil,
