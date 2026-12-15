@@ -1482,13 +1482,12 @@ actor EclipseServerCatalogService {
             throw URLError(.fileDoesNotExist)
         }
         Logger.shared.log("Local SQLite detail loaded for \(normalizedType)/\(normalizedIDType)/\(numericID).", type: "Catalog")
-        // The live Database API returns the title object directly. Accept the
-        // legacy { item: ... } / { result: ... } wrappers too, but do not
-        // reject the canonical direct-object response.
+        // The on-device SQLite store returns the title object directly. Accept
+        // legacy { item: ... } / { result: ... } wrappers too.
         guard var item = (root["item"] as? [String: Any])
             ?? (root["result"] as? [String: Any])
             ?? (root["id"] != nil ? root : nil) else {
-            Logger.shared.log("Database detail response omitted a title for \(normalizedType)/\(idType)/\(normalizedID).", type: "Catalog")
+            Logger.shared.log("Local SQLite detail omitted a title for \(normalizedType)/\(idType)/\(normalizedID).", type: "Catalog")
             throw URLError(.cannotParseResponse)
         }
 
@@ -1551,9 +1550,8 @@ actor EclipseServerCatalogService {
             return episode
         }
 
-        // The Database API's databaseOnly mode guarantees that these arrays
-        // contain only rows from catalogue_internal.episodes. Add PenguPlay's
-        // deterministic identity to those rows; never synthesize an episode.
+        // SQLite detail reads return only locally stored episode rows. Add
+        // PenguPlay's deterministic identity to those rows; never synthesize one.
         let rawEpisodes = (root["allEpisodes"] as? [[String: Any]])
             ?? (root["episodes"] as? [[String: Any]])
             ?? (item["allEpisodes"] as? [[String: Any]])
@@ -1580,7 +1578,7 @@ actor EclipseServerCatalogService {
         guard var mapped = Self.mapResults([item], requestedMediaType: normalizedType).first else {
             let keys = item.keys.sorted().joined(separator: ", ")
             Logger.shared.log(
-                "Database detail row could not be mapped for mediaType=\(normalizedType), idType=\(idType), id=\(normalizedID). keys=\(keys)",
+                "Local SQLite detail row could not be mapped for mediaType=\(normalizedType), idType=\(idType), id=\(normalizedID). keys=\(keys)",
                 type: "Catalog"
             )
             throw URLError(.cannotDecodeContentData)
