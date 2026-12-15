@@ -230,6 +230,14 @@ struct ScheduleView: View {
             guard isActive, scenePhase == .active else { return }
             Task { await applyPendingNotificationNavigationIfNeeded() }
         }
+        .onChangeComp(of: showingMediaDetail) { _, isShowing in
+            guard !isShowing, mediaDetailNotificationTarget != nil else { return }
+            mediaDetailNotificationTarget = nil
+            NotificationCenter.default.post(
+                name: Notification.Name("eclipse.openLibraryAfterNotificationDetail"),
+                object: nil
+            )
+        }
         .onChangeComp(of: scenePhase) { _, phase in
             guard isActive, phase == .active else { return }
             Task { await applyPendingNotificationNavigationIfNeeded() }
