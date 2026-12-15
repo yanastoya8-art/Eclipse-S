@@ -1071,7 +1071,7 @@ actor EclipseInAppCatalogueImporter {
                 return
             }
 
-            let show = try await TMDBService.shared.getTVShowWithSeasons(id: tmdbID, forEpisodeRecovery: true)
+            let show = try await TMDBService.shared.getTVShowWithSeasons(id: tmdbID, forEpisodeRecovery: true, forceRefresh: true)
             guard !show.seasons.isEmpty else { throw URLError(.cannotDecodeContentData) }
             var seasonRows: [[String: Any]] = []
             var episodeRows: [[String: Any]] = []
@@ -1081,7 +1081,8 @@ actor EclipseInAppCatalogueImporter {
                 let seasonDetail = try await TMDBService.shared.getSeasonDetails(
                     tvShowId: tmdbID,
                     seasonNumber: season.seasonNumber,
-                    forEpisodeRecovery: true
+                    forEpisodeRecovery: true,
+                    forceRefresh: true
                 )
                 if season.episodeCount > 0 && seasonDetail.episodes.count < season.episodeCount {
                     throw NSError(domain: "EclipseInAppCatalogueImporter", code: 22,
@@ -1360,7 +1361,8 @@ actor EclipseInAppCatalogueMaintenance {
                     }
                     do {
                         let show = try await TMDBService.shared.getTVShowWithSeasons(
-                            id: tmdbID, forSchedule: false, forEpisodeRecovery: true
+                            id: tmdbID, forSchedule: false,
+                            forEpisodeRecovery: true, forceRefresh: true
                         )
                         var seasonRows: [[String: Any]] = []
                         var episodeRows: [[String: Any]] = []
@@ -1368,7 +1370,8 @@ actor EclipseInAppCatalogueMaintenance {
                             try Task.checkCancellation()
                             let detail = try await TMDBService.shared.getSeasonDetails(
                                 tvShowId: tmdbID, seasonNumber: season.seasonNumber,
-                                forSchedule: false, forEpisodeRecovery: true
+                                forSchedule: false, forEpisodeRecovery: true,
+                                forceRefresh: true
                             )
                             seasonRows.append([
                                 "title_id": id, "season_number": season.seasonNumber,
