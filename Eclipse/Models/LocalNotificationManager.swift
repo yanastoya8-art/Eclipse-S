@@ -1012,7 +1012,7 @@ final class LocalNotificationManager: NSObject, ObservableObject {
         let start = calendar.startOfDay(for: Date())
         guard let end = calendar.date(
             byAdding: .day,
-            value: ScheduleWindow.current.rawValue,
+            value: 30,
             to: start
         ) else {
             return false
@@ -1394,7 +1394,7 @@ final class LocalNotificationManager: NSObject, ObservableObject {
         guard selectionIsCurrent(generation) else { return }
         guard hasNotificationSelections, canScheduleNotifications else { return }
         guard selectionIsCurrent(generation) else { return }
-        guard snapshot.dayCount == ScheduleWindow.current.rawValue else {
+        guard snapshot.dayCount == 30 else {
             await refreshSchedulesIfNeeded()
             return
         }
@@ -1500,7 +1500,7 @@ final class LocalNotificationManager: NSObject, ObservableObject {
 
         let requiredSources = notificationEpisodeScheduleSources
         let snapshot: NotificationScheduleSnapshot
-        let requestedDayCount = ScheduleWindow.current.rawValue
+        let requestedDayCount = 30
         if requiredSources.isEmpty {
             snapshot = NotificationScheduleSnapshot(
                 entries: [],
@@ -1512,7 +1512,7 @@ final class LocalNotificationManager: NSObject, ObservableObject {
             snapshot = await tmdbNotificationScheduleSnapshot(dayCount: requestedDayCount)
         }
         guard selectionIsCurrent(generation) else { return }
-        guard snapshot.dayCount == ScheduleWindow.current.rawValue else {
+        guard snapshot.dayCount == 30 else {
             pendingScheduleRefresh = true
             return
         }
@@ -1530,7 +1530,7 @@ final class LocalNotificationManager: NSObject, ObservableObject {
         let generation = selectionEpoch.capture()
         guard selectionIsCurrent(generation) else { return }
         let requiredSource = scheduleSource(for: source)
-        let requestedDayCount = ScheduleWindow.current.rawValue
+        let requestedDayCount = 30
         let snapshot = await tmdbNotificationScheduleSnapshot(dayCount: requestedDayCount)
         guard selectionIsCurrent(generation) else { return }
         await reconcileScheduleEntries(
@@ -1593,7 +1593,7 @@ final class LocalNotificationManager: NSObject, ObservableObject {
         let generation = selectionEpoch.capture()
         guard selectionIsCurrent(generation), unreadableSelectionKeys.isEmpty, canScheduleNotifications else { return }
         if let coveredDayCount,
-           coveredDayCount != ScheduleWindow.current.rawValue {
+           coveredDayCount != 30 {
             Task {
                 guard selectionIsCurrent(generation) else { return }
                 await refreshSchedulesIfNeeded()
