@@ -1117,14 +1117,21 @@ class TMDBService: ObservableObject {
         }
     }
 
-    func getSeasonDetails(tvShowId: Int, seasonNumber: Int, forSchedule: Bool = false, forEpisodeRecovery: Bool = false) async throws -> TMDBSeasonDetail {
+    func getSeasonDetails(
+        tvShowId: Int,
+        seasonNumber: Int,
+        forSchedule: Bool = false,
+        forEpisodeRecovery: Bool = false,
+        forceRefresh: Bool = false
+    ) async throws -> TMDBSeasonDetail {
         guard RemoteMediaNumericBoundary.positiveIdentifier(tvShowId) != nil,
               RemoteMediaNumericBoundary.seasonNumber(seasonNumber, allowsZero: true) != nil else {
             throw TMDBError.invalidURL
         }
         let language = currentLanguage
         let cacheKey = "season_\(tvShowId)_\(seasonNumber)_\(language)"
-        if let cached: TMDBSeasonDetail = detailCache.get(key: cacheKey),
+        if !forceRefresh,
+           let cached: TMDBSeasonDetail = detailCache.get(key: cacheKey),
            cached.isValidRemotePayload {
             return cached
         }
@@ -1133,7 +1140,10 @@ class TMDBService: ObservableObject {
         // a Specials season. Some shows have no season 0 even though tracker
         // metadata can refer to a zero-based season; avoid a guaranteed 404.
         if seasonNumber == 0 {
-            let show = try await getTVShowWithSeasons(id: tvShowId, forSchedule: forSchedule, forEpisodeRecovery: forEpisodeRecovery)
+            let show = try await getTVShowWithSeasons(
+                id: tvShowId, forSchedule: forSchedule,
+                forEpisodeRecovery: forEpisodeRecovery, forceRefresh: forceRefresh
+            )
             let hasSpecialsSeason = show.seasons.contains { $0.seasonNumber == 0 }
             guard hasSpecialsSeason else {
                 let emptySpecials = TMDBSeasonDetail(
