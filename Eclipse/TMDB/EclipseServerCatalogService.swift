@@ -574,8 +574,6 @@ actor EclipseServerCatalogService {
             let selectedCountries = Set(((filters["originCountries"] as? [String]) ?? []).map { $0.uppercased() })
             let minimumRuntime = max(20.0, (filters["minimumRuntimeMinutes"] as? NSNumber)?.doubleValue ?? 20.0)
             let maximumRuntime = (filters["maximumRuntimeMinutes"] as? NSNumber)?.doubleValue
-            let minimumRuntime = max(20.0, (filters["minimumRuntimeMinutes"] as? NSNumber)?.doubleValue ?? 20.0)
-            let maximumRuntime = (filters["maximumRuntimeMinutes"] as? NSNumber)?.doubleValue
 
             results = results.filter { result in
                 let genres = (result.genreIds ?? []).compactMap { genreNamesByTMDBID[$0] }.map(normalized)
