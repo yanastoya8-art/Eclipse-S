@@ -6336,8 +6336,7 @@ struct MediaDetailContentView: View {
                 }
 
                 for saved in existingRows {
-                    guard let imdbId = saved.imdbId,
-                          EpisodeExternalIdentity.validatedIMDbID(imdbId) != nil else { continue }
+                    guard let imdbId = saved.imdbId, !imdbId.isEmpty else { continue }
                     try Task.checkCancellation()
                     do {
                         guard let match = try await tmdbService.findEpisodeByIMDbId(imdbId),
