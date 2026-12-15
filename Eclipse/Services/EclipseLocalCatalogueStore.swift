@@ -640,7 +640,6 @@ actor EclipseInAppCatalogueImporter {
                     + (row["animeTags"] as? [String] ?? [])
                     + (metadata["animeTags"] as? [String] ?? [])
                     + sourceAnimeGenres
-                    + [title]
                 let audio = (row["audioLanguages"] as? [String] ?? [])
                     + (metadata["audioLanguages"] as? [String] ?? [])
                 let audioVerified = (row["audioEvidenceVerified"] as? Bool == true)
@@ -922,16 +921,30 @@ actor EclipseInAppCatalogueImporter {
     }
 
     private static func isForbiddenAnime(genres: [String], title: String) -> Bool {
-        let words = (genres + [title]).joined(separator: " ").lowercased()
-            .components(separatedBy: CharacterSet.alphanumerics.inverted)
-            .filter { !$0.isEmpty }
-        let normalized = " " + words.joined(separator: " ") + " "
-        return ["hentai", "yaoi", "yaori", "yuri", "shounen ai", "shoujo ai"]
-            .contains(where: { normalized.contains(" \($0) ") || normalized.hasPrefix("\($0) ") || normalized.hasSuffix(" \($0)") || normalized == $0 })
-            || normalized.contains(" boys love ")
-            || normalized.contains(" girls love ")
-            || normalized.contains(" boy love ")
-            || normalized.contains(" girl love ")
+        func normalized(_ value: String) -> String {
+            " " + value.lowercased()
+                .components(separatedBy: CharacterSet.alphanumerics.inverted)
+                .filter { !$0.isEmpty }
+                .joined(separator: " ") + " "
+        }
+        func containsTerm(_ text: String, _ term: String) -> Bool {
+            normalized(text).contains(" \(term) ")
+        }
+        let genreText = genres.joined(separator: " ")
+        let titleText = title
+        // Genre/tag evidence is authoritative for yuri and yaoi categories.
+        // Do not reject an unrelated title merely because a character is
+        // named Yuri; explicit adult/BL wording in title or synopsis still fails.
+        let forbiddenGenres = [
+            "hentai", "yaoi", "yaori", "yuri", "shounen ai", "shoujo ai",
+            "boys love", "boy love", "girls love", "girl love"
+        ]
+        let forbiddenTitleTerms = [
+            "hentai", "yaoi", "yaori", "shounen ai", "shoujo ai",
+            "boys love", "boy love", "girls love", "girl love"
+        ]
+        return forbiddenGenres.contains { containsTerm(genreText, $0) }
+            || forbiddenTitleTerms.contains { containsTerm(titleText, $0) }
     }
 
     private func importTMDBShow(
