@@ -1588,8 +1588,10 @@ actor EclipseServerCatalogService {
             .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if let tmdbID, tmdbID > 0, tmdbResourceType != "movie" {
             do {
+                // Status is deliberately fetched live from TMDB whenever the
+                // detail page opens; it is not persisted in the local catalogue.
                 let show = try await TMDBService.shared.getTVShowWithSeasons(
-                    id: tmdbID, forSchedule: false, forEpisodeRecovery: true
+                    id: tmdbID, forSchedule: false, forEpisodeRecovery: true, forceRefresh: true
                 )
                 // Status is live detail metadata only; never write it to SQLite.
                 mapped.tmdbStatus = show.status
