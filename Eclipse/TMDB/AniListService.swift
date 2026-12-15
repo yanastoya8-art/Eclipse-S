@@ -10572,9 +10572,6 @@ final class AniListService {
                 format: anime.format
             )
 
-            if anime.isAdult == true {
-                return (anime.id, nil, nil)
-            }
             if let cached = await AnimeTMDBMatchCache.shared.lookup(cacheKey) {
                 let seededResult = cached.result?.withAnimeIdentitySeed(
                     AnimeMediaIdentitySeed(
