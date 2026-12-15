@@ -1627,7 +1627,7 @@ actor EclipseServerCatalogService {
                             runtimeMinutes: nil, posterURL: season.fullPosterURL, heroURL: nil
                         ))
                     }
-                    for episode in detail.episodes where episode.episodeNumber > 0 {
+                    for episode in detail.episodes where episode.episodeNumber >= 0 {
                         let key = "\(episode.seasonNumber):\(episode.episodeNumber)"
                         guard episodeKeys.insert(key).inserted else { continue }
                         episodes.append(TMDBCatalogueEpisode(
