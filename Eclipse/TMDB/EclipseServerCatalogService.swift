@@ -480,7 +480,28 @@ actor EclipseServerCatalogService {
                         + localStringValues(metadata["productionStudios"])
                     guard productionChecked == true, !production.isEmpty else { return false }
                     let productionText = production.joined(separator: " ").lowercased()
-                    if ["unofficial", "fanmade", "fan made", "unverified"].contains(where: { productionText.contains($0) }) {
+                    if ["unofficial", "fanmade", "fan-made", "fan made", "unverified"].contains(where: { productionText.contains($0) }) {
+                        return false
+                    }
+                    let audioLanguages = localStringValues(row["audioLanguages"] ?? metadata["audioLanguages"])
+                        .map { $0.lowercased() }
+                    let audioVerified = (row["audioEvidenceVerified"] as? Bool == true)
+                        || (metadata["audioEvidenceVerified"] as? Bool == true)
+                    let audioSource = String(describing: row["audioEvidenceSource"] ?? metadata["audioEvidenceSource"] ?? "")
+                    let originCountries = Set(localStringValues(row["origin_country"] ?? row["originCountry"]).map { $0.uppercased() })
+                    let directCountries: Set<String> = ["US", "CA", "AU", "GB", "MX", "ES", "AR", "CU"]
+                    if !audioVerified || !audioLanguages.contains(where: { ["en", "es"].contains($0) }) {
+                        return false
+                    }
+                    if mediaType == "anime" {
+                        let myDubListVerified = (metadata["myDubListVerified"] as? Bool == true)
+                            || (localObject(row["source_ids"] ?? row["sourceIds"])["myDubListVerified"] as? Bool == true)
+                        if !myDubListVerified || !audioSource.localizedCaseInsensitiveContains("MyDubList") {
+                            return false
+                        }
+                    } else if !originCountries.isDisjoint(with: directCountries) {
+                        if !audioSource.localizedCaseInsensitiveContains("TMDB origin-country") { return false }
+                    } else if !audioSource.localizedCaseInsensitiveContains("Cuevana3") {
                         return false
                     }
                     return true
