@@ -1618,7 +1618,7 @@ actor EclipseServerCatalogService {
                         && existingCount >= season.episodeCount { continue }
                     let detail = try await TMDBService.shared.getSeasonDetails(
                         tvShowId: tmdbID, seasonNumber: season.seasonNumber,
-                        forSchedule: false, forEpisodeRecovery: true
+                        forSchedule: false, forEpisodeRecovery: true, forceRefresh: true
                     )
                     if !storedSeasonNumbers.contains(season.seasonNumber) {
                         seasons.append(TMDBCatalogueSeason(
