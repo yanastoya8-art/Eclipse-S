@@ -1838,17 +1838,22 @@ actor EclipseServerCatalogService {
             throw URLError(.badURL)
         }
         let databaseType = normalizedType == "anime" ? "anime" : "tv"
-        guard normalizedIDType == "database" else {
-            throw URLError(.fileDoesNotExist)
-        }
         let localMediaType = databaseType == "anime" ? "anime" : "series"
-        guard let root = try await EclipseLocalCatalogueDatabase.shared.loadTitleDetail(
-            mediaType: localMediaType, databaseID: numericID
-        ) else {
-            Logger.shared.log("Local SQLite detail not found for \(normalizedType)/\(numericID).", type: "Catalog")
+        let root: [String: Any]?
+        if normalizedIDType == "database" {
+            root = try await EclipseLocalCatalogueDatabase.shared.loadTitleDetail(
+                mediaType: localMediaType, databaseID: numericID
+            )
+        } else {
+            root = try await EclipseLocalCatalogueDatabase.shared.loadTitleDetail(
+                mediaType: localMediaType, externalID: numericID, source: normalizedIDType
+            )
+        }
+        guard let root else {
+            Logger.shared.log("Local SQLite detail not found for \(normalizedType)/\(normalizedIDType)/\(numericID).", type: "Catalog")
             throw URLError(.fileDoesNotExist)
         }
-        Logger.shared.log("Local SQLite detail loaded for \(normalizedType)/\(numericID).", type: "Catalog")
+        Logger.shared.log("Local SQLite detail loaded for \(normalizedType)/\(normalizedIDType)/\(numericID).", type: "Catalog")
         // The live Database API returns the title object directly. Accept the
         // legacy { item: ... } / { result: ... } wrappers too, but do not
         // reject the canonical direct-object response.
