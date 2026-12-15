@@ -1117,10 +1117,9 @@ actor EclipseServerCatalogService {
         return response.results
     }
 
-    /// Refresh the server manifest and immediately send the active profile's
-    /// content and saved per-media Browse preferences after app launch/foreground.
-    /// A short coalescing window prevents duplicate snapshots from onAppear and
-    /// scenePhase callbacks for the same activation.
+    /// Refresh provider configuration after app launch/foreground.
+    /// Content and Browse preferences remain on this device and are never
+    /// posted to a Railway database.
     func refreshOnAppLaunch() async {
         let now = Date()
         if let lastLaunchPreferenceSyncAt, now.timeIntervalSince(lastLaunchPreferenceSyncAt) < 5 {
@@ -1128,53 +1127,7 @@ actor EclipseServerCatalogService {
         }
         lastLaunchPreferenceSyncAt = now
         launchGeneration = UUID().uuidString
-        let manifestRefresh = Task { await self.refreshManifestIfNeeded(force: true) }
-
-        let preferences = await Self.currentPreferences()
-        let browsingPreferences: [String: Any] = await MainActor.run {
-            guard let saved = BrowseFilterPreferences.load(profile: ProfileManager.shared.activeProfileID),
-                  let data = try? JSONEncoder().encode(saved),
-                  let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-                return [:]
-            }
-            return object
-        }
-        let preferenceSnapshot: [String: Any] = [
-            "preferences": preferences,
-            "browsingPreferences": browsingPreferences
-        ]
-
-        do {
-            var request = URLRequest(url: baseURL.appendingPathComponent("/api/v1/catalog/preferences"))
-            request.httpMethod = "POST"
-            request.cachePolicy = .reloadIgnoringLocalCacheData
-            request.timeoutInterval = 12
-            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            request.setValue("application/json", forHTTPHeaderField: "Accept")
-            request.setValue("no-store", forHTTPHeaderField: "Cache-Control")
-            request.httpBody = try JSONSerialization.data(withJSONObject: preferenceSnapshot, options: [.sortedKeys])
-            let (data, response) = try await URLSession.shared.data(for: request)
-            if let http = response as? HTTPURLResponse,
-               (200..<300).contains(http.statusCode),
-               let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-               root["accepted"] as? Bool == true {
-                let received = root["received"] as? [String: Any] ?? [:]
-                let contentReceived = received["contentPreferences"] as? Bool == true
-                let browsingReceived = received["browsingPreferences"] as? Bool == true
-                Logger.shared.log(
-                    "Server synchronized launch preferences: content=\(contentReceived), browsing=\(browsingReceived).",
-                    type: "Catalog"
-                )
-            } else {
-                let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-                Logger.shared.log("Server did not accept the launch preference snapshot (HTTP \(status)); continuing with database persistence.", type: "Catalog")
-            }
-        } catch {
-            Logger.shared.log("Server launch preference synchronization failed: \(error.localizedDescription)", type: "Catalog")
-        }
-
-
-        await manifestRefresh.value
+        await refreshManifestIfNeeded(force: true)
     }
 
     private func refreshManifestIfNeeded(force: Bool = false) async {
