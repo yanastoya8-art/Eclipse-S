@@ -9208,8 +9208,6 @@ private struct MediaNotificationOptionsView: View {
     let westernSeasonIDs: Set<Int>
 
     @StateObject private var manager = LocalNotificationManager.shared
-    @AppStorage(ScheduleWindow.storageKey)
-    private var scheduleWindowDays = ScheduleWindow.defaultValue.rawValue
     @Environment(\.presentationMode) private var presentationMode
     @State private var notice: LocalNotificationNotice?
     @State private var isUpdating = false
@@ -9237,41 +9235,21 @@ private struct MediaNotificationOptionsView: View {
                     }
                     .padding(.top, 12)
 
-                    GlassSection(header: "Notify Me") {
-                        VStack(spacing: 0) {
-                            notificationOptionRow(
-                                icon: "calendar",
-                                title: "Upcoming Episodes",
-                                detail: "Alerts for episodes in your rolling \(ScheduleWindow.sanitizedDays(scheduleWindowDays))-day Schedule range.",
-                                isOn: subscription?.episodeNotifications == true
-                            ) {
-                                update(
-                                    episodes: !(subscription?.episodeNotifications ?? false),
-                                    seasons: subscription?.futureSeasonNotifications ?? false
-                                )
-                            }
-
-                            GlassDivider(leadingInset: 16)
-
-                            notificationOptionRow(
-                                icon: "sparkles",
-                                title: "Future Seasons",
-                                detail: "Checks for newly announced seasons and known premiere dates when Eclipse refreshes.",
-                                isOn: subscription?.futureSeasonNotifications == true
-                            ) {
-                                update(
-                                    episodes: subscription?.episodeNotifications ?? false,
-                                    seasons: !(subscription?.futureSeasonNotifications ?? false)
-                                )
-                            }
+                    GlassSection(header: "Notifications") {
+                        notificationOptionRow(
+                            icon: "bell.badge.fill",
+                            title: "All TMDB Updates",
+                            detail: "Notify me when TMDB announces a new season, when a season premieres, and when a new episode airs.",
+                            isOn: subscription?.episodeNotifications == true
+                                || subscription?.futureSeasonNotifications == true
+                        ) {
+                            let isOn = subscription?.episodeNotifications == true
+                                || subscription?.futureSeasonNotifications == true
+                            update(episodes: !isOn, seasons: !isOn)
                         }
                     }
 
-                    GlassSectionFooter("These are local reminders. Eclipse must be opened periodically to learn new or changed dates. “Aired” reflects the schedule, not guaranteed streaming availability.")
-
-                    if source == .anime, !animeMediaIDs.contains(where: { $0 > 0 }) {
-                        GlassSectionFooter("AniList identity is not available while Eclipse is using MyAnimeList fallback. Existing confirmed reminders are kept, but estimated schedule rows cannot create alerts and Future Seasons stays unavailable until AniList is restored.")
-                    }
+                    GlassSectionFooter("Notifications are stored on this device. Eclipse checks TMDB when opened and during iOS background refresh windows; iOS does not guarantee continuous background checks.")
                 }
                 .padding(.top, 12)
                 .padding(.bottom, 32)
