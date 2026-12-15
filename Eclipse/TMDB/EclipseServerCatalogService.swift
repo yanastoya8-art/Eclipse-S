@@ -678,49 +678,36 @@ actor EclipseServerCatalogService {
                 return nil
             }
             var mapped = Self.mapResults(rows, requestedMediaType: mediaType)
-            if mediaType == "anime" {
-                // The Database API keeps AniList IDs in source_ids and inside
-                // metadata.animeIdentitySeed; its browse projection does not
-                // consistently promote those fields to anime_identity_seed.
-                // Resolve from the raw database row by index so every stored
-                // AniList identity can hydrate its English title and cover.
-                func positiveID(_ value: Any?) -> Int? {
-                    if let number = value as? NSNumber {
-                        let value = number.intValue
-                        return value > 0 ? value : nil
+            // A missing thumbnail is filled only with an English title-bearing
+            // Full-HD TMDB poster. Do not substitute AniList/Kitsu covers or
+            // unlabelled TMDB artwork for catalogue cards.
+            let posterFallbacks: [(index: Int, tmdbID: Int, resourceType: String)] =
+                mapped.enumerated().compactMap { index, result in
+                    guard result.posterURL == nil, let tmdbID = result.catalogueTMDBID,
+                          tmdbID > 0 else { return nil }
+                    var metadata: [String: Any] = [:]
+                    if let raw = result.catalogueMetadataJSON?.data(using: .utf8),
+                       let parsed = try? JSONSerialization.jsonObject(with: raw) as? [String: Any] {
+                        metadata = parsed
                     }
-                    if let string = value as? String, let value = Int(string), value > 0 {
-                        return value
-                    }
-                    return nil
+                    let sourceType = String(describing: metadata["tmdbMediaType"] ?? "")
+                        .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                    let resourceType = sourceType == "movie" ? "movie" : "tv"
+                    return (index, tmdbID, resourceType)
                 }
-                let identityByIndex: [Int: Int] = Dictionary(uniqueKeysWithValues:
-                    rows.enumerated().compactMap { index, row -> (Int, Int)? in
-                        let source = row["source_ids"] as? [String: Any]
-                            ?? row["sourceIds"] as? [String: Any] ?? [:]
-                        let metadata = row["metadata"] as? [String: Any] ?? [:]
-                        let seed = metadata["animeIdentitySeed"] as? [String: Any] ?? [:]
-                        let ids = metadata["ids"] as? [String: Any] ?? [:]
-                        let anilist = metadata["anilist"] as? [String: Any]
-                            ?? metadata["aniList"] as? [String: Any] ?? [:]
-                        guard let id = positiveID(
-                            source["anilist"] ?? source["aniList"] ?? source["anilistId"]
-                                ?? seed["anilistId"] ?? seed["aniListId"] ?? ids["anilist"] ?? anilist["id"]
-                        ) else { return nil }
-                        return (index, id)
+            if !posterFallbacks.isEmpty {
+                await withTaskGroup(of: (Int, String?).self) { group in
+                    for fallback in posterFallbacks {
+                        group.addTask {
+                            let url = await TMDBService.shared.getEnglishFullHDTitlePosterURL(
+                                id: fallback.tmdbID, mediaType: fallback.resourceType
+                            )
+                            return (fallback.index, url)
+                        }
                     }
-                )
-                let animeArtworkLookupIDs = Array(Set(identityByIndex.values)).sorted()
-                if !animeArtworkLookupIDs.isEmpty {
-                    let artwork = await AniListService.shared.fetchAnimePosterArtwork(anilistIDs: animeArtworkLookupIDs)
-                    mapped = mapped.enumerated().map { index, result in
-                        guard let id = identityByIndex[index] else { return result }
-                        let metadata = artwork[id]
-                        return result.withAnimeArtworkURL(
-                            metadata?.posterURL,
-                            englishTitle: metadata?.englishTitle,
-                            anilistID: id
-                        )
+                    for await (index, posterURL) in group {
+                        guard let posterURL else { continue }
+                        mapped[index] = mapped[index].withAnimeArtworkURL(posterURL)
                     }
                 }
             }
