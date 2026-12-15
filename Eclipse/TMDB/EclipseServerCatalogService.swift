@@ -82,7 +82,23 @@ actor EclipseServerCatalogService {
         case "series", "tv":
             return await browseLocalCatalogue(mediaType: "series", page: page, filters: filters)
         case "movie":
-            return await browseUpcomingFromTMDB(mediaType: "movie", page: page, filters: filters)
+            var movieFilters = filters
+            let savedMovieFilters: [String: Any] = await MainActor.run {
+                guard let saved = BrowseFilterPreferences.load(profile: ProfileManager.shared.activeProfileID),
+                      let data = try? JSONEncoder().encode(saved),
+                      let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      let configurations = root["configurationsByMediaType"] as? [String: Any] else {
+                    return [:]
+                }
+                return configurations["movie"] as? [String: Any] ?? [:]
+            }
+            for (key, value) in savedMovieFilters {
+                let current = movieFilters[key]
+                let isEmpty = (current as? [Any])?.isEmpty == true
+                    || (current as? String)?.isEmpty == true
+                if current == nil || isEmpty { movieFilters[key] = value }
+            }
+            return await browseUpcomingFromTMDB(mediaType: "movie", page: page, filters: movieFilters)
         default:
             lastSearchSucceeded = false
             Logger.shared.log("Unsupported local catalogue media type: \\(mediaType)", type: "Catalog")
