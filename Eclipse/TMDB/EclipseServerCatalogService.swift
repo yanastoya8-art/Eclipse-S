@@ -687,8 +687,12 @@ actor EclipseServerCatalogService {
 
                 // Editorial categories are never eligible, regardless of the
                 // user's ordinary browse genre selection.
-                let blockedGenres = isMovie ? [99, 10402] : [99, 10763, 10767]
+                let blockedGenres = isMovie ? [99, 10402] : [99, 10402, 10763, 10767]
                 if (result.genreIds ?? []).contains(where: { blockedGenres.contains($0) }) { return false }
+                let editorialText = normalized([result.displayTitle, result.overview ?? ""].joined(separator: " "))
+                if ["documentary", "talk show", "musical", "podcast"].contains(where: editorialText.contains) {
+                    return false
+                }
 
                 guard let detail = detailPolicy[result.id] else { return false }
                 guard let year = detail.year, year >= minimumYear else { return false }
