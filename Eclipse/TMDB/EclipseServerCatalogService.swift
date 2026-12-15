@@ -120,7 +120,7 @@ actor EclipseServerCatalogService {
             return await browseUpcomingFromTMDB(mediaType: "movie", page: page, filters: movieFilters)
         default:
             lastSearchSucceeded = false
-            Logger.shared.log("Unsupported local catalogue media type: \\(mediaType)", type: "Catalog")
+            Logger.shared.log("Unsupported local catalogue media type: \(mediaType)", type: "Catalog")
             return nil
         }
     }
@@ -679,7 +679,7 @@ actor EclipseServerCatalogService {
             )
         } catch {
             lastSearchSucceeded = false
-            Logger.shared.log("TMDB upcoming browse failed for \\(mediaType): \\(error.localizedDescription)", type: "Catalog")
+            Logger.shared.log("TMDB upcoming browse failed for \(mediaType): \(error.localizedDescription)", type: "Catalog")
             return nil
         }
     }
