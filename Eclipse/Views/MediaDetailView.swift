@@ -515,6 +515,7 @@ struct MediaDetailContentView: View {
     @State private var animeAgeRatingRequestID = UUID()
     @State private var isLoadingTraktComments = false
     @State private var hasLoadedContent = false
+    @State private var episodeMaintenanceTriggeredIdentity: String?
     @State private var detailViewportSize: CGSize = .zero
     @State private var measuredHeroHeaderContentHeight: CGFloat = 0
     @State private var isDetailVisible = false
@@ -1272,6 +1273,20 @@ struct MediaDetailContentView: View {
         }
         .onAppear {
             isDetailVisible = true
+            if searchResult.isDatabaseOwnedEpisodicMedia,
+               !searchResult.isMovie,
+               searchResult.id > 0,
+               episodeMaintenanceTriggeredIdentity != searchResult.stableIdentity {
+                episodeMaintenanceTriggeredIdentity = searchResult.stableIdentity
+                let mediaType = searchResult.isAnime ? "anime" : "series"
+                let databaseID = searchResult.id
+                Task {
+                    await EclipseServerCatalogService.shared.triggerEpisodeMaintenance(
+                        mediaType: mediaType,
+                        databaseID: databaseID
+                    )
+                }
+            }
             startTrackerPlaybackPreparation()
             if !hasLoadedContent || detailLoadedLanguage != selectedLanguage || detailLoadedIdentity != searchResult.stableIdentity {
                 loadMediaDetails()
