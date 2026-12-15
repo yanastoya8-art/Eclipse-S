@@ -218,6 +218,35 @@ actor EclipseLocalCatalogueDatabase {
         shouldCommit = true
     }
 
+    func mirrorIsComplete() throws -> Bool {
+        try openIfNeeded()
+        guard let handle else { throw Self.databaseError(nil, operation: "not_open") }
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(handle, "SELECT value FROM catalogue_sync_state WHERE key='mirror.complete' LIMIT 1", -1, &statement, nil) == SQLITE_OK,
+              let statement else { throw Self.databaseError(handle, operation: "prepare_mirror_state") }
+        defer { sqlite3_finalize(statement) }
+        guard sqlite3_step(statement) == SQLITE_ROW, let value = sqlite3_column_text(statement, 0) else { return false }
+        return String(cString: value) == "true"
+    }
+
+    func loadAllTitles(mediaType: String) throws -> [[String: Any]] {
+        try openIfNeeded()
+        guard let handle else { throw Self.databaseError(nil, operation: "not_open") }
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(handle, "SELECT payload FROM catalogue_titles WHERE media_type=? ORDER BY database_id", -1, &statement, nil) == SQLITE_OK,
+              let statement else { throw Self.databaseError(handle, operation: "prepare_local_browse") }
+        defer { sqlite3_finalize(statement) }
+        sqlite3_bind_text(statement, 1, mediaType, -1, SQLITE_TRANSIENT)
+        var rows: [[String: Any]] = []
+        while sqlite3_step(statement) == SQLITE_ROW {
+            guard let bytes = sqlite3_column_blob(statement, 0) else { continue }
+            let length = Int(sqlite3_column_bytes(statement, 0))
+            let data = Data(bytes: bytes, count: length)
+            if let row = try JSONSerialization.jsonObject(with: data) as? [String: Any] { rows.append(row) }
+        }
+        return rows
+    }
+
     func nextTitlesForMaintenance(mediaType: String, limit: Int) throws -> [[String: Any]] {
         try openIfNeeded()
         guard let handle else { throw Self.databaseError(nil, operation: "not_open") }
@@ -419,6 +448,7 @@ actor EclipseInAppCatalogueImporter {
                 }
                 try await EclipseLocalCatalogueDatabase.shared.saveCheckpoint("episodes:\(episodeTotal)", for: "\(type).episodes")
             }
+            try await EclipseLocalCatalogueDatabase.shared.saveCheckpoint("true", for: "mirror.complete")
             let maintenanceSucceeded = await EclipseInAppCatalogueMaintenance.shared.runBatch()
             let counts = try await EclipseLocalCatalogueDatabase.shared.counts()
             UserDefaults.standard.set(Date(), forKey: lastSuccessfulSyncKey)
