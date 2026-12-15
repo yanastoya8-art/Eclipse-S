@@ -2196,6 +2196,45 @@ class TMDBService: ObservableObject {
         }
     }
 
+    func getTitlelessFullHDBackdrop(
+        id: Int,
+        mediaType: String
+    ) async -> (url: String, width: Int, height: Int)? {
+        guard id > 0 else { return nil }
+        do {
+            let isMovie = mediaType.lowercased() == "movie"
+            let images = isMovie
+                ? try await getMovieImages(id: id, preferredLanguage: "en")
+                : try await getTVShowImages(id: id, preferredLanguage: "en")
+            let candidates = (images.backdrops ?? [])
+                .filter { $0.iso6391 == nil && $0.width >= 1920 && $0.height >= 1080 && $0.filePath.hasPrefix("/") }
+                .sorted { lhs, rhs in
+                    let leftPixels = lhs.width * lhs.height
+                    let rightPixels = rhs.width * rhs.height
+                    if leftPixels != rightPixels { return leftPixels > rightPixels }
+                    return (lhs.voteAverage ?? 0) > (rhs.voteAverage ?? 0)
+                }
+            let imageType: TMDBAlternatePosterMediaType = isMovie ? .movie : .tv
+            for candidate in candidates {
+                try Task.checkCancellation()
+                // Null-language backdrops can still contain embedded titles.
+                // OCR must confirm that the actual image is text-free.
+                guard let hasText = await posterContainsText(
+                    for: candidate.filePath, id: id, mediaType: imageType
+                ) else { continue }
+                if !hasText {
+                    return (Self.tmdbImageBaseURL + candidate.filePath, candidate.width, candidate.height)
+                }
+            }
+        } catch {
+            Logger.shared.log(
+                "TMDB titleless Full-HD backdrop lookup failed for \(mediaType):\(id): \(error.localizedDescription)",
+                type: "TMDB"
+            )
+        }
+        return nil
+    }
+
     private func loadVideos(endpoint: String, cacheKey: String) async throws -> [TMDBVideo] {
         if let cached: [TMDBVideo] = detailCache.get(key: cacheKey) {
             return cached
