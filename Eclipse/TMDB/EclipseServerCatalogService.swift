@@ -528,7 +528,7 @@ actor EclipseServerCatalogService {
                                 let year = Int(String((detail.releaseDate ?? "").prefix(4)))
                                 return (result.id, (detail.runtime, companies, countries, year, detail.originalLanguage))
                             } else {
-                                let detail = try await TMDBService.shared.getTVShowDetails(id: result.id)
+                                let detail = try await TMDBService.shared.getTVShowDetails(id: result.id, forceRefresh: true)
                                 let companies = ((detail.productionCompanies ?? []) + (detail.networks ?? [])).map(\\.name)
                                 let countries = detail.originCountry ?? []
                                 let year = Int(String((detail.firstAirDate ?? "").prefix(4)))
