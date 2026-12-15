@@ -446,7 +446,7 @@ final class MyDubListDubFilter: @unchecked Sendable {
         }.filter { $0 > 0 && $0 <= 100_000_000 })).sorted()
     }
 
-    private static func fetchServerIndex() async throws -> ServerIndexResponse {
+    private static func fetchMyDubListIndex() async throws -> ServerIndexResponse {
         async let englishIDs = fetchMyDubListIDs(language: "english")
         async let spanishIDs = fetchMyDubListIDs(language: "spanish")
         let english = try await englishIDs
