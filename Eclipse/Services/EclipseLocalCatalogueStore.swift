@@ -932,12 +932,14 @@ actor EclipseInAppCatalogueImporter {
     }
 
     private static func isForbiddenAnime(genres: [String], title: String) -> Bool {
-        let normalized = (genres + [title]).joined(separator: " ").lowercased()
+        let words = (genres + [title]).joined(separator: " ").lowercased()
             .components(separatedBy: CharacterSet.alphanumerics.inverted)
             .filter { !$0.isEmpty }
-            .joined(separator: " ")
-        let forbidden = ["hentai", "yaoi", "yuri", "boys love", "girls love", "boys love", "girls love"]
-        return forbidden.contains { normalized.contains($0) }
+        let wordSet = Set(words)
+        let normalized = " " + words.joined(separator: " ") + " "
+        return ["hentai", "yaoi", "yuri"].contains(where: { wordSet.contains($0) })
+            || normalized.contains(" boys love ")
+            || normalized.contains(" girls love ")
     }
 
     private func importTMDBShow(
