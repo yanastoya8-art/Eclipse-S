@@ -248,7 +248,7 @@ final class MyDubListDubFilter: @unchecked Sendable {
     }
 
     private let lock = NSLock()
-    // Coalesce concurrent Home, Browse, and Schedule requests into one
+    // Coalesce concurrent Home, Browse, and notification checks into one
     // language-index refresh instead of downloading the same datasets repeatedly.
     private var refreshTask: Task<Bool, Never>?
     private var refreshTaskLanguages: Set<String>?
@@ -365,16 +365,15 @@ final class MyDubListDubFilter: @unchecked Sendable {
         loadCachedSnapshot(for: languages)
 
         do {
-            let payload = try await Self.fetchServerIndex()
+            let payload = try await Self.fetchMyDubListIndex()
             guard payload.source == "MyDubList",
                   payload.languages.english.available,
                   payload.languages.spanish.available else {
                 throw URLError(.cannotLoadFromNetwork)
             }
 
-            // The server requests the English and Spanish MyDubList datasets
-            // concurrently. Keep the two sets separate for language-specific
-            // schedules, then union them for the catalogue's OR semantics.
+            // Download the English and Spanish MyDubList datasets directly.
+            // Keep the language sets separate, then union them for OR eligibility.
             let englishMALIDs = Set(payload.languages.english.malIds.filter { $0 > 0 && $0 <= 100_000_000 })
             let spanishMALIDs = Set(payload.languages.spanish.malIds.filter { $0 > 0 && $0 <= 100_000_000 })
             let englishAniListIDs = Set(payload.languages.english.aniListIds.filter { $0 > 0 && $0 <= 100_000_000 })
@@ -415,7 +414,7 @@ final class MyDubListDubFilter: @unchecked Sendable {
             return true
         } catch {
             if !Task.isCancelled {
-                Logger.shared.log("MyDubList server index refresh failed: \(error.localizedDescription)", type: "Anime")
+                Logger.shared.log("MyDubList direct dataset refresh failed: \(error.localizedDescription)", type: "Anime")
             }
             // Keep the last complete snapshot when the backend or either
             // language dataset is temporarily unavailable.
