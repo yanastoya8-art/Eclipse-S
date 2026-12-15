@@ -2167,7 +2167,7 @@ class TMDBService: ObservableObject {
             let images = mediaType.lowercased() == "movie"
                 ? try await getMovieImages(id: id, preferredLanguage: "en")
                 : try await getTVShowImages(id: id, preferredLanguage: "en")
-            let poster = (images.posters ?? [])
+            let candidates = (images.posters ?? [])
                 .filter { $0.iso6391?.lowercased() == "en"
                     && $0.width >= 1080 && $0.height >= 1920
                     && $0.filePath.hasPrefix("/") }
@@ -2176,8 +2176,19 @@ class TMDBService: ObservableObject {
                     let rightPixels = rhs.width * rhs.height
                     if leftPixels != rightPixels { return leftPixels > rightPixels }
                     return (lhs.voteAverage ?? 0) > (rhs.voteAverage ?? 0)
-                }.first
-            guard let poster else { return nil }
+                }
+            let posterMediaType: TMDBAlternatePosterMediaType = mediaType.lowercased() == "movie" ? .movie : .tv
+            var selected: TMDBImage?
+            for candidate in candidates {
+                try Task.checkCancellation()
+                // TMDB's English language tag alone is insufficient: OCR must
+                // also confirm that the actual poster contains readable title text.
+                guard let hasText = await posterContainsText(
+                    for: candidate.filePath, id: id, mediaType: posterMediaType
+                ) else { continue }
+                if hasText { selected = candidate; break }
+            }
+            guard let poster = selected else { return nil }
             return (Self.tmdbImageBaseURL + poster.filePath, poster.width, poster.height)
         } catch {
             Logger.shared.log("TMDB English Full HD poster lookup failed for \(mediaType):\(id): \(error.localizedDescription)", type: "TMDB")
