@@ -1465,7 +1465,7 @@ final class LocalNotificationManager: NSObject, ObservableObject {
             } catch {
                 failedSources.insert(source)
                 Logger.shared.log(
-                    "TMDB notification refresh failed for \\(subscription.title) (TMDB \\(subscription.tmdbID)): \\(error.localizedDescription)",
+                    "TMDB notification refresh failed for \(subscription.title) (TMDB \(subscription.tmdbID)): \(error.localizedDescription)",
                     type: "Notifications"
                 )
             }
