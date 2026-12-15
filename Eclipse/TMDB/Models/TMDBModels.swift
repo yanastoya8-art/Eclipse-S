@@ -1559,6 +1559,65 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         )
     }
 
+    func mergingAnimeMetadata(
+        genres: [String],
+        tags: [String],
+        studios: [String],
+        ageRating: String?
+    ) -> TMDBSearchResult {
+        TMDBSearchResult(
+            id: id,
+            mediaType: mediaType,
+            title: title,
+            name: name,
+            originalName: originalName,
+            overview: overview,
+            posterPath: posterPath,
+            posterURL: posterURL,
+            heroArtworkURL: heroArtworkURL,
+            titleLogoURL: titleLogoURL,
+            backdropPath: backdropPath,
+            releaseDate: releaseDate,
+            firstAirDate: firstAirDate,
+            voteAverage: voteAverage,
+            popularity: popularity,
+            adult: adult,
+            genreIds: genreIds,
+            genreNames: Array(Set((genreNames ?? []) + genres)).sorted(),
+            originalLanguage: originalLanguage,
+            originCountry: originCountry,
+            voteCount: voteCount,
+            minimumVoteAverage: minimumVoteAverage,
+            isAnimeHint: true,
+            animeIdentitySeed: animeIdentitySeed,
+            animeArtworkURL: animeArtworkURL,
+            animeLogoURL: animeLogoURL,
+            animeTags: Array(Set((animeTags ?? []) + tags)).sorted(),
+            tvMazePosterURL: tvMazePosterURL,
+            fanartTVPosterURL: fanartTVPosterURL,
+            titlelessPosterURL: titlelessPosterURL,
+            catalogSource: catalogSource,
+            serverCatalogueVerified: serverCatalogueVerified,
+            productionFilterExempt: productionFilterExempt,
+            metadataPending: metadataPending,
+            ageRating: ageRating ?? self.ageRating,
+            runtimeMinutes: runtimeMinutes,
+            runtimeMinMinutes: runtimeMinMinutes,
+            runtimeMaxMinutes: runtimeMaxMinutes,
+            productionCompanies: productionCompanies,
+            productionNetworks: productionNetworks,
+            productionCreators: productionCreators,
+            productionStudios: Array(Set((productionStudios ?? []) + studios)).sorted(),
+            productionMetadataChecked: productionMetadataChecked,
+            databaseId: databaseId,
+            catalogueTMDBID: catalogueTMDBID,
+            catalogueSeasons: catalogueSeasons,
+            catalogueEpisodes: catalogueEpisodes,
+            catalogueEpisodeSourceOnly: catalogueEpisodeSourceOnly,
+            catalogueMetadataJSON: catalogueMetadataJSON
+        )
+    }
+
     func withAnimeIdentitySeed(_ seed: AnimeMediaIdentitySeed?) -> TMDBSearchResult {
         TMDBSearchResult(
             id: id,
