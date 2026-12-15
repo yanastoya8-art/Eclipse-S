@@ -8484,33 +8484,40 @@ struct MediaDetailContentView: View {
                     }
                     let localGenres = zip(databaseDetail.genreIds ?? [], databaseDetail.genreNames ?? [])
                         .map { TMDBGenre(id: $0.0, name: $0.1) }
+                    // Fetch current status and other volatile show metadata from
+                    // the exact linked TMDB ID on every detail open. This value
+                    // is transient and is never written to the local catalogue.
+                    let liveTMDBID = databaseDetail.catalogueTMDBID
+                        ?? searchResult.catalogueTMDBID
+                        ?? searchResult.id
+                    let liveTMDBDetail = try? await tmdbService.getTVShowDetails(id: liveTMDBID)
                     var detail = TMDBTVShowWithSeasons(
-                        id: searchResult.id,
-                        name: databaseDetail.displayTitle,
-                        overview: databaseDetail.overview,
+                        id: liveTMDBID,
+                        name: liveTMDBDetail?.name ?? databaseDetail.displayTitle,
+                        overview: liveTMDBDetail?.overview ?? databaseDetail.overview,
                         posterPath: databaseDetail.posterPath,
-                        backdropPath: databaseDetail.backdropPath,
-                        firstAirDate: databaseDetail.firstAirDate,
-                        lastAirDate: nil,
-                        voteAverage: databaseDetail.voteAverage ?? 0,
-                        popularity: databaseDetail.popularity,
-                        genres: localGenres,
-                        tagline: nil,
-                        status: nil,
-                        originalLanguage: searchResult.originalLanguage,
-                        originalName: searchResult.originalName,
-                        adult: searchResult.adult ?? false,
-                        voteCount: searchResult.voteCount ?? 0,
-                        numberOfSeasons: nil,
-                        numberOfEpisodes: nil,
-                        episodeRunTime: searchResult.runtimeMinutes.map { [$0] },
-                        inProduction: nil,
-                        languages: nil,
-                        originCountry: searchResult.originCountry,
-                        type: nil,
+                        backdropPath: liveTMDBDetail?.backdropPath ?? databaseDetail.backdropPath,
+                        firstAirDate: liveTMDBDetail?.firstAirDate ?? databaseDetail.firstAirDate,
+                        lastAirDate: liveTMDBDetail?.lastAirDate,
+                        voteAverage: liveTMDBDetail?.voteAverage ?? databaseDetail.voteAverage ?? 0,
+                        popularity: liveTMDBDetail?.popularity ?? databaseDetail.popularity,
+                        genres: liveTMDBDetail?.genres ?? localGenres,
+                        tagline: liveTMDBDetail?.tagline,
+                        status: liveTMDBDetail?.status,
+                        originalLanguage: liveTMDBDetail?.originalLanguage ?? searchResult.originalLanguage,
+                        originalName: liveTMDBDetail?.originalName ?? searchResult.originalName,
+                        adult: liveTMDBDetail?.adult ?? searchResult.adult ?? false,
+                        voteCount: liveTMDBDetail?.voteCount ?? searchResult.voteCount ?? 0,
+                        numberOfSeasons: liveTMDBDetail?.numberOfSeasons,
+                        numberOfEpisodes: liveTMDBDetail?.numberOfEpisodes,
+                        episodeRunTime: liveTMDBDetail?.episodeRunTime ?? searchResult.runtimeMinutes.map { [$0] },
+                        inProduction: liveTMDBDetail?.inProduction,
+                        languages: liveTMDBDetail?.languages,
+                        originCountry: liveTMDBDetail?.originCountry ?? searchResult.originCountry,
+                        type: liveTMDBDetail?.type,
                         seasons: [],
-                        contentRatings: nil,
-                        externalIds: nil
+                        contentRatings: liveTMDBDetail?.contentRatings,
+                        externalIds: liveTMDBDetail?.externalIds
                     )
                     if !catalogueSeasons.isEmpty {
                         detail = detail.replacingCatalogueSeasons(
