@@ -617,12 +617,12 @@ actor EclipseInAppCatalogueImporter {
                     : (!originCountries.isDisjoint(with: directImportCountries)
                         ? evidenceSource.localizedCaseInsensitiveContains("TMDB origin-country")
                         : evidenceSource.localizedCaseInsensitiveContains("Cuevana3"))
-                let editorial = ["documentary", "talk", "talk show", "musical", "music", "news", "podcast"]
-                let hasEditorialGenre = genres.contains { genre in
-                    let value = genre.lowercased()
-                    return editorial.contains(where: { value == $0 || value.contains($0) })
-                } || String(describing: row["overview"] ?? metadata["overview"] ?? "")
-                    .lowercased().contains("podcast")
+                let editorial = ["documentary", "talk", "musical", "music", "news", "podcast"]
+                let genreWords = Set(genres.joined(separator: " ").lowercased()
+                    .components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty })
+                let hasEditorialGenre = editorial.contains(where: { genreWords.contains($0) })
+                    || String(describing: row["overview"] ?? metadata["overview"] ?? "")
+                        .lowercased().contains("podcast")
                 let forbiddenAnime = mediaType == "anime"
                     && Self.isForbiddenAnime(genres: genres, title: title)
                 let valid = year.map { $0 >= 1994 } == true
@@ -632,6 +632,7 @@ actor EclipseInAppCatalogueImporter {
                     && productionChecked && !companies.isEmpty
                     && !companies.joined(separator: " ").lowercased().contains("unofficial")
                     && !companies.joined(separator: " ").lowercased().contains("fanmade")
+                    && !companies.joined(separator: " ").lowercased().contains("fan-made")
                     && !companies.joined(separator: " ").lowercased().contains("fan made")
                     && !companies.joined(separator: " ").lowercased().contains("unverified")
                     && !hasEditorialGenre && !forbiddenAnime
@@ -964,7 +965,7 @@ actor EclipseInAppCatalogueImporter {
             let networks = (detail.networks ?? []).map(\.name).filter { !$0.isEmpty }
             let productionNames = (companies + networks).joined(separator: " ").lowercased()
             guard !companies.isEmpty || !networks.isEmpty,
-                  !["unofficial", "fanmade", "fan made", "unverified"].contains(where: { productionNames.contains($0) }) else {
+                  !["unofficial", "fanmade", "fan-made", "fan made", "unverified"].contains(where: { productionNames.contains($0) }) else {
                 try? await EclipseLocalCatalogueDatabase.shared.deleteTitle(mediaType: localType, databaseID: tmdbID)
                 return
             }
