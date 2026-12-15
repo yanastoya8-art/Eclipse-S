@@ -707,7 +707,7 @@ actor EclipseInAppCatalogueMaintenance {
                         )
                         var seasonRows: [[String: Any]] = []
                         var episodeRows: [[String: Any]] = []
-                        for season in show.seasons where season.seasonNumber > 0 {
+                        for season in show.seasons where season.seasonNumber >= 0 {
                             try Task.checkCancellation()
                             let detail = try await TMDBService.shared.getSeasonDetails(
                                 tvShowId: tmdbID, seasonNumber: season.seasonNumber,
