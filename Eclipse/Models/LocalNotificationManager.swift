@@ -1413,6 +1413,89 @@ final class LocalNotificationManager: NSObject, ObservableObject {
         )
     }
 
+    private func tmdbNotificationScheduleSnapshot(dayCount: Int) async -> NotificationScheduleSnapshot {
+        let start = Date()
+        let end = Calendar.current.date(byAdding: .day, value: max(1, min(dayCount, 62)), to: start) ?? start
+        var entries: [ScheduleEntry] = []
+        var successfulSources = Set<ScheduleSource>()
+        var failedSources = Set<ScheduleSource>()
+
+        for subscription in subscriptions where subscription.episodeNotifications {
+            let source: ScheduleSource = subscription.source == .anime ? .anime : .western
+            do {
+                let show = try await TMDBService.shared.getTVShowWithSeasons(
+                    id: subscription.tmdbID, forSchedule: false, forEpisodeRecovery: true
+                )
+                var titleEntries: [ScheduleEntry] = []
+                for season in show.seasons where season.seasonNumber >= 0 {
+                    try Task.checkCancellation()
+                    let seasonDetail = try await TMDBService.shared.getSeasonDetails(
+                        tvShowId: subscription.tmdbID,
+                        seasonNumber: season.seasonNumber,
+                        forSchedule: false,
+                        forEpisodeRecovery: true
+                    )
+                    for episode in seasonDetail.episodes {
+                        guard let rawDate = episode.airDate,
+                              let date = localDateAtNineAM(rawDate),
+                              date >= start, date <= end else { continue }
+                        titleEntries.append(ScheduleEntry(
+                            id: "tmdb-\\(subscription.tmdbID)-s\\(episode.seasonNumber)-e\\(episode.episodeNumber)",
+                            source: source,
+                            provider: .tmdb,
+                            sourceMediaId: subscription.tmdbID,
+                            title: show.name,
+                            airingAt: date,
+                            episode: episode.episodeNumber,
+                            season: episode.seasonNumber,
+                            coverImage: show.posterURL,
+                            englishTitle: show.name,
+                            romajiTitle: show.originalName,
+                            nativeTitle: nil,
+                            format: nil,
+                            overview: episode.overview,
+                            metadataTags: [],
+                            hasKnownAiringTime: false,
+                            isStreamingRelease: false,
+                            tmdbId: subscription.tmdbID,
+                            originalLanguage: show.originalLanguage,
+                            originCountryCodes: show.originCountry ?? [],
+                            releaseYear: Int(String((show.firstAirDate ?? "").prefix(4))),
+                            animeMALID: nil,
+                            airingTimeWithdrawn: false,
+                            isMovie: false
+                        ))
+                    }
+                }
+                entries.append(contentsOf: titleEntries)
+                successfulSources.insert(source)
+            } catch is CancellationError {
+                return NotificationScheduleSnapshot(
+                    entries: entries, dayCount: dayCount,
+                    successfulSources: successfulSources, authoritativeSources: []
+                )
+            } catch {
+                failedSources.insert(source)
+                Logger.shared.log(
+                    "TMDB notification refresh failed for \\(subscription.title) (TMDB \\(subscription.tmdbID)): \\(error.localizedDescription)",
+                    type: "Notifications"
+                )
+            }
+        }
+
+        let required = Set(subscriptions.filter { $0.episodeNotifications }.map {
+            $0.source == .anime ? ScheduleSource.anime : .western
+        })
+        let authoritative = failedSources.isEmpty && required.isSubset(of: successfulSources)
+            ? successfulSources : []
+        return NotificationScheduleSnapshot(
+            entries: entries,
+            dayCount: dayCount,
+            successfulSources: successfulSources,
+            authoritativeSources: authoritative
+        )
+    }
+
     private func performScheduleRefresh(force: Bool) async {
         let generation = selectionEpoch.capture()
         guard selectionIsCurrent(generation) else { return }
@@ -1431,12 +1514,7 @@ final class LocalNotificationManager: NSObject, ObservableObject {
                 authoritativeSources: []
             )
         } else {
-            snapshot = await ScheduleViewModel.shared.notificationScheduleSnapshot(
-                dayCount: requestedDayCount,
-                requiredSources: requiredSources,
-                forceRefreshSources: force ? requiredSources : [],
-                requireAuthoritativeSources: requiredSources.contains(.anime) ? [.anime] : []
-            )
+            snapshot = await tmdbNotificationScheduleSnapshot(dayCount: requestedDayCount)
         }
         guard selectionIsCurrent(generation) else { return }
         guard snapshot.dayCount == ScheduleWindow.current.rawValue else {
@@ -1458,11 +1536,7 @@ final class LocalNotificationManager: NSObject, ObservableObject {
         guard selectionIsCurrent(generation) else { return }
         let requiredSource = scheduleSource(for: source)
         let requestedDayCount = ScheduleWindow.current.rawValue
-        let snapshot = await ScheduleViewModel.shared.notificationScheduleSnapshot(
-            dayCount: requestedDayCount,
-            requiredSources: [requiredSource],
-            requireAuthoritativeSources: source == .anime ? [.anime] : []
-        )
+        let snapshot = await tmdbNotificationScheduleSnapshot(dayCount: requestedDayCount)
         guard selectionIsCurrent(generation) else { return }
         await reconcileScheduleEntries(
             snapshot.entries,
