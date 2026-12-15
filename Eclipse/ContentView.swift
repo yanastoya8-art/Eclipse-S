@@ -179,6 +179,14 @@ struct MainTabCustomizationView: View {
     }
 }
 
+#if !os(tvOS)
+private struct PendingNotificationDetail: Identifiable {
+    let id = UUID()
+    let result: TMDBSearchResult
+    let selection: MediaDetailInitialNotificationSelection
+}
+#endif
+
 struct ContentView: View {
     private enum AppTab: String, Hashable {
         case downloads, library, search
@@ -199,8 +207,14 @@ struct ContentView: View {
     @State private var showingSettings = false
     @State private var showingReleaseAlert = false
     @State private var showingAniListFallbackAlert = false
+    @State private var pendingNotificationDetail: PendingNotificationDetail?
+    @State private var loadingNotificationDetail = false
     @State private var playerInterfaceCoverage = PlayerInterfaceCoverageState()
     @State private var browsePreloadReady = false
+#if !os(tvOS)
+    @State private var pendingNotificationDetail: PendingNotificationDetail?
+    @State private var loadingNotificationDetail = false
+#endif
 
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openURL) private var openURL
@@ -324,7 +338,23 @@ struct ContentView: View {
                 BrowseCatalogPreloadHost()
             }
         }
+#if !os(tvOS)
+        .fullScreenCover(item: $pendingNotificationDetail) { pending in
+            MediaDetailView(
+                searchResult: pending.result,
+                initialNotificationSelection: pending.selection
+            )
+        }
+#endif
         .animation(.spring(response: 0.35, dampingFraction: 0.86), value: showingSettings)
+#if !os(tvOS)
+        .fullScreenCover(item: $pendingNotificationDetail) { pending in
+            MediaDetailView(
+                searchResult: pending.result,
+                initialNotificationSelection: pending.selection
+            )
+        }
+#endif
         .task { await runBackgroundAutoChecks() }
         // Let the first screen and launch transitions settle before starting
         // background catalogue preloads that compete for startup resources.
@@ -557,12 +587,35 @@ struct ContentView: View {
 
 #if !os(tvOS)
     private func openPendingNotificationRouteIfNeeded() {
-        guard scenePhase == .active,
-              LocalNotificationManager.shared.shouldHandlePendingNavigation(
-                inSceneSessionIdentifier: windowSceneSessionIdentifier
+        guard scenePhase == .active, !loadingNotificationDetail,
+              let target = LocalNotificationManager.shared.takePendingNavigationTarget(
+                forSceneSessionIdentifier: windowSceneSessionIdentifier
               ) else { return }
         showingSettings = false
         selectedTab = .library
+        guard let tmdbID = target.tmdbID, tmdbID > 0 else {
+            Logger.shared.log("Notification navigation has no TMDB title ID.", type: "Notifications")
+            return
+        }
+        let mediaType = target.source == .anime ? "anime" : "series"
+        loadingNotificationDetail = true
+        Task { @MainActor in
+            defer { loadingNotificationDetail = false }
+            do {
+                let result = try await EclipseServerCatalogService.shared.fetchCatalogueDetail(
+                    databaseID: String(tmdbID), mediaType: mediaType
+                )
+                pendingNotificationDetail = PendingNotificationDetail(
+                    result: result,
+                    selection: MediaDetailInitialNotificationSelection(target)
+                )
+            } catch {
+                Logger.shared.log(
+                    "Could not open notification title TMDB:\(tmdbID): \(error.localizedDescription)",
+                    type: "Notifications"
+                )
+            }
+        }
     }
 #endif
 
@@ -862,12 +915,35 @@ struct ExperimentalContentView: View {
     }
 
     private func openPendingNotificationRouteIfNeeded() {
-        guard scenePhase == .active,
-              LocalNotificationManager.shared.shouldHandlePendingNavigation(
-                inSceneSessionIdentifier: windowSceneSessionIdentifier
+        guard scenePhase == .active, !loadingNotificationDetail,
+              let target = LocalNotificationManager.shared.takePendingNavigationTarget(
+                forSceneSessionIdentifier: windowSceneSessionIdentifier
               ) else { return }
         showingSettings = false
         selectedTab = .library
+        guard let tmdbID = target.tmdbID, tmdbID > 0 else {
+            Logger.shared.log("Notification navigation has no TMDB title ID.", type: "Notifications")
+            return
+        }
+        let mediaType = target.source == .anime ? "anime" : "series"
+        loadingNotificationDetail = true
+        Task { @MainActor in
+            defer { loadingNotificationDetail = false }
+            do {
+                let result = try await EclipseServerCatalogService.shared.fetchCatalogueDetail(
+                    databaseID: String(tmdbID), mediaType: mediaType
+                )
+                pendingNotificationDetail = PendingNotificationDetail(
+                    result: result,
+                    selection: MediaDetailInitialNotificationSelection(target)
+                )
+            } catch {
+                Logger.shared.log(
+                    "Could not open notification title TMDB:\(tmdbID): \(error.localizedDescription)",
+                    type: "Notifications"
+                )
+            }
+        }
     }
 
     private func runBackgroundAutoChecks() async {
