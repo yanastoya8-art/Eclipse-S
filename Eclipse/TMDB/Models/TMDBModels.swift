@@ -633,9 +633,9 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
     let databaseId: String?
     /// Exact TMDB identity attached to a database-owned TV record; nil when the row only has a provider/database ID.
     let catalogueTMDBID: Int?
-    let catalogueSeasons: [TMDBCatalogueSeason]?
-    let catalogueEpisodes: [TMDBCatalogueEpisode]?
-    /// When true, Cuevana-backed non-English series must never fall back to TMDB's full episode list.
+    var catalogueSeasons: [TMDBCatalogueSeason]?
+    var catalogueEpisodes: [TMDBCatalogueEpisode]?
+    /// Marks a Cuevana-verified title whose full season/episode inventory is still sourced from TMDB.
     let catalogueEpisodeSourceOnly: Bool?
     let catalogueMetadataJSON: String?
 
