@@ -1,7 +1,7 @@
 import Foundation
 
-/// The app talks to one stable catalogue API. Provider discovery, filtering and
-/// provider selection live on the server so catalogue edits do not require an IPA.
+/// Local anime and TV catalogues live in SQLite. The remote service is used only
+/// as a TMDB/provider proxy for operations that require protected API credentials.
 struct EclipseServerLibraryAnimeHint: Encodable, Sendable {
     let title: String
     let year: Int?
@@ -79,22 +79,12 @@ actor EclipseServerCatalogService {
                     results.append(contentsOf: movies.map(\.asSearchResult))
                     continue
                 }
-                let localType = mediaType == "anime" ? "anime" : "series"
-                let rows = try await EclipseLocalCatalogueDatabase.shared.loadAllTitles(mediaType: localType)
-                let matchingRows = rows.filter { row in
-                    let metadata = row["metadata"] as? [String: Any] ?? [:]
-                    let candidates = [
-                        row["title"] as? String, row["name"] as? String,
-                        row["originalName"] as? String, row["original_name"] as? String,
-                        row["originalTitle"] as? String, metadata["englishTitle"] as? String,
-                        metadata["romajiTitle"] as? String
-                    ].compactMap { $0 }
-                    return candidates.contains {
-                        $0.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
-                            .contains(normalizedQuery)
-                    }
+                guard let response = await browseLocalCatalogue(
+                    mediaType: mediaType, page: 1, filters: ["query": query]
+                ) else {
+                    throw URLError(.cannotLoadFromNetwork)
                 }
-                results.append(contentsOf: Self.mapResults(Array(matchingRows.prefix(50)), requestedMediaType: mediaType))
+                results.append(contentsOf: response.results)
             } catch {
                 failedMediaTypes.append(mediaType)
                 warnings.append("local_search_failed:\(mediaType)")
@@ -118,12 +108,10 @@ actor EclipseServerCatalogService {
     }
 
     func browse(mediaType: String, page: Int, filters: [String: Any]) async -> EclipseServerBrowseResponse? {
-        // Anime and TV are database-owned catalogue types. The app sends genre
-        // selections to the Database API and displays its rows without applying
-        // a second local eligibility filter. Eclipse Server remains the
-        // supplementary metadata service; movies continue through its TMDB path.
+        // Anime and TV are read exclusively from the on-device SQLite catalogue.
+        // Movie discovery remains a TMDB/provider request and does not read the DB.
         if mediaType == "anime" || mediaType == "series" {
-            return await browseDatabaseCatalogue(mediaType: mediaType, page: page, filters: filters)
+            return await browseLocalCatalogue(mediaType: mediaType, page: page, filters: filters)
         }
 
         let browseStartedAt = ProcessInfo.processInfo.systemUptime
