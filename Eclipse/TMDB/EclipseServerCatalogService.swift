@@ -685,25 +685,28 @@ actor EclipseServerCatalogService {
     }
 
     func fetchAnimeGenres(malId: Int) async -> [String] {
-        guard malId > 0 else { return [] }
-        do {
-            var request = URLRequest(url: baseURL.appendingPathComponent("/api/v1/catalog/anime-genres"))
-            request.httpMethod = "POST"
-            request.timeoutInterval = 12
-            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            request.setValue("application/json", forHTTPHeaderField: "Accept")
-            request.httpBody = try JSONSerialization.data(withJSONObject: ["malIds": [malId]])
-            let (data, response) = try await URLSession.shared.data(for: request)
-            guard let http = response as? HTTPURLResponse,
-                  (200..<300).contains(http.statusCode),
-                  let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let genresByID = root["genresByMalId"] as? [String: [String]] else {
-                return []
-            }
-            return genresByID[String(malId)] ?? []
-        } catch {
+        guard malId > 0,
+              let rows = try? await EclipseLocalCatalogueDatabase.shared.loadAllTitles(mediaType: "anime") else {
             return []
         }
+        for row in rows {
+            let sourceIDs = row["source_ids"] as? [String: Any]
+                ?? row["sourceIds"] as? [String: Any] ?? [:]
+            let metadata = row["metadata"] as? [String: Any] ?? [:]
+            let identity = metadata["animeIdentitySeed"] as? [String: Any] ?? [:]
+            let storedMALID = (sourceIDs["mal"] as? NSNumber)?.intValue
+                ?? (sourceIDs["malId"] as? NSNumber)?.intValue
+                ?? (identity["malId"] as? NSNumber)?.intValue
+            guard storedMALID == malId else { continue }
+            let sourceGenres = metadata["animeGenresBySource"] as? [String: [String]] ?? [:]
+            let genres = (sourceGenres["AniListAndMAL"] ?? [])
+                + (sourceGenres["Kitsu"] ?? [])
+                + (row["genres"] as? [String] ?? [])
+                + (row["animeTags"] as? [String] ?? [])
+            return Array(Set(genres.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty })).sorted()
+        }
+        return []
     }
 
     /// Resolves anime age certification through the server-owned provider chain.
