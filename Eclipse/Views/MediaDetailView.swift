@@ -6302,9 +6302,10 @@ struct MediaDetailContentView: View {
         }
         Task {
             do {
-                let show = try await tmdbService.getTVShowWithSeasons(id: tmdbID)
+                let show = try await tmdbService.getTVShowWithSeasons(id: tmdbID, forEpisodeRecovery: true)
+                // Include TMDB season zero (specials) and every regular season.
                 let regularSeasons = show.seasons
-                    .filter { $0.seasonNumber > 0 }
+                    .filter { $0.seasonNumber >= 0 }
                     .sorted { $0.seasonNumber < $1.seasonNumber }
                 var remoteRows: [TMDBCatalogueEpisode] = []
                 var imdbMappedCount = 0
@@ -6312,7 +6313,8 @@ struct MediaDetailContentView: View {
                     try Task.checkCancellation()
                     let seasonDetail = try await tmdbService.getSeasonDetails(
                         tvShowId: tmdbID,
-                        seasonNumber: season.seasonNumber
+                        seasonNumber: season.seasonNumber,
+                        forEpisodeRecovery: true
                     )
                     remoteRows.append(contentsOf: seasonDetail.episodes.compactMap { episode in
                         guard episode.isValidRemotePayload else { return nil }
