@@ -236,8 +236,6 @@ struct SettingsView: View {
             .init(id: "appearance-similar-titles", title: "Similar Titles", location: "Appearance > Media Detail Layout", icon: "rectangle.stack", color: .purple, keywords: ["recommendations", "related media", "similar movies", "similar shows"], action: .destination(.appearanceTarget(.similarTitles))),
             .init(id: "appearance-library-bookmarks", title: "Show Bookmarks", location: "Appearance > Library", icon: "bookmark", color: .purple, keywords: ["hide bookmarks", "library sections", "collections only"], action: .destination(.appearanceTarget(.libraryBookmarks))),
             .init(id: "appearance-library-layout", title: "Collection Layout", location: "Appearance > Library", icon: "rectangle.grid.1x2", color: .purple, keywords: ["library collections", "horizontal", "vertical", "grid"], action: .destination(.appearanceTarget(.libraryCollectionLayout))),
-            .init(id: "schedule", title: "Schedule", location: "Basic", icon: "calendar", color: .red, keywords: ["calendar", "anime", "western", "default tab", "range", "days"], action: .destination(.schedule)),
-            .init(id: "schedule-range", title: "Schedule Range", location: "Schedule", icon: "calendar.badge.clock", color: .red, keywords: ["7 days", "14 days", "21 days", "30 days", "window", "performance", "upcoming episodes"], action: .destination(.schedule)),
             .init(id: "notifications", title: "Notifications", location: "Basic", icon: "bell.badge.fill", color: .orange, keywords: ["alerts", "reminders", "episodes", "airing", "seasons", "local"], action: .destination(.notifications)),
             .init(id: "notification-access", title: "Notification Access", location: "Notifications > Access", icon: "bell.fill", color: .orange, keywords: ["permission", "allowed", "denied", "iOS settings"], action: .destination(.notificationsTarget(.access))),
             .init(id: "episode-reminder-timing", title: "Episode Reminder Timing", location: "Notifications > Timing", icon: "clock.badge", color: .orange, keywords: ["airtime", "before", "episode alert"], action: .destination(.notificationsTarget(.timing))),
@@ -676,22 +674,6 @@ struct SettingsView: View {
 
                         GlassDivider()
 
-                        NavigationLink(destination: settingsSearchableContent(ScheduleSettingsView())) {
-                            GlassSettingsRow(icon: "calendar", iconColor: .red, title: "Schedule") {
-                                HStack(spacing: 4) {
-                                    Text("\(defaultScheduleMode.displayName) · \(scheduleWindow.rawValue) days")
-                                        .font(.subheadline)
-                                        .foregroundColor(.white.opacity(0.5))
-                                    Image(systemName: "chevron.right")
-                                        .font(.system(size: 13, weight: .semibold))
-                                        .foregroundColor(.white.opacity(0.3))
-                                }
-                            }
-                        }
-                        .buttonStyle(.plain)
-
-                        GlassDivider()
-
                         NavigationLink(destination: settingsSearchableContent(NotificationSettingsView())) {
                             GlassSettingsRow(icon: "bell.badge.fill", iconColor: .orange, title: "Notifications") {
                                 HStack(spacing: 4) {
@@ -1002,8 +984,6 @@ struct SettingsView: View {
                 hideAllAgesSeries: $hideAllAgesSeries,
                 hideAllAgesAnime: $hideAllAgesAnime
             )))
-        case .schedule:
-            return AnyView(settingsSearchableContent(ScheduleSettingsView()))
         case .notifications:
             return AnyView(settingsSearchableContent(NotificationSettingsView()))
         case .notificationsTarget(let target):
@@ -1101,9 +1081,6 @@ struct SettingsView: View {
                     Text("Appearance")
                 }
                 .accessibilityIdentifier("tv.settings.appearance")
-                NavigationLink(destination: ScheduleSettingsView().eclipseHideTabBar()) {
-                    Text("Schedule")
-                }
             }
 
             Section("Data") {
@@ -1936,7 +1913,6 @@ private enum SettingsSearchDestination: Hashable {
     case runtimeFilters
     case productions
     case ageFilters
-    case schedule
     case notifications
     case notificationsTarget(NotificationSettingsSearchTarget)
     case notificationHistory
