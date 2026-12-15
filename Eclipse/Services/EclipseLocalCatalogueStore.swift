@@ -673,6 +673,7 @@ actor EclipseInAppCatalogueMaintenance {
                         }
                         continue
                     }
+                    let titleDubLanguages = Self.verifiedLanguages(row)
                     let titleDubProof = Self.hasDubProof(row, mediaType: databaseType)
                     guard let id, id > 0, let tmdbID = Self.tmdbID(from: row) else {
                         if let id, id > 0 {
@@ -716,6 +717,9 @@ actor EclipseInAppCatalogueMaintenance {
                                     "runtime_minutes": episode.runtime as Any? ?? NSNull(),
                                     "dubbed": true,
                                     "dub_provider": databaseType == "tv" ? "Cuevana3" : "Verified title-level audio evidence",
+                                    "dub_languages": titleDubLanguages,
+                                    "audio_languages": titleDubLanguages,
+                                    "language": titleDubLanguages.first ?? (databaseType == "tv" ? "es" : "en"),
                                     "title_type": databaseType,
                                     "source_ids": [
                                         "tmdbEpisodeId": episode.id,
@@ -759,6 +763,16 @@ actor EclipseInAppCatalogueMaintenance {
         return [:]
     }
 
+    private static func verifiedLanguages(_ row: [String: Any]) -> [String] {
+        let metadata = objectValue(row["metadata"])
+        let sourceIDs = objectValue(row["source_ids"] ?? row["sourceIds"])
+        let raw = row["audioLanguages"] ?? row["audio_languages"] ?? row["dubLanguages"]
+            ?? row["dub_languages"] ?? metadata["audioLanguages"] ?? metadata["dubLanguages"]
+            ?? sourceIDs["myDubListLanguages"]
+        return Array(Set(stringValues(raw).map { $0.lowercased() }
+            .filter { $0 == "en" || $0 == "es" })).sorted()
+    }
+
     private static func hasDubProof(_ row: [String: Any], mediaType: String) -> Bool {
         let metadata = objectValue(row["metadata"])
         let sourceIDs = objectValue(row["source_ids"] ?? row["sourceIds"])
@@ -767,12 +781,7 @@ actor EclipseInAppCatalogueMaintenance {
             || (metadata["audioEvidenceVerified"] as? Bool) == true
             || (metadata["audioEpisodeCoverageVerified"] as? Bool) == true
             || (sourceIDs["myDubListVerified"] as? Bool) == true
-        guard verified else { return false }
-        let raw = row["audioLanguages"] ?? row["audio_languages"] ?? row["dubLanguages"]
-            ?? row["dub_languages"] ?? metadata["audioLanguages"] ?? metadata["dubLanguages"]
-            ?? sourceIDs["myDubListLanguages"]
-        let languages = stringValues(raw).map { $0.lowercased() }
-        return languages.contains("en") || languages.contains("es")
+        return verified && !verifiedLanguages(row).isEmpty
     }
 
     private static func stringValues(_ value: Any?) -> [String] {
