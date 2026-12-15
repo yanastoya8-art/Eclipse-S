@@ -284,7 +284,7 @@ actor EclipseLocalCatalogueDatabase {
         return rows
     }
 
-    func nextTitlesForMaintenance(mediaType: String, limit: Int) throws -> [[String: Any]] {
+    func nextTitlesForMaintenance(mediaType: String, limit: Int, titleID: Int? = nil) throws -> [[String: Any]] {
         try openIfNeeded()
         guard let handle else { throw Self.databaseError(nil, operation: "not_open") }
         let sql = """
@@ -292,8 +292,9 @@ actor EclipseLocalCatalogueDatabase {
             LEFT JOIN catalogue_maintenance_state m
               ON m.media_type=t.media_type AND m.title_id=t.database_id
             WHERE t.media_type=? AND (
-              m.last_checked_at IS NULL OR
-              m.last_checked_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-7 days')
+              (? IS NOT NULL AND t.database_id=?) OR
+              (? IS NULL AND (m.last_checked_at IS NULL OR
+                m.last_checked_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-7 days')))
             )
             ORDER BY COALESCE(m.last_checked_at,'1970-01-01T00:00:00Z') ASC, t.database_id ASC
             LIMIT ?
@@ -304,7 +305,16 @@ actor EclipseLocalCatalogueDatabase {
         }
         defer { sqlite3_finalize(statement) }
         Self.bindText(statement, 1, mediaType)
-        sqlite3_bind_int(statement, 2, Int32(max(1, limit)))
+        if let titleID {
+            sqlite3_bind_int64(statement, 2, sqlite3_int64(titleID))
+            sqlite3_bind_int64(statement, 3, sqlite3_int64(titleID))
+            sqlite3_bind_int64(statement, 4, sqlite3_int64(titleID))
+        } else {
+            sqlite3_bind_null(statement, 2)
+            sqlite3_bind_null(statement, 3)
+            sqlite3_bind_null(statement, 4)
+        }
+        sqlite3_bind_int(statement, 5, Int32(max(1, limit)))
         var rows: [[String: Any]] = []
         while sqlite3_step(statement) == SQLITE_ROW {
             guard let bytes = sqlite3_column_blob(statement, 0) else { continue }
@@ -648,15 +658,17 @@ actor EclipseInAppCatalogueMaintenance {
     static let shared = EclipseInAppCatalogueMaintenance()
     private var running = false
 
-    func runBatch(limitPerMediaType: Int = 5) async -> Bool {
+    func runBatch(limitPerMediaType: Int = 5, targetMediaType: String? = nil, targetTitleID: Int? = nil) async -> Bool {
         guard !running else { return false }
         running = true
         defer { running = false }
         var successful = true
         for (databaseType, mediaType) in [("anime", "anime"), ("tv", "series")] {
+            if let targetMediaType, targetMediaType != mediaType { continue }
             do {
                 let titles = try await EclipseLocalCatalogueDatabase.shared.nextTitlesForMaintenance(
-                    mediaType: mediaType, limit: limitPerMediaType
+                    mediaType: mediaType, limit: limitPerMediaType,
+                    titleID: targetMediaType == mediaType ? targetTitleID : nil
                 )
                 for row in titles {
                     guard !Task.isCancelled else { return false }
