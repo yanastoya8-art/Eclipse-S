@@ -2161,7 +2161,7 @@ class TMDBService: ObservableObject {
 
     /// Resolve a title-bearing English poster from TMDB for a missing catalogue
     /// thumbnail. Reject unlabelled/localized artwork and sub-Full-HD assets.
-    func getEnglishFullHDTitlePosterURL(id: Int, mediaType: String) async -> String? {
+    func getEnglishFullHDTitlePoster(id: Int, mediaType: String) async -> (url: String, width: Int, height: Int)? {
         guard id > 0 else { return nil }
         do {
             let images = mediaType.lowercased() == "movie"
@@ -2178,7 +2178,7 @@ class TMDBService: ObservableObject {
                     return (lhs.voteAverage ?? 0) > (rhs.voteAverage ?? 0)
                 }.first
             guard let poster else { return nil }
-            return Self.tmdbImageBaseURL + poster.filePath
+            return (Self.tmdbImageBaseURL + poster.filePath, poster.width, poster.height)
         } catch {
             Logger.shared.log("TMDB English Full HD poster lookup failed for \(mediaType):\(id): \(error.localizedDescription)", type: "TMDB")
             return nil
