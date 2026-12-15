@@ -41,18 +41,8 @@ struct EclipseServerBrowseResponse {
 actor EclipseServerCatalogService {
     static let shared = EclipseServerCatalogService()
 
-    private struct Manifest: Decodable {
-        let refresh: Refresh?
-        let serverOwnedCatalogues: Bool?
-        struct Refresh: Decodable { let intervalSeconds: Int? }
-    }
-
     static let providerBaseURL = URL(string: "https://eclipse-catalogue-api-production.up.railway.app")!
     private let baseURL = EclipseServerCatalogService.providerBaseURL
-    private var manifest: Manifest?
-    private var manifestFetchedAt: Date?
-    private var manifestRefreshInFlight = false
-    private var lastLaunchRefreshAt: Date?
     private var launchGeneration = UUID().uuidString
     private var lastSearchSucceeded = false
     private var providerCursorsByRequest: [String: [String: String]] = [:]
@@ -68,193 +58,62 @@ actor EclipseServerCatalogService {
     private init() {}
 
     var lastRequestSucceeded: Bool { lastSearchSucceeded }
-    var serverOwnsCatalogues: Bool { manifest?.serverOwnedCatalogues != false }
     func search(query: String, mediaTypes: [String]) async -> EclipseServerSearchResponse {
         lastSearchSucceeded = false
-        guard !mediaTypes.isEmpty else {
-            lastSearchSucceeded = true
-            return EclipseServerSearchResponse(results: [], succeeded: true, isPartial: false, warnings: [], failedMediaTypes: [])
-        }
-        await refreshManifestIfNeeded()
-
-        let preferences = await Self.currentPreferences()
-        let uniqueTypes = Array(Set(mediaTypes)).filter { ["movie", "series", "anime"].contains($0) }
-        // Capture actor-isolated launch state before entering the concurrent task group.
-        let preferenceVersion = "ios-settings-\(launchGeneration)"
-        guard !uniqueTypes.isEmpty else {
+        let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let uniqueTypes = Array(Set(mediaTypes)).filter { ["movie", "series", "anime"].contains($0) }.sorted()
+        guard !uniqueTypes.isEmpty, !query.isEmpty else {
             lastSearchSucceeded = true
             return EclipseServerSearchResponse(results: [], succeeded: true, isPartial: false, warnings: [], failedMediaTypes: [])
         }
 
-        let responses = await withTaskGroup(of: (String, Bool, [TMDBSearchResult], Bool, [String]).self) { group in
-            for mediaType in uniqueTypes {
-                group.addTask { [baseURL] in
-                    do {
-                        var request = URLRequest(url: baseURL.appendingPathComponent("/api/v1/catalog/discover"))
-                        request.httpMethod = "POST"
-                        request.timeoutInterval = 35
-                        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-                        request.setValue("application/json", forHTTPHeaderField: "Accept")
-                        let body: [String: Any] = [
-                            "mediaType": mediaType,
-                            "query": query,
-                            "page": 1,
-                            "pageSize": 50,
-                            "offset": 0,
-                            "preferenceVersion": preferenceVersion,
-                            "preferences": preferences
-                        ]
-                        request.httpBody = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
-                        let (data, response) = try await URLSession.shared.data(for: request)
-                        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-                              let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                              root["mediaType"] as? String == mediaType,
-                              (root["page"] as? Int) == 1,
-                              (root["pageSize"] as? Int) == 50,
-                              (root["offset"] as? Int) == 0,
-                              let rows = root["results"] as? [[String: Any]] else {
-                            return (mediaType, false, [], true, ["invalid_response"])
-                        }
-                        let statuses = root["providerStatus"] as? [String: [String: Any]] ?? [:]
-                        let hasHealthyProvider = statuses.values.contains { $0["ok"] as? Bool == true }
-                        let failedProviders = statuses.filter { $0.value["ok"] as? Bool != true }.map(\.key).sorted()
-                        let warnings = (root["warnings"] as? [String] ?? [])
-                            + failedProviders.map { "provider_failed:\($0)" }
-                        let partial = root["partial"] as? Bool == true || !failedProviders.isEmpty
-                        return (
-                            mediaType,
-                            hasHealthyProvider || !rows.isEmpty || statuses.isEmpty,
-                            Self.mapResults(rows, requestedMediaType: mediaType),
-                            partial,
-                            warnings
-                        )
-                    } catch {
-                        return (mediaType, false, [], true, ["request_failed"])
+        let normalizedQuery = query.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
+        var results: [TMDBSearchResult] = []
+        var failedMediaTypes: [String] = []
+        var warnings: [String] = []
+
+        for mediaType in uniqueTypes {
+            do {
+                if mediaType == "movie" {
+                    let movies = try await TMDBService.shared.searchMovies(query: query)
+                    results.append(contentsOf: movies.map(\.asSearchResult))
+                    continue
+                }
+                let localType = mediaType == "anime" ? "anime" : "series"
+                let rows = try await EclipseLocalCatalogueDatabase.shared.loadAllTitles(mediaType: localType)
+                let matchingRows = rows.filter { row in
+                    let metadata = row["metadata"] as? [String: Any] ?? [:]
+                    let candidates = [
+                        row["title"] as? String, row["name"] as? String,
+                        row["originalName"] as? String, row["original_name"] as? String,
+                        row["originalTitle"] as? String, metadata["englishTitle"] as? String,
+                        metadata["romajiTitle"] as? String
+                    ].compactMap { $0 }
+                    return candidates.contains {
+                        $0.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
+                            .contains(normalizedQuery)
                     }
                 }
+                results.append(contentsOf: Self.mapResults(Array(matchingRows.prefix(50)), requestedMediaType: mediaType))
+            } catch {
+                failedMediaTypes.append(mediaType)
+                warnings.append("local_search_failed:\(mediaType)")
+                Logger.shared.log("Local SQLite search failed for \(mediaType): \(error.localizedDescription)", type: "Catalog")
             }
-            var output: [(String, Bool, [TMDBSearchResult], Bool, [String])] = []
-            for await result in group { output.append(result) }
-            return output
         }
 
-        // Search is multi-type: one provider family (for example Anime)
-        // may be temporarily unavailable while Movies/TV still return valid
-        // results. Preserve partial/error diagnostics with the merged results.
-        let succeeded = responses.contains { $0.1 }
-        let failedMediaTypes = responses.filter { !$0.1 }.map { $0.0 }.sorted()
-        let warnings = Array(Set(responses.flatMap { $0.4 })).sorted()
-        let isPartial = responses.contains { $0.3 } || !failedMediaTypes.isEmpty
+        var unique: [String: TMDBSearchResult] = [:]
+        for result in results {
+            unique[result.stableIdentity] = result
+        }
+        let succeeded = failedMediaTypes.isEmpty
         lastSearchSucceeded = succeeded
-        var merged: [String: TMDBSearchResult] = [:]
-        for (_, _, rows, _, _) in responses {
-            for row in rows {
-                let key = row.stableIdentity
-                if let existing = merged[key] {
-                    let source = existing.catalogSource
-                    let nextSource = row.catalogSource
-                    let combinedSource: VerifiedCatalogSource?
-                    if let source, let nextSource { combinedSource = source.merged(with: nextSource) }
-                    else { combinedSource = source ?? nextSource }
-                    let mergedGenreIDs = Set(existing.genreIds ?? []).union(Set(row.genreIds ?? [])).sorted()
-                    let mergedMetadataPending = Set(existing.metadataPending ?? []).union(Set(row.metadataPending ?? [])).sorted()
-                    let mergedPopularity = max(existing.popularity, row.popularity)
-                    let mergedAnimeHint = existing.isAnimeHint == true || row.isAnimeHint == true
-                    let mergedServerVerified = existing.isServerCatalogueVerified || row.isServerCatalogueVerified
-
-                    let mergedID: Int = existing.id
-                    let mergedMediaType: String = existing.mediaType
-                    let mergedTitle: String? = existing.title ?? row.title
-                    let mergedName: String? = existing.name ?? row.name
-                    let mergedOriginalName: String? = existing.originalName ?? row.originalName
-                    let mergedOverview: String? = existing.overview ?? row.overview
-                    let mergedPosterPath: String? = existing.posterPath ?? row.posterPath
-                    let mergedPosterURL: String? = existing.posterURL ?? row.posterURL
-                    let mergedHeroArtworkURL: String? = existing.heroArtworkURL ?? row.heroArtworkURL
-                    let mergedTitleLogoURL: String? = existing.titleLogoURL ?? row.titleLogoURL
-                    let mergedDatabaseID: String? = existing.databaseId ?? row.databaseId
-                    let mergedTMDBID: Int? = existing.catalogueTMDBID ?? row.catalogueTMDBID
-                    let mergedSeasons = (existing.catalogueSeasons?.isEmpty == false)
-                        ? existing.catalogueSeasons : row.catalogueSeasons
-                    let mergedEpisodes = (existing.catalogueEpisodes?.isEmpty == false)
-                        ? existing.catalogueEpisodes : row.catalogueEpisodes
-                    let mergedEpisodeSourceOnly = existing.catalogueEpisodeSourceOnly ?? row.catalogueEpisodeSourceOnly
-                    let mergedMetadataJSON = existing.catalogueMetadataJSON ?? row.catalogueMetadataJSON
-                    let mergedBackdropPath: String? = existing.backdropPath ?? row.backdropPath
-                    let mergedReleaseDate: String? = existing.releaseDate ?? row.releaseDate
-                    let mergedFirstAirDate: String? = existing.firstAirDate ?? row.firstAirDate
-                    let mergedVoteAverage: Double? = existing.voteAverage ?? row.voteAverage
-                    let mergedAdult: Bool? = existing.adult ?? row.adult
-                    let mergedOriginalLanguage: String? = existing.originalLanguage ?? row.originalLanguage
-                    let mergedOriginCountry: [String]? = existing.originCountry ?? row.originCountry
-                    let mergedVoteCount: Int? = existing.voteCount ?? row.voteCount
-                    let mergedMinimumVoteAverage: Double? = existing.minimumVoteAverage ?? row.minimumVoteAverage
-                    let mergedTitlelessPosterURL: String? = existing.titlelessPosterURL ?? row.titlelessPosterURL
-                    let mergedAgeRating: String? = existing.ageRating ?? row.ageRating
-                    let mergedRuntimeMinutes: Int? = existing.runtimeMinutes ?? row.runtimeMinutes
-                    let mergedRuntimeMinMinutes: Int? = existing.runtimeMinMinutes ?? row.runtimeMinMinutes
-                    let mergedRuntimeMaxMinutes: Int? = existing.runtimeMaxMinutes ?? row.runtimeMaxMinutes
-                    let mergedProductionCompanies = Array(Set((existing.productionCompanies ?? []) + (row.productionCompanies ?? [])))
-                    let mergedProductionNetworks = Array(Set((existing.productionNetworks ?? []) + (row.productionNetworks ?? [])))
-                    let mergedProductionCreators = Array(Set((existing.productionCreators ?? []) + (row.productionCreators ?? [])))
-                    let mergedProductionStudios = Array(Set((existing.productionStudios ?? []) + (row.productionStudios ?? [])))
-                    let mergedProductionChecked = existing.productionMetadataChecked == true || row.productionMetadataChecked == true
-
-                    let mergedResult = TMDBSearchResult(
-                        id: mergedID,
-                        mediaType: mergedMediaType,
-                        title: mergedTitle,
-                        name: mergedName,
-                        originalName: mergedOriginalName,
-                        overview: mergedOverview,
-                        posterPath: mergedPosterPath,
-                        posterURL: mergedPosterURL,
-                        heroArtworkURL: mergedHeroArtworkURL,
-                        titleLogoURL: mergedTitleLogoURL,
-                        backdropPath: mergedBackdropPath,
-                        releaseDate: mergedReleaseDate,
-                        firstAirDate: mergedFirstAirDate,
-                        voteAverage: mergedVoteAverage,
-                        popularity: mergedPopularity,
-                        adult: mergedAdult,
-                        genreIds: mergedGenreIDs,
-                        originalLanguage: mergedOriginalLanguage,
-                        originCountry: mergedOriginCountry,
-                        voteCount: mergedVoteCount,
-                        minimumVoteAverage: mergedMinimumVoteAverage,
-                        isAnimeHint: mergedAnimeHint,
-                        titlelessPosterURL: mergedTitlelessPosterURL,
-                        catalogSource: combinedSource,
-                        serverCatalogueVerified: mergedServerVerified,
-                        metadataPending: mergedMetadataPending,
-                        ageRating: mergedAgeRating,
-                        runtimeMinutes: mergedRuntimeMinutes,
-                        runtimeMinMinutes: mergedRuntimeMinMinutes,
-                        runtimeMaxMinutes: mergedRuntimeMaxMinutes,
-                        productionCompanies: mergedProductionCompanies,
-                        productionNetworks: mergedProductionNetworks,
-                        productionCreators: mergedProductionCreators,
-                        productionStudios: mergedProductionStudios,
-                        productionMetadataChecked: mergedProductionChecked,
-                        databaseId: mergedDatabaseID,
-                        catalogueTMDBID: mergedTMDBID,
-                        catalogueSeasons: mergedSeasons,
-                        catalogueEpisodes: mergedEpisodes,
-                        catalogueEpisodeSourceOnly: mergedEpisodeSourceOnly,
-                        catalogueMetadataJSON: mergedMetadataJSON
-                    )
-                    merged[key] = mergedResult
-                } else {
-                    merged[key] = row
-                }
-            }
-        }
         return EclipseServerSearchResponse(
-            results: merged.values.sorted { $0.popularity > $1.popularity },
+            results: unique.values.sorted { $0.popularity > $1.popularity },
             succeeded: succeeded,
-            isPartial: isPartial,
+            isPartial: !failedMediaTypes.isEmpty,
             warnings: warnings,
-            failedMediaTypes: failedMediaTypes
+            failedMediaTypes: failedMediaTypes.sorted()
         )
     }
 
@@ -267,7 +126,6 @@ actor EclipseServerCatalogService {
             return await browseDatabaseCatalogue(mediaType: mediaType, page: page, filters: filters)
         }
 
-        Task { await self.refreshManifestIfNeeded() }
         let browseStartedAt = ProcessInfo.processInfo.systemUptime
         let preferences = await Self.currentPreferences()
         let profileScope = await MainActor.run {
@@ -1121,36 +979,8 @@ actor EclipseServerCatalogService {
     /// Content and Browse preferences remain on this device and are never
     /// posted to a Railway database.
     func refreshOnAppLaunch() async {
-        let now = Date()
-        if let lastLaunchRefreshAt, now.timeIntervalSince(lastLaunchRefreshAt) < 5 {
-            return
-        }
-        lastLaunchRefreshAt = now
         launchGeneration = UUID().uuidString
-        await refreshManifestIfNeeded(force: true)
-    }
-
-    private func refreshManifestIfNeeded(force: Bool = false) async {
-        let interval = max(60, manifest?.refresh?.intervalSeconds ?? 300)
-        if manifestRefreshInFlight { return }
-        if !force, let manifestFetchedAt, Date().timeIntervalSince(manifestFetchedAt) < TimeInterval(interval), manifest != nil {
-            return
-        }
-        manifestRefreshInFlight = true
-        defer { manifestRefreshInFlight = false }
-        do {
-            var request = URLRequest(url: baseURL.appendingPathComponent("/api/v1/catalog/manifest"))
-            request.httpMethod = "GET"
-            request.cachePolicy = .reloadIgnoringLocalCacheData
-            request.timeoutInterval = 12
-            request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
-            let (data, response) = try await URLSession.shared.data(for: request)
-            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return }
-            manifest = try JSONDecoder().decode(Manifest.self, from: data)
-            manifestFetchedAt = Date()
-        } catch {
-            // Keep the last known manifest during a temporary outage.
-        }
+        // No remote catalogue manifest or database preference sync is required.
     }
 
     private static func currentPreferences() async -> [String: Any] {
