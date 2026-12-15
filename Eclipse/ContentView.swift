@@ -494,12 +494,6 @@ struct ContentView: View {
                     }
                 }
             }
-            // Temporary notification-only route; Schedule is not a main tab.
-            if selectedTab == .schedule {
-                Tab("Notification", systemImage: "bell", value: AppTab.schedule) {
-                    ScheduleView(isActive: true)
-                }
-            }
         }
 #if !os(tvOS)
         .tabBarMinimizeBehavior(.never)
@@ -625,11 +619,6 @@ struct ContentView: View {
                             .tag(AppTab.library)
                     }
                 }
-            }
-            if selectedTab == .schedule {
-                ScheduleView(isActive: true)
-                    .tabItem { Image(systemName: "bell"); Text("Notification") }
-                    .tag(AppTab.schedule)
             }
         }
         .tint(accentColorManager.currentAccentColor)
