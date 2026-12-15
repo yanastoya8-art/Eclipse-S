@@ -293,7 +293,7 @@
 		AA1111112F10000000AA1111 /* TrackerManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA1111102F10000000AA1110 /* TrackerManager.swift */; };
 		AA2222222F10000000AA2222 /* TrackerModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA2222202F10000000AA2220 /* TrackerModels.swift */; };
 		AA3333332F10000000AA3333 /* TrackersSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA3333302F10000000AA3330 /* TrackersSettingsView.swift */; };
-		AA4444442F10000000AA4444 /* ScheduleView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA4444402F10000000AA4440 /* ScheduleView.swift */; };
+
 		AA5555552F10000000AA5555 /* CatalogManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA5555502F10000000AA5550 /* CatalogManager.swift */; };
 		PROBF0100000000000000001 /* ProfileManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = PROFR0100000000000000001 /* ProfileManager.swift */; };
 		PSSBF0100000000000000001 /* ProfileSettingsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = PSSFR0100000000000000001 /* ProfileSettingsStore.swift */; };
@@ -810,7 +810,7 @@
 		AA1111102F10000000AA1110 /* TrackerManager.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = TrackerManager.swift; sourceTree = "<group>"; };
 		AA2222202F10000000AA2220 /* TrackerModels.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = TrackerModels.swift; sourceTree = "<group>"; };
 		AA3333302F10000000AA3330 /* TrackersSettingsView.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = TrackersSettingsView.swift; sourceTree = "<group>"; };
-		AA4444402F10000000AA4440 /* ScheduleView.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = ScheduleView.swift; sourceTree = "<group>"; };
+
 		AA5555502F10000000AA5550 /* CatalogManager.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = CatalogManager.swift; sourceTree = "<group>"; };
 		PROFR0100000000000000001 /* ProfileManager.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = ProfileManager.swift; sourceTree = "<group>"; };
 		PSSFR0100000000000000001 /* ProfileSettingsStore.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = ProfileSettingsStore.swift; sourceTree = "<group>"; };
@@ -1454,7 +1454,7 @@
 				13F072782E4B2D9000EF90EB /* SearchView.swift */,
 				13F0727B2E4B2D9000EF90EB /* LibraryView.swift */,
 				13F0727C2E4B2D9000EF90EB /* MediaDetailView.swift */,
-				AA4444402F10000000AA4440 /* ScheduleView.swift */,
+
 				DD2222202FB0000000DD2220 /* DownloadsView.swift */,
 				DD4444402FB0000000DD4440 /* DownloadedShowDetailView.swift */,
 				CC3333002FC0000000CC3300 /* DiscoverDetailView.swift */,
@@ -2072,7 +2072,7 @@
 				AA2222222F10000000AA2222 /* TrackerModels.swift in Sources */,
 				70F4C4CB054F4F97A6B29132 /* SimklAPI.swift in Sources */,
 				AA3333332F10000000AA3333 /* TrackersSettingsView.swift in Sources */,
-				AA4444442F10000000AA4444 /* ScheduleView.swift in Sources */,
+
 				AA5555552F10000000AA5555 /* CatalogManager.swift in Sources */,
 				PROBF0100000000000000001 /* ProfileManager.swift in Sources */,
 				PSSBF0100000000000000001 /* ProfileSettingsStore.swift in Sources */,
