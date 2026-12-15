@@ -332,6 +332,48 @@ struct ScheduleEntry: Identifiable, Sendable {
         return id == other.id
     }
 
+    init(
+        tmdbNotificationID id: String,
+        source: ScheduleSource,
+        sourceMediaId: Int,
+        title: String,
+        airingAt: Date,
+        episode: Int,
+        season: Int,
+        coverImage: String?,
+        originalName: String?,
+        overview: String?,
+        tmdbId: Int,
+        originalLanguage: String?,
+        originCountryCodes: [String],
+        releaseYear: Int?
+    ) {
+        self.id = id
+        self.source = source
+        self.provider = .tmdb
+        self.sourceMediaId = sourceMediaId
+        self.title = title
+        self.airingAt = airingAt
+        self.episode = episode
+        self.season = season
+        self.coverImage = coverImage
+        self.englishTitle = title
+        self.romajiTitle = originalName
+        self.nativeTitle = nil
+        self.format = nil
+        self.overview = overview
+        self.metadataTags = []
+        self.hasKnownAiringTime = false
+        self.isStreamingRelease = false
+        self.tmdbId = tmdbId
+        self.originalLanguage = originalLanguage
+        self.originCountryCodes = originCountryCodes
+        self.releaseYear = releaseYear
+        self.animeMALID = nil
+        self.airingTimeWithdrawn = false
+        self.isMovie = false
+    }
+
     init(animeEntry: AniListAiringScheduleEntry) {
         id = "anime-media-\(animeEntry.mediaId)-episode-\(animeEntry.episode)"
         source = .anime
