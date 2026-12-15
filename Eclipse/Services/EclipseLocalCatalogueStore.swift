@@ -675,7 +675,7 @@ actor EclipseInAppCatalogueImporter {
                 let evidenceSource = String(describing: metadata["audioEvidenceSource"] ?? row["audioEvidenceSource"] ?? "")
                 let myDubListVerified = (metadata["myDubListVerified"] as? Bool == true)
                     || (sourceIDs["myDubListVerified"] as? Bool == true)
-                let editorial = ["documentary", "talk show", "musical", "music", "news", "podcast"]
+                let editorial = ["documentary", "talk", "talk show", "musical", "music", "news", "podcast"]
                 let hasEditorialGenre = genres.contains { genre in
                     let value = genre.lowercased()
                     return editorial.contains(where: { value == $0 || value.contains($0) })
@@ -1017,7 +1017,7 @@ actor EclipseInAppCatalogueImporter {
                 return
             }
 
-            let editorialGenres = Set(["documentary", "talk show", "musical", "music", "news", "podcast"])
+            let editorialGenres = Set(["documentary", "talk", "talk show", "musical", "music", "news", "podcast"])
             let tmdbGenres = detail.genres.map(\.name)
             guard !tmdbGenres.contains(where: { editorialGenres.contains($0.lowercased()) }) else {
                 try? await EclipseLocalCatalogueDatabase.shared.deleteTitle(mediaType: localType, databaseID: tmdbID)
