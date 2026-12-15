@@ -2076,6 +2076,18 @@ struct TMDBProductionCountry: Codable, Sendable {
     }
 }
 
+struct TMDBSpokenLanguage: Codable, Sendable {
+    let iso6391: String
+    let englishName: String?
+    let name: String?
+
+    enum CodingKeys: String, CodingKey {
+        case iso6391 = "iso_639_1"
+        case englishName = "english_name"
+        case name
+    }
+}
+
 struct TMDBMovieDetail: Codable, Identifiable {
     let id: Int
     let title: String
@@ -2099,9 +2111,11 @@ struct TMDBMovieDetail: Codable, Identifiable {
     let releaseDates: TMDBReleaseDates?
     let productionCompanies: [TMDBProductionCompany]?
     let productionCountries: [TMDBProductionCountry]?
+    let spokenLanguages: [TMDBSpokenLanguage]?
 
     enum CodingKeys: String, CodingKey {
         case id, title, overview, popularity, runtime, genres, tagline, status, budget, revenue, adult
+        case spokenLanguages = "spoken_languages"
         case productionCountries = "production_countries"
         case posterPath = "poster_path"
         case backdropPath = "backdrop_path"
