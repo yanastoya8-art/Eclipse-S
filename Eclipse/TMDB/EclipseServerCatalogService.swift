@@ -537,13 +537,16 @@ actor EclipseServerCatalogService {
                 let maximumRuntime = localNumber(maximumRuntimeMap[mediaPreferenceKey], effectiveFilters["maximumRuntimeMinutes"])
                 let requireVerifiedProduction = contentPreferences["includeFanmade"] as? Bool != true
                 func ageRank(_ value: String) -> Int? {
-                    let key = value.lowercased().replacingOccurrences(of: "+", with: "").trimmingCharacters(in: .whitespaces)
+                    let key = value.lowercased()
+                        .replacingOccurrences(of: "+", with: "plus")
+                        .components(separatedBy: CharacterSet.alphanumerics.inverted)
+                        .filter { !$0.isEmpty }.joined()
                     if let number = Int(key) { return number }
                     let map = [
-                        "g": 0, "tv-y": 0, "tv-y7": 7, "pg": 10, "tv-pg": 10,
-                        "pg-13": 13, "tv-14": 14, "r": 17, "tv-ma": 17, "nc-17": 18,
+                        "g": 0, "tvy": 0, "tvy7": 7, "pg": 10, "tvpg": 10,
+                        "pg13": 13, "tv14": 14, "r": 17, "tvma": 17, "nc17": 18,
                         "18": 18, "18a": 18, "12a": 12, "14a": 14, "15a": 15,
-                        "b": 12, "b15": 15, "c": 18, "d": 16, "d+": 16,
+                        "b": 12, "b15": 15, "c": 18, "d": 16,
                         "ua13plus": 13, "ua16plus": 16, "m": 15, "ma15": 15,
                         "ma15plus": 15, "r13": 13, "r15": 15, "r15plus": 15,
                         "r16": 16, "r17": 17, "r18plus": 18, "pg12": 12,
