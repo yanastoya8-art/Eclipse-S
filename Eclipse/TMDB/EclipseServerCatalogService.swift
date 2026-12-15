@@ -1621,11 +1621,10 @@ actor EclipseServerCatalogService {
                     guard let season = episode.seasonNumber, let number = episode.episodeNumber else { return nil }
                     return "\(season):\(number)"
                 })
-                let storedSeasonNumbers = Set(seasons.compactMap(\.seasonNumber))
-                let needsEpisodeHydration = liveDetail.seasons.contains { season in
-                    let existingCount = episodes.filter { $0.seasonNumber == season.seasonNumber }.count
-                    return !storedSeasonNumbers.contains(season.seasonNumber) || existingCount < season.episodeCount
-                }
+                let expectedSeasonCount = liveDetail.numberOfSeasons ?? seasons.count
+                let expectedEpisodeCount = liveDetail.numberOfEpisodes ?? episodes.count
+                let needsEpisodeHydration = seasons.count < expectedSeasonCount
+                    || episodes.count < expectedEpisodeCount
                 if needsEpisodeHydration {
                     let show = try await TMDBService.shared.getTVShowWithSeasons(
                         id: tmdbID, forSchedule: false, forEpisodeRecovery: true, forceRefresh: true
