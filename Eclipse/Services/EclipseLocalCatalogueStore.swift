@@ -634,9 +634,12 @@ actor EclipseInAppCatalogueImporter {
                 let productionSource = String(describing:
                     row["production_metadata_source"] ?? metadata["productionMetadataSource"] ?? ""
                 ).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                let sourceAnimeGenres = (metadata["animeGenresBySource"] as? [String: [String]] ?? [:])
+                    .values.flatMap { $0 }
                 let genres = (row["genres"] as? [String] ?? [])
                     + (row["animeTags"] as? [String] ?? [])
                     + (metadata["animeTags"] as? [String] ?? [])
+                    + sourceAnimeGenres
                     + [title]
                 let audio = (row["audioLanguages"] as? [String] ?? [])
                     + (metadata["audioLanguages"] as? [String] ?? [])
