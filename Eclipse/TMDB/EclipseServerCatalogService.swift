@@ -519,7 +519,7 @@ actor EclipseServerCatalogService {
                             if let databaseID = Int(mapped[index].databaseId ?? "") {
                                 let localType = mediaType == "anime" ? "anime" : "series"
                                 try? await EclipseLocalCatalogueDatabase.shared.updateTitlePoster(
-                                    databaseID: databaseID, mediaType: localType,
+                                    databaseID: String(databaseID), mediaType: localType,
                                     posterURL: artwork.url, width: artwork.width, height: artwork.height
                                 )
                             }
