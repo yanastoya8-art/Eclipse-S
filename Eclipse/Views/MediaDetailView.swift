@@ -3072,9 +3072,11 @@ struct MediaDetailContentView: View {
             tmdbID: databaseCatalogueDetail?.catalogueTMDBID
                 ?? searchResult.catalogueTMDBID
                 ?? (searchResult.isAnime ? 0 : id),
-            artworkLookupID: searchResult.isDatabaseOwnedEpisodicMedia
-                ? (Int(searchResult.databaseId ?? "") ?? id)
-                : id,
+            artworkLookupID: searchResult.isAnime
+                ? id
+                : (searchResult.isDatabaseOwnedEpisodicMedia
+                    ? (Int(searchResult.databaseId ?? "") ?? id)
+                    : id),
             backdropPath: searchResult.backdropPath,
             isMovie: isMovie,
             isAnime: searchResult.isAnimeHint == true || searchResult.animeIdentitySeed != nil || isAnimeShow,
