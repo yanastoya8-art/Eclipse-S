@@ -1131,19 +1131,17 @@ actor EclipseInAppCatalogueImporter {
                     artwork["titleLogoLanguage"] = "en"
                     artwork["titleLogoSource"] = "TMDB"
                 }
-                if let hero = images.backdrops?.filter({
-                    $0.iso6391 == nil && $0.width >= 1920 && $0.height >= 1080
-                }).max(by: { $0.width * $0.height < $1.width * $1.height }) {
-                    artwork["heroURL"] = TMDBService.tmdbImageBaseURL + hero.filePath
-                    artwork["heroArtworkSource"] = "TMDB"
-                    artwork["heroTitleless"] = true
-                    artwork["heroWidth"] = hero.width
-                    artwork["heroHeight"] = hero.height
-                    englishArtwork["backdrop"] = [
-                        "url": TMDBService.tmdbImageBaseURL + hero.filePath,
-                        "width": hero.width, "height": hero.height, "source": "TMDB"
-                    ]
-                }
+            }
+            if let hero = await TMDBService.shared.getTitlelessFullHDBackdrop(id: tmdbID, mediaType: "tv") {
+                artwork["heroURL"] = hero.url
+                artwork["heroArtworkSource"] = "TMDB"
+                artwork["heroTitleless"] = true
+                artwork["heroWidth"] = hero.width
+                artwork["heroHeight"] = hero.height
+                englishArtwork["backdrop"] = [
+                    "url": hero.url,
+                    "width": hero.width, "height": hero.height, "source": "TMDB"
+                ]
             }
 
             var metadata: [String: Any] = [
