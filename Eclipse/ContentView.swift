@@ -201,7 +201,7 @@ struct ContentView: View {
     @AppStorage("githubReleaseURL", store: .standard) private var githubReleaseURL = ""
 
     // Resolve the initial tab before TabView is created. Switching tabs in
-    // onAppear made SwiftUI animate from the default Schedule tab to Library
+    // onAppear made SwiftUI animate from a hidden tab to Library
     // underneath the launch splash, producing a clipped/sliding first frame.
     @State private var selectedTab: AppTab
     @State private var showingSettings = false
@@ -233,7 +233,7 @@ struct ContentView: View {
     init(onStartupReady: @escaping () -> Void = {}) {
         self.onStartupReady = onStartupReady
         // The selection must match the actual profile-visible tab set before
-        // TabView is created. Starting on a hidden Schedule tab and correcting
+        // TabView is created. Starting on a hidden tab and correcting
         // it in onReceive caused a visible tab/layout jump beneath the splash.
         _selectedTab = State(initialValue: Self.resolveInitialTab())
         configureTabBarAppearance()
@@ -454,7 +454,7 @@ struct ContentView: View {
         .alert("AniList Unavailable", isPresented: $showingAniListFallbackAlert) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text("AniList is currently unavailable. Eclipse will use MyAnimeList for anime metadata and AnimeSchedule for episode schedules when available. Schedules may be incomplete or out of date, and season or special mappings may be less accurate until AniList recovers.")
+            Text("AniList is currently unavailable. Eclipse will use MyAnimeList for anime metadata where possible. Some anime genre and identity mappings may be incomplete until AniList recovers.")
         }
     }
 
@@ -807,10 +807,7 @@ struct ExperimentalContentView: View {
         .onChange(of: tabConfiguration.tabsForDisplay) { available in
             let visibleTabs = available.compactMap { ExperimentalMediaTab(rawValue: $0.rawValue) }
             guard !visibleTabs.contains(selectedTab) else { return }
-            let preferred: ExperimentalMediaTab = ProfileSettingsStore.device.bool(forKey: "openAppInLibrary")
-                ? .library
-                : .library
-            selectedTab = visibleTabs.contains(preferred) ? preferred : (visibleTabs.first ?? .library)
+            selectedTab = visibleTabs.contains(.library) ? .library : (visibleTabs.first ?? .library)
         }
         .onReceive(glassAppearance.$bottomBarColor.dropFirst()) { _ in
             configureTabBarAppearance()
