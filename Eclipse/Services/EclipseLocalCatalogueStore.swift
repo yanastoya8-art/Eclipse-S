@@ -180,7 +180,6 @@ actor EclipseLocalCatalogueDatabase {
             guard sqlite3_step(statement) == SQLITE_DONE else {
                 throw Self.databaseError(handle, operation: "delete_title_\(table)")
             }
-            sqlite3_finalize(statement)
         }
         shouldCommit = true
     }
