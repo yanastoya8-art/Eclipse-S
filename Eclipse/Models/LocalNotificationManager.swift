@@ -1097,8 +1097,8 @@ final class LocalNotificationManager: NSObject, ObservableObject {
         var isTurningOnFutureSeasons = shouldNotifyFutureSeasons && existing?.futureSeasonNotifications != true
         var isTurningOffFutureSeasons = !shouldNotifyFutureSeasons && existing?.futureSeasonNotifications == true
 
-        if source == .anime, shouldNotifyFutureSeasons, tmdbID <= 0 {
-            return .unavailable("Future-season notifications require a TMDB show ID.")
+        if shouldNotifyFutureSeasons && tmdbID <= 0 {
+            return .unavailable("TMDB show identity is required for episode and season notifications.")
         }
 
         if isTurningOnEpisodes || isTurningOnFutureSeasons {
