@@ -601,6 +601,9 @@ actor EclipseInAppCatalogueImporter {
                     + (metadata["productionNetworks"] as? [String] ?? [])
                 let productionChecked = (row["production_metadata_checked"] as? Bool)
                     ?? (metadata["productionMetadataChecked"] as? Bool) ?? false
+                let productionSource = String(describing:
+                    row["production_metadata_source"] ?? metadata["productionMetadataSource"] ?? ""
+                ).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
                 let genres = (row["genres"] as? [String] ?? [])
                     + (row["animeTags"] as? [String] ?? [])
                     + (metadata["animeTags"] as? [String] ?? [])
@@ -631,7 +634,7 @@ actor EclipseInAppCatalogueImporter {
                     && (rating ?? 0) >= 6
                     && ageTier >= .teen
                     && (runtime ?? 0) >= 20
-                    && productionChecked && !companies.isEmpty
+                    && productionChecked && productionSource == "tmdb" && !companies.isEmpty
                     && !companies.joined(separator: " ").lowercased().contains("unofficial")
                     && !companies.joined(separator: " ").lowercased().contains("unoficial")
                     && !companies.joined(separator: " ").lowercased().contains("unknown")
