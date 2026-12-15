@@ -1410,7 +1410,9 @@ actor EclipseServerCatalogService {
             let catalogueEpisodes = catalogueEpisodeRows.map { episode in
                 let episodeArtwork = nestedArtwork(episode["artwork"])
                 let episodeSources = nestedArtwork(episode["sourceIds"] ?? episode["source_ids"])
+                let episodeExternalIds = nestedArtwork(episode["external_ids"] ?? episode["externalIds"])
                 let episodeMetadata = nestedArtwork(episode["metadata"])
+                let episodeMetadataExternalIds = nestedArtwork(episodeMetadata["external_ids"] ?? episodeMetadata["externalIds"])
                 return TMDBCatalogueEpisode(
                     id: catalogueInt(episode["id"]),
                     seasonNumber: catalogueInt(episode["season_number"] ?? episode["seasonNumber"] ?? episode["season"]),
@@ -1434,7 +1436,9 @@ actor EclipseServerCatalogService {
                         "seasonHeroURL", "seasonHeroUrl", "season_hero_url", "seasonHero", "season_hero"),
                     imdbId: catalogueString(
                         episode["imdb_id"] ?? episode["imdbId"]
+                            ?? episodeExternalIds["imdb_id"] ?? episodeExternalIds["imdbId"]
                             ?? episodeMetadata["imdb_id"] ?? episodeMetadata["imdbId"]
+                            ?? episodeMetadataExternalIds["imdb_id"] ?? episodeMetadataExternalIds["imdbId"]
                             ?? episodeSources["imdb_id"] ?? episodeSources["imdbId"]
                     )
                 )
