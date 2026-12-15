@@ -397,30 +397,19 @@ final class MyDubListDubFilter: @unchecked Sendable {
             )
 
             let defaults = ProfileSettingsStore.active
-            if payload.mappingAvailable {
-                defaults.set(languages.sorted(), forKey: Self.cachedLanguagesKey)
-                defaults.set(malIDs.sorted(), forKey: Self.cachedMALIDsKey)
-                defaults.set(aniListIDs.sorted(), forKey: Self.cachedAniListIDsKey)
-                defaults.set(englishMALIDs.sorted(), forKey: Self.cachedEnglishMALIDsKey)
-                defaults.set(englishAniListIDs.sorted(), forKey: Self.cachedEnglishAniListIDsKey)
-                defaults.set(spanishMALIDs.sorted(), forKey: Self.cachedSpanishMALIDsKey)
-                defaults.set(spanishAniListIDs.sorted(), forKey: Self.cachedSpanishAniListIDsKey)
-            } else {
-                // MAL identifiers remain valid when the optional AniList
-                // mapping file is unavailable, but don't persist an incomplete
-                // cross-provider snapshot as a complete cache.
-                defaults.removeObject(forKey: Self.cachedLanguagesKey)
-                defaults.removeObject(forKey: Self.cachedMALIDsKey)
-                defaults.removeObject(forKey: Self.cachedAniListIDsKey)
-                defaults.removeObject(forKey: Self.cachedEnglishMALIDsKey)
-                defaults.removeObject(forKey: Self.cachedEnglishAniListIDsKey)
-                defaults.removeObject(forKey: Self.cachedSpanishMALIDsKey)
-                defaults.removeObject(forKey: Self.cachedSpanishAniListIDsKey)
-            }
+            // MyDubList publishes MAL IDs directly. AniList crosswalk IDs are
+            // optional; the device keeps the verified MAL sets even without them.
+            defaults.set(languages.sorted(), forKey: Self.cachedLanguagesKey)
+            defaults.set(malIDs.sorted(), forKey: Self.cachedMALIDsKey)
+            defaults.set(aniListIDs.sorted(), forKey: Self.cachedAniListIDsKey)
+            defaults.set(englishMALIDs.sorted(), forKey: Self.cachedEnglishMALIDsKey)
+            defaults.set(englishAniListIDs.sorted(), forKey: Self.cachedEnglishAniListIDsKey)
+            defaults.set(spanishMALIDs.sorted(), forKey: Self.cachedSpanishMALIDsKey)
+            defaults.set(spanishAniListIDs.sorted(), forKey: Self.cachedSpanishAniListIDsKey)
 
             notifyRefreshObservers()
             Logger.shared.log(
-                "MyDubList server index: English MAL=\(englishMALIDs.count), Spanish MAL=\(spanishMALIDs.count), OR total=\(malIDs.count), AniList mappings=\(aniListIDs.count)",
+                "MyDubList direct dataset: English MAL=\(englishMALIDs.count), Spanish MAL=\(spanishMALIDs.count), OR total=\(malIDs.count), AniList mappings=\(aniListIDs.count)",
                 type: "Anime"
             )
             return true
@@ -434,31 +423,43 @@ final class MyDubListDubFilter: @unchecked Sendable {
         }
     }
 
-    private static func fetchServerIndex() async throws -> ServerIndexResponse {
-        let configuredBase = "https://eclipse-catalogue-api-production.up.railway.app"
-        guard var components = URLComponents(string: configuredBase.trimmingCharacters(in: .whitespacesAndNewlines)),
-              components.scheme?.lowercased() == "https",
-              let host = components.host?.lowercased(),
-              !host.isEmpty,
-              components.user == nil,
-              components.password == nil else {
+    private static func fetchMyDubListIDs(language: String) async throws -> [Int] {
+        guard ["english", "spanish"].contains(language),
+              let url = URL(string: "https://raw.githubusercontent.com/Joelis57/MyDubList/main/dubs/confidence/low/dubbed_\(language).json") else {
             throw URLError(.badURL)
         }
-        components.path = "/api/v1/catalog/mydublist"
-        components.queryItems = nil
-        guard let url = components.url else { throw URLError(.badURL) }
-
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
-        request.timeoutInterval = 18
+        request.timeoutInterval = 20
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         let (data, response) = try await URLSession.shared.data(for: request)
         guard data.count <= 8 * 1_024 * 1_024,
               let http = response as? HTTPURLResponse,
-              http.statusCode == 200 else {
-            throw URLError(.badServerResponse)
+              http.statusCode == 200,
+              let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let rawIDs = root["dubbed"] as? [Any] else {
+            throw URLError(.cannotDecodeContentData)
         }
-        return try JSONDecoder().decode(ServerIndexResponse.self, from: data)
+        return Array(Set(rawIDs.compactMap { value -> Int? in
+            if let number = value as? NSNumber { return number.intValue }
+            if let string = value as? String { return Int(string) }
+            return nil
+        }.filter { $0 > 0 && $0 <= 100_000_000 })).sorted()
+    }
+
+    private static func fetchServerIndex() async throws -> ServerIndexResponse {
+        async let englishIDs = fetchMyDubListIDs(language: "english")
+        async let spanishIDs = fetchMyDubListIDs(language: "spanish")
+        let english = try await englishIDs
+        let spanish = try await spanishIDs
+        return ServerIndexResponse(
+            source: "MyDubList",
+            mappingAvailable: false,
+            languages: ServerLanguageIndexes(
+                english: ServerLanguageIndex(available: true, malIds: english, aniListIds: []),
+                spanish: ServerLanguageIndex(available: true, malIds: spanish, aniListIds: [])
+            )
+        )
     }
 
     func shouldInclude(_ result: TMDBSearchResult) -> Bool {
