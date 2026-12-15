@@ -20,7 +20,6 @@ actor EclipseServerCatalogService {
 
     static let providerBaseURL = URL(string: "https://catalogue-api-production-2d437ab5.up.railway.app")!
     private let baseURL = EclipseServerCatalogService.providerBaseURL
-    private var launchGeneration = UUID().uuidString
     private var lastSearchSucceeded = false
 
     private init() {}
@@ -832,14 +831,6 @@ actor EclipseServerCatalogService {
             return nil
         }
         return response.results
-    }
-
-    /// Refresh provider configuration after app launch/foreground.
-    /// Content and Browse preferences remain on this device and are never
-    /// posted to a Railway database.
-    func refreshOnAppLaunch() async {
-        launchGeneration = UUID().uuidString
-        // No remote catalogue manifest or database preference sync is required.
     }
 
     private static func currentPreferences() async -> [String: Any] {
