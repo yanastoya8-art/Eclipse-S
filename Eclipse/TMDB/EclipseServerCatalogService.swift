@@ -423,7 +423,7 @@ actor EclipseServerCatalogService {
                         .components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }
                     let policyText = " " + policyWords.joined(separator: " ") + " "
                     if mediaType == "anime",
-                       (["hentai", "yaoi", "yuri"].contains(where: { policyWords.contains($0) })
+                       (["hentai", "yaoi", "yaori", "yuri"].contains(where: { policyWords.contains($0) })
                         || policyText.contains(" boys love ") || policyText.contains(" girls love ")) {
                         return false
                     }
