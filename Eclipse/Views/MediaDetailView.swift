@@ -1273,7 +1273,7 @@ struct MediaDetailContentView: View {
         }
         .onAppear {
             isDetailVisible = true
-            if searchResult.isDatabaseOwnedEpisodicMedia,
+            if (searchResult.isAnime || searchResult.isDatabaseOwnedEpisodicMedia),
                !searchResult.isMovie,
                let databaseID = Int(searchResult.databaseId ?? ""),
                databaseID > 0,
