@@ -2200,15 +2200,6 @@ private struct NotificationSettingsView: View {
         )
     }
 
-    private var episodeReminderSummary: String {
-        countSummary(
-            manager.episodeReminders.count,
-            empty: "No reminders",
-            singular: "reminder",
-            plural: "reminders"
-        )
-    }
-
     private func countSummary(
         _ count: Int,
         empty: String,
@@ -2744,97 +2735,6 @@ private struct NotificationHistorySettingsRow: View {
         formatter.timeStyle = .short
         return formatter
     }()
-}
-
-private struct NotificationEpisodeReminderSettingsRow: View {
-    @StateObject private var manager = LocalNotificationManager.shared
-    @State private var isDeleting = false
-
-    let reminder: LocalEpisodeNotificationReminder
-
-    var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "bell.fill")
-                .foregroundColor(.orange)
-                .frame(width: 28)
-                .accessibilityHidden(true)
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text(reminder.title)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundColor(.white)
-                    .lineLimit(1)
-                Text(summary)
-                    .font(.caption)
-                    .foregroundColor(.white.opacity(0.52))
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            Spacer(minLength: 8)
-
-            Button(role: .destructive) {
-                guard !isDeleting else { return }
-                isDeleting = true
-                Task {
-                    await manager.removeEpisodeReminder(id: reminder.id)
-                    isDeleting = false
-                }
-            } label: {
-                ZStack {
-                    if isDeleting {
-                        ProgressView()
-                            .tint(.red)
-                    } else {
-                        Image(systemName: "trash")
-                            .foregroundColor(.red.opacity(0.9))
-                    }
-                }
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .disabled(isDeleting)
-            .accessibilityLabel("Remove reminder for \(summary) of \(reminder.title)")
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-    }
-
-    private var summary: String {
-        let episode: String
-        if reminder.source == .western, let season = reminder.season, season > 0 {
-            episode = "Season \(season), episode \(reminder.episode)"
-        } else {
-            episode = "Episode \(reminder.episode)"
-        }
-        return "\(episode) · \(Self.dateFormatter.string(from: reminder.airingAt))"
-    }
-
-    private static let dateFormatter: DateFormatter = {
-        let formatter = AppCalendar.dateFormatter()
-        formatter.dateStyle = .medium
-        formatter.timeStyle = .short
-        return formatter
-    }()
-}
-
-@MainActor
-private func notificationSettingsAlert(_ notice: LocalNotificationNotice) -> Alert {
-    if notice.offersSettings {
-        return Alert(
-            title: Text(notice.title),
-            message: Text(notice.message),
-            primaryButton: .default(Text("Open Settings")) {
-                EclipsePresentation.openSystemSettings()
-            },
-            secondaryButton: .cancel()
-        )
-    }
-    return Alert(
-        title: Text(notice.title),
-        message: Text(notice.message),
-        dismissButton: .default(Text("OK"))
-    )
 }
 
 private struct NotificationSubscriptionSettingsRow: View {
