@@ -419,10 +419,11 @@ actor EclipseServerCatalogService {
                     let animeIdentity = localObject(metadata["animeIdentitySeed"] ?? metadata["anime_identity_seed"])
                     let animeTags = localStringValues(row["animeTags"] ?? metadata["animeTags"] ?? animeIdentity["animeTags"])
                     let policyWords = (genreValues + animeTags + [
-                        String(describing: row["title"] ?? row["name"] ?? ""),
-                        String(describing: row["overview"] ?? metadata["overview"] ?? "")
+                        String(describing: row["title"] ?? row["name"] ?? "")
                     ]).joined(separator: " ").lowercased()
                         .components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }
+                    let overviewWords = String(describing: row["overview"] ?? metadata["overview"] ?? "")
+                        .lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }
                     let policyText = " " + policyWords.joined(separator: " ") + " "
                     if mediaType == "anime",
                        (["hentai", "yaoi", "yaori", "yuri"].contains(where: { policyWords.contains($0) })
@@ -430,7 +431,8 @@ actor EclipseServerCatalogService {
                         return false
                     }
                     if mediaType != "anime",
-                       ["documentary", "talk", "talk show", "musical", "music", "news", "podcast"].contains(where: { policyText.contains(" \($0) ") }) {
+                       (["documentary", "talk", "talk show", "musical", "music", "news", "podcast"].contains(where: { policyText.contains(" \($0) ") })
+                        || overviewWords.contains("podcast")) {
                         return false
                     }
                     let genreIDs = Set(localStringValues(row["genre_ids"] ?? row["genreIds"] ?? metadata["genre_ids"]).map { $0.lowercased() })
