@@ -819,7 +819,8 @@ actor EclipseInAppCatalogueImporter {
                 animeTags: tags,
                 animeProviderGenres: providerGenres,
                 kitsuGenreNames: kitsuGenreNames,
-                animeProductionStudios: candidate.productionStudios ?? []
+                animeProductionStudios: candidate.productionStudios ?? [],
+                animeAgeRating: candidate.ageRating
             )
         }
 
@@ -896,7 +897,8 @@ actor EclipseInAppCatalogueImporter {
         animeTags: [String],
         animeProviderGenres: [String] = [],
         kitsuGenreNames: [String] = [],
-        animeProductionStudios: [String] = []
+        animeProductionStudios: [String] = [],
+        animeAgeRating: String? = nil
     ) async {
         let localType = mediaType == "anime" ? "anime" : "series"
         do {
@@ -918,11 +920,18 @@ actor EclipseInAppCatalogueImporter {
             }
 
             let ratings = detail.contentRatings?.results ?? []
-            let certified = ratings.compactMap { item -> (String, MaturityRating)? in
+            let tmdbCertification = ratings.compactMap { item -> (String, MaturityRating)? in
                 let rating = MaturityRating.classify(certification: item.rating, region: item.iso31661)
                 guard rating != .unknown else { return nil }
                 return (item.rating, rating)
             }.max { $0.1 < $1.1 }
+            let animeProviderCertification: (String, MaturityRating)? = {
+                guard isAnime, let animeAgeRating else { return nil }
+                let rating = MaturityRating.classify(certification: animeAgeRating, region: "US")
+                return rating == .unknown ? nil : (animeAgeRating, rating)
+            }()
+            let certified = [tmdbCertification, animeProviderCertification]
+                .compactMap { $0 }.max { $0.1 < $1.1 }
             guard let certified, certified.1 >= .teen else {
                 try? await EclipseLocalCatalogueDatabase.shared.deleteTitle(mediaType: localType, databaseID: tmdbID)
                 return
