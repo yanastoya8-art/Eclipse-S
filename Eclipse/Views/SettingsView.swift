@@ -5130,7 +5130,6 @@ private struct AgeFiltersSettingsView: View {
 
     private func filtersDidChange() {
         NotificationCenter.default.post(name: TMDBContentFilter.catalogFiltersDidChangeNotification, object: nil)
-        NotificationCenter.default.post(name: Notification.Name("scheduleContentFiltersDidChange"), object: nil)
     }
 
     var body: some View {
@@ -5172,7 +5171,6 @@ private struct ProductionsSettingsView: View {
 
     private func filtersDidChange() {
         NotificationCenter.default.post(name: TMDBContentFilter.catalogFiltersDidChangeNotification, object: nil)
-        NotificationCenter.default.post(name: Notification.Name("scheduleContentFiltersDidChange"), object: nil)
     }
 
     var body: some View {
@@ -5201,7 +5199,6 @@ private struct AnimeFiltersSettingsView: View {
 
     private func filtersDidChange() {
         NotificationCenter.default.post(name: TMDBContentFilter.catalogFiltersDidChangeNotification, object: nil)
-        NotificationCenter.default.post(name: Notification.Name("scheduleContentFiltersDidChange"), object: nil)
     }
 
     var body: some View {
@@ -5242,7 +5239,6 @@ private struct RuntimeFiltersSettingsView: View {
 
     private func filtersDidChange() {
         NotificationCenter.default.post(name: TMDBContentFilter.catalogFiltersDidChangeNotification, object: nil)
-        NotificationCenter.default.post(name: Notification.Name("scheduleContentFiltersDidChange"), object: nil)
     }
 
     var body: some View {
