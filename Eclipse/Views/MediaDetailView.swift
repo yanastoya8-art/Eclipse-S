@@ -3060,7 +3060,7 @@ struct MediaDetailContentView: View {
         // Bump the local artwork cache namespace with the landscape-only
         // contract so an older cached portrait/title-bearing poster cannot
         // reappear after this update.
-        artworkCacheComponents.append("landscape-v2")
+        artworkCacheComponents.append("landscape-v3")
         artworkCacheComponents.append(identity)
         artworkCacheComponents.append(resolvedIMDbID)
         artworkCacheComponents.append(resolvedTVDBID)
@@ -3072,7 +3072,9 @@ struct MediaDetailContentView: View {
             tmdbID: databaseCatalogueDetail?.catalogueTMDBID
                 ?? searchResult.catalogueTMDBID
                 ?? (searchResult.isAnime ? 0 : id),
-            artworkLookupID: id,
+            artworkLookupID: searchResult.isDatabaseOwnedEpisodicMedia
+                ? (Int(searchResult.databaseId ?? "") ?? id)
+                : id,
             backdropPath: searchResult.backdropPath,
             isMovie: isMovie,
             isAnime: searchResult.isAnimeHint == true || searchResult.animeIdentitySeed != nil || isAnimeShow,
