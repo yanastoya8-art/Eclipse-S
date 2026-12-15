@@ -2662,7 +2662,7 @@ private struct NotificationHistorySettingsRow: View {
             .buttonStyle(.plain)
             .disabled(isDisabled)
             .accessibilityLabel(historyAccessibilityLabel)
-            .accessibilityHint("Opens the related item in Schedule.")
+            .accessibilityHint("Opens the related title details.")
 
             Button(role: .destructive) {
                 guard !isDeleting else { return }
@@ -2720,7 +2720,7 @@ private struct NotificationHistorySettingsRow: View {
         case .episode: return "Episode"
         case .batch: return "Episode batch"
         case .season: return "Season"
-        case .scheduleFallback: return "Schedule"
+        case .scheduleFallback: return "Episode update"
         }
     }
 
