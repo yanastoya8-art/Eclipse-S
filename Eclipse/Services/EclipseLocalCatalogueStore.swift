@@ -588,7 +588,9 @@ actor EclipseInAppCatalogueImporter {
                 let rating = (row["vote_average"] as? NSNumber)?.doubleValue
                     ?? (row["rating"] as? NSNumber)?.doubleValue
                 let age = String(describing: row["age_rating"] ?? row["ageRating"] ?? metadata["ageRating"] ?? "")
-                let region = ((row["origin_country"] as? [String]) ?? []).first
+                let region = (row["age_rating_region"] as? String)
+                    ?? (metadata["ageRatingRegion"] as? String)
+                    ?? ((row["origin_country"] as? [String]) ?? []).first
                 let ageTier = MaturityRating.classify(certification: age, region: region)
                 let runtime = (row["shortest_episode_runtime"] as? NSNumber)?.doubleValue
                     ?? (row["runtime_minutes"] as? NSNumber)?.doubleValue
