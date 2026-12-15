@@ -43,6 +43,8 @@ class AppDelegate: NSObject, UIApplicationDelegate {
             _ = HLSBackgroundDownloadCoordinator.shared
         }
         registerAnimeScheduleRefresh()
+        EclipseCatalogueBackgroundWork.register()
+        EclipseCatalogueBackgroundWork.schedule()
 #endif
         return true
     }
@@ -411,6 +413,8 @@ struct SoraApp: App {
             .onAppear {
                 Task(priority: .utility) {
                     await EclipseServerCatalogService.shared.refreshOnAppLaunch()
+                    await EclipseInAppCatalogueImporter.shared.run()
+                    EclipseCatalogueBackgroundWork.schedule()
                 }
                 MediaStateSyncBootstrap.syncOnActivation()
                 ExperimentalCloudSyncManager.shared.syncOnActivationIfNeeded(reason: "launch")
@@ -423,6 +427,8 @@ struct SoraApp: App {
                     trackerManager.checkForExpiredTrackerSessions()
                     Task(priority: .utility) {
                         await EclipseServerCatalogService.shared.refreshOnAppLaunch()
+                        await EclipseInAppCatalogueImporter.shared.run()
+                        EclipseCatalogueBackgroundWork.schedule()
                     }
                     MediaStateSyncBootstrap.syncOnActivation()
                     ExperimentalCloudSyncManager.shared.syncOnActivationIfNeeded(reason: "active")
