@@ -6408,6 +6408,11 @@ struct MediaDetailContentView: View {
                             mergedSeasons,
                             catalogueEpisodes: self.activeCatalogueEpisodes
                         )
+                        if self.selectedSeason == nil {
+                            self.selectedSeason = self.tvShowDetail?.seasons.first(where: {
+                                $0.seasonNumber > 0 && $0.episodeCount > 0
+                            })
+                        }
                     }
                     if let selected = self.selectedSeason,
                        let refreshed = self.tvShowDetail?.seasons.first(where: { $0.seasonNumber == selected.seasonNumber }) {
