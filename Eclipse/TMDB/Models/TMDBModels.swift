@@ -660,14 +660,10 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         return isServerCatalogueVerified || hasDatabaseID || hasCataloguePayload || hasNonTMDBRowID
     }
 
+    // Dub-provider provenance is not proof of official production.
+    // Only an explicit, server-verified exemption may bypass this filter.
     var bypassesUnofficialProducerFilter: Bool {
         productionFilterExempt == true
-            || catalogSource == .aniKoto
-            || catalogSource == .aniDubEnglish
-            || catalogSource == .aniDubSpanish
-            || catalogSource == .aniDubBoth
-            || catalogSource == .flixLatam
-            || catalogSource == .latamStream
     }
 
     enum CodingKeys: String, CodingKey {
