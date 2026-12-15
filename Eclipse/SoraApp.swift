@@ -42,7 +42,7 @@ class AppDelegate: NSObject, UIApplicationDelegate {
             // BGTaskScheduler's registration window closes.
             _ = HLSBackgroundDownloadCoordinator.shared
         }
-        registerAnimeScheduleRefresh()
+        registerTMDBNotificationRefresh()
         EclipseCatalogueBackgroundWork.register()
         EclipseCatalogueBackgroundWork.schedule()
 #endif
@@ -50,39 +50,39 @@ class AppDelegate: NSObject, UIApplicationDelegate {
     }
 
 #if os(iOS)
-    private var animeScheduleRefreshIdentifier: String {
-        "\(Bundle.main.bundleIdentifier ?? "app.Eclipse.Soupy").anime-schedule-refresh"
+    private var tmdbNotificationRefreshIdentifier: String {
+        "\(Bundle.main.bundleIdentifier ?? "app.Eclipse.Soupy").tmdb-notification-refresh"
     }
 
-    private func registerAnimeScheduleRefresh() {
+    private func registerTMDBNotificationRefresh() {
         BGTaskScheduler.shared.register(
-            forTaskWithIdentifier: animeScheduleRefreshIdentifier,
+            forTaskWithIdentifier: tmdbNotificationRefreshIdentifier,
             using: nil
         ) { [weak self] task in
             guard let self, let refreshTask = task as? BGAppRefreshTask else {
                 task.setTaskCompleted(success: false)
                 return
             }
-            self.handleAnimeScheduleRefresh(refreshTask)
+            self.handleTMDBNotificationRefresh(refreshTask)
         }
-        scheduleNextAnimeScheduleRefresh()
+        scheduleNextTMDBNotificationRefresh()
     }
 
-    private func scheduleNextAnimeScheduleRefresh() {
-        let request = BGAppRefreshTaskRequest(identifier: animeScheduleRefreshIdentifier)
+    private func scheduleNextTMDBNotificationRefresh() {
+        let request = BGAppRefreshTaskRequest(identifier: tmdbNotificationRefreshIdentifier)
         request.earliestBeginDate = AppCalendar.nextDailyRefreshDate(after: Date())
         do {
             try BGTaskScheduler.shared.submit(request)
         } catch {
             Logger.shared.log(
-                "Daily anime schedule background refresh could not be scheduled: \(error.localizedDescription)",
+                "Daily TMDB notification refresh could not be scheduled: \(error.localizedDescription)",
                 type: "Anime"
             )
         }
     }
 
-    private func handleAnimeScheduleRefresh(_ task: BGAppRefreshTask) {
-        scheduleNextAnimeScheduleRefresh()
+    private func handleTMDBNotificationRefresh(_ task: BGAppRefreshTask) {
+        scheduleNextTMDBNotificationRefresh()
         let refreshWork = Task {
             await LocalNotificationManager.shared.refreshSchedulesIfNeeded(force: true)
         }
