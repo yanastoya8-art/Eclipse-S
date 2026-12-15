@@ -6311,8 +6311,8 @@ struct MediaDetailContentView: View {
                             dubbed: nil,
                             dubProvider: nil,
                             language: nil,
-                            stillURL: episode.stillURL,
-                            thumbnailURL: episode.stillURL,
+                            stillURL: episode.fullStillURL,
+                            thumbnailURL: episode.fullStillURL,
                             seasonPosterURL: season.posterURL,
                             seasonHeroURL: season.heroURL
                         )
