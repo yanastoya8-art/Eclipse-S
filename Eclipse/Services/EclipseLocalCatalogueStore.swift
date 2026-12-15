@@ -175,7 +175,15 @@ actor EclipseLocalCatalogueDatabase {
         guard count > 0 else { return }
         let data = Data(bytes: bytes, count: count)
         guard var row = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
-        var artwork = row["artwork"] as? [String: Any] ?? [:]
+        func object(_ value: Any?) -> [String: Any] {
+            if let value = value as? [String: Any] { return value }
+            if let raw = value as? String, let data = raw.data(using: .utf8),
+               let parsed = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                return parsed
+            }
+            return [:]
+        }
+        var artwork = object(row["artwork"])
         artwork["url"] = posterURL
         artwork["posterURL"] = posterURL
         artwork["thumbnailURL"] = posterURL
@@ -195,7 +203,7 @@ actor EclipseLocalCatalogueDatabase {
         row["thumbnailUrl"] = posterURL
         row["thumbnail_asset"] = posterURL
         row["posterTitleless"] = false
-        var metadata = row["metadata"] as? [String: Any] ?? [:]
+        var metadata = object(row["metadata"])
         metadata["posterURL"] = posterURL
         metadata["posterLanguage"] = "en"
         metadata["posterTitleLanguageVerified"] = true
