@@ -816,7 +816,8 @@ actor EclipseInAppCatalogueImporter {
                 animeGenres: Array(Set(genres)).sorted(),
                 animeTags: tags,
                 animeProviderGenres: providerGenres,
-                kitsuGenreNames: kitsuGenreNames
+                kitsuGenreNames: kitsuGenreNames,
+                animeProductionStudios: candidate.productionStudios ?? []
             )
         }
 
@@ -892,7 +893,8 @@ actor EclipseInAppCatalogueImporter {
         animeGenres: [String],
         animeTags: [String],
         animeProviderGenres: [String] = [],
-        kitsuGenreNames: [String] = []
+        kitsuGenreNames: [String] = [],
+        animeProductionStudios: [String] = []
     ) async {
         let localType = mediaType == "anime" ? "anime" : "series"
         do {
@@ -961,8 +963,10 @@ actor EclipseInAppCatalogueImporter {
                 audioEvidenceSource = "Cuevana3 Spanish-dub catalogue"
             }
 
-            let companies = (detail.productionCompanies ?? []).map(\.name).filter { !$0.isEmpty }
+            let tmdbCompanies = (detail.productionCompanies ?? []).map(\.name).filter { !$0.isEmpty }
             let networks = (detail.networks ?? []).map(\.name).filter { !$0.isEmpty }
+            let studios = isAnime ? animeProductionStudios.filter { !$0.isEmpty } : []
+            let companies = Array(Set(tmdbCompanies + studios)).sorted()
             let productionNames = (companies + networks).joined(separator: " ").lowercased()
             guard !companies.isEmpty || !networks.isEmpty,
                   !["unofficial", "fanmade", "fan-made", "fan made", "unverified"].contains(where: { productionNames.contains($0) }) else {
@@ -1085,6 +1089,8 @@ actor EclipseInAppCatalogueImporter {
                 "shortestEpisodeRuntime": shortestRuntime,
                 "productionCompanies": companies,
                 "productionNetworks": networks,
+                "productionStudios": studios,
+                "productionMetadataSource": tmdbCompanies.isEmpty && !studios.isEmpty ? "AniList/MAL" : "TMDB",
                 "productionMetadataChecked": true,
                 "productionFilterExempt": false,
                 "audioLanguages": verifiedAudioLanguages,
@@ -1146,6 +1152,8 @@ actor EclipseInAppCatalogueImporter {
                 "shortest_episode_runtime": shortestRuntime,
                 "production_companies": companies,
                 "production_networks": networks,
+                "production_studios": studios,
+                "production_metadata_source": tmdbCompanies.isEmpty && !studios.isEmpty ? "AniList/MAL" : "TMDB",
                 "production_metadata_checked": true,
                 "production_filter_exempt": false,
                 "audioLanguages": verifiedAudioLanguages,
