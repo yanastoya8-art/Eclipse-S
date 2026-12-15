@@ -183,6 +183,25 @@ actor EclipseLocalCatalogueDatabase {
         guard sqlite3_step(statement) == SQLITE_DONE else { throw Self.databaseError(handle, operation: "save_checkpoint") }
     }
 
+    func counts(for mediaType: String) throws -> (titles: Int, episodes: Int) {
+        try openIfNeeded()
+        guard let handle else { throw Self.databaseError(nil, operation: "not_open") }
+        func count(_ sql: String) throws -> Int {
+            var statement: OpaquePointer?
+            guard sqlite3_prepare_v2(handle, sql, -1, &statement, nil) == SQLITE_OK, let statement else {
+                throw Self.databaseError(handle, operation: "prepare_scoped_count")
+            }
+            defer { sqlite3_finalize(statement) }
+            sqlite3_bind_text(statement, 1, mediaType, -1, SQLITE_TRANSIENT)
+            guard sqlite3_step(statement) == SQLITE_ROW else { throw Self.databaseError(handle, operation: "scoped_count") }
+            return Int(sqlite3_column_int64(statement, 0))
+        }
+        return (
+            try count("SELECT COUNT(*) FROM catalogue_titles WHERE media_type=?"),
+            try count("SELECT COUNT(*) FROM catalogue_episodes WHERE media_type=?")
+        )
+    }
+
     func counts() throws -> (titles: Int, episodes: Int) {
         try openIfNeeded()
         guard let handle else { throw Self.databaseError(nil, operation: "not_open") }
@@ -229,9 +248,20 @@ actor EclipseInAppCatalogueImporter {
         do {
             for type in ["anime", "tv"] {
                 try Task.checkCancellation()
+                let localType = type == "tv" ? "series" : "anime"
                 let total = try await syncTitles(type: type)
+                let localTitleCount = try await EclipseLocalCatalogueDatabase.shared.counts(for: localType).titles
+                guard localTitleCount >= total else {
+                    throw NSError(domain: "EclipseInAppCatalogueImporter", code: 3,
+                                  userInfo: [NSLocalizedDescriptionKey: "Local title verification failed for \(type): expected at least \(total), found \(localTitleCount)."])
+                }
                 try await EclipseLocalCatalogueDatabase.shared.saveCheckpoint("titles:\(total)", for: "\(type).titles")
                 let episodeTotal = try await syncEpisodes(type: type)
+                let localEpisodeCount = try await EclipseLocalCatalogueDatabase.shared.counts(for: localType).episodes
+                guard localEpisodeCount >= episodeTotal else {
+                    throw NSError(domain: "EclipseInAppCatalogueImporter", code: 4,
+                                  userInfo: [NSLocalizedDescriptionKey: "Local episode verification failed for \(type): expected at least \(episodeTotal), found \(localEpisodeCount)."])
+                }
                 try await EclipseLocalCatalogueDatabase.shared.saveCheckpoint("episodes:\(episodeTotal)", for: "\(type).episodes")
             }
             let counts = try await EclipseLocalCatalogueDatabase.shared.counts()
