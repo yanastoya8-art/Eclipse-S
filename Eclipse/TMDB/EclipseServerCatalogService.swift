@@ -457,7 +457,9 @@ actor EclipseServerCatalogService {
                     if !countries.isEmpty && countries.isDisjoint(with: rowCountries) { return false }
                     guard let rating = localNumber(row["rating"], row["vote_average"], metadata["rating"]), rating >= minimumRating else { return false }
                     let ageValue = String(describing: row["age_rating"] ?? row["ageRating"] ?? metadata["ageRating"] ?? "")
-                    let ageRegion = localStringValues(row["origin_country"] ?? row["originCountry"]).first
+                    let ageRegion = (row["age_rating_region"] as? String)
+                        ?? (metadata["ageRatingRegion"] as? String)
+                        ?? localStringValues(row["origin_country"] ?? row["originCountry"]).first
                     guard let actualAge = ageRank(ageValue, region: ageRegion), actualAge >= 13 else { return false }
                     if !minimumAgeSetting.isEmpty && minimumAgeSetting != "all" {
                         guard let requiredAge = ageRank(minimumAgeSetting), actualAge >= requiredAge else { return false }
