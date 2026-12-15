@@ -496,7 +496,7 @@ actor EclipseLocalCatalogueDatabase {
             guard let titleID = Self.intValue(row["title_id"] ?? row["titleId"]),
                   let season = Self.intValue(row["season_number"] ?? row["seasonNumber"]),
                   let episode = Self.intValue(row["episode_number"] ?? row["episodeNumber"]),
-                  titleID > 0, season > 0, episode > 0 else { continue }
+                  titleID > 0, season >= 0, episode >= 0 else { continue }
             let data = try JSONSerialization.data(withJSONObject: row, options: [.sortedKeys, .fragmentsAllowed])
             sqlite3_reset(statement)
             sqlite3_clear_bindings(statement)
@@ -1377,7 +1377,7 @@ actor EclipseInAppCatalogueMaintenance {
                                 "source_ids": ["tmdbSeasonId": season.id],
                                 "metadata": ["posterURL": season.fullPosterURL as Any? ?? NSNull()]
                             ])
-                            for episode in detail.episodes where episode.episodeNumber > 0 {
+                            for episode in detail.episodes where episode.episodeNumber >= 0 {
                                 episodeRows.append([
                                     "title_id": id, "season_number": episode.seasonNumber,
                                     "episode_number": episode.episodeNumber,
