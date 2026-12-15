@@ -922,19 +922,23 @@ actor EclipseInAppCatalogueImporter {
             }
 
             let ratings = detail.contentRatings?.results ?? []
-            let tmdbCertification = ratings.compactMap { item -> (String, MaturityRating, String)? in
+            let allTMDBCertifications = ratings.compactMap { item -> (String, MaturityRating, String)? in
                 let rating = MaturityRating.classify(certification: item.rating, region: item.iso31661)
                 guard rating != .unknown else { return nil }
                 return (item.rating, rating, item.iso31661)
-            }.max { $0.1 < $1.1 }
+            }
+            let originCertifications = allTMDBCertifications.filter { detailCountries.contains($0.2.uppercased()) }
+            let selectedTMDBCertifications = originCertifications.isEmpty ? allTMDBCertifications : originCertifications
+            let tmdbCertification = selectedTMDBCertifications.max { $0.1 < $1.1 }
             let animeProviderCertification: (String, MaturityRating, String)? = {
                 guard isAnime, let animeAgeRating else { return nil }
                 let rating = MaturityRating.classify(certification: animeAgeRating, region: "US")
                 return rating == .unknown ? nil : (animeAgeRating, rating, "US")
             }()
-            let certified = [tmdbCertification, animeProviderCertification]
-                .compactMap { $0 }.max { $0.1 < $1.1 }
-            guard let certified, certified.1 >= .teen else {
+            let availableCertifications = [tmdbCertification, animeProviderCertification].compactMap { $0 }
+            guard !availableCertifications.isEmpty,
+                  availableCertifications.allSatisfy({ $0.1 >= .teen }),
+                  let certified = availableCertifications.max(by: { $0.1 < $1.1 }) else {
                 try? await EclipseLocalCatalogueDatabase.shared.deleteTitle(mediaType: localType, databaseID: tmdbID)
                 return
             }
