@@ -709,7 +709,7 @@ actor EclipseServerCatalogService {
                         guard let artwork else { continue }
                         mapped[index] = mapped[index].withAnimeArtworkURL(artwork.url)
                         if let databaseID = mapped[index].databaseId {
-                            let localMediaType = mapped[index].mediaType == "anime" ? "anime" : "tv"
+                            let localMediaType = mapped[index].mediaType == "anime" ? "anime" : "series"
                             try? await EclipseLocalCatalogueDatabase.shared.updateTitlePoster(
                                 databaseID: databaseID, mediaType: localMediaType,
                                 posterURL: artwork.url, width: artwork.width, height: artwork.height
