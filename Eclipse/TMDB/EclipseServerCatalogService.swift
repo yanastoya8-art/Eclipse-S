@@ -433,8 +433,7 @@ actor EclipseServerCatalogService {
                         || policyText.contains(" boys love ") || policyText.contains(" girls love ")) {
                         return false
                     }
-                    if mediaType != "anime",
-                       (["documentary", "talk", "talk show", "musical", "music", "news", "podcast"].contains(where: { policyText.contains(" \($0) ") })
+                    if (["documentary", "talk", "talk show", "musical", "music", "news", "podcast"].contains(where: { policyText.contains(" \($0) ") })
                         || overviewWords.contains("podcast")) {
                         return false
                     }
