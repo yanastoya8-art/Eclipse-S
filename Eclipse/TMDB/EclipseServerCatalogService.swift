@@ -1887,19 +1887,37 @@ actor EclipseServerCatalogService {
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("no-store", forHTTPHeaderField: "Cache-Control")
 
-        let (data, response) = try await URLSession.shared.data(for: request)
-        guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
-        guard (200..<300).contains(http.statusCode) else {
-            let responseBody = String(data: Data(data.prefix(900)), encoding: .utf8) ?? ""
-            Logger.shared.log(
-                "Database detail HTTP \(http.statusCode) for mediaType=\(normalizedType), idType=\(idType), id=\(normalizedID): \(responseBody)",
-                type: "Catalog"
+        let localMediaType = databaseType == "anime" ? "anime" : "series"
+        let localItem: [String: Any]?
+        if normalizedIDType == "database",
+           (try? await EclipseLocalCatalogueDatabase.shared.mirrorIsComplete()) == true {
+            localItem = try? await EclipseLocalCatalogueDatabase.shared.loadTitleDetail(
+                mediaType: localMediaType, databaseID: numericID
             )
-            throw URLError(http.statusCode == 404 ? .fileDoesNotExist : .badServerResponse)
+        } else {
+            localItem = nil
         }
-        guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            Logger.shared.log("Database detail response was not a JSON object for \(normalizedType)/\(idType)/\(normalizedID).", type: "Catalog")
-            throw URLError(.cannotParseResponse)
+
+        let root: [String: Any]
+        if let localItem {
+            root = localItem
+            Logger.shared.log("Local SQLite detail loaded for \(normalizedType)/\(numericID).", type: "Catalog")
+        } else {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+            guard (200..<300).contains(http.statusCode) else {
+                let responseBody = String(data: Data(data.prefix(900)), encoding: .utf8) ?? ""
+                Logger.shared.log(
+                    "Database detail HTTP \(http.statusCode) for mediaType=\(normalizedType), idType=\(idType), id=\(normalizedID): \(responseBody)",
+                    type: "Catalog"
+                )
+                throw URLError(http.statusCode == 404 ? .fileDoesNotExist : .badServerResponse)
+            }
+            guard let decoded = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                Logger.shared.log("Database detail response was not a JSON object for \(normalizedType)/\(idType)/\(normalizedID).", type: "Catalog")
+                throw URLError(.cannotParseResponse)
+            }
+            root = decoded
         }
         // The live Database API returns the title object directly. Accept the
         // legacy { item: ... } / { result: ... } wrappers too, but do not
