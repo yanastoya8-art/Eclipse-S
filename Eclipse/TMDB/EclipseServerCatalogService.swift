@@ -767,16 +767,10 @@ actor EclipseServerCatalogService {
             }
         }
         do {
-            let images: TMDBImagesResponse
-            if mediaType == "movie" {
-                images = try await TMDBService.shared.getMovieImages(id: id, preferredLanguage: "en")
-            } else {
-                images = try await TMDBService.shared.getTVShowImages(id: id, preferredLanguage: "en")
-            }
-            guard let backdrop = images.backdrops?.filter({
-                $0.iso6391 == nil && $0.width >= 1920 && $0.height >= 1080
-            }).max(by: { $0.width * $0.height < $1.width * $1.height }) else { return nil }
-            return TMDBService.tmdbImageBaseURL + backdrop.filePath
+            let resolved = await TMDBService.shared.getTitlelessFullHDBackdrop(
+                id: id, mediaType: mediaType == "movie" ? "movie" : "tv"
+            )
+            return resolved?.url
         } catch {
             Logger.shared.log("TMDB titleless hero lookup failed for \(mediaType):\(id): \(error.localizedDescription)", type: "TMDB")
             return nil
