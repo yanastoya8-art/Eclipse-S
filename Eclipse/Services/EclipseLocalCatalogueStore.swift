@@ -612,6 +612,18 @@ actor EclipseInAppCatalogueMaintenance {
                 for row in titles {
                     guard !Task.isCancelled else { return false }
                     let id = Self.intValue(row["id"] ?? row["database_id"])
+                    let metadata = Self.objectValue(row["metadata"])
+                    let animeIdentity = Self.objectValue(metadata["animeIdentitySeed"])
+                    let tmdbMediaType = String(describing: metadata["tmdbMediaType"] ?? animeIdentity["tmdbMediaType"] ?? "")
+                        .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                    if databaseType == "anime" && tmdbMediaType == "movie" {
+                        if let id, id > 0 {
+                            try await EclipseLocalCatalogueDatabase.shared.markTitleMaintained(
+                                mediaType: mediaType, titleID: id, status: "skipped_anime_movie"
+                            )
+                        }
+                        continue
+                    }
                     guard let id, id > 0, let tmdbID = Self.tmdbID(from: row) else {
                         if let id, id > 0 {
                             try await EclipseLocalCatalogueDatabase.shared.markTitleMaintained(
