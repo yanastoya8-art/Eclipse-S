@@ -526,6 +526,12 @@ actor EclipseServerCatalogService {
                        let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] { return object }
                     return [:]
                 }
+                let minimumAgeMap = preferenceObject(contentPreferences["minimumAgeRatingByMediaType"])
+                let maximumAgeMap = preferenceObject(contentPreferences["maximumAgeRatingByMediaType"])
+                let minimumAgeSetting = minimumAgeMap[mediaPreferenceKey] as? String
+                    ?? contentPreferences["minimumAgeRating"] as? String ?? minimumAge
+                let maximumAgeSetting = maximumAgeMap[mediaPreferenceKey] as? String
+                    ?? contentPreferences["maximumAgeRating"] as? String ?? ""
                 let minimumYearMap = preferenceObject(contentPreferences["minimumReleaseYearByMediaType"])
                 let minimumYear = max(1994, Int(localNumber(minimumYearMap[mediaPreferenceKey]) ?? 1994))
                 let minimumRuntimeMap = preferenceObject(contentPreferences["minimumRuntimeMinutesByMediaType"])
@@ -561,12 +567,11 @@ actor EclipseServerCatalogService {
                     if !countries.isEmpty && countries.isDisjoint(with: rowCountries) { return false }
                     guard let rating = localNumber(row["rating"], row["vote_average"], metadata["rating"]), rating >= minimumRating else { return false }
                     let ageValue = String(describing: row["age_rating"] ?? row["ageRating"] ?? metadata["ageRating"] ?? "")
-                    if !minimumAge.isEmpty && minimumAge != "all" {
-                        guard let requiredAge = ageRank(minimumAge), let actualAge = ageRank(ageValue), actualAge >= requiredAge else { return false }
+                    if !minimumAgeSetting.isEmpty && minimumAgeSetting != "all" {
+                        guard let requiredAge = ageRank(minimumAgeSetting), let actualAge = ageRank(ageValue), actualAge >= requiredAge else { return false }
                     }
-                    if let maximumAge = contentPreferences["maximumAgeRating"] as? String,
-                       !maximumAge.isEmpty, maximumAge != "all" {
-                        guard let maximumAgeRank = ageRank(maximumAge), let actualAge = ageRank(ageValue), actualAge <= maximumAgeRank else { return false }
+                    if !maximumAgeSetting.isEmpty && maximumAgeSetting != "all" {
+                        guard let maximumAgeRank = ageRank(maximumAgeSetting), let actualAge = ageRank(ageValue), actualAge <= maximumAgeRank else { return false }
                     }
                     let runtime = localNumber(row["shortestEpisodeRuntime"], row["shortest_episode_runtime"],
                         row["runtimeMinMinutes"], row["runtime_min_minutes"], row["runtimeMinutes"], row["runtime_minutes"],
