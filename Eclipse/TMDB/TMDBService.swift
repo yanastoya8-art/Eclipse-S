@@ -1080,13 +1080,19 @@ class TMDBService: ObservableObject {
         }
     }
 
-    func getTVShowWithSeasons(id: Int, forSchedule: Bool = false, forEpisodeRecovery: Bool = false) async throws -> TMDBTVShowWithSeasons {
+    func getTVShowWithSeasons(
+        id: Int,
+        forSchedule: Bool = false,
+        forEpisodeRecovery: Bool = false,
+        forceRefresh: Bool = false
+    ) async throws -> TMDBTVShowWithSeasons {
         guard RemoteMediaNumericBoundary.positiveIdentifier(id) != nil else {
             throw TMDBError.invalidURL
         }
         let language = currentLanguage
         let cacheKey = "tvWithSeasons_\(id)_\(language)"
-        if let cached: TMDBTVShowWithSeasons = detailCache.get(key: cacheKey),
+        if !forceRefresh,
+           let cached: TMDBTVShowWithSeasons = detailCache.get(key: cacheKey),
            cached.isValidRemotePayload {
             return cached
         }
