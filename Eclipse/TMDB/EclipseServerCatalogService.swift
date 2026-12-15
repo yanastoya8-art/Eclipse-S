@@ -548,12 +548,15 @@ actor EclipseServerCatalogService {
                     let normalizedGenres = Set(genreValues.map { $0.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current) })
                     let animeIdentity = localObject(metadata["animeIdentitySeed"] ?? metadata["anime_identity_seed"])
                     let animeTags = localStringValues(row["animeTags"] ?? metadata["animeTags"] ?? animeIdentity["animeTags"])
-                    if mediaType == "anime" {
-                        let forbiddenText = (genreValues + animeTags + [String(describing: row["title"] ?? row["name"] ?? "")])
-                            .joined(separator: " ").lowercased()
-                        if ["hentai", "yaoi", "yuri", "boys love", "girls love"].contains(where: { forbiddenText.contains($0) }) {
-                            return false
-                        }
+                    let policyText = (genreValues + animeTags + [String(describing: row["title"] ?? row["name"] ?? "")])
+                        .joined(separator: " ").lowercased()
+                    if mediaType == "anime",
+                       ["hentai", "yaoi", "yuri", "boys love", "girls love"].contains(where: { policyText.contains($0) }) {
+                        return false
+                    }
+                    if mediaType != "anime",
+                       ["documentary", "talk show", "musical", "news", "podcast"].contains(where: { policyText.contains($0) }) {
+                        return false
                     }
                     let genreIDs = Set(localStringValues(row["genre_ids"] ?? row["genreIds"] ?? metadata["genre_ids"]).map { $0.lowercased() })
                     func genreMatches(_ key: String) -> Bool {
