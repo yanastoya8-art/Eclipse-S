@@ -1425,7 +1425,8 @@ final class LocalNotificationManager: NSObject, ObservableObject {
             let source: ScheduleSource = subscription.source == .anime ? .anime : .western
             do {
                 let show = try await TMDBService.shared.getTVShowWithSeasons(
-                    id: subscription.tmdbID, forSchedule: false, forEpisodeRecovery: true
+                    id: subscription.tmdbID, forSchedule: false,
+                    forEpisodeRecovery: true, forceRefresh: true
                 )
                 var titleEntries: [ScheduleEntry] = []
                 for season in show.seasons where season.seasonNumber >= 0 {
@@ -1434,7 +1435,8 @@ final class LocalNotificationManager: NSObject, ObservableObject {
                         tvShowId: subscription.tmdbID,
                         seasonNumber: season.seasonNumber,
                         forSchedule: false,
-                        forEpisodeRecovery: true
+                        forEpisodeRecovery: true,
+                        forceRefresh: true
                     )
                     for episode in seasonDetail.episodes {
                         guard let rawDate = episode.airDate,
