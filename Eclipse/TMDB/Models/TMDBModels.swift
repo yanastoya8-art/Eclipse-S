@@ -578,9 +578,9 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
     let name: String?
     let originalName: String?
     let overview: String?
-    let posterPath: String?
+    var posterPath: String?
     /// Full provider-native poster URL; may be hosted outside TMDB.
-    let posterURL: String?
+    var posterURL: String?
     /// Signed titleless hero artwork supplied by the Anime and Series database.
     let heroArtworkURL: String?
     let titleLogoURL: String?
