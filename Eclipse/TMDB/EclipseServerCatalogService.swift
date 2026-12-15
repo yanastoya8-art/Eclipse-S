@@ -98,6 +98,26 @@ actor EclipseServerCatalogService {
                     || (current as? String)?.isEmpty == true
                 if current == nil || isEmpty { movieFilters[key] = value }
             }
+            // Translate the saved BrowseFilterPreferences shape into the
+            // TMDB in-app filter contract used for normal and Upcoming movies.
+            if movieFilters["includedGenreNames"] == nil {
+                movieFilters["includedGenreNames"] = movieFilters["selectedGenreKeys"]
+            }
+            if movieFilters["excludedGenreNames"] == nil {
+                movieFilters["excludedGenreNames"] = movieFilters["excludedGenreKeys"]
+            }
+            if movieFilters["originCountries"] == nil {
+                movieFilters["originCountries"] = movieFilters["selectedCountryCodes"]
+            }
+            if movieFilters["browseAgeRating"] == nil {
+                movieFilters["browseAgeRating"] = movieFilters["ageRatingRawValue"]
+            }
+            if movieFilters["voteAverageGte"] == nil {
+                movieFilters["voteAverageGte"] = movieFilters["minimumRating"]
+            }
+            if movieFilters["sortBy"] == nil {
+                movieFilters["sortBy"] = movieFilters["sortRawValue"]
+            }
             return await browseUpcomingFromTMDB(mediaType: "movie", page: page, filters: movieFilters)
         default:
             lastSearchSucceeded = false
