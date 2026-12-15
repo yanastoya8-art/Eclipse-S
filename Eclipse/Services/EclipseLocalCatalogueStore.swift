@@ -1,0 +1,301 @@
+import Foundation
+import SQLite3
+
+#if os(iOS)
+import BackgroundTasks
+#endif
+
+/// Durable on-device catalogue mirror. The remote catalogue remains untouched
+/// until a complete local mirror has been verified by the app.
+actor EclipseLocalCatalogueDatabase {
+    static let shared = EclipseLocalCatalogueDatabase()
+    private var handle: OpaquePointer?
+
+    private init() {}
+
+    private var databaseURL: URL {
+        let root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("EclipseCatalogue", isDirectory: true)
+        return root.appendingPathComponent("catalogue.sqlite")
+    }
+
+    private func openIfNeeded() throws {
+        guard handle == nil else { return }
+        let directory = databaseURL.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        var database: OpaquePointer?
+        guard sqlite3_open_v2(databaseURL.path, &database, SQLITE_OPEN_CREATE | SQLITE_OPEN_READWRITE | SQLITE_OPEN_FULLMUTEX, nil) == SQLITE_OK,
+              let database else {
+            throw Self.databaseError(database, operation: "open")
+        }
+        handle = database
+        sqlite3_busy_timeout(database, 10_000)
+        try execute("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON;")
+        try execute("""
+            CREATE TABLE IF NOT EXISTS catalogue_titles (
+                media_type TEXT NOT NULL,
+                database_id INTEGER NOT NULL,
+                tmdb_id INTEGER,
+                title TEXT NOT NULL DEFAULT '',
+                release_year INTEGER,
+                rating REAL,
+                payload BLOB NOT NULL,
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY(media_type, database_id)
+            );
+            CREATE TABLE IF NOT EXISTS catalogue_episodes (
+                media_type TEXT NOT NULL,
+                title_id INTEGER NOT NULL,
+                season_number INTEGER NOT NULL,
+                episode_number INTEGER NOT NULL,
+                payload BLOB NOT NULL,
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY(media_type, title_id, season_number, episode_number)
+            );
+            CREATE TABLE IF NOT EXISTS catalogue_sync_state (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS catalogue_titles_year_idx ON catalogue_titles(media_type, release_year);
+            CREATE INDEX IF NOT EXISTS catalogue_episodes_title_idx ON catalogue_episodes(media_type, title_id, season_number, episode_number);
+            """)
+    }
+
+    private func execute(_ sql: String) throws {
+        guard let handle else { throw Self.databaseError(nil, operation: "not_open") }
+        var error: UnsafeMutablePointer<CChar>?
+        guard sqlite3_exec(handle, sql, nil, nil, &error) == SQLITE_OK else {
+            let message = error.map { String(cString: $0) } ?? String(cString: sqlite3_errmsg(handle))
+            sqlite3_free(error)
+            throw NSError(domain: "EclipseLocalCatalogueDatabase", code: 1, userInfo: [NSLocalizedDescriptionKey: message])
+        }
+    }
+
+    private static func databaseError(_ database: OpaquePointer?, operation: String) -> NSError {
+        let message = database.map { String(cString: sqlite3_errmsg($0)) } ?? "SQLite unavailable"
+        return NSError(domain: "EclipseLocalCatalogueDatabase", code: 2,
+                       userInfo: [NSLocalizedDescriptionKey: "\(operation): \(message)"])
+    }
+
+    func upsertTitles(_ rows: [[String: Any]], mediaType: String) throws {
+        try openIfNeeded()
+        guard let handle else { throw Self.databaseError(nil, operation: "not_open") }
+        try execute("BEGIN IMMEDIATE TRANSACTION")
+        defer { try? execute("COMMIT") }
+        let statementSQL = """
+            INSERT INTO catalogue_titles(media_type,database_id,tmdb_id,title,release_year,rating,payload,updated_at)
+            VALUES(?,?,?,?,?,?,?,?)
+            ON CONFLICT(media_type,database_id) DO UPDATE SET
+              tmdb_id=COALESCE(excluded.tmdb_id,catalogue_titles.tmdb_id),
+              title=CASE WHEN excluded.title='' THEN catalogue_titles.title ELSE excluded.title END,
+              release_year=COALESCE(excluded.release_year,catalogue_titles.release_year),
+              rating=COALESCE(excluded.rating,catalogue_titles.rating),
+              payload=excluded.payload, updated_at=excluded.updated_at
+            """
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(handle, statementSQL, -1, &statement, nil) == SQLITE_OK, let statement else {
+            throw Self.databaseError(handle, operation: "prepare_title_upsert")
+        }
+        defer { sqlite3_finalize(statement) }
+        for row in rows {
+            guard let id = Self.intValue(row["id"] ?? row["database_id"] ?? row["databaseId"]), id > 0 else { continue }
+            let data = try JSONSerialization.data(withJSONObject: row, options: [.sortedKeys, .fragmentsAllowed])
+            let metadata = row["metadata"] as? [String: Any] ?? [:]
+            let sourceIDs = row["source_ids"] as? [String: Any] ?? row["sourceIds"] as? [String: Any] ?? [:]
+            let tmdb = Self.intValue(sourceIDs["tmdb"] ?? row["tmdb_id"] ?? row["tmdbId"])
+            let title = (row["title"] as? String) ?? (row["name"] as? String) ?? ""
+            let year = Self.intValue(row["release_year"] ?? row["releaseYear"] ?? metadata["releaseYear"])
+            let rating = Self.doubleValue(row["rating"] ?? row["vote_average"] ?? metadata["rating"])
+            sqlite3_reset(statement)
+            sqlite3_clear_bindings(statement)
+            sqlite3_bind_text(statement, 1, mediaType, -1, SQLITE_TRANSIENT)
+            sqlite3_bind_int64(statement, 2, sqlite3_int64(id))
+            if let tmdb { sqlite3_bind_int64(statement, 3, sqlite3_int64(tmdb)) } else { sqlite3_bind_null(statement, 3) }
+            sqlite3_bind_text(statement, 4, title, -1, SQLITE_TRANSIENT)
+            if let year { sqlite3_bind_int(statement, 5, Int32(year)) } else { sqlite3_bind_null(statement, 5) }
+            if let rating { sqlite3_bind_double(statement, 6, rating) } else { sqlite3_bind_null(statement, 6) }
+            _ = data.withUnsafeBytes { bytes in
+                sqlite3_bind_blob(statement, 7, bytes.baseAddress, Int32(bytes.count), SQLITE_TRANSIENT)
+            }
+            sqlite3_bind_text(statement, 8, ISO8601DateFormatter().string(from: Date()), -1, SQLITE_TRANSIENT)
+            guard sqlite3_step(statement) == SQLITE_DONE else { throw Self.databaseError(handle, operation: "upsert_title") }
+        }
+    }
+
+    func upsertEpisodes(_ rows: [[String: Any]], mediaType: String) throws {
+        try openIfNeeded()
+        guard let handle else { throw Self.databaseError(nil, operation: "not_open") }
+        try execute("BEGIN IMMEDIATE TRANSACTION")
+        defer { try? execute("COMMIT") }
+        let sql = """
+            INSERT INTO catalogue_episodes(media_type,title_id,season_number,episode_number,payload,updated_at)
+            VALUES(?,?,?,?,?,?)
+            ON CONFLICT(media_type,title_id,season_number,episode_number)
+            DO UPDATE SET payload=excluded.payload,updated_at=excluded.updated_at
+            """
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(handle, sql, -1, &statement, nil) == SQLITE_OK, let statement else {
+            throw Self.databaseError(handle, operation: "prepare_episode_upsert")
+        }
+        defer { sqlite3_finalize(statement) }
+        for row in rows {
+            guard let titleID = Self.intValue(row["title_id"] ?? row["titleId"]),
+                  let season = Self.intValue(row["season_number"] ?? row["seasonNumber"]),
+                  let episode = Self.intValue(row["episode_number"] ?? row["episodeNumber"]),
+                  titleID > 0, season >= 0, episode > 0 else { continue }
+            let data = try JSONSerialization.data(withJSONObject: row, options: [.sortedKeys, .fragmentsAllowed])
+            sqlite3_reset(statement)
+            sqlite3_clear_bindings(statement)
+            sqlite3_bind_text(statement, 1, mediaType, -1, SQLITE_TRANSIENT)
+            sqlite3_bind_int64(statement, 2, sqlite3_int64(titleID))
+            sqlite3_bind_int(statement, 3, Int32(season))
+            sqlite3_bind_int(statement, 4, Int32(episode))
+            _ = data.withUnsafeBytes { bytes in
+                sqlite3_bind_blob(statement, 5, bytes.baseAddress, Int32(bytes.count), SQLITE_TRANSIENT)
+            }
+            sqlite3_bind_text(statement, 6, ISO8601DateFormatter().string(from: Date()), -1, SQLITE_TRANSIENT)
+            guard sqlite3_step(statement) == SQLITE_DONE else { throw Self.databaseError(handle, operation: "upsert_episode") }
+        }
+    }
+
+    func saveCheckpoint(_ value: String, for key: String) throws {
+        try openIfNeeded()
+        guard let handle else { throw Self.databaseError(nil, operation: "not_open") }
+        let sql = """
+            INSERT INTO catalogue_sync_state(key,value,updated_at) VALUES(?,?,?)
+            ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at
+            """
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(handle, sql, -1, &statement, nil) == SQLITE_OK, let statement else {
+            throw Self.databaseError(handle, operation: "prepare_checkpoint")
+        }
+        defer { sqlite3_finalize(statement) }
+        sqlite3_bind_text(statement, 1, key, -1, SQLITE_TRANSIENT)
+        sqlite3_bind_text(statement, 2, value, -1, SQLITE_TRANSIENT)
+        sqlite3_bind_text(statement, 3, ISO8601DateFormatter().string(from: Date()), -1, SQLITE_TRANSIENT)
+        guard sqlite3_step(statement) == SQLITE_DONE else { throw Self.databaseError(handle, operation: "save_checkpoint") }
+    }
+
+    func counts() throws -> (titles: Int, episodes: Int) {
+        try openIfNeeded()
+        guard let handle else { throw Self.databaseError(nil, operation: "not_open") }
+        func count(_ sql: String) throws -> Int {
+            var statement: OpaquePointer?
+            guard sqlite3_prepare_v2(handle, sql, -1, &statement, nil) == SQLITE_OK, let statement else {
+                throw Self.databaseError(handle, operation: "prepare_count")
+            }
+            defer { sqlite3_finalize(statement) }
+            guard sqlite3_step(statement) == SQLITE_ROW else { throw Self.databaseError(handle, operation: "count") }
+            return Int(sqlite3_column_int64(statement, 0))
+        }
+        return (try count("SELECT COUNT(*) FROM catalogue_titles"), try count("SELECT COUNT(*) FROM catalogue_episodes"))
+    }
+
+    private static func intValue(_ value: Any?) -> Int? {
+        if let number = value as? NSNumber { return number.intValue }
+        if let string = value as? String { return Int(string) }
+        return nil
+    }
+
+    private static func doubleValue(_ value: Any?) -> Double? {
+        if let number = value as? NSNumber { return number.doubleValue }
+        if let string = value as? String { return Double(string) }
+        return nil
+    }
+}
+
+actor EclipseInAppCatalogueImporter {
+    static let shared = EclipseInAppCatalogueImporter()
+    private let apiBase = URL(string: "https://catalogue-importer-production.up.railway.app")!
+    private var running = false
+
+    func run() async {
+        guard !running else { return }
+        running = true
+        defer { running = false }
+        do {
+            for type in ["anime", "tv"] {
+                try Task.checkCancellation()
+                let total = try await syncTitles(type: type)
+                try await EclipseLocalCatalogueDatabase.shared.saveCheckpoint("titles:\(total)", for: "\(type).titles")
+            }
+            let counts = try await EclipseLocalCatalogueDatabase.shared.counts()
+            Logger.shared.log("Local catalogue mirror synced: \(counts.titles) titles, \(counts.episodes) episodes. Remote source remains authoritative during migration.", type: "Catalog")
+        } catch is CancellationError {
+            Logger.shared.log("Local catalogue sync paused; it will resume on the next launch/background opportunity.", type: "Catalog")
+        } catch {
+            Logger.shared.log("Local catalogue sync failed: \(error.localizedDescription)", type: "Catalog")
+        }
+    }
+
+    private func syncTitles(type: String) async throws -> Int {
+        var page = 1
+        var total = 0
+        while true {
+            try Task.checkCancellation()
+            var components = URLComponents(url: apiBase.appendingPathComponent("/api/v1/admin/titles"), resolvingAgainstBaseURL: false)!
+            components.queryItems = [
+                URLQueryItem(name: "type", value: type),
+                URLQueryItem(name: "status", value: "published"),
+                URLQueryItem(name: "sync", value: "1"),
+                URLQueryItem(name: "page", value: String(page)),
+                URLQueryItem(name: "limit", value: "50")
+            ]
+            var request = URLRequest(url: components.url!)
+            request.timeoutInterval = 30
+            request.setValue("application/json", forHTTPHeaderField: "Accept")
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+                  let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let rows = root["items"] as? [[String: Any]] else {
+                throw NSError(domain: "EclipseInAppCatalogueImporter", code: 1,
+                              userInfo: [NSLocalizedDescriptionKey: "Catalogue export returned an invalid response for \(type), page \(page)."])
+            }
+            try await EclipseLocalCatalogueDatabase.shared.upsertTitles(rows, mediaType: type == "tv" ? "series" : "anime")
+            let reportedTotal = (root["total"] as? NSNumber)?.intValue ?? rows.count
+            total = max(total, reportedTotal)
+            if rows.isEmpty || page * 50 >= reportedTotal { break }
+            page += 1
+        }
+        return total
+    }
+}
+
+#if os(iOS)
+enum EclipseCatalogueBackgroundWork {
+    static let identifier = "\(Bundle.main.bundleIdentifier ?? "app.Eclipse.Soupy").catalogue-processing"
+    static let backgroundEnabledKey = "catalogueBackgroundSyncEnabled"
+
+    static func register() {
+        BGTaskScheduler.shared.register(forTaskWithIdentifier: identifier, using: nil) { task in
+            guard let task = task as? BGProcessingTask else {
+                task.setTaskCompleted(success: false)
+                return
+            }
+            schedule()
+            let work = Task(priority: .utility) {
+                await EclipseInAppCatalogueImporter.shared.run()
+            }
+            task.expirationHandler = { work.cancel() }
+            Task {
+                await work.value
+                task.setTaskCompleted(success: !work.isCancelled)
+            }
+        }
+    }
+
+    static func schedule() {
+        guard UserDefaults.standard.bool(forKey: backgroundEnabledKey) else { return }
+        let request = BGProcessingTaskRequest(identifier: identifier)
+        request.requiresNetworkConnectivity = true
+        request.requiresExternalPower = false
+        request.earliestBeginDate = Date(timeIntervalSinceNow: 15 * 60)
+        do {
+            try BGTaskScheduler.shared.submit(request)
+        } catch {
+            Logger.shared.log("Catalogue background processing could not be scheduled: \(error.localizedDescription)", type: "Catalog")
+        }
+    }
+}
+#endif
