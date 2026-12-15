@@ -1275,11 +1275,11 @@ struct MediaDetailContentView: View {
             isDetailVisible = true
             if searchResult.isDatabaseOwnedEpisodicMedia,
                !searchResult.isMovie,
-               searchResult.id > 0,
+               let databaseID = Int(searchResult.databaseId ?? ""),
+               databaseID > 0,
                episodeMaintenanceTriggeredIdentity != searchResult.stableIdentity {
                 episodeMaintenanceTriggeredIdentity = searchResult.stableIdentity
                 let mediaType = searchResult.isAnime ? "anime" : "series"
-                let databaseID = searchResult.id
                 Task {
                     await EclipseServerCatalogService.shared.triggerEpisodeMaintenance(
                         mediaType: mediaType,
