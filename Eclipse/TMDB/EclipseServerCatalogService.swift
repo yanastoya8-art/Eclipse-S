@@ -418,8 +418,10 @@ actor EclipseServerCatalogService {
                     let normalizedGenres = Set(genreValues.map { $0.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current) })
                     let animeIdentity = localObject(metadata["animeIdentitySeed"] ?? metadata["anime_identity_seed"])
                     let animeTags = localStringValues(row["animeTags"] ?? metadata["animeTags"] ?? animeIdentity["animeTags"])
-                    let policyWords = (genreValues + animeTags + [String(describing: row["title"] ?? row["name"] ?? "")])
-                        .joined(separator: " ").lowercased()
+                    let policyWords = (genreValues + animeTags + [
+                        String(describing: row["title"] ?? row["name"] ?? ""),
+                        String(describing: row["overview"] ?? metadata["overview"] ?? "")
+                    ]).joined(separator: " ").lowercased()
                         .components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }
                     let policyText = " " + policyWords.joined(separator: " ") + " "
                     if mediaType == "anime",
@@ -475,6 +477,10 @@ actor EclipseServerCatalogService {
                         + localStringValues(metadata["productionNetworks"])
                         + localStringValues(metadata["productionStudios"])
                     guard productionChecked == true, !production.isEmpty else { return false }
+                    let productionText = production.joined(separator: " ").lowercased()
+                    if ["unofficial", "fanmade", "fan made", "unverified"].contains(where: { productionText.contains($0) }) {
+                        return false
+                    }
                     return true
                 }
                 let sortValue = mediaType == "anime"
