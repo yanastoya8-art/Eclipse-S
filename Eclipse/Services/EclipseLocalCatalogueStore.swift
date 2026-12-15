@@ -389,7 +389,7 @@ actor EclipseInAppCatalogueImporter {
         guard !running else { return false }
         if let lastSync = UserDefaults.standard.object(forKey: lastSuccessfulSyncKey) as? Date,
            Date().timeIntervalSince(lastSync) < minimumSyncInterval {
-            return true
+            return await EclipseInAppCatalogueMaintenance.shared.runBatch()
         }
         running = true
         defer { running = false }
@@ -419,16 +419,18 @@ actor EclipseInAppCatalogueImporter {
                 }
                 try await EclipseLocalCatalogueDatabase.shared.saveCheckpoint("episodes:\(episodeTotal)", for: "\(type).episodes")
             }
+            let maintenanceSucceeded = await EclipseInAppCatalogueMaintenance.shared.runBatch()
             let counts = try await EclipseLocalCatalogueDatabase.shared.counts()
             UserDefaults.standard.set(Date(), forKey: lastSuccessfulSyncKey)
-            Logger.shared.log("Local catalogue mirror synced: \(counts.titles) titles, \(counts.seasons) seasons, \(counts.episodes) episodes. Remote source remains authoritative during migration.", type: "Catalog")
-            return true
+            Logger.shared.log("Local catalogue mirror synced: \(counts.titles) titles, \(counts.seasons) seasons, \(counts.episodes) episodes; native maintenance batch \(maintenanceSucceeded ? "completed" : "has retryable errors").", type: "Catalog")
+            return maintenanceSucceeded
         } catch is CancellationError {
             Logger.shared.log("Local catalogue sync paused; it will resume on the next launch/background opportunity.", type: "Catalog")
             return false
         } catch {
             Logger.shared.log("Local catalogue sync failed: \(error.localizedDescription)", type: "Catalog")
-            return false
+            let maintenanceSucceeded = await EclipseInAppCatalogueMaintenance.shared.runBatch()
+            return maintenanceSucceeded
         }
     }
 
