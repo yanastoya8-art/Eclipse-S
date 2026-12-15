@@ -699,15 +699,22 @@ actor EclipseServerCatalogService {
                 await withTaskGroup(of: (Int, String?).self) { group in
                     for fallback in posterFallbacks {
                         group.addTask {
-                            let url = await TMDBService.shared.getEnglishFullHDTitlePosterURL(
+                            let artwork = await TMDBService.shared.getEnglishFullHDTitlePoster(
                                 id: fallback.tmdbID, mediaType: fallback.resourceType
                             )
-                            return (fallback.index, url)
+                            return (fallback.index, artwork)
                         }
                     }
-                    for await (index, posterURL) in group {
-                        guard let posterURL else { continue }
-                        mapped[index] = mapped[index].withAnimeArtworkURL(posterURL)
+                    for await (index, artwork) in group {
+                        guard let artwork else { continue }
+                        mapped[index] = mapped[index].withAnimeArtworkURL(artwork.url)
+                        if let databaseID = mapped[index].databaseId {
+                            let localMediaType = mapped[index].mediaType == "anime" ? "anime" : "tv"
+                            try? await EclipseLocalCatalogueDatabase.shared.updateTitlePoster(
+                                databaseID: databaseID, mediaType: localMediaType,
+                                posterURL: artwork.url, width: artwork.width, height: artwork.height
+                            )
+                        }
                     }
                 }
             }
