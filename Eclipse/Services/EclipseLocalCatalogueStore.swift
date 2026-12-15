@@ -903,11 +903,39 @@ actor EclipseInAppCatalogueImporter {
 
             let directImportCountries: Set<String> = ["US", "CA", "AU", "GB", "MX", "ES", "AR", "CU"]
             let titleCountries = Set((detail.originCountry ?? []).map { $0.uppercased() })
-            if !isAnime && titleCountries.isDisjoint(with: directImportCountries) {
+            let isDirectCountryTitle = !titleCountries.isDisjoint(with: directImportCountries)
+            var verifiedAudioLanguages: [String] = []
+            var audioEvidenceSource = ""
+            if isAnime {
+                guard let malID = animeIdentity?.malId else {
+                    try? await EclipseLocalCatalogueDatabase.shared.deleteTitle(mediaType: localType, databaseID: tmdbID)
+                    return
+                }
+                let english = try await myDubbedIDs(language: "english")
+                let spanish = try await myDubbedIDs(language: "spanish")
+                if english.contains(malID) { verifiedAudioLanguages.append("en") }
+                if spanish.contains(malID) { verifiedAudioLanguages.append("es") }
+                guard !verifiedAudioLanguages.isEmpty else {
+                    try? await EclipseLocalCatalogueDatabase.shared.deleteTitle(mediaType: localType, databaseID: tmdbID)
+                    return
+                }
+                audioEvidenceSource = "MyDubList verified English/Spanish dub"
+            } else if isDirectCountryTitle {
+                let spoken = Set((detail.languages ?? []) + [detail.originalLanguage ?? ""]
+                    .map { $0.lowercased().trimmingCharacters(in: .whitespacesAndNewlines) })
+                verifiedAudioLanguages = ["en", "es"].filter { spoken.contains($0) }
+                guard !verifiedAudioLanguages.isEmpty else {
+                    try? await EclipseLocalCatalogueDatabase.shared.deleteTitle(mediaType: localType, databaseID: tmdbID)
+                    return
+                }
+                audioEvidenceSource = "TMDB origin-country audio"
+            } else {
                 guard await verifyCuevana(tmdbID: tmdbID, title: detail.name, year: year) else {
                     try? await EclipseLocalCatalogueDatabase.shared.deleteTitle(mediaType: localType, databaseID: tmdbID)
                     return
                 }
+                verifiedAudioLanguages = ["es"]
+                audioEvidenceSource = "Cuevana3 Spanish-dub catalogue"
             }
 
             let companies = (detail.productionCompanies ?? []).map(\.name).filter { !$0.isEmpty }
@@ -1029,10 +1057,20 @@ actor EclipseInAppCatalogueImporter {
                 "productionNetworks": networks,
                 "productionMetadataChecked": true,
                 "productionFilterExempt": false,
+                "audioLanguages": verifiedAudioLanguages,
+                "audioEvidenceVerified": true,
+                "audioEvidenceSource": audioEvidenceSource,
+                "tvImportSourcePolicy": isDirectCountryTitle ? "tmdb-native-country" : (isAnime ? "mydublist-title-dub" : "cuevana3-series-spanish"),
+                "myDubListVerified": isAnime,
                 "englishFullHdArtwork": englishArtwork,
                 "genresSource": isAnime ? ["AniList", "MAL", "Kitsu"] : ["TMDB"]
             ]
-            var sourceIDs: [String: Any] = ["tmdb": tmdbID]
+            var sourceIDs: [String: Any] = [
+                "tmdb": tmdbID,
+                "audioEvidenceVerified": true,
+                "myDubListVerified": isAnime,
+                "myDubListLanguages": isAnime ? verifiedAudioLanguages : []
+            ]
             if let animeIdentity {
                 sourceIDs["anilist"] = animeIdentity.anilistId
                 if let malID = animeIdentity.malId { sourceIDs["mal"] = malID }
@@ -1073,6 +1111,9 @@ actor EclipseInAppCatalogueImporter {
                 "production_networks": networks,
                 "production_metadata_checked": true,
                 "production_filter_exempt": false,
+                "audioLanguages": verifiedAudioLanguages,
+                "audioEvidenceVerified": true,
+                "audioEvidenceSource": audioEvidenceSource,
                 "source_ids": sourceIDs,
                 "metadata": metadata,
                 "artwork": artwork,
