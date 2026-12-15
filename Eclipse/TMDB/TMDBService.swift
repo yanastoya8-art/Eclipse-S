@@ -3482,17 +3482,76 @@ actor TitlelessHeroArtworkService {
         // row ID must never be mistaken for an AniList ID.
         let mediaType = isAnime ? "anime" : (isMovie ? "movie" : "series")
         let artworkID = isAnime ? (anilistID ?? malID ?? tmdbID) : tmdbID
-        guard artworkID > 0,
-              let candidate = await EclipseServerCatalogService.shared.fetchTitlelessArtwork(
-                mediaType: mediaType,
-                id: artworkID,
-                title: title,
-                malId: malID
-              ) else { return nil }
+        guard artworkID > 0 else { return nil }
+        if let databaseCandidate = await EclipseServerCatalogService.shared.fetchTitlelessArtwork(
+            mediaType: mediaType,
+            id: artworkID,
+            title: title,
+            malId: malID
+        ) {
+            resolvedURLs[cacheKey] = databaseCandidate
+            UserDefaults.standard.set(databaseCandidate, forKey: storageKey)
+            return databaseCandidate
+        }
 
-        resolvedURLs[cacheKey] = candidate
-        UserDefaults.standard.set(candidate, forKey: storageKey)
-        return candidate
+        // If the internal catalogue has no saved hero yet, ask TMDB for
+        // language-neutral Full-HD backdrops and verify the actual pixels with
+        // OCR before allowing one onto the detail page. Anime lookup still
+        // uses its AniList/MAL identity above; only the image request uses the
+        // canonical TMDB crosswalk ID.
+        guard tmdbID > 0 else { return nil }
+        let images: TMDBImagesResponse?
+        do {
+            images = isMovie
+                ? try await TMDBService.shared.getMovieImages(id: tmdbID, preferredLanguage: "en-US")
+                : try await TMDBService.shared.getTVShowImages(id: tmdbID, preferredLanguage: "en-US")
+        } catch {
+            images = nil
+        }
+        let candidates = (images?.backdrops ?? [])
+            .filter { $0.iso6391 == nil && $0.width >= 1920 && $0.height >= 1080 }
+            .sorted {
+                let left = $0.width * $0.height
+                let right = $1.width * $1.height
+                if left != right { return left > right }
+                if ($0.voteCount ?? 0) != ($1.voteCount ?? 0) {
+                    return ($0.voteCount ?? 0) > ($1.voteCount ?? 0)
+                }
+                return ($0.voteAverage ?? 0) > ($1.voteAverage ?? 0)
+            }
+        for image in candidates {
+            guard let url = URL(string: image.fullURL) else { continue }
+            do {
+                let (data, response) = try await URLSession.shared.data(from: url)
+                guard let http = response as? HTTPURLResponse,
+                      (200..<300).contains(http.statusCode),
+                      TMDBService.alternatePosterContainsText(in: data) == false else { continue }
+                resolvedURLs[cacheKey] = image.fullURL
+                UserDefaults.standard.set(image.fullURL, forKey: storageKey)
+                return image.fullURL
+            } catch {
+                continue
+            }
+        }
+
+        // A preloaded TMDB backdrop path is a last-resort candidate, but it
+        // still has to pass the same OCR test.
+        if let backdropPath, !backdropPath.isEmpty {
+            let raw = "https://image.tmdb.org/t/p/original" + backdropPath
+            if let url = URL(string: raw) {
+                do {
+                    let (data, response) = try await URLSession.shared.data(from: url)
+                    if let http = response as? HTTPURLResponse,
+                       (200..<300).contains(http.statusCode),
+                       TMDBService.alternatePosterContainsText(in: data) == false {
+                        resolvedURLs[cacheKey] = raw
+                        UserDefaults.standard.set(raw, forKey: storageKey)
+                        return raw
+                    }
+                } catch { /* No usable title-free fallback. */ }
+            }
+        }
+        return nil
     }
 
 }
