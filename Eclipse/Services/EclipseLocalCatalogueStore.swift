@@ -853,12 +853,15 @@ actor EclipseInAppCatalogueImporter {
                 }
                 continue
             }
-            var genres = candidate.genreNames ?? []
+            let providerGenres = candidate.genreNames ?? []
             let tags = candidate.animeTags ?? identity.animeTags ?? []
-            genres.append(contentsOf: tags)
+            let kitsuGenreNames: [String]
             if let kitsuID = identity.kitsuId {
-                genres.append(contentsOf: await kitsuGenres(kitsuID: kitsuID))
+                kitsuGenreNames = await kitsuGenres(kitsuID: kitsuID)
+            } else {
+                kitsuGenreNames = []
             }
+            let genres = providerGenres + tags + kitsuGenreNames
             if Self.isForbiddenAnime(genres: genres, title: candidate.name ?? candidate.title ?? "") {
                 try? await EclipseLocalCatalogueDatabase.shared.deleteTitle(mediaType: "anime", databaseID: candidate.id)
                 continue
@@ -868,7 +871,9 @@ actor EclipseInAppCatalogueImporter {
                 mediaType: "anime",
                 animeIdentity: identity,
                 animeGenres: Array(Set(genres)).sorted(),
-                animeTags: tags
+                animeTags: tags,
+                animeProviderGenres: providerGenres,
+                kitsuGenreNames: kitsuGenreNames
             )
         }
 
@@ -940,7 +945,9 @@ actor EclipseInAppCatalogueImporter {
         mediaType: String,
         animeIdentity: AnimeMediaIdentitySeed?,
         animeGenres: [String],
-        animeTags: [String]
+        animeTags: [String],
+        animeProviderGenres: [String] = [],
+        kitsuGenreNames: [String] = []
     ) async {
         let localType = mediaType == "anime" ? "anime" : "series"
         do {
@@ -1127,9 +1134,11 @@ actor EclipseInAppCatalogueImporter {
                 "myDubListVerified": isAnime,
                 "englishFullHdArtwork": englishArtwork,
                 "genresSource": isAnime
-                    ? (["AniList"] + (animeIdentity?.malId != nil ? ["MAL"] : []) + (animeIdentity?.kitsuId != nil ? ["Kitsu"] : []))
+                    ? (["AniList"] + (animeIdentity?.malId != nil ? ["MAL"] : []) + (!kitsuGenreNames.isEmpty ? ["Kitsu"] : []))
                     : ["TMDB"],
-                "animeGenresBySource": isAnime ? ["AniListAndMAL": animeGenres, "Kitsu": animeGenres.filter { _ in animeIdentity?.kitsuId != nil }] : [:]
+                "animeGenresBySource": isAnime
+                    ? ["AniListAndMAL": animeProviderGenres, "Kitsu": kitsuGenreNames]
+                    : [:]
             ]
             var sourceIDs: [String: Any] = [
                 "tmdb": tmdbID,
