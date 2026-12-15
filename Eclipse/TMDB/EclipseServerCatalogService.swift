@@ -612,10 +612,10 @@ actor EclipseServerCatalogService {
                 Logger.shared.log("Local SQLite browse \(mediaType) page=\(page) returned=\(mapped.count) total=\(filteredRows.count)", type: "Catalog")
                 return EclipseServerBrowseResponse(results: mapped, hasMore: offset + pageRows.count < filteredRows.count, isPartial: false, warnings: [])
             } catch {
-                Logger.shared.log("Local SQLite browse failed; falling back to catalogue API: \(error.localizedDescription)", type: "Catalog")
-            }
+                lastSearchSucceeded = false
+                Logger.shared.log("Local SQLite browse failed: \(error.localizedDescription)", type: "Catalog")
+                return EclipseServerBrowseResponse(results: [], hasMore: false, isPartial: true, warnings: ["local_catalogue_read_failed"])
         }
-
     }
 
     private func browseUpcomingFromTMDB(
