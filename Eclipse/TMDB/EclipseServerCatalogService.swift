@@ -1637,11 +1637,16 @@ actor EclipseServerCatalogService {
                         forSchedule: false, forEpisodeRecovery: true, forceRefresh: true
                     )
                     seasonRowsToPersist.append([
+                        "id": season.id,
                         "title_id": localTitleID ?? 0,
                         "season_number": season.seasonNumber,
+                        "name": season.name,
                         "season_title": season.name,
+                        "air_date": season.airDate as Any? ?? NSNull(),
                         "release_date": season.airDate as Any? ?? NSNull(),
                         "episode_count": detail.episodes.count,
+                        "posterURL": season.fullPosterURL as Any? ?? NSNull(),
+                        "poster_url": season.fullPosterURL as Any? ?? NSNull(),
                         "source_ids": ["tmdbSeasonId": season.id],
                         "metadata": ["posterURL": season.fullPosterURL as Any? ?? NSNull()]
                     ])
@@ -1665,6 +1670,7 @@ actor EclipseServerCatalogService {
                             thumbnailURL: episode.stillURL, seasonPosterURL: season.fullPosterURL
                         ))
                         episodeRowsToPersist.append([
+                            "id": episode.id,
                             "title_id": localTitleID ?? 0,
                             "season_number": episode.seasonNumber,
                             "episode_number": episode.episodeNumber,
@@ -1677,6 +1683,12 @@ actor EclipseServerCatalogService {
                             "dub_languages": titleDubLanguages,
                             "audio_languages": titleDubLanguages,
                             "language": titleDubLanguages.first as Any? ?? NSNull(),
+                            "stillURL": episode.stillURL as Any? ?? NSNull(),
+                            "thumbnailURL": episode.stillURL as Any? ?? NSNull(),
+                            "seasonPosterURL": season.fullPosterURL as Any? ?? NSNull(),
+                            "still_url": episode.stillURL as Any? ?? NSNull(),
+                            "thumbnail_url": episode.stillURL as Any? ?? NSNull(),
+                            "season_poster_url": season.fullPosterURL as Any? ?? NSNull(),
                             "title_type": databaseType,
                             "source_ids": [
                                 "provider": titleDubProvider,
