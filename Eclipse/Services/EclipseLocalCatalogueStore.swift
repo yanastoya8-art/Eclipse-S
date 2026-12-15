@@ -453,12 +453,12 @@ actor EclipseInAppCatalogueImporter {
 
     func run() async -> Bool {
         guard !running else { return false }
+        running = true
+        defer { running = false }
         if let lastSync = UserDefaults.standard.object(forKey: lastSuccessfulSyncKey) as? Date,
            Date().timeIntervalSince(lastSync) < minimumSyncInterval {
             return await EclipseInAppCatalogueMaintenance.shared.runBatch()
         }
-        running = true
-        defer { running = false }
         do {
             for type in ["anime", "tv"] {
                 try Task.checkCancellation()
