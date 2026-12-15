@@ -1972,7 +1972,8 @@ final class LocalNotificationManager: NSObject, ObservableObject {
         switch snapshot.source {
         case .anime, .western:
             guard let detail = try? await TMDBService.shared.getTVShowWithSeasons(
-                id: snapshot.tmdbID, forSchedule: false, forEpisodeRecovery: true
+                id: snapshot.tmdbID, forSchedule: false,
+                forEpisodeRecovery: true, forceRefresh: true
             ) else { return false }
             guard selectionIsCurrent(generation) else { return false }
             guard var subscription = subscriptions.first(where: { $0.id == subscriptionID }),
