@@ -618,6 +618,7 @@ actor EclipseInAppCatalogueImporter {
         defer { running = false }
         do {
             try Task.checkCancellation()
+            try await purgeIneligibleLocalRows()
             try await importTVBatch()
             try Task.checkCancellation()
             try await importGlobalCuevanaBatch()
@@ -636,6 +637,68 @@ actor EclipseInAppCatalogueImporter {
         } catch {
             Logger.shared.log("On-device catalogue import failed: \(error.localizedDescription)", type: "Catalog")
             return false
+        }
+    }
+
+    private func purgeIneligibleLocalRows() async throws {
+        for (mediaType, localType) in [("anime", "anime"), ("tv", "series")] {
+            let rows = try await EclipseLocalCatalogueDatabase.shared.loadAllTitles(mediaType: localType)
+            for row in rows {
+                try Task.checkCancellation()
+                let metadata = (row["metadata"] as? [String: Any]) ?? [:]
+                let sourceIDs = (row["source_ids"] as? [String: Any]) ?? (row["sourceIds"] as? [String: Any]) ?? [:]
+                let identity = (metadata["animeIdentitySeed"] as? [String: Any]) ?? [:]
+                let title = String(describing: row["title"] ?? row["name"] ?? "")
+                let date = String(describing: row["firstAirDate"] ?? row["releaseDate"] ?? row["first_air_date"] ?? "")
+                let year = Int(date.prefix(4)) ?? (row["release_year"] as? NSNumber)?.intValue
+                let rating = (row["vote_average"] as? NSNumber)?.doubleValue
+                    ?? (row["rating"] as? NSNumber)?.doubleValue
+                let age = String(describing: row["age_rating"] ?? row["ageRating"] ?? metadata["ageRating"] ?? "")
+                let region = ((row["origin_country"] as? [String]) ?? []).first
+                let ageTier = MaturityRating.classify(certification: age, region: region)
+                let runtime = (row["shortest_episode_runtime"] as? NSNumber)?.doubleValue
+                    ?? (row["runtime_minutes"] as? NSNumber)?.doubleValue
+                    ?? (metadata["shortestEpisodeRuntime"] as? NSNumber)?.doubleValue
+                let companies = (row["production_companies"] as? [String] ?? [])
+                    + (row["production_networks"] as? [String] ?? [])
+                    + (metadata["productionCompanies"] as? [String] ?? [])
+                    + (metadata["productionNetworks"] as? [String] ?? [])
+                let productionChecked = (row["production_metadata_checked"] as? Bool)
+                    ?? (metadata["productionMetadataChecked"] as? Bool) ?? false
+                let genres = (row["genres"] as? [String] ?? [])
+                    + (row["animeTags"] as? [String] ?? [])
+                    + (metadata["animeTags"] as? [String] ?? [])
+                let audio = (row["audioLanguages"] as? [String] ?? [])
+                    + (metadata["audioLanguages"] as? [String] ?? [])
+                let audioVerified = (row["audioEvidenceVerified"] as? Bool == true)
+                    || (metadata["audioEvidenceVerified"] as? Bool == true)
+                let evidenceSource = String(describing: metadata["audioEvidenceSource"] ?? row["audioEvidenceSource"] ?? "")
+                let myDubListVerified = (metadata["myDubListVerified"] as? Bool == true)
+                    || (sourceIDs["myDubListVerified"] as? Bool == true)
+                let editorial = ["documentary", "talk show", "musical", "music", "news", "podcast"]
+                let hasEditorialGenre = genres.contains { genre in
+                    let value = genre.lowercased()
+                    return editorial.contains(where: { value == $0 || value.contains($0) })
+                }
+                let forbiddenAnime = mediaType == "anime"
+                    && Self.isForbiddenAnime(genres: genres, title: title)
+                let valid = year.map { $0 >= 1994 } == true
+                    && (rating ?? 0) >= 6
+                    && ageTier >= .teen
+                    && (runtime ?? 0) >= 20
+                    && productionChecked && !companies.isEmpty
+                    && !hasEditorialGenre && !forbiddenAnime
+                    && audioVerified && !audio.isEmpty
+                    && (mediaType != "anime" || myDubListVerified)
+                    && (mediaType == "anime"
+                        || evidenceSource.localizedCaseInsensitiveContains("Cuevana3")
+                        || evidenceSource.localizedCaseInsensitiveContains("TMDB origin-country"))
+                if !valid, let id = (row["database_id"] as? NSNumber)?.intValue
+                    ?? (row["id"] as? NSNumber)?.intValue {
+                    try await EclipseLocalCatalogueDatabase.shared.deleteTitle(mediaType: localType, databaseID: id)
+                    Logger.shared.log("Removed ineligible local \(mediaType) TMDB:\(id) during policy cleanup.", type: "Catalog")
+                }
+            }
         }
     }
 
