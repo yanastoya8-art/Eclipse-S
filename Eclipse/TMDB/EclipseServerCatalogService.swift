@@ -362,11 +362,8 @@ actor EclipseServerCatalogService {
                         + localStringValues(row["production_companies"])
                         + localStringValues(row["productionNetworks"])
                         + localStringValues(row["production_networks"])
-                        + localStringValues(row["productionStudios"])
-                        + localStringValues(row["production_studios"])
                         + localStringValues(metadata["productionCompanies"])
                         + localStringValues(metadata["productionNetworks"])
-                        + localStringValues(metadata["productionStudios"])
                     guard productionChecked == true, !production.isEmpty else { return false }
                     let productionText = production.joined(separator: " ").lowercased()
                     if ["unofficial", "unoficial", "unknown", "fanmade", "fan-made", "fan made", "unverified"].contains(where: { productionText.contains($0) }) {
