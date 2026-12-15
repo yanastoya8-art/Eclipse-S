@@ -36,8 +36,6 @@ struct SettingsView: View {
     @AppStorage("githubReleaseUpdateAvailable", store: .standard) private var githubReleaseUpdateAvailable = false
     @AppStorage("githubReleaseLatestVersion", store: .standard) private var githubReleaseLatestVersion = ""
     @AppStorage("githubReleaseURL", store: .standard) private var githubReleaseURL = ""
-    @AppStorage("defaultScheduleMode") private var defaultScheduleModeRaw = ScheduleMode.combined.rawValue
-    @AppStorage(ScheduleWindow.storageKey) private var scheduleWindowDays = ScheduleWindow.defaultValue.rawValue
     @AppStorage("catalogHideBelowPG13Movies", store: .standard) private var hideBelowPG13Movies = true
     @AppStorage("catalogHideBelowTV14Shows", store: .standard) private var hideBelowTV14Shows = true
     @AppStorage("catalogHideBelowPG13Anime", store: .standard) private var hideBelowPG13Anime = true
@@ -65,14 +63,6 @@ struct SettingsView: View {
     private var sourceCodeURL: URL { Bundle.main.eclipseSourceURL }
     private let licenseURL = URL(string: "https://www.gnu.org/licenses/gpl-3.0.html")!
     private let privacyPolicyURL = URL(string: "https://soupy-dev.github.io/Eclipse/privacy-policy/")!
-
-    private var defaultScheduleMode: ScheduleMode {
-        ScheduleMode.sanitized(defaultScheduleModeRaw)
-    }
-
-    private var scheduleWindow: ScheduleWindow {
-        ScheduleWindow.sanitized(scheduleWindowDays)
-    }
 
     private var supportsGitHubReleaseUpdates: Bool {
         PlatformCapabilities.current.supportsGitHubUpdates
