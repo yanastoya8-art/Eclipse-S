@@ -459,13 +459,6 @@ struct ContentView: View {
     }
 
     private func runBackgroundAutoChecks() async {
-        // Start the local SQLite importer/maintenance immediately when the app
-        // opens or returns to the foreground. The actor coalesces overlapping
-        // launches; BGProcessingTask remains the optional continuation path.
-        Task(priority: .utility) {
-            _ = await EclipseInAppCatalogueImporter.shared.run()
-        }
-
         do {
             try await Task.sleep(nanoseconds: 6_000_000_000)
         } catch {
@@ -950,13 +943,6 @@ struct ExperimentalContentView: View {
     }
 
     private func runBackgroundAutoChecks() async {
-        // Start the local SQLite importer/maintenance immediately when the app
-        // opens or returns to the foreground. The actor coalesces overlapping
-        // launches; BGProcessingTask remains the optional continuation path.
-        Task(priority: .utility) {
-            _ = await EclipseInAppCatalogueImporter.shared.run()
-        }
-
         do {
             try await Task.sleep(nanoseconds: 6_000_000_000)
         } catch {
