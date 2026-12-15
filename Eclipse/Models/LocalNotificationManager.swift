@@ -2186,7 +2186,7 @@ final class LocalNotificationManager: NSObject, ObservableObject {
         for subscription in subscriptions where subscription.episodeNotifications {
             let candidates = entries.filter { entry in
                 guard entry.airingAt > now,
-                      entry.hasKnownAiringTime,
+                      (entry.hasKnownAiringTime || entry.provider == .tmdb),
                       isWithinAutomaticEpisodeNotificationWindow(entry),
                       matches(entry, subscription: subscription) else { return false }
                 if subscription.source == .anime,
