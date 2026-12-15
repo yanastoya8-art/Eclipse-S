@@ -485,7 +485,7 @@ actor EclipseServerCatalogService {
             let resultsFromTMDB: [TMDBSearchResult]
             if isMovie {
                 if filters["upcomingOnly"] as? Bool == true {
-                    resultsFromTMDB = try await TMDBService.shared.getUpcomingMovies(page: page).map(\\.asSearchResult)
+                    resultsFromTMDB = try await TMDBService.shared.getUpcomingMovies(page: page).map(\.asSearchResult)
                 } else {
                     let sort = filters["sortBy"] as? String ?? "popularity.desc"
                     let response = try await TMDBService.shared.discoverMedia(
@@ -523,14 +523,14 @@ actor EclipseServerCatalogService {
                         do {
                             if isMovie {
                                 let detail = try await TMDBService.shared.getMovieDetails(id: result.id, forceRefresh: true)
-                                let companies = (detail.productionCompanies ?? []).map(\\.name)
-                                let countries = (detail.productionCountries ?? []).map(\\.iso3166_1)
+                                let companies = (detail.productionCompanies ?? []).map(\.name)
+                                let countries = (detail.productionCountries ?? []).map(\.iso3166_1)
                                 let year = Int(String((detail.releaseDate ?? "").prefix(4)))
                                 return (result.id, (detail.runtime, companies, countries, year, detail.originalLanguage,
                                     detail.spokenLanguages?.map(\.iso6391) ?? []))
                             } else {
                                 let detail = try await TMDBService.shared.getTVShowDetails(id: result.id, forceRefresh: true)
-                                let companies = ((detail.productionCompanies ?? []) + (detail.networks ?? [])).map(\\.name)
+                                let companies = ((detail.productionCompanies ?? []) + (detail.networks ?? [])).map(\.name)
                                 let countries = detail.originCountry ?? []
                                 let year = Int(String((detail.firstAirDate ?? "").prefix(4)))
                                 let runtime = detail.episodeRunTime?.filter { $0 > 0 }.min()
