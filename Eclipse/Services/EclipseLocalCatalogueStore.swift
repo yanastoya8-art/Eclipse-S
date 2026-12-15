@@ -154,6 +154,37 @@ actor EclipseLocalCatalogueDatabase {
         shouldCommit = true
     }
 
+    func deleteTitle(mediaType: String, databaseID: Int) throws {
+        guard databaseID > 0 else { return }
+        try openIfNeeded()
+        guard let handle else { throw Self.databaseError(nil, operation: "not_open") }
+        try execute("BEGIN IMMEDIATE TRANSACTION")
+        var shouldCommit = false
+        defer { try? execute(shouldCommit ? "COMMIT" : "ROLLBACK") }
+
+        let deletions: [(String, String)] = [
+            ("catalogue_episodes", "title_id"),
+            ("catalogue_seasons", "title_id"),
+            ("catalogue_maintenance_state", "title_id"),
+            ("catalogue_titles", "database_id")
+        ]
+        for (table, idColumn) in deletions {
+            let sql = "DELETE FROM \(table) WHERE media_type=? AND \(idColumn)=?"
+            var statement: OpaquePointer?
+            guard sqlite3_prepare_v2(handle, sql, -1, &statement, nil) == SQLITE_OK, let statement else {
+                throw Self.databaseError(handle, operation: "prepare_title_delete_\(table)")
+            }
+            defer { sqlite3_finalize(statement) }
+            Self.bindText(statement, 1, mediaType)
+            sqlite3_bind_int64(statement, 2, sqlite3_int64(databaseID))
+            guard sqlite3_step(statement) == SQLITE_DONE else {
+                throw Self.databaseError(handle, operation: "delete_title_\(table)")
+            }
+            sqlite3_finalize(statement)
+        }
+        shouldCommit = true
+    }
+
     func updateTitlePoster(databaseID: String, mediaType: String, posterURL: String,
                             width: Int, height: Int) throws {
         try openIfNeeded()
