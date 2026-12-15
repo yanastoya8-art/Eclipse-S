@@ -67,7 +67,6 @@ actor EclipseServerCatalogService {
             return EclipseServerSearchResponse(results: [], succeeded: true, isPartial: false, warnings: [], failedMediaTypes: [])
         }
 
-        let normalizedQuery = query.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
         var results: [TMDBSearchResult] = []
         var failedMediaTypes: [String] = []
         var warnings: [String] = []
@@ -222,7 +221,7 @@ actor EclipseServerCatalogService {
         }
     }
 
-    private func browseDatabaseCatalogue(
+    private func browseLocalCatalogue(
         mediaType: String,
         page: Int,
         filters: [String: Any]
@@ -381,7 +380,6 @@ actor EclipseServerCatalogService {
                 let maximumRuntimeMap = preferenceObject(contentPreferences["maximumRuntimeMinutesByMediaType"])
                 let minimumRuntime = localNumber(minimumRuntimeMap[mediaPreferenceKey], effectiveFilters["minimumRuntimeMinutes"])
                 let maximumRuntime = localNumber(maximumRuntimeMap[mediaPreferenceKey], effectiveFilters["maximumRuntimeMinutes"])
-                let requireVerifiedProduction = contentPreferences["includeFanmade"] as? Bool != true
                 func ageRank(_ value: String) -> Int? {
                     let key = value.lowercased()
                         .replacingOccurrences(of: "+", with: "plus")
@@ -400,8 +398,24 @@ actor EclipseServerCatalogService {
                     ]
                     return map[key]
                 }
+                let queryFilter = (effectiveFilters["query"] as? String ?? "")
+                    .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
                 let filteredRows = allRows.filter { row in
                     let metadata = row["metadata"] as? [String: Any] ?? [:]
+                    if !queryFilter.isEmpty {
+                        let searchable = [
+                            row["title"] as? String, row["name"] as? String,
+                            row["originalName"] as? String, row["original_name"] as? String,
+                            row["originalTitle"] as? String, metadata["englishTitle"] as? String,
+                            metadata["romajiTitle"] as? String
+                        ].compactMap { $0 }
+                        let matches = searchable.contains {
+                            $0.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
+                                .contains(queryFilter)
+                        }
+                        if !matches { return false }
+                    }
                     let genreValues = localStringValues(row["genres"] ?? metadata["genres"])
                     let normalizedGenres = Set(genreValues.map { $0.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current) })
                     let animeIdentity = localObject(metadata["animeIdentitySeed"] ?? metadata["anime_identity_seed"])
