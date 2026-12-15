@@ -1,28 +1,5 @@
 import Foundation
 
-/// Local anime and TV catalogues live in SQLite. The remote service is used only
-/// as a TMDB/provider proxy for operations that require protected API credentials.
-struct EclipseServerLibraryAnimeHint: Encodable, Sendable {
-    let title: String
-    let year: Int?
-    let anilistId: Int?
-    let malId: Int?
-}
-
-// Immutable JSON rows are collected on one request and only read after the actor returns.
-struct EclipseServerScheduleResponse: @unchecked Sendable {
-    let rows: [[String: Any]]
-    let isPartial: Bool
-    let warnings: [String]
-    let pagesFetched: Int
-    let successfulSources: Set<String>
-    let authoritativeSources: Set<String>
-    let episodeEvidence: [[String: Any]]
-    /// True when one or more exact per-episode providers are still auditing.
-    /// An empty evidence array in this state is not a confirmed no-dub result.
-    let verificationPending: Bool
-}
-
 struct EclipseServerSearchResponse {
     let results: [TMDBSearchResult]
     let succeeded: Bool
@@ -52,8 +29,6 @@ actor EclipseServerCatalogService {
     // provider page/cursors.
     private var providerPageByRequest: [String: Int] = [:]
     private var providerOffsetByRequest: [String: Int] = [:]
-    private var databaseAnimeScheduleMetadataCache: [String: TMDBSearchResult] = [:]
-    private var databaseAnimeScheduleMetadataMisses: Set<String> = []
 
     private init() {}
 
@@ -765,163 +740,6 @@ actor EclipseServerCatalogService {
         }
     }
 
-    /// Fetches the server-owned schedule. All provider aggregation and
-    /// eligibility filtering happen before these rows reach the iOS client.
-    func schedule(
-        mediaTypes: [String],
-        dayCount: Int,
-        timezone: String,
-        dateKind: String,
-        anilistID: Int? = nil,
-        malID: Int? = nil,
-        libraryAnimeHints: [EclipseServerLibraryAnimeHint] = [],
-        maxPages: Int = 1
-    ) async -> EclipseServerScheduleResponse? {
-        // Schedule uses a versioned endpoint contract and does not depend on
-        // the advisory manifest. Never block its first response on the cold
-        // manifest request (which has a 12-second timeout).
-        guard !mediaTypes.isEmpty else {
-            return EclipseServerScheduleResponse(rows: [], isPartial: false, warnings: [], pagesFetched: 0, successfulSources: [], authoritativeSources: [], episodeEvidence: [], verificationPending: false)
-        }
-        let preferences = await Self.currentPreferences()
-        let preferencesData = try? JSONSerialization.data(withJSONObject: preferences, options: [.sortedKeys])
-        let preferencesJSON = preferencesData.flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
-        let formatter = DateFormatter()
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        let scheduleTimeZone = TimeZone(identifier: timezone) ?? .current
-        formatter.timeZone = scheduleTimeZone
-        formatter.dateFormat = "yyyy-MM-dd"
-        let today = formatter.string(from: Date())
-        var scheduleCalendar = Calendar(identifier: .gregorian)
-        scheduleCalendar.timeZone = scheduleTimeZone
-        let end = scheduleCalendar.date(byAdding: .day, value: max(1, min(dayCount, 62)) - 1, to: formatter.date(from: today) ?? Date()) ?? Date()
-        let to = formatter.string(from: end)
-        var page = 1
-        var output: [[String: Any]] = []
-        var episodeEvidence: [[String: Any]] = []
-        var verificationPending = false
-        var isPartial = false
-        var warnings = Set<String>()
-        var pagesFetched = 0
-        var successfulSourceNames = Set<String>()
-        var authoritativeSourceNames = Set<String>()
-        repeat {
-            var components = URLComponents(url: baseURL.appendingPathComponent("/api/v1/catalog/schedule"), resolvingAgainstBaseURL: false)
-            var queryItems = [
-                URLQueryItem(name: "from", value: today),
-                URLQueryItem(name: "to", value: to),
-                URLQueryItem(name: "timezone", value: timezone),
-                URLQueryItem(name: "mediaType", value: mediaTypes.joined(separator: ",")),
-                URLQueryItem(name: "languages", value: "en,es"),
-                URLQueryItem(name: "dateKind", value: dateKind),
-                URLQueryItem(name: "minYear", value: "1994"),
-                URLQueryItem(name: "preferences", value: preferencesJSON),
-                URLQueryItem(name: "page", value: String(page)),
-                URLQueryItem(name: "pageSize", value: "50")
-            ]
-            if let anilistID, anilistID > 0 {
-                queryItems.append(URLQueryItem(name: "anilistId", value: String(anilistID)))
-            }
-            if let malID, malID > 0 {
-                queryItems.append(URLQueryItem(name: "malId", value: String(malID)))
-            }
-            components?.queryItems = queryItems
-            guard let url = components?.url else {
-                if page == 1 { return nil }
-                isPartial = true
-                warnings.insert("pagination_incomplete")
-                break
-            }
-            do {
-                var request = URLRequest(url: url)
-                request.httpMethod = libraryAnimeHints.isEmpty ? "GET" : "POST"
-                request.timeoutInterval = 45
-                request.setValue("application/json", forHTTPHeaderField: "Accept")
-                if !libraryAnimeHints.isEmpty {
-                    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-                    request.httpBody = try JSONEncoder().encode(["libraryAnime": Array(libraryAnimeHints.prefix(40))])
-                }
-                let (data, response) = try await URLSession.shared.data(for: request)
-                guard let http = response as? HTTPURLResponse else {
-                    Logger.shared.log("Server schedule \(dateKind) returned a non-HTTP response.", type: "Catalog")
-                    if page == 1 { return nil }
-                    isPartial = true
-                    warnings.insert("pagination_incomplete")
-                    break
-                }
-                guard (200..<300).contains(http.statusCode) else {
-                    let body = String(data: Data(data.prefix(900)), encoding: .utf8) ?? ""
-                    Logger.shared.log("Server schedule \(dateKind) HTTP \(http.statusCode): \(body)", type: "Catalog")
-                    if page == 1 { return nil }
-                    isPartial = true
-                    warnings.insert("pagination_incomplete")
-                    break
-                }
-                guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                      let rows = root["results"] as? [[String: Any]],
-                      let pagination = root["pagination"] as? [String: Any],
-                      ((pagination["page"] as? Int).map { $0 == page } ?? true),
-                      ((pagination["pageSize"] as? Int).map { (1...50).contains($0) } ?? true) else {
-                    let version = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["serverVersion"] as? String ?? "unknown"
-                    Logger.shared.log("Server schedule \(dateKind) response contract mismatch on page \(page), version \(version).", type: "Catalog")
-                    if page == 1 { return nil }
-                    isPartial = true
-                    warnings.insert("pagination_incomplete")
-                    break
-                }
-                pagesFetched += 1
-                output.append(contentsOf: rows)
-                episodeEvidence.append(contentsOf: root["episodeEvidence"] as? [[String: Any]] ?? [])
-                verificationPending = verificationPending || root["verificationPending"] as? Bool == true
-                successfulSourceNames.formUnion(root["successfulSources"] as? [String] ?? [])
-                authoritativeSourceNames.formUnion(root["authoritativeSources"] as? [String] ?? [])
-                if root["partial"] as? Bool == true { isPartial = true }
-                for warning in (root["warnings"] as? [String] ?? []) { warnings.insert(warning) }
-                guard pagination["hasMore"] as? Bool == true else { break }
-                // Schedule renders the first 50 results for each media type
-                // immediately. Do not block the calendar while chasing an
-                // expanding provider total across many sequential pages.
-                if pagesFetched >= max(1, min(maxPages, 10)) {
-                    isPartial = true
-                    warnings.insert("pagination_deferred")
-                    break
-                }
-                guard page < 100, !rows.isEmpty else {
-                    isPartial = true
-                    warnings.insert("pagination_incomplete")
-                    break
-                }
-                let nextPage = pagination["nextPage"] as? Int ?? (page + 1)
-                guard nextPage > page, nextPage <= 100 else {
-                    isPartial = true
-                    warnings.insert("pagination_incomplete")
-                    break
-                }
-                page = nextPage
-            } catch {
-                Logger.shared.log("Server schedule \(dateKind) request failed: \(error.localizedDescription)", type: "Catalog")
-                if page == 1 { return nil }
-                isPartial = true
-                warnings.insert("pagination_incomplete")
-                break
-            }
-        } while true
-        return EclipseServerScheduleResponse(
-            rows: output,
-            isPartial: isPartial,
-            warnings: warnings.sorted(),
-            pagesFetched: pagesFetched,
-            successfulSources: successfulSourceNames,
-            authoritativeSources: authoritativeSourceNames,
-            episodeEvidence: episodeEvidence,
-            verificationPending: verificationPending
-        )
-    }
-
-    /// Fetches the supplementary MyAnimeList genre labels for one anime.
-    /// AniList genres are already available from the initial anime metadata, so this
-    /// request is intentionally independent and can update the detail page later.
     func fetchAnimeGenres(malId: Int) async -> [String] {
         guard malId > 0 else { return [] }
         do {
@@ -1695,32 +1513,6 @@ actor EclipseServerCatalogService {
     func fetchCatalogueDetail(databaseID: String, mediaType: String) async throws -> TMDBSearchResult {
         try await fetchCatalogueDetail(identifier: databaseID, idType: "database", mediaType: mediaType)
     }
-
-    func fetchAnimeScheduleMetadataFromDatabase(anilistID: Int?, malID: Int?) async -> TMDBSearchResult? {
-        let identifiers: [(Int, String)] = [
-            (anilistID ?? 0, "anilist"),
-            (malID ?? 0, "mal")
-        ].filter { $0.0 > 0 }
-        for (identifier, idType) in identifiers {
-            let cacheKey = "\(idType):\(identifier)"
-            if let cached = databaseAnimeScheduleMetadataCache[cacheKey] { return cached }
-            if databaseAnimeScheduleMetadataMisses.contains(cacheKey) { continue }
-            do {
-                let detail = try await fetchCatalogueDetail(
-                    identifier: String(identifier),
-                    idType: idType,
-                    mediaType: "anime"
-                )
-                databaseAnimeScheduleMetadataCache[cacheKey] = detail
-                return detail
-            } catch {
-                databaseAnimeScheduleMetadataMisses.insert(cacheKey)
-                Logger.shared.log("Database anime schedule metadata unavailable for \(idType) \(identifier): \(error.localizedDescription)", type: "Anime")
-            }
-        }
-        return nil
-    }
-
 
     /// Resolve a database row by its primary key or a supported external-ID
     /// crosswalk (AniList/MAL/Kitsu/TMDB).
