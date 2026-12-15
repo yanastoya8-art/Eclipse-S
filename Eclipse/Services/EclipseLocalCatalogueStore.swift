@@ -610,6 +610,13 @@ actor EclipseInAppCatalogueImporter {
                 let evidenceSource = String(describing: metadata["audioEvidenceSource"] ?? row["audioEvidenceSource"] ?? "")
                 let myDubListVerified = (metadata["myDubListVerified"] as? Bool == true)
                     || (sourceIDs["myDubListVerified"] as? Bool == true)
+                let originCountries = Set((row["origin_country"] as? [String] ?? []).map { $0.uppercased() })
+                let directImportCountries: Set<String> = ["US", "CA", "AU", "GB", "MX", "ES", "AR", "CU"]
+                let validAudioSource = mediaType == "anime"
+                    ? myDubListVerified && evidenceSource.localizedCaseInsensitiveContains("MyDubList")
+                    : (!originCountries.isDisjoint(with: directImportCountries)
+                        ? evidenceSource.localizedCaseInsensitiveContains("TMDB origin-country")
+                        : evidenceSource.localizedCaseInsensitiveContains("Cuevana3"))
                 let editorial = ["documentary", "talk", "talk show", "musical", "music", "news", "podcast"]
                 let hasEditorialGenre = genres.contains { genre in
                     let value = genre.lowercased()
@@ -629,10 +636,7 @@ actor EclipseInAppCatalogueImporter {
                     && !companies.joined(separator: " ").lowercased().contains("unverified")
                     && !hasEditorialGenre && !forbiddenAnime
                     && audioVerified && audio.contains(where: { ["en", "es"].contains($0.lowercased()) })
-                    && (mediaType != "anime" || myDubListVerified)
-                    && (mediaType == "anime"
-                        || evidenceSource.localizedCaseInsensitiveContains("Cuevana3")
-                        || evidenceSource.localizedCaseInsensitiveContains("TMDB origin-country"))
+                    && validAudioSource
                 if !valid, let id = (row["database_id"] as? NSNumber)?.intValue
                     ?? (row["id"] as? NSNumber)?.intValue {
                     try await EclipseLocalCatalogueDatabase.shared.deleteTitle(mediaType: localType, databaseID: id)
