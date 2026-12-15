@@ -616,7 +616,32 @@ actor EclipseServerCatalogService {
                 }
                 let offset = max(0, page - 1) * 50
                 let pageRows = Array(filteredRows.dropFirst(offset).prefix(50))
-                let mapped = Self.mapResults(pageRows, requestedMediaType: mediaType)
+                var mapped = Self.mapResults(pageRows, requestedMediaType: mediaType)
+                let missingPosters: [(index: Int, tmdbID: Int)] = mapped.enumerated().compactMap { index, result in
+                    guard result.posterURL == nil, let tmdbID = result.catalogueTMDBID, tmdbID > 0 else { return nil }
+                    return (index, tmdbID)
+                }
+                if !missingPosters.isEmpty {
+                    await withTaskGroup(of: (Int, (url: String, width: Int, height: Int)?).self) { group in
+                        for item in missingPosters {
+                            group.addTask {
+                                let artwork = await TMDBService.shared.getEnglishFullHDTitlePoster(id: item.tmdbID, mediaType: "tv")
+                                return (item.index, artwork)
+                            }
+                        }
+                        for await (index, artwork) in group {
+                            guard let artwork else { continue }
+                            mapped[index] = mapped[index].withAnimeArtworkURL(artwork.url)
+                            if let databaseID = Int(mapped[index].databaseId ?? "") {
+                                let localType = mediaType == "anime" ? "anime" : "series"
+                                try? await EclipseLocalCatalogueDatabase.shared.updateTitlePoster(
+                                    databaseID: databaseID, mediaType: localType,
+                                    posterURL: artwork.url, width: artwork.width, height: artwork.height
+                                )
+                            }
+                        }
+                    }
+                }
                 lastSearchSucceeded = true
                 Logger.shared.log("Local SQLite browse \(mediaType) page=\(page) returned=\(mapped.count) total=\(filteredRows.count)", type: "Catalog")
                 return EclipseServerBrowseResponse(results: mapped, hasMore: offset + pageRows.count < filteredRows.count, isPartial: false, warnings: [])
