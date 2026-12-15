@@ -52,7 +52,7 @@ actor EclipseServerCatalogService {
     private var manifest: Manifest?
     private var manifestFetchedAt: Date?
     private var manifestRefreshInFlight = false
-    private var lastLaunchPreferenceSyncAt: Date?
+    private var lastLaunchRefreshAt: Date?
     private var launchGeneration = UUID().uuidString
     private var lastSearchSucceeded = false
     private var providerCursorsByRequest: [String: [String: String]] = [:]
@@ -1122,10 +1122,10 @@ actor EclipseServerCatalogService {
     /// posted to a Railway database.
     func refreshOnAppLaunch() async {
         let now = Date()
-        if let lastLaunchPreferenceSyncAt, now.timeIntervalSince(lastLaunchPreferenceSyncAt) < 5 {
+        if let lastLaunchRefreshAt, now.timeIntervalSince(lastLaunchRefreshAt) < 5 {
             return
         }
-        lastLaunchPreferenceSyncAt = now
+        lastLaunchRefreshAt = now
         launchGeneration = UUID().uuidString
         await refreshManifestIfNeeded(force: true)
     }
