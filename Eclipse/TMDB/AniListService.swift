@@ -10572,6 +10572,9 @@ final class AniListService {
                 format: anime.format
             )
 
+            if anime.isAdult == true {
+                return (anime.id, nil, nil)
+            }
             if let cached = await AnimeTMDBMatchCache.shared.lookup(cacheKey) {
                 let seededResult = cached.result?.withAnimeIdentitySeed(
                     AnimeMediaIdentitySeed(
@@ -10581,7 +10584,14 @@ final class AniListService {
                         format: anime.format,
                         animeTags: anime.tags?.map(\.name)
                     )
-                ).withAnimeArtworkURL(anime.coverImage?.preferredURL()).withAnimeTags(anime.tags?.map(\.name))
+                ).withAnimeArtworkURL(anime.coverImage?.preferredURL())
+                    .withAnimeTags(anime.tags?.map(\.name))
+                    .mergingAnimeMetadata(
+                        genres: anime.genres ?? [],
+                        tags: anime.tags?.map(\.name) ?? [],
+                        studios: [],
+                        ageRating: nil
+                    )
                 return (anime.id, seededResult, nil)
             }
 
@@ -10687,7 +10697,14 @@ final class AniListService {
                     format: anime.format,
                     animeTags: anime.tags?.map(\.name)
                 )
-            ).withAnimeArtworkURL(anime.coverImage?.preferredURL()).withAnimeTags(anime.tags?.map(\.name))
+            ).withAnimeArtworkURL(anime.coverImage?.preferredURL())
+                .withAnimeTags(anime.tags?.map(\.name))
+                .mergingAnimeMetadata(
+                    genres: anime.genres ?? [],
+                    tags: anime.tags?.map(\.name) ?? [],
+                    studios: [],
+                    ageRating: nil
+                )
             let cacheRecord = result != nil || lookupCompleted
                 ? AnimeTMDBMatchCacheRecord(key: cacheKey, result: result)
                 : nil
