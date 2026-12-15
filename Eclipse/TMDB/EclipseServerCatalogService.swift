@@ -75,7 +75,7 @@ actor EclipseServerCatalogService {
             do {
                 if mediaType == "movie" {
                     let movies = try await TMDBService.shared.searchMovies(query: query)
-                    results.append(contentsOf: movies.map(\.asSearchResult))
+                    results.append(contentsOf: movies.map { $0.asSearchResult })
                     continue
                 }
                 guard let response = await browseLocalCatalogue(
