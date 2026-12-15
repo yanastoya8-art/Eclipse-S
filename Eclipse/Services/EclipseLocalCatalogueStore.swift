@@ -84,7 +84,8 @@ actor EclipseLocalCatalogueDatabase {
         try openIfNeeded()
         guard let handle else { throw Self.databaseError(nil, operation: "not_open") }
         try execute("BEGIN IMMEDIATE TRANSACTION")
-        defer { try? execute("COMMIT") }
+        var shouldCommit = false
+        defer { try? execute(shouldCommit ? "COMMIT" : "ROLLBACK") }
         let statementSQL = """
             INSERT INTO catalogue_titles(media_type,database_id,tmdb_id,title,release_year,rating,payload,updated_at)
             VALUES(?,?,?,?,?,?,?,?)
@@ -123,13 +124,15 @@ actor EclipseLocalCatalogueDatabase {
             sqlite3_bind_text(statement, 8, ISO8601DateFormatter().string(from: Date()), -1, SQLITE_TRANSIENT)
             guard sqlite3_step(statement) == SQLITE_DONE else { throw Self.databaseError(handle, operation: "upsert_title") }
         }
+        shouldCommit = true
     }
 
     func upsertEpisodes(_ rows: [[String: Any]], mediaType: String) throws {
         try openIfNeeded()
         guard let handle else { throw Self.databaseError(nil, operation: "not_open") }
         try execute("BEGIN IMMEDIATE TRANSACTION")
-        defer { try? execute("COMMIT") }
+        var shouldCommit = false
+        defer { try? execute(shouldCommit ? "COMMIT" : "ROLLBACK") }
         let sql = """
             INSERT INTO catalogue_episodes(media_type,title_id,season_number,episode_number,payload,updated_at)
             VALUES(?,?,?,?,?,?)
@@ -159,6 +162,7 @@ actor EclipseLocalCatalogueDatabase {
             sqlite3_bind_text(statement, 6, ISO8601DateFormatter().string(from: Date()), -1, SQLITE_TRANSIENT)
             guard sqlite3_step(statement) == SQLITE_DONE else { throw Self.databaseError(handle, operation: "upsert_episode") }
         }
+        shouldCommit = true
     }
 
     func saveCheckpoint(_ value: String, for key: String) throws {
