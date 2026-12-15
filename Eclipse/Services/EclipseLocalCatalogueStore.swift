@@ -614,7 +614,8 @@ actor EclipseInAppCatalogueImporter {
                 let hasEditorialGenre = genres.contains { genre in
                     let value = genre.lowercased()
                     return editorial.contains(where: { value == $0 || value.contains($0) })
-                }
+                } || String(describing: row["overview"] ?? metadata["overview"] ?? "")
+                    .lowercased().contains("podcast")
                 let forbiddenAnime = mediaType == "anime"
                     && Self.isForbiddenAnime(genres: genres, title: title)
                 let valid = year.map { $0 >= 1994 } == true
@@ -968,7 +969,10 @@ actor EclipseInAppCatalogueImporter {
             let tmdbGenres = detail.genres.map(\.name)
             let editorialWords = (tmdbGenres + [detail.name]).joined(separator: " ")
                 .lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }
-            guard !editorialGenres.contains(where: { editorialWords.contains($0) }) else {
+            let overviewWords = (detail.overview ?? "").lowercased()
+                .components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }
+            guard !editorialGenres.contains(where: { editorialWords.contains($0) }),
+                  !overviewWords.contains("podcast") else {
                 try? await EclipseLocalCatalogueDatabase.shared.deleteTitle(mediaType: localType, databaseID: tmdbID)
                 return
             }
