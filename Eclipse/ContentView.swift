@@ -181,7 +181,7 @@ struct MainTabCustomizationView: View {
 
 struct ContentView: View {
     private enum AppTab: String, Hashable {
-        case schedule, downloads, library, search
+        case downloads, library, search
     }
 
     @ObservedObject private var downloadManager = DownloadManager.shared
@@ -266,7 +266,7 @@ struct ContentView: View {
                         .appHub(
                             showingSettings: $showingSettings,
                             isSuppressed: showingSettings || playerCoversInterface,
-                            tvPlacementActive: selectedTab == .schedule
+                            tvPlacementActive: false
                         )
 
                     if showingSettings {
@@ -285,7 +285,7 @@ struct ContentView: View {
                         .appHub(
                             showingSettings: $showingSettings,
                             isSuppressed: showingSettings || playerCoversInterface,
-                            tvPlacementActive: selectedTab == .schedule
+                            tvPlacementActive: false
                         )
 
                     if showingSettings {
@@ -305,7 +305,7 @@ struct ContentView: View {
                     .appHub(
                         showingSettings: $showingSettings,
                         isSuppressed: showingSettings || playerCoversInterface,
-                        tvPlacementActive: selectedTab == .schedule
+                        tvPlacementActive: false
                     )
 
                 if showingSettings {
@@ -403,7 +403,6 @@ struct ContentView: View {
             guard let raw = notification.userInfo?["tab"] as? String else { return }
             showingSettings = false
             switch raw {
-            case "schedule": selectedTab = .schedule
             case "downloads": selectedTab = .downloads
             case "library": selectedTab = .library
             case "search": selectedTab = .search
@@ -560,7 +559,7 @@ struct ContentView: View {
                 inSceneSessionIdentifier: windowSceneSessionIdentifier
               ) else { return }
         showingSettings = false
-        selectedTab = .schedule
+        selectedTab = .library
     }
 #endif
 
@@ -589,7 +588,6 @@ struct ContentView: View {
             return
         }
         switch selectedTab {
-        case .schedule: AppPerformanceRuntimeContext.shared.setSurface("schedule")
         case .downloads: AppPerformanceRuntimeContext.shared.setSurface("downloads")
         case .library: AppPerformanceRuntimeContext.shared.setSurface("library")
         case .search: AppPerformanceRuntimeContext.shared.setSurface("search")
@@ -631,7 +629,6 @@ struct ContentView: View {
 
 #if !os(tvOS)
 private enum ExperimentalMediaTab: String, Hashable {
-    case schedule
     case downloads
     case library
     case search
@@ -711,7 +708,7 @@ struct ExperimentalContentView: View {
                 .appHub(
                     showingSettings: $showingSettings,
                     isSuppressed: showingSettings || playerCoversInterface,
-                    tvPlacementActive: selectedTab == .schedule
+                    tvPlacementActive: false
                 )
 
             if showingSettings {
@@ -784,7 +781,6 @@ struct ExperimentalContentView: View {
             guard let raw = notification.userInfo?["tab"] as? String else { return }
             showingSettings = false
             switch raw {
-            case "schedule": selectedTab = .schedule
             case "downloads": selectedTab = .downloads
             case "library": selectedTab = .library
             case "search": selectedTab = .search
@@ -865,7 +861,7 @@ struct ExperimentalContentView: View {
                 inSceneSessionIdentifier: windowSceneSessionIdentifier
               ) else { return }
         showingSettings = false
-        selectedTab = .schedule
+        selectedTab = .library
     }
 
     private func runBackgroundAutoChecks() async {
@@ -912,7 +908,6 @@ struct ExperimentalContentView: View {
             return
         }
         switch selectedTab {
-        case .schedule: AppPerformanceRuntimeContext.shared.setSurface("schedule")
         case .downloads: AppPerformanceRuntimeContext.shared.setSurface("downloads")
         case .library: AppPerformanceRuntimeContext.shared.setSurface("library")
         case .search: AppPerformanceRuntimeContext.shared.setSurface("search")
