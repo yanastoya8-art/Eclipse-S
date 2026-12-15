@@ -1740,13 +1740,13 @@ actor EclipseServerCatalogService {
                 || (metadataArtwork["posterTitleless"] as? Bool == true)
                 || (artwork["titleless"] as? Bool == true)
                 || (metadataArtwork["titleless"] as? Bool == true)
-            let titlelessPosterURL = posterIsTitleless
-                ? (artworkURL ?? (artwork["posterURL"] as? String) ?? (metadataArtwork["posterURL"] as? String) ?? (row["posterURL"] as? String))
-                : nil
-            // The server's shared artwork contract carries the authoritative
-            // image URL, while legacy Browse cards consume TMDB poster/backdrop
-            // paths. Recover the matching TMDB path here so valid server artwork
-            // is not silently discarded by the older card model.
+            func approvedArtworkHost(_ value: String?) -> Bool {
+                guard let value, let components = URLComponents(string: value),
+                      components.scheme?.lowercased() == "https",
+                      let host = components.host?.lowercased() else { return false }
+                return host == "image.tmdb.org" || host == "assets.fanart.tv"
+                    || host == "fanart.tv" || host.hasSuffix(".fanart.tv")
+            }
             func tmdbImagePath(_ value: String?, sizes: Set<String>) -> String? {
                 guard let value,
                       let components = URLComponents(string: value),
@@ -1759,16 +1759,66 @@ actor EclipseServerCatalogService {
                       sizes.contains(String(parts[2])) else { return nil }
                 return "/" + parts.dropFirst(3).joined(separator: "/")
             }
-            let posterURL = firstCatalogueString([row, artwork, sourceIDs, metadataObject, metadataArtwork],
+            let fullHDPoster = nestedArtwork(nestedArtwork(metadataObject["englishFullHdArtwork"])["poster"])
+            let posterLanguage = String(artwork["posterLanguage"] ?? artwork["titleLanguage"]
+                ?? metadataArtwork["posterLanguage"] ?? metadataArtwork["titleLanguage"]
+                ?? metadataObject["animeArtworkAssetLanguage"] ?? metadataObject["posterLanguage"] ?? "")
+                .lowercased().split(separator: "-").first.map(String.init) ?? ""
+            let posterSource = String(artwork["titleLanguageSource"] ?? artwork["posterSource"]
+                ?? metadataArtwork["titleLanguageSource"] ?? metadataObject["titleLanguageSource"]
+                ?? metadataObject["animeArtworkAssetSource"] ?? fullHDPoster["source"] ?? "")
+                .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let posterVerified = artwork["titleLanguageVerified"] as? Bool == true
+                || artwork["titleBearingPosterVerified"] as? Bool == true
+                || metadataArtwork["titleLanguageVerified"] as? Bool == true
+                || metadataObject["posterTitleLanguageVerified"] as? Bool == true
+                || metadataObject["animeArtworkAssetVerified"] as? Bool == true
+            let posterWidth = (artwork["posterWidth"] as? NSNumber)?.doubleValue
+                ?? (fullHDPoster["width"] as? NSNumber)?.doubleValue
+            let posterHeight = (artwork["posterHeight"] as? NSNumber)?.doubleValue
+                ?? (fullHDPoster["height"] as? NSNumber)?.doubleValue
+            let posterCandidate = firstCatalogueString([row, artwork, sourceIDs, metadataObject, metadataArtwork],
                 "posterURL", "posterUrl", "poster_url", "imageURL", "imageUrl", "thumbnailURL", "thumbnailUrl", "thumbnail_asset")
-                ?? (posterIsTitleless ? nil : artworkURL)
-            let heroArtworkURL = firstCatalogueString([row, artwork, sourceIDs, metadataObject, metadataArtwork],
+                ?? artworkURL
+            let posterURL = ["en", "eng"].contains(posterLanguage)
+                && (posterSource.hasPrefix("tmdb") || posterSource.hasPrefix("fanart"))
+                && posterVerified && !posterIsTitleless
+                && (posterWidth ?? 0) >= 1080 && (posterHeight ?? 0) >= 1920
+                && approvedArtworkHost(posterCandidate) ? posterCandidate : nil
+            let titlelessPosterURL: String? = nil
+            let heroSource = String(artwork["heroArtworkSource"] ?? artwork["backdropSource"]
+                ?? metadataArtwork["heroArtworkSource"] ?? metadataArtwork["backdropSource"]
+                ?? nestedArtwork(nestedArtwork(metadataObject["englishFullHdArtwork"])["backdrop"])["source"] ?? "")
+                .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let heroTitleless = artwork["heroTitleless"] as? Bool == true
+                || artwork["backdropTitleless"] as? Bool == true
+                || metadataArtwork["heroTitleless"] as? Bool == true
+                || metadataArtwork["backdropTitleless"] as? Bool == true
+            let fullHDBackdrop = nestedArtwork(nestedArtwork(metadataObject["englishFullHdArtwork"])["backdrop"])
+            let heroWidth = (artwork["heroWidth"] as? NSNumber)?.doubleValue
+                ?? (fullHDBackdrop["width"] as? NSNumber)?.doubleValue
+            let heroHeight = (artwork["heroHeight"] as? NSNumber)?.doubleValue
+                ?? (fullHDBackdrop["height"] as? NSNumber)?.doubleValue
+            let heroCandidate = firstCatalogueString([row, artwork, sourceIDs, metadataObject, metadataArtwork],
                 "heroURL", "heroUrl", "hero_asset", "hero_artwork_url", "backdropURL", "backdropUrl", "bannerURL", "bannerUrl")
-            let posterPath = string("posterPath", "poster_path")
-                ?? tmdbImagePath(posterURL, sizes: ["w185", "w342", "w500"])
-                ?? tmdbImagePath(artworkURL, sizes: ["w185", "w342", "w500"])
-            let backdropPath = string("backdropPath", "backdrop_path")
-                ?? tmdbImagePath(artworkURL, sizes: ["w780", "w1280"])
+            let heroArtworkURL = heroTitleless
+                && (heroSource.hasPrefix("tmdb") || heroSource.hasPrefix("fanart"))
+                && (heroWidth ?? 0) >= 1920 && (heroHeight ?? 0) >= 1080
+                && approvedArtworkHost(heroCandidate) ? heroCandidate : nil
+            let logoLanguage = String(artwork["titleLogoLanguage"] ?? artwork["logoLanguage"]
+                ?? metadataArtwork["titleLogoLanguage"] ?? metadataObject["titleLogoLanguage"]
+                ?? metadataObject["logoLanguage"] ?? "")
+                .lowercased().split(separator: "-").first.map(String.init) ?? ""
+            let logoSource = String(artwork["titleLogoSource"] ?? metadataArtwork["titleLogoSource"]
+                ?? metadataObject["titleLogoSource"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let logoCandidate = firstCatalogueString([row, artwork, sourceIDs, metadataObject, metadataArtwork],
+                "titleLogoURL", "title_logo_url", "title_logo_asset", "titleLogoAsset", "titleLogo", "title_logo",
+                "logoURL", "logoUrl", "logo_url", "logo_asset", "logoAsset", "logo", "clearLogo", "clear_logo")
+            let titleLogoURL = ["en", "eng"].contains(logoLanguage)
+                && (logoSource.hasPrefix("tmdb") || logoSource.hasPrefix("fanart"))
+                && approvedArtworkHost(logoCandidate) ? logoCandidate : nil
+            let posterPath = posterURL.flatMap { tmdbImagePath($0, sizes: ["w185", "w342", "w500", "original"]) }
+            let backdropPath = heroArtworkURL.flatMap { tmdbImagePath($0, sizes: ["w780", "w1280", "original"]) }
             return TMDBSearchResult(
                 id: id,
                 mediaType: mediaType,
@@ -1779,9 +1829,7 @@ actor EclipseServerCatalogService {
                 posterPath: posterPath,
                 posterURL: posterURL,
                 heroArtworkURL: heroArtworkURL,
-                titleLogoURL: firstCatalogueString([row, artwork, sourceIDs, metadataObject, metadataArtwork],
-                    "titleLogoURL", "title_logo_url", "title_logo_asset", "titleLogoAsset", "titleLogo", "title_logo",
-                    "logoURL", "logoUrl", "logo_url", "logo_asset", "logoAsset", "logo", "clearLogo", "clear_logo"),
+                titleLogoURL: titleLogoURL,
                 backdropPath: backdropPath,
                 releaseDate: string("releaseDate", "release_date") ?? (mediaType == "movie"
                     ? (string("browseReleaseDate", "browse_release_date") ?? metadataReleaseDate
@@ -1802,11 +1850,11 @@ actor EclipseServerCatalogService {
                 minimumVoteAverage: double("minimumVoteAverage", "minimum_vote_average"),
                 isAnimeHint: isAnime ? true : nil,
                 animeIdentitySeed: animeSeed,
-                animeArtworkURL: string("animeArtworkURL", "anime_artwork_url"),
-                animeLogoURL: string("animeLogoURL", "anime_logo_url"),
+                animeArtworkURL: isAnime ? posterURL : nil,
+                animeLogoURL: isAnime ? titleLogoURL : nil,
                 animeTags: animeTags,
-                tvMazePosterURL: string("tvMazePosterURL", "tvmaze_poster_url"),
-                fanartTVPosterURL: string("fanartTVPosterURL", "fanart_tv_poster_url"),
+                tvMazePosterURL: nil,
+                fanartTVPosterURL: posterURL.flatMap { approvedArtworkHost($0) ? $0 : nil },
                 titlelessPosterURL: titlelessPosterURL,
                 catalogSource: source,
                 serverCatalogueVerified: true,
