@@ -268,6 +268,7 @@
 		13F072BA2E4B2D9200EF90EB /* TMDBService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 13F0729A2E4B2D9200EF90EB /* TMDBService.swift */; };
 		E1C0CA7A0000000000000002 /* EclipseServerCatalogService.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1C0CA7A0000000000000001 /* EclipseServerCatalogService.swift */; };
 		E1C0CA7A0000000000000005 /* EclipseLocalCatalogueStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1C0CA7A0000000000000004 /* EclipseLocalCatalogueStore.swift */; };
+		E1C0CA7A0000000000000006 /* libsqlite3.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = E1C0CA7A0000000000000007 /* libsqlite3.tbd */; };
 		13F072C22E4B2D9200EF90EB /* AniListService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 13F072C12E4B2D9200EF90EB /* AniListService.swift */; };
 		13F187AC2E6F38CE00747F7E /* LibraryManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 13F187A42E6F38CE00747F7E /* LibraryManager.swift */; };
 		13F187AD2E6F38CE00747F7E /* LibraryItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 13F187A62E6F38CE00747F7E /* LibraryItem.swift */; };
@@ -791,6 +792,7 @@
 		13F0729A2E4B2D9200EF90EB /* TMDBService.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = TMDBService.swift; sourceTree = "<group>"; };
 		E1C0CA7A0000000000000001 /* EclipseServerCatalogService.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = EclipseServerCatalogService.swift; sourceTree = "<group>"; };
 		E1C0CA7A0000000000000004 /* EclipseLocalCatalogueStore.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = "Eclipse/Services/EclipseLocalCatalogueStore.swift"; sourceTree = SOURCE_ROOT; };
+		E1C0CA7A0000000000000007 /* libsqlite3.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = libsqlite3.tbd; path = usr/lib/libsqlite3.tbd; sourceTree = SDKROOT; };
 		ALTPOSTFR000000000000001 /* TMDBAlternatePosterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TMDBAlternatePosterTests.swift; sourceTree = "<group>"; };
 		13F072C12E4B2D9200EF90EB /* AniListService.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = AniListService.swift; sourceTree = "<group>"; };
 		13F187A42E6F38CE00747F7E /* LibraryManager.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = LibraryManager.swift; sourceTree = "<group>"; };
@@ -955,6 +957,7 @@
 				AD0000072FD9000000AD0007 /* ZIPFoundation in Frameworks */,
 				AD0000332FDA000000AD0033 /* Nuke in Frameworks */,
 				AD0000432FDB000000AD0043 /* AsyncDisplayKit in Frameworks */,
+				E1C0CA7A0000000000000006 /* libsqlite3.tbd in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
