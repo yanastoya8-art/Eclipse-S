@@ -522,7 +522,7 @@ actor EclipseServerCatalogService {
                     group.addTask {
                         do {
                             if isMovie {
-                                let detail = try await TMDBService.shared.getMovieDetails(id: result.id)
+                                let detail = try await TMDBService.shared.getMovieDetails(id: result.id, forceRefresh: true)
                                 let companies = (detail.productionCompanies ?? []).map(\\.name)
                                 let countries = (detail.productionCountries ?? []).map(\\.iso3166_1)
                                 let year = Int(String((detail.releaseDate ?? "").prefix(4)))
