@@ -327,6 +327,28 @@ actor EclipseLocalCatalogueDatabase {
         return String(cString: value) == "true"
     }
 
+    func loadTitleDetail(mediaType: String, externalID: Int, source: String) throws -> [String: Any]? {
+        let rows = try loadAllTitles(mediaType: mediaType)
+        let normalizedSource = source.lowercased()
+        for row in rows {
+            let sourceIDs = (row["source_ids"] as? [String: Any])
+                ?? (row["sourceIds"] as? [String: Any]) ?? [:]
+            let metadata = row["metadata"] as? [String: Any] ?? [:]
+            let metadataIDs = metadata["ids"] as? [String: Any] ?? [:]
+            let value = sourceIDs[normalizedSource] ?? metadataIDs[normalizedSource]
+                ?? (normalizedSource == "tmdb" ? (row["tmdb_id"] ?? row["tmdbId"]) : nil)
+            let matched: Int? = {
+                if let number = value as? NSNumber { return number.intValue }
+                if let string = value as? String { return Int(string) }
+                return nil
+            }()
+            guard matched == externalID,
+                  let databaseID = Self.intValue(row["database_id"] ?? row["databaseId"] ?? row["id"]) else { continue }
+            return try loadTitleDetail(mediaType: mediaType, databaseID: databaseID)
+        }
+        return nil
+    }
+
     func loadTitleDetail(mediaType: String, databaseID: Int) throws -> [String: Any]? {
         try openIfNeeded()
         guard let handle else { throw Self.databaseError(nil, operation: "not_open") }
