@@ -455,7 +455,6 @@ actor EclipseServerCatalogService {
         do {
             let isMovie = mediaType == "movie"
             let isAnime = mediaType == "anime"
-            let isTV = !isMovie
             let isUpcoming = filters["upcomingOnly"] as? Bool == true
             let resultsFromTMDB: [TMDBSearchResult]
             if isMovie {
