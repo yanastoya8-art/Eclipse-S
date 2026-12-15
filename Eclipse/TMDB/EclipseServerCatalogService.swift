@@ -22,13 +22,6 @@ actor EclipseServerCatalogService {
     private let baseURL = EclipseServerCatalogService.providerBaseURL
     private var launchGeneration = UUID().uuidString
     private var lastSearchSucceeded = false
-    private var providerCursorsByRequest: [String: [String: String]] = [:]
-    // A discover response can have more than 100 already-filtered rows from
-    // the current provider batch as well as a continuation cursor for the next
-    // provider batch. Drain the current response by offset before advancing
-    // provider page/cursors.
-    private var providerPageByRequest: [String: Int] = [:]
-    private var providerOffsetByRequest: [String: Int] = [:]
 
     private init() {}
 
@@ -82,119 +75,17 @@ actor EclipseServerCatalogService {
     }
 
     func browse(mediaType: String, page: Int, filters: [String: Any]) async -> EclipseServerBrowseResponse? {
-        // Anime and TV are read exclusively from the on-device SQLite catalogue.
-        // Movie discovery remains a TMDB/provider request and does not read the DB.
-        if mediaType == "anime" || mediaType == "series" {
-            return await browseLocalCatalogue(mediaType: mediaType, page: page, filters: filters)
-        }
-        if mediaType == "movie" {
-            return await browseUpcomingFromTMDB(mediaType: mediaType, page: page, filters: filters)
-        }
-
-        let browseStartedAt = ProcessInfo.processInfo.systemUptime
-        let preferences = await Self.currentPreferences()
-        let profileScope = await MainActor.run {
-            ProfileManager.shared.activeProfileID.uuidString.lowercased()
-        }
-        let requestSignature: String = {
-            let payload: [String: Any] = ["preferences": preferences, "filters": filters]
-            guard JSONSerialization.isValidJSONObject(payload),
-                  let data = try? JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys]) else {
-                return profileScope + "|" + mediaType
-            }
-            return profileScope + "|" + mediaType + "|" + data.base64EncodedString()
-        }()
-        let cursorKey = requestSignature
-        if page <= 1 {
-            providerCursorsByRequest[cursorKey] = [:]
-            providerPageByRequest[cursorKey] = 1
-            providerOffsetByRequest[cursorKey] = 0
-        }
-        let serverPage = providerPageByRequest[cursorKey] ?? max(1, page)
-        let serverOffset = providerOffsetByRequest[cursorKey] ?? 0
-        do {
-            var request = URLRequest(url: baseURL.appendingPathComponent("/api/v1/catalog/discover"))
-            request.httpMethod = "POST"
-            request.timeoutInterval = 35
-            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            request.setValue("application/json", forHTTPHeaderField: "Accept")
-            let body: [String: Any] = [
-                "mediaType": mediaType,
-                "query": "",
-                "page": serverPage,
-                "pageSize": 50,
-                "offset": serverOffset,
-                "preferenceVersion": "ios-settings-\(self.launchGeneration)",
-                "preferences": preferences,
-                "providerCursors": providerCursorsByRequest[cursorKey] ?? [:],
-                "browseFilters": filters
-            ]
-            request.httpBody = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
-            let (data, response) = try await URLSession.shared.data(for: request)
-            guard let http = response as? HTTPURLResponse else {
-                lastSearchSucceeded = false
-                Logger.shared.log("Server browse returned a non-HTTP response for \(mediaType).", type: "Catalog")
-                return nil
-            }
-            guard (200..<300).contains(http.statusCode) else {
-                lastSearchSucceeded = false
-                let body = String(data: Data(data.prefix(900)), encoding: .utf8) ?? ""
-                Logger.shared.log("Server browse HTTP \(http.statusCode) for \(mediaType): \(body)", type: "Catalog")
-                return nil
-            }
-            guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  root["mediaType"] as? String == mediaType,
-                  ((root["page"] as? Int).map { $0 == serverPage } ?? true),
-                  ((root["pageSize"] as? Int).map { (1...50).contains($0) } ?? true),
-                  ((root["offset"] as? Int).map { $0 == serverOffset } ?? true),
-                  let rows = root["results"] as? [[String: Any]] else {
-                lastSearchSucceeded = false
-                let version = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["serverVersion"] as? String ?? "unknown"
-                Logger.shared.log("Server browse response contract mismatch for \(mediaType), page \(serverPage), offset \(serverOffset), version \(version).", type: "Catalog")
-                return nil
-            }
-            let statuses = root["providerStatus"] as? [String: [String: Any]] ?? [:]
-            let failedProviders = statuses.filter { $0.value["ok"] as? Bool != true }.map(\.key)
-            lastSearchSucceeded = statuses.values.contains { $0["ok"] as? Bool == true } || !rows.isEmpty || statuses.isEmpty
-            let warnings = Array(Set(
-                (root["warnings"] as? [String] ?? []) + failedProviders.map { "provider_failed:\($0)" }
-            )).sorted()
-            let isPartial = root["partial"] as? Bool == true || !failedProviders.isEmpty
-            if isPartial {
-                Logger.shared.log("Server browse returned partial catalogue data: \(warnings.joined(separator: ", "))", type: "Catalog")
-            }
-            let hasMore = root["hasMore"] as? Bool ?? false
-            let nextOffset = root["nextOffset"] as? Int
-            let nextOffsetPage = root["nextOffsetPage"] as? Int
-            let nextPage = root["nextPage"] as? Int
-            let nextCursors = root["nextProviderCursors"] as? [String: String] ?? [:]
-            if let nextOffset, let nextOffsetPage, nextOffsetPage > serverPage {
-                providerPageByRequest[cursorKey] = nextOffsetPage
-                providerOffsetByRequest[cursorKey] = nextOffset
-                providerCursorsByRequest[cursorKey] = nextCursors
-            } else if let nextOffset {
-                providerOffsetByRequest[cursorKey] = nextOffset
-            } else if let nextPage, nextPage > serverPage {
-                providerPageByRequest[cursorKey] = nextPage
-                providerOffsetByRequest[cursorKey] = 0
-                providerCursorsByRequest[cursorKey] = nextCursors
-            } else {
-                providerOffsetByRequest[cursorKey] = 0
-                providerCursorsByRequest[cursorKey] = [:]
-                if hasMore { providerPageByRequest[cursorKey] = serverPage + 1 }
-            }
-            let mappedResults = Self.mapResults(rows, requestedMediaType: mediaType)
-            let elapsedMs = Int((ProcessInfo.processInfo.systemUptime - browseStartedAt) * 1_000)
-            Logger.shared.log(
-                "Server browse " + mediaType + " page=" + String(page)
-                    + " mapped=" + String(mappedResults.count) + "/" + String(rows.count)
-                    + " elapsedMs=" + String(elapsedMs) + " hasMore=" + String(hasMore),
-                type: "Catalog"
-            )
-            return EclipseServerBrowseResponse(results: mappedResults, hasMore: hasMore, isPartial: isPartial, warnings: warnings)
-        } catch {
+        let normalizedType = mediaType.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        switch normalizedType {
+        case "anime":
+            return await browseLocalCatalogue(mediaType: "anime", page: page, filters: filters)
+        case "series", "tv":
+            return await browseLocalCatalogue(mediaType: "series", page: page, filters: filters)
+        case "movie":
+            return await browseUpcomingFromTMDB(mediaType: "movie", page: page, filters: filters)
+        default:
             lastSearchSucceeded = false
-            Logger.shared.log("Server browse request failed for \(mediaType): \(error.localizedDescription)", type: "Catalog")
+            Logger.shared.log("Unsupported local catalogue media type: \\(mediaType)", type: "Catalog")
             return nil
         }
     }
