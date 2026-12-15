@@ -358,13 +358,17 @@ actor EclipseServerCatalogService {
                     let productionChecked = (row["productionMetadataChecked"] as? Bool)
                         ?? (row["production_metadata_checked"] as? Bool)
                         ?? (metadata["productionMetadataChecked"] as? Bool)
+                    let productionSource = String(describing:
+                        row["productionMetadataSource"] ?? row["production_metadata_source"]
+                            ?? metadata["productionMetadataSource"] ?? ""
+                    ).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
                     let production = localStringValues(row["productionCompanies"])
                         + localStringValues(row["production_companies"])
                         + localStringValues(row["productionNetworks"])
                         + localStringValues(row["production_networks"])
                         + localStringValues(metadata["productionCompanies"])
                         + localStringValues(metadata["productionNetworks"])
-                    guard productionChecked == true, !production.isEmpty else { return false }
+                    guard productionChecked == true, productionSource == "tmdb", !production.isEmpty else { return false }
                     let productionText = production.joined(separator: " ").lowercased()
                     if ["unofficial", "unoficial", "unknown", "fanmade", "fan-made", "fan made", "unverified"].contains(where: { productionText.contains($0) }) {
                         return false
