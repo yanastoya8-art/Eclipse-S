@@ -375,6 +375,7 @@ struct MediaDetailContentView: View {
     private let initialNotificationSelection: MediaDetailInitialNotificationSelection?
     private let trackerPlaybackIntent: TrackerLibraryPlaybackIntent?
 
+    @AppStorage("catalogHideUnairedEpisodes", store: .standard) private var hideUnairedEpisodes = true
     @StateObject private var tmdbService = TMDBService.shared
     @StateObject private var tmdbMaturityRatingStore = TMDBMaturityRatingStore.shared
     @StateObject private var trackerManager = TrackerManager.shared
@@ -6218,7 +6219,23 @@ struct MediaDetailContentView: View {
         let databaseRows = (databaseCatalogueDetail?.catalogueEpisodes?.isEmpty == false)
             ? (databaseCatalogueDetail?.catalogueEpisodes ?? [])
             : (searchResult.catalogueEpisodes ?? [])
-        guard !supplementalTMDBCatalogueEpisodes.isEmpty else { return databaseRows }
+        func applyAirDateVisibility(_ rows: [TMDBCatalogueEpisode]) -> [TMDBCatalogueEpisode] {
+            guard hideUnairedEpisodes else { return rows }
+            let today = Calendar.current.startOfDay(for: Date())
+            return rows.filter { episode in
+                guard let rawDate = episode.airDate?.trimmingCharacters(in: .whitespacesAndNewlines),
+                      !rawDate.isEmpty else { return true }
+                let parts = rawDate.split(separator: "-").compactMap { Int($0) }
+                guard parts.count == 3,
+                      let airDate = Calendar.current.date(from: DateComponents(
+                        year: parts[0], month: parts[1], day: parts[2]
+                      )) else { return true }
+                return Calendar.current.startOfDay(for: airDate) <= today
+            }
+        }
+        guard !supplementalTMDBCatalogueEpisodes.isEmpty else {
+            return applyAirDateVisibility(databaseRows)
+        }
         var merged = databaseRows
         var indexesByTMDBID = Dictionary(
             databaseRows.compactMap { row -> (Int, Int)? in
@@ -6281,11 +6298,12 @@ struct MediaDetailContentView: View {
                 }
             }
         }
-        return merged.sorted {
+        let ordered = merged.sorted {
             let left = ($0.seasonNumber ?? 0, $0.episodeNumber ?? 0)
             let right = ($1.seasonNumber ?? 0, $1.episodeNumber ?? 0)
             return left < right
         }
+        return applyAirDateVisibility(ordered)
     }
 
     /// The catalogue is rendered first; TMDB then supplies missing episode inventory
