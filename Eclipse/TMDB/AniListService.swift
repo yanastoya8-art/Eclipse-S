@@ -16185,12 +16185,11 @@ final class MALMetadataService {
                         format: format
                     )
 
+                    let malGenres = anime.genres?.compactMap { $0.name }.filter { !$0.isEmpty } ?? []
                     if let cached = await AnimeTMDBMatchCache.shared.lookup(cacheKey) {
-                        return (
-                            anime.id,
-                            cached.result?.withAnimeIdentitySeed(identitySeed),
-                            nil
-                        )
+                        let cachedResult = cached.result?.withAnimeIdentitySeed(identitySeed)
+                            .mergingAnimeMetadata(genres: malGenres, tags: [], studios: [], ageRating: anime.rating)
+                        return (anime.id, cachedResult, nil)
                     }
 
                     guard !Task.isCancelled else { return (anime.id, nil, nil) }
@@ -16221,6 +16220,9 @@ final class MALMetadataService {
                     }
                     guard !Task.isCancelled else { return (anime.id, nil, nil) }
                     let seededResult = result?.withAnimeIdentitySeed(identitySeed)
+                        .mergingAnimeMetadata(
+                            genres: malGenres, tags: [], studios: [], ageRating: anime.rating
+                        )
                     return (
                         anime.id,
                         seededResult,
