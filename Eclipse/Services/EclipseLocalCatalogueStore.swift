@@ -687,6 +687,14 @@ actor EclipseInAppCatalogueMaintenance {
                     }
                     let titleDubLanguages = Self.verifiedLanguages(row)
                     let titleDubProof = Self.hasDubProof(row, mediaType: databaseType)
+                    let titleMetadata = metadata
+                    let isNativeTMDBAudio = databaseType == "tv"
+                        && (titleMetadata["tvImportSourcePolicy"] as? String == "tmdb-native-country"
+                            || (titleMetadata["audioEvidenceSource"] as? String)?
+                                .localizedCaseInsensitiveContains("TMDB origin-country") == true)
+                    let episodeDubProvider = databaseType == "anime"
+                        ? "MyDubList title-level audio evidence"
+                        : (isNativeTMDBAudio ? "TMDB native audio" : "Cuevana3")
                     guard let id, id > 0, let tmdbID = Self.tmdbID(from: row) else {
                         if let id, id > 0 {
                             try await EclipseLocalCatalogueDatabase.shared.markTitleMaintained(
@@ -728,14 +736,20 @@ actor EclipseInAppCatalogueMaintenance {
                                     "air_date": episode.airDate as Any? ?? NSNull(),
                                     "runtime_minutes": episode.runtime as Any? ?? NSNull(),
                                     "dubbed": true,
-                                    "dub_provider": databaseType == "tv" ? "Cuevana3" : "Verified title-level audio evidence",
+                                    "dub_provider": episodeDubProvider,
                                     "dub_languages": titleDubLanguages,
                                     "audio_languages": titleDubLanguages,
                                     "language": titleDubLanguages.first ?? (databaseType == "tv" ? "es" : "en"),
                                     "title_type": databaseType,
                                     "source_ids": [
+                                        "provider": episodeDubProvider,
+                                        "catalogSource": "TMDB",
                                         "tmdbEpisodeId": episode.id,
-                                        "stillURL": episode.stillURL as Any? ?? NSNull()
+                                        "stillURL": episode.stillURL as Any? ?? NSNull(),
+                                        "dubLanguages": titleDubLanguages,
+                                        "audioLanguages": titleDubLanguages,
+                                        "nativeAudioVerified": isNativeTMDBAudio,
+                                        "myDubListTitleEvidence": databaseType == "anime"
                                     ]
                                 ])
                             }
@@ -793,6 +807,11 @@ actor EclipseInAppCatalogueMaintenance {
             || (metadata["audioEvidenceVerified"] as? Bool) == true
             || (metadata["audioEpisodeCoverageVerified"] as? Bool) == true
             || (sourceIDs["myDubListVerified"] as? Bool) == true
+        let myDubListVerified = (metadata["myDubListVerified"] as? Bool) == true
+            || (sourceIDs["myDubListVerified"] as? Bool) == true
+            || (metadata["audioEvidenceSource"] as? String)?
+                .localizedCaseInsensitiveContains("MyDubList") == true
+        if mediaType == "anime" && !myDubListVerified { return false }
         return verified && !verifiedLanguages(row).isEmpty
     }
 
