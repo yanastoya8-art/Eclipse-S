@@ -1431,7 +1431,12 @@ actor EclipseServerCatalogService {
                     seasonPosterURL: firstCatalogueString([episode, episodeArtwork, episodeSources, episodeMetadata],
                         "seasonPosterURL", "seasonPosterUrl", "season_poster_url", "seasonPoster", "season_poster"),
                     seasonHeroURL: firstCatalogueString([episode, episodeArtwork, episodeSources, episodeMetadata],
-                        "seasonHeroURL", "seasonHeroUrl", "season_hero_url", "seasonHero", "season_hero")
+                        "seasonHeroURL", "seasonHeroUrl", "season_hero_url", "seasonHero", "season_hero"),
+                    imdbId: catalogueString(
+                        episode["imdb_id"] ?? episode["imdbId"]
+                            ?? episodeMetadata["imdb_id"] ?? episodeMetadata["imdbId"]
+                            ?? episodeSources["imdb_id"] ?? episodeSources["imdbId"]
+                    )
                 )
             }
             let catalogueMetadataJSON: String? = {
