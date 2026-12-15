@@ -1858,7 +1858,11 @@ actor EclipseServerCatalogService {
                 animeLogoURL: isAnime ? titleLogoURL : nil,
                 animeTags: animeTags,
                 tvMazePosterURL: nil,
-                fanartTVPosterURL: posterURL.flatMap { approvedArtworkHost($0) ? $0 : nil },
+                fanartTVPosterURL: posterURL.flatMap { value in
+                    guard let host = URLComponents(string: value)?.host?.lowercased(),
+                          host == "fanart.tv" || host == "assets.fanart.tv" || host.hasSuffix(".fanart.tv") else { return nil }
+                    return value
+                },
                 titlelessPosterURL: titlelessPosterURL,
                 catalogSource: source,
                 serverCatalogueVerified: true,
