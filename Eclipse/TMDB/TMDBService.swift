@@ -1027,10 +1027,11 @@ class TMDBService: ObservableObject {
         }
     }
 
-    func getMovieDetails(id: Int) async throws -> TMDBMovieDetail {
+    func getMovieDetails(id: Int, forceRefresh: Bool = false) async throws -> TMDBMovieDetail {
 
         let language = currentLanguage
-        if let cached: TMDBMovieDetail = detailCache.get(key: "movie_\(id)_\(language)") {
+        if !forceRefresh,
+           let cached: TMDBMovieDetail = detailCache.get(key: "movie_\(id)_\(language)") {
             return cached
         }
 
