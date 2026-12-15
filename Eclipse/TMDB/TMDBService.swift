@@ -3462,6 +3462,7 @@ actor TitlelessHeroArtworkService {
     func firstTitlelessURL(
         cacheKey: String,
         tmdbID: Int,
+        artworkLookupID: Int? = nil,
         backdropPath: String?,
         isMovie: Bool,
         isAnime: Bool,
@@ -3481,7 +3482,7 @@ actor TitlelessHeroArtworkService {
         // resolved by its AniList/MAL crosswalk plus exact title; the database
         // row ID must never be mistaken for an AniList ID.
         let mediaType = isAnime ? "anime" : (isMovie ? "movie" : "series")
-        let artworkID = isAnime ? (anilistID ?? malID ?? tmdbID) : tmdbID
+        let artworkID = isAnime ? (artworkLookupID ?? anilistID ?? malID ?? tmdbID) : tmdbID
         guard artworkID > 0 else { return nil }
         if let databaseCandidate = await EclipseServerCatalogService.shared.fetchTitlelessArtwork(
             mediaType: mediaType,
