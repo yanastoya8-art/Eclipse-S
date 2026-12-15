@@ -893,31 +893,30 @@ actor EclipseServerCatalogService {
     }
 
 
-    /// Resolve title-free detail hero artwork through the server-owned provider chain.
+    /// Resolve title-free detail hero artwork from the local row or TMDB.
+    /// No database-backed artwork endpoint is used.
     func fetchTitlelessArtwork(mediaType: String, id: Int, title: String? = nil, malId: Int? = nil) async -> String? {
         guard ["movie", "series", "anime"].contains(mediaType), id > 0 else { return nil }
+        if mediaType == "series" || mediaType == "anime" {
+            let localType = mediaType == "anime" ? "anime" : "series"
+            if let row = try? await EclipseLocalCatalogueDatabase.shared.loadTitleDetail(
+                mediaType: localType, databaseID: id
+            ), let artwork = row["artwork"] as? [String: Any],
+               let saved = artwork["heroURL"] as? String,
+               let url = URL(string: saved), url.scheme?.lowercased() == "https" {
+                return url.absoluteString
+            }
+        }
         do {
-            var request = URLRequest(url: baseURL.appendingPathComponent("/api/v1/catalog/artwork"))
-            request.httpMethod = "POST"
-            request.timeoutInterval = 12
-            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            request.setValue("application/json", forHTTPHeaderField: "Accept")
-            var body: [String: Any] = ["mediaType": mediaType, "id": id]
-            if let title, !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { body["title"] = title }
-            if let malId, malId > 0 { body["malId"] = malId }
-            request.httpBody = try JSONSerialization.data(withJSONObject: body)
-            let (data, response) = try await URLSession.shared.data(for: request)
-            guard let http = response as? HTTPURLResponse,
-                  (200..<300).contains(http.statusCode),
-                  let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  root["titleless"] as? Bool == true,
-                  let raw = root["url"] as? String,
-                  let url = URL(string: raw),
-                  url.scheme?.lowercased() == "https",
-                  url.host?.isEmpty == false else { return nil }
-            return url.absoluteString
+            let images = mediaType == "movie"
+                ? try await TMDBService.shared.getMovieImages(id: id, preferredLanguage: "en")
+                : try await TMDBService.shared.getTVShowImages(id: id, preferredLanguage: "en")
+            guard let backdrop = images.backdrops?.filter({
+                $0.iso6391 == nil && $0.width >= 1920 && $0.height >= 1080
+            }).max(by: { $0.width * $0.height < $1.width * $1.height }) else { return nil }
+            return TMDBService.tmdbImageBaseURL + backdrop.filePath
         } catch {
-            Logger.shared.log("Server titleless artwork lookup failed: \(error.localizedDescription)", type: "TMDB")
+            Logger.shared.log("TMDB titleless hero lookup failed for \(mediaType):\(id): \(error.localizedDescription)", type: "TMDB")
             return nil
         }
     }
