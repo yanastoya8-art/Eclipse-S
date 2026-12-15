@@ -862,7 +862,7 @@ struct ExperimentalContentView: View {
         .alert("AniList Unavailable", isPresented: $showingAniListFallbackAlert) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text("AniList is currently unavailable. Eclipse will use MyAnimeList for anime metadata and AnimeSchedule for episode schedules when available. Schedules may be incomplete or out of date, and season or special mappings may be less accurate until AniList recovers.")
+            Text("AniList is currently unavailable. Eclipse will use MyAnimeList for anime metadata where possible. Some anime genre and identity mappings may be incomplete until AniList recovers.")
         }
     }
 
