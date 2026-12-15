@@ -470,6 +470,92 @@ actor EclipseServerCatalogService {
             }
             return output
         }
+        func localStringValues(_ value: Any?) -> [String] {
+            if let values = value as? [String] { return values }
+            if let values = value as? [Any] {
+                return values.compactMap { item in
+                    if let value = item as? String { return value }
+                    if let object = item as? [String: Any] {
+                        return (object["name"] as? String) ?? (object["iso_3166_1"] as? String) ?? (object["key"] as? String)
+                    }
+                    return nil
+                }
+            }
+            if let string = value as? String, let data = string.data(using: .utf8),
+               let values = try? JSONSerialization.jsonObject(with: data) as? [Any] {
+                return localStringValues(values)
+            }
+            return []
+        }
+        func localNumber(_ values: Any?...) -> Double? {
+            for value in values {
+                if let number = value as? NSNumber { return number.doubleValue }
+                if let string = value as? String, let number = Double(string) { return number }
+            }
+            return nil
+        }
+        func localDate(_ row: [String: Any]) -> String {
+            let metadata = row["metadata"] as? [String: Any] ?? [:]
+            return (row["releaseDate"] as? String) ?? (row["release_date"] as? String)
+                ?? (row["first_air_date"] as? String) ?? (metadata["releaseDate"] as? String)
+                ?? (metadata["firstAirDate"] as? String) ?? ""
+        }
+        if (try? await EclipseLocalCatalogueDatabase.shared.mirrorIsComplete()) == true {
+            do {
+                let localType = mediaType == "anime" ? "anime" : "series"
+                let allRows = try await EclipseLocalCatalogueDatabase.shared.loadAllTitles(mediaType: localType)
+                let includes = Set(expanded(selectedGenres).map { $0.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current) })
+                let excludes = Set(expanded(excludedGenres).map { $0.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current) })
+                let years = Set((effectiveFilters["selectedYears"] as? [Int]) ?? [])
+                let excludedYears = Set((effectiveFilters["excludedYears"] as? [Int]) ?? [])
+                let countries = Set(((effectiveFilters["originCountries"] as? [String]) ?? []).map { $0.uppercased() })
+                let minimumRating = max(6.0, localNumber(effectiveFilters["voteAverageGte"]) ?? 6.0)
+                let minimumAge = (effectiveFilters["browseAgeRating"] as? String ?? "").lowercased()
+                func ageRank(_ value: String) -> Int? {
+                    let key = value.lowercased().replacingOccurrences(of: "+", with: "").trimmingCharacters(in: .whitespaces)
+                    if let number = Int(key) { return number }
+                    let map = ["g": 0, "tv-y": 0, "tv-y7": 7, "pg": 10, "tv-pg": 10, "pg-13": 13, "tv-14": 14, "r": 17, "tv-ma": 17, "nc-17": 18, "18": 18, "18a": 18]
+                    return map[key]
+                }
+                let filteredRows = allRows.filter { row in
+                    let metadata = row["metadata"] as? [String: Any] ?? [:]
+                    let genreValues = localStringValues(row["genres"] ?? metadata["genres"])
+                    let normalizedGenres = Set(genreValues.map { $0.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current) })
+                    if !includes.isEmpty && includes.isDisjoint(with: normalizedGenres) { return false }
+                    if !excludes.isDisjoint(with: normalizedGenres) { return false }
+                    let year = Int(String(localDate(row).prefix(4))) ?? Int(String(row["release_year"] as? String ?? ""))
+                    if !years.isEmpty && (year == nil || !years.contains(year!)) { return false }
+                    if let year, excludedYears.contains(year) { return false }
+                    let rowCountries = Set(localStringValues(row["origin_country"] ?? row["originCountries"] ?? row["originCountry"] ?? metadata["originCountries"]).map { $0.uppercased() })
+                    if !countries.isEmpty && countries.isDisjoint(with: rowCountries) { return false }
+                    guard let rating = localNumber(row["rating"], row["vote_average"], metadata["rating"]) , rating >= minimumRating else { return false }
+                    if !minimumAge.isEmpty && minimumAge != "all",
+                       let requiredAge = ageRank(minimumAge),
+                       let actualAge = ageRank(String(describing: row["age_rating"] ?? row["ageRating"] ?? metadata["ageRating"] ?? "")),
+                       actualAge < requiredAge { return false }
+                    return true
+                }
+                let sortValue = mediaType == "anime"
+                    ? (effectiveFilters["animeSort"] as? String ?? effectiveFilters["sortBy"] as? String)
+                    : effectiveFilters["sortBy"] as? String
+                switch sortValue?.lowercased() {
+                case "rating", "top_rated":
+                    filteredRows.sort { (localNumber($0["rating"], $0["vote_average"]) ?? 0) > (localNumber($1["rating"], $1["vote_average"]) ?? 0) }
+                case "popular", "popularity":
+                    filteredRows.sort { (localNumber($0["popularity"]) ?? 0) > (localNumber($1["popularity"]) ?? 0) }
+                default:
+                    filteredRows.sort { localDate($0) > localDate($1) }
+                }
+                let offset = max(0, page - 1) * 50
+                let pageRows = Array(filteredRows.dropFirst(offset).prefix(50))
+                let mapped = Self.mapResults(pageRows, requestedMediaType: mediaType)
+                lastSearchSucceeded = true
+                Logger.shared.log("Local SQLite browse \(mediaType) page=\(page) returned=\(mapped.count) total=\(filteredRows.count)", type: "Catalog")
+                return EclipseServerBrowseResponse(results: mapped, hasMore: offset + pageRows.count < filteredRows.count, isPartial: false, warnings: [])
+            } catch {
+                Logger.shared.log("Local SQLite browse failed; falling back to catalogue API: \(error.localizedDescription)", type: "Catalog")
+            }
+        }
         // /api/v1/catalogue is the detail/listing gateway and does not apply
         // genre query parameters. The database's native filtered listing is
         // /api/v1/admin/titles; use it for catalogue pages, but keep detail
