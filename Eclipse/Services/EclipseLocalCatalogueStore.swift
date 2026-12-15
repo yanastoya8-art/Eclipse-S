@@ -651,12 +651,19 @@ actor EclipseInAppCatalogueMaintenance {
                         }
                         continue
                     }
+                    let titleDubProof = Self.hasDubProof(row, mediaType: databaseType)
                     guard let id, id > 0, let tmdbID = Self.tmdbID(from: row) else {
                         if let id, id > 0 {
                             try await EclipseLocalCatalogueDatabase.shared.markTitleMaintained(
                                 mediaType: mediaType, titleID: id, status: "skipped_no_tmdb_id"
                             )
                         }
+                        continue
+                    }
+                    guard titleDubProof else {
+                        try await EclipseLocalCatalogueDatabase.shared.markTitleMaintained(
+                            mediaType: mediaType, titleID: id, status: "skipped_no_dub_proof"
+                        )
                         continue
                     }
                     do {
@@ -685,6 +692,8 @@ actor EclipseInAppCatalogueMaintenance {
                                     "title": episode.name, "synopsis": episode.overview as Any? ?? NSNull(),
                                     "air_date": episode.airDate as Any? ?? NSNull(),
                                     "runtime_minutes": episode.runtime as Any? ?? NSNull(),
+                                    "dubbed": true,
+                                    "dub_provider": databaseType == "tv" ? "Cuevana3" : "Verified title-level audio evidence",
                                     "title_type": databaseType,
                                     "source_ids": [
                                         "tmdbEpisodeId": episode.id,
@@ -726,6 +735,42 @@ actor EclipseInAppCatalogueMaintenance {
         if let string = value as? String, let data = string.data(using: .utf8),
            let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] { return object }
         return [:]
+    }
+
+    private static func hasDubProof(_ row: [String: Any], mediaType: String) -> Bool {
+        let metadata = objectValue(row["metadata"])
+        let sourceIDs = objectValue(row["source_ids"] ?? row["sourceIds"])
+        let verified = (row["audioEvidenceVerified"] as? Bool) == true
+            || (row["audio_evidence_verified"] as? Bool) == true
+            || (metadata["audioEvidenceVerified"] as? Bool) == true
+            || (metadata["audioEpisodeCoverageVerified"] as? Bool) == true
+            || (sourceIDs["myDubListVerified"] as? Bool) == true
+        guard verified else { return false }
+        let raw = row["audioLanguages"] ?? row["audio_languages"] ?? row["dubLanguages"]
+            ?? row["dub_languages"] ?? metadata["audioLanguages"] ?? metadata["dubLanguages"]
+            ?? sourceIDs["myDubListLanguages"]
+        let languages = stringValues(raw).map { $0.lowercased() }
+        return languages.contains("en") || languages.contains("es")
+    }
+
+    private static func stringValues(_ value: Any?) -> [String] {
+        if let values = value as? [String] { return values }
+        if let values = value as? [Any] {
+            return values.compactMap { item in
+                if let string = item as? String { return string }
+                if let number = item as? NSNumber { return number.stringValue }
+                if let object = item as? [String: Any] {
+                    return (object["code"] as? String) ?? (object["iso_639_1"] as? String)
+                        ?? (object["language"] as? String) ?? (object["name"] as? String)
+                }
+                return nil
+            }
+        }
+        if let string = value as? String, let data = string.data(using: .utf8),
+           let values = try? JSONSerialization.jsonObject(with: data) as? [Any] {
+            return stringValues(values)
+        }
+        return []
     }
 
     private static func tmdbID(from row: [String: Any]) -> Int? {
