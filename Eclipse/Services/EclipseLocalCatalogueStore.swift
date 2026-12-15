@@ -1074,6 +1074,8 @@ actor EclipseInAppCatalogueImporter {
                 "audioEvidenceSource": audioEvidenceSource,
                 "tvImportSourcePolicy": isDirectCountryTitle ? "tmdb-native-country" : (isAnime ? "mydublist-title-dub" : "cuevana3-series-spanish"),
                 "myDubListVerified": isAnime,
+                "myDubListAttribution": isAnime ? "MyDubList — https://mydublist.com/ (CC BY 4.0)" : NSNull(),
+                "myDubListLicense": isAnime ? "CC BY 4.0" : NSNull(),
                 "englishFullHdArtwork": englishArtwork,
                 "genresSource": isAnime
                     ? (["AniList"] + (animeIdentity?.malId != nil ? ["MAL"] : []) + (!kitsuGenreNames.isEmpty ? ["Kitsu"] : []))
