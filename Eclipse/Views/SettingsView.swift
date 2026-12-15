@@ -229,7 +229,6 @@ struct SettingsView: View {
             .init(id: "notification-center-history", title: "Notification Center", location: "Notifications > Manage", icon: "bell.and.waves.left.and.right.fill", color: .orange, keywords: ["history", "recent alerts", "delivered", "opened"], action: .destination(.notificationHistory)),
             .init(id: "notification-following", title: "Following", location: "Notifications > Manage", icon: "bell.badge", color: .orange, keywords: ["followed shows", "episodes", "automatic reminders", "subscriptions"], action: .destination(.notificationFollowing)),
             .init(id: "future-season-alerts", title: "Future Season Alerts", location: "Notifications > Following", icon: "calendar.badge.clock", color: .orange, keywords: ["upcoming season", "sequel", "premiere", "announcement"], action: .destination(.notificationFollowing)),
-            .init(id: "notification-individual-episodes", title: "Individual Episodes", location: "Notifications > Manage", icon: "calendar.badge.plus", color: .orange, keywords: ["one-off reminder", "schedule bell", "upcoming episode"], action: .destination(.notificationEpisodes)),
             .init(id: "services-auto-update", title: "Auto-Update Sources", location: "Services", icon: "arrow.triangle.2.circlepath", color: .mint, keywords: ["service updates", "auto-update services", "update sources", "startup"], action: .destination(.servicesTarget(.autoUpdateServices))),
             .init(id: "remember-playback-choice", title: "Remember Last Choice per Show", location: "Services > Auto Mode", icon: "clock.arrow.circlepath", color: .purple, keywords: ["last source", "last stream", "last search result"], action: .destination(.servicesTarget(.autoMode))),
             .init(id: "services-auto-mode", title: "Auto Mode", location: "Services", icon: "wand.and.stars", color: .indigo, keywords: ["automatic source", "source order", "auto download"], action: .destination(.servicesTarget(.autoMode))),
@@ -979,8 +978,6 @@ struct SettingsView: View {
             return AnyView(settingsSearchableContent(NotificationHistorySettingsView()))
         case .notificationFollowing:
             return AnyView(settingsSearchableContent(NotificationFollowingSettingsView()))
-        case .notificationEpisodes:
-            return AnyView(settingsSearchableContent(NotificationEpisodeRemindersSettingsView()))
         case .services:
             return AnyView(settingsSearchableContent(ServicesView()))
         case .servicesTarget(let target):
@@ -1904,7 +1901,6 @@ private enum SettingsSearchDestination: Hashable {
     case notificationsTarget(NotificationSettingsSearchTarget)
     case notificationHistory
     case notificationFollowing
-    case notificationEpisodes
     case services
     case servicesTarget(ServicesSettingsSearchTarget)
     case trackers
@@ -2168,19 +2164,6 @@ private struct NotificationSettingsView: View {
                     .accessibilityLabel("Following")
                     .accessibilityValue(followingSummary)
 
-                    GlassDivider()
-
-                    NavigationLink(destination: searchableDestination(NotificationEpisodeRemindersSettingsView())) {
-                        notificationManagementRow(
-                            icon: "calendar.badge.plus",
-                            color: .cyan,
-                            title: "Individual Episodes",
-                            summary: episodeReminderSummary
-                        )
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Individual Episodes")
-                    .accessibilityValue(episodeReminderSummary)
                 }
             }
 
@@ -2607,42 +2590,6 @@ private struct NotificationFollowingSettingsView: View {
             isAnimeHint: subscription.source == .anime
         )
         showingMediaDetail = true
-    }
-}
-
-private struct NotificationEpisodeRemindersSettingsView: View {
-    @StateObject private var manager = LocalNotificationManager.shared
-
-    var body: some View {
-        ScrollView {
-            LazyVStack(spacing: 14) {
-                GlassSection(header: "Individual Episodes") {
-                    if manager.episodeReminders.isEmpty {
-                        NotificationSettingsEmptyRow(
-                            icon: "calendar.badge.plus",
-                            title: "No episode reminders",
-                            detail: "Use the bell beside an upcoming entry in Schedule to create a one-off reminder."
-                        )
-                    } else {
-                        LazyVStack(spacing: 0) {
-                            ForEach(Array(manager.episodeReminders.enumerated()), id: \.element.id) { index, reminder in
-                                NotificationEpisodeReminderSettingsRow(reminder: reminder)
-                                if index < manager.episodeReminders.count - 1 {
-                                    GlassDivider(leadingInset: 16)
-                                }
-                            }
-                        }
-                    }
-                }
-
-                GlassSectionFooter("These are one-off episode choices. Automatic reminders from followed shows are managed separately under Following.")
-            }
-            .padding(.top, 16)
-            .padding(.bottom, 32)
-        }
-        .navigationTitle("Individual Episodes")
-        .background(SettingsGradientBackground().ignoresSafeArea())
-        .eclipseDarkToolbar()
     }
 }
 
