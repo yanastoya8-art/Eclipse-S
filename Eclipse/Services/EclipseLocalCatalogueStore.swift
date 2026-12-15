@@ -642,6 +642,11 @@ actor EclipseInAppCatalogueImporter {
                     && !companies.joined(separator: " ").lowercased().contains("fan-made")
                     && !companies.joined(separator: " ").lowercased().contains("fan made")
                     && !companies.joined(separator: " ").lowercased().contains("unverified")
+                    && !TMDBContentFilter.isUnofficialCreatorContent(
+                        title: title,
+                        overview: String(describing: row["overview"] ?? metadata["overview"] ?? ""),
+                        productionCompanies: companies
+                    )
                     && !hasEditorialGenre && !forbiddenAnime
                     && audioVerified && audio.contains(where: { ["en", "es"].contains($0.lowercased()) })
                     && validAudioSource
@@ -994,7 +999,12 @@ actor EclipseInAppCatalogueImporter {
             let companies = Array(Set(tmdbCompanies)).sorted()
             let productionNames = (companies + networks).joined(separator: " ").lowercased()
             guard !companies.isEmpty || !networks.isEmpty,
-                  !["unofficial", "unoficial", "unknown", "fanmade", "fan-made", "fan made", "unverified"].contains(where: { productionNames.contains($0) }) else {
+                  !["unofficial", "unoficial", "unknown", "fanmade", "fan-made", "fan made", "unverified"].contains(where: { productionNames.contains($0) }),
+                  !TMDBContentFilter.isUnofficialCreatorContent(
+                    title: detail.name,
+                    overview: detail.overview,
+                    productionCompanies: companies + networks
+                  ) else {
                 try? await EclipseLocalCatalogueDatabase.shared.deleteTitle(mediaType: localType, databaseID: tmdbID)
                 return
             }
