@@ -160,7 +160,7 @@ struct TMDBSearchResponse: Decodable {
     }
 }
 
-struct TMDBFindEpisodeResult: Decodable, Sendable {
+struct TMDBFindEpisodeResult: Codable, Sendable {
     let id: Int
     let showId: Int
     let seasonNumber: Int
