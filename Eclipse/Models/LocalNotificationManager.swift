@@ -1532,7 +1532,6 @@ final class LocalNotificationManager: NSObject, ObservableObject {
     private func reconcileScheduleSourceAfterSelection(_ source: LocalNotificationMediaSource) async {
         let generation = selectionEpoch.capture()
         guard selectionIsCurrent(generation) else { return }
-        let requiredSource = scheduleSource(for: source)
         let requestedDayCount = 30
         let snapshot = await tmdbNotificationScheduleSnapshot(dayCount: requestedDayCount)
         guard selectionIsCurrent(generation) else { return }
