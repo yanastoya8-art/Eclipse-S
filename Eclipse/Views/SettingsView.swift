@@ -228,7 +228,6 @@ struct SettingsView: View {
             .init(id: "episode-reminder-timing", title: "Episode Reminder Timing", location: "Notifications > Timing", icon: "clock.badge", color: .orange, keywords: ["airtime", "before", "episode alert"], action: .destination(.notificationsTarget(.timing))),
             .init(id: "notification-center-history", title: "Notification Center", location: "Notifications > Manage", icon: "bell.and.waves.left.and.right.fill", color: .orange, keywords: ["history", "recent alerts", "delivered", "opened"], action: .destination(.notificationHistory)),
             .init(id: "notification-following", title: "Following", location: "Notifications > Manage", icon: "bell.badge", color: .orange, keywords: ["followed shows", "episodes", "automatic reminders", "subscriptions"], action: .destination(.notificationFollowing)),
-            .init(id: "future-season-alerts", title: "Future Season Alerts", location: "Notifications > Following", icon: "calendar.badge.clock", color: .orange, keywords: ["upcoming season", "sequel", "premiere", "announcement"], action: .destination(.notificationFollowing)),
             .init(id: "services-auto-update", title: "Auto-Update Sources", location: "Services", icon: "arrow.triangle.2.circlepath", color: .mint, keywords: ["service updates", "auto-update services", "update sources", "startup"], action: .destination(.servicesTarget(.autoUpdateServices))),
             .init(id: "remember-playback-choice", title: "Remember Last Choice per Show", location: "Services > Auto Mode", icon: "clock.arrow.circlepath", color: .purple, keywords: ["last source", "last stream", "last search result"], action: .destination(.servicesTarget(.autoMode))),
             .init(id: "services-auto-mode", title: "Auto Mode", location: "Services", icon: "wand.and.stars", color: .indigo, keywords: ["automatic source", "source order", "auto download"], action: .destination(.servicesTarget(.autoMode))),
@@ -2778,13 +2777,11 @@ private struct NotificationSubscriptionSettingsRow: View {
                 .accessibilityLabel("Unfollow \(subscription.title)")
             }
 
-            HStack(spacing: 16) {
-                compactToggle(title: "Episodes", isOn: subscription.episodeNotifications) { enabled in
-                    update(episodes: enabled, seasons: subscription.futureSeasonNotifications)
-                }
-                compactToggle(title: "Future Seasons", isOn: subscription.futureSeasonNotifications) { enabled in
-                    update(episodes: subscription.episodeNotifications, seasons: enabled)
-                }
+            compactToggle(
+                title: "All TMDB Updates",
+                isOn: subscription.episodeNotifications || subscription.futureSeasonNotifications
+            ) { enabled in
+                update(episodes: enabled, seasons: enabled)
             }
         }
         .padding(.horizontal, 14)
