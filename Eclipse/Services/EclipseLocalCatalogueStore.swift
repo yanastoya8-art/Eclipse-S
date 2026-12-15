@@ -7,8 +7,8 @@ private let SQLITE_TRANSIENT = unsafeBitCast(-1, to: sqlite3_destructor_type.sel
 import BackgroundTasks
 #endif
 
-/// Durable on-device catalogue mirror. The remote catalogue remains untouched
-/// until a complete local mirror has been verified by the app.
+/// Authoritative on-device catalogue database. Titles, seasons and episodes
+/// are imported from TMDB and stored locally; no Railway database is required.
 actor EclipseLocalCatalogueDatabase {
     static let shared = EclipseLocalCatalogueDatabase()
     private var handle: OpaquePointer?
@@ -316,17 +316,6 @@ actor EclipseLocalCatalogueDatabase {
         shouldCommit = true
     }
 
-    func mirrorIsComplete() throws -> Bool {
-        try openIfNeeded()
-        guard let handle else { throw Self.databaseError(nil, operation: "not_open") }
-        var statement: OpaquePointer?
-        guard sqlite3_prepare_v2(handle, "SELECT value FROM catalogue_sync_state WHERE key='mirror.complete' LIMIT 1", -1, &statement, nil) == SQLITE_OK,
-              let statement else { throw Self.databaseError(handle, operation: "prepare_mirror_state") }
-        defer { sqlite3_finalize(statement) }
-        guard sqlite3_step(statement) == SQLITE_ROW, let value = sqlite3_column_text(statement, 0) else { return false }
-        return String(cString: value) == "true"
-    }
-
     func loadTitleDetail(mediaType: String, externalID: Int, source: String) throws -> [String: Any]? {
         let rows = try loadAllTitles(mediaType: mediaType)
         let normalizedSource = source.lowercased()
@@ -492,61 +481,6 @@ actor EclipseLocalCatalogueDatabase {
             guard sqlite3_step(statement) == SQLITE_DONE else { throw Self.databaseError(handle, operation: "insert_missing_episode") }
         }
         shouldCommit = true
-    }
-
-    func checkpointValue(for key: String) throws -> String? {
-        try openIfNeeded()
-        guard let handle else { throw Self.databaseError(nil, operation: "not_open") }
-        var statement: OpaquePointer?
-        guard sqlite3_prepare_v2(handle, "SELECT value FROM catalogue_sync_state WHERE key=? LIMIT 1", -1, &statement, nil) == SQLITE_OK,
-              let statement else { throw Self.databaseError(handle, operation: "prepare_checkpoint_read") }
-        defer { sqlite3_finalize(statement) }
-        Self.bindText(statement, 1, key)
-        guard sqlite3_step(statement) == SQLITE_ROW, let value = sqlite3_column_text(statement, 0) else { return nil }
-        return String(cString: value)
-    }
-
-    func deleteTitle(mediaType: String, databaseID: Int) throws {
-        try openIfNeeded()
-        guard let handle else { throw Self.databaseError(nil, operation: "not_open") }
-        try execute("BEGIN IMMEDIATE TRANSACTION")
-        var shouldCommit = false
-        defer { try? execute(shouldCommit ? "COMMIT" : "ROLLBACK") }
-        for sql in [
-            "DELETE FROM catalogue_episodes WHERE media_type=? AND title_id=?",
-            "DELETE FROM catalogue_seasons WHERE media_type=? AND title_id=?",
-            "DELETE FROM catalogue_maintenance_state WHERE media_type=? AND title_id=?",
-            "DELETE FROM catalogue_titles WHERE media_type=? AND database_id=?"
-        ] {
-            var statement: OpaquePointer?
-            guard sqlite3_prepare_v2(handle, sql, -1, &statement, nil) == SQLITE_OK, let statement else {
-                throw Self.databaseError(handle, operation: "prepare_title_delete")
-            }
-            Self.bindText(statement, 1, mediaType)
-            sqlite3_bind_int64(statement, 2, sqlite3_int64(databaseID))
-            let status = sqlite3_step(statement)
-            sqlite3_finalize(statement)
-            guard status == SQLITE_DONE else { throw Self.databaseError(handle, operation: "delete_title") }
-        }
-        shouldCommit = true
-    }
-
-    func saveCheckpoint(_ value: String, for key: String) throws {
-        try openIfNeeded()
-        guard let handle else { throw Self.databaseError(nil, operation: "not_open") }
-        let sql = """
-            INSERT INTO catalogue_sync_state(key,value,updated_at) VALUES(?,?,?)
-            ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at
-            """
-        var statement: OpaquePointer?
-        guard sqlite3_prepare_v2(handle, sql, -1, &statement, nil) == SQLITE_OK, let statement else {
-            throw Self.databaseError(handle, operation: "prepare_checkpoint")
-        }
-        defer { sqlite3_finalize(statement) }
-        Self.bindText(statement, 1, key)
-        Self.bindText(statement, 2, value)
-        Self.bindText(statement, 3, ISO8601DateFormatter().string(from: Date()))
-        guard sqlite3_step(statement) == SQLITE_DONE else { throw Self.databaseError(handle, operation: "save_checkpoint") }
     }
 
     func counts(for mediaType: String) throws -> (titles: Int, seasons: Int, episodes: Int) {
