@@ -1086,13 +1086,13 @@ final class LocalNotificationManager: NSObject, ObservableObject {
         guard canEditSelections, selectionIsCurrent(generation) else { return unavailableSelectionResult }
         // Following a title enables all TMDB lifecycle alerts: new seasons,
         // season premieres, and individual episode air dates.
-        let shouldNotifyFutureSeasons = episodeNotifications || shouldNotifyFutureSeasons
+        let shouldNotifyFutureSeasons = episodeNotifications || futureSeasonNotifications
         let id = subscriptionID(source: source, tmdbID: tmdbID)
         var existing = subscriptions.first(where: { $0.id == id })
         var isTurningOnEpisodes = episodeNotifications && existing?.episodeNotifications != true
         var isTurningOffEpisodes = !episodeNotifications && existing?.episodeNotifications == true
-        var isTurningOnFutureSeasons = shouldNotifyFutureSeasons && existing?.shouldNotifyFutureSeasons != true
-        var isTurningOffFutureSeasons = !shouldNotifyFutureSeasons && existing?.shouldNotifyFutureSeasons == true
+        var isTurningOnFutureSeasons = shouldNotifyFutureSeasons && existing?.futureSeasonNotifications != true
+        var isTurningOffFutureSeasons = !shouldNotifyFutureSeasons && existing?.futureSeasonNotifications == true
 
         if source == .anime, shouldNotifyFutureSeasons, tmdbID <= 0 {
             return .unavailable("Future-season notifications require a TMDB show ID.")
@@ -1106,8 +1106,8 @@ final class LocalNotificationManager: NSObject, ObservableObject {
             existing = subscriptions.first(where: { $0.id == id })
             isTurningOnEpisodes = episodeNotifications && existing?.episodeNotifications != true
             isTurningOffEpisodes = !episodeNotifications && existing?.episodeNotifications == true
-            isTurningOnFutureSeasons = shouldNotifyFutureSeasons && existing?.shouldNotifyFutureSeasons != true
-            isTurningOffFutureSeasons = !shouldNotifyFutureSeasons && existing?.shouldNotifyFutureSeasons == true
+            isTurningOnFutureSeasons = shouldNotifyFutureSeasons && existing?.futureSeasonNotifications != true
+            isTurningOffFutureSeasons = !shouldNotifyFutureSeasons && existing?.futureSeasonNotifications == true
         }
 
         if !episodeNotifications && !shouldNotifyFutureSeasons {
@@ -1128,7 +1128,7 @@ final class LocalNotificationManager: NSObject, ObservableObject {
             animeSpecialMediaIDs: animeSpecialMediaIDs,
             knownWesternSeasonIDs: westernSeasonIDs,
             episodeNotifications: episodeNotifications,
-            shouldNotifyFutureSeasons: shouldNotifyFutureSeasons
+            futureSeasonNotifications: shouldNotifyFutureSeasons
         )
         subscription.title = title
         subscription.titleAliases = normalizedAliases(titleAliases + [title] + subscription.titleAliases)
@@ -1138,7 +1138,7 @@ final class LocalNotificationManager: NSObject, ObservableObject {
         subscription.animeSpecialMediaIDs.formUnion(animeSpecialMediaIDs)
         subscription.knownWesternSeasonIDs.formUnion(westernSeasonIDs)
         subscription.episodeNotifications = episodeNotifications
-        subscription.shouldNotifyFutureSeasons = shouldNotifyFutureSeasons
+        subscription.futureSeasonNotifications = shouldNotifyFutureSeasons
         if isTurningOnFutureSeasons {
             switch source {
             case .anime:
