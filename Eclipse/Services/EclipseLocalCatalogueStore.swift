@@ -982,8 +982,11 @@ actor EclipseInAppCatalogueImporter {
 
             let tmdbCompanies = (detail.productionCompanies ?? []).map(\.name).filter { !$0.isEmpty }
             let networks = (detail.networks ?? []).map(\.name).filter { !$0.isEmpty }
+            // Only TMDB's verified production companies/networks count as
+            // proof of official production. AniList/MAL studio labels remain
+            // descriptive anime metadata and can never make a title eligible.
             let studios = isAnime ? animeProductionStudios.filter { !$0.isEmpty } : []
-            let companies = Array(Set(tmdbCompanies + studios)).sorted()
+            let companies = Array(Set(tmdbCompanies)).sorted()
             let productionNames = (companies + networks).joined(separator: " ").lowercased()
             guard !companies.isEmpty || !networks.isEmpty,
                   !["unofficial", "fanmade", "fan-made", "fan made", "unverified"].contains(where: { productionNames.contains($0) }) else {
@@ -1108,7 +1111,7 @@ actor EclipseInAppCatalogueImporter {
                 "productionCompanies": companies,
                 "productionNetworks": networks,
                 "productionStudios": studios,
-                "productionMetadataSource": tmdbCompanies.isEmpty && !studios.isEmpty ? "AniList/MAL" : "TMDB",
+                "productionMetadataSource": "TMDB",
                 "productionMetadataChecked": true,
                 "productionFilterExempt": false,
                 "audioLanguages": verifiedAudioLanguages,
@@ -1172,7 +1175,7 @@ actor EclipseInAppCatalogueImporter {
                 "production_companies": companies,
                 "production_networks": networks,
                 "production_studios": studios,
-                "production_metadata_source": tmdbCompanies.isEmpty && !studios.isEmpty ? "AniList/MAL" : "TMDB",
+                "production_metadata_source": "TMDB",
                 "production_metadata_checked": true,
                 "production_filter_exempt": false,
                 "audioLanguages": verifiedAudioLanguages,
