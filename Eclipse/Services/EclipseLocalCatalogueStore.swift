@@ -688,7 +688,7 @@ actor EclipseInAppCatalogueImporter {
                     && (runtime ?? 0) >= 20
                     && productionChecked && !companies.isEmpty
                     && !hasEditorialGenre && !forbiddenAnime
-                    && audioVerified && !audio.isEmpty
+                    && audioVerified && audio.contains(where: { ["en", "es"].contains($0.lowercased()) })
                     && (mediaType != "anime" || myDubListVerified)
                     && (mediaType == "anime"
                         || evidenceSource.localizedCaseInsensitiveContains("Cuevana3")
