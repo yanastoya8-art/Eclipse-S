@@ -1136,6 +1136,7 @@ actor EclipseInAppCatalogueImporter {
                 artwork["heroURL"] = hero.url
                 artwork["heroArtworkSource"] = "TMDB"
                 artwork["heroTitleless"] = true
+                artwork["heroTitlelessVerified"] = true
                 artwork["heroWidth"] = hero.width
                 artwork["heroHeight"] = hero.height
                 englishArtwork["backdrop"] = [
