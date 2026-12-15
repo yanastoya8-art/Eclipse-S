@@ -229,6 +229,33 @@ actor EclipseLocalCatalogueDatabase {
         return String(cString: value) == "true"
     }
 
+    func loadTitleDetail(mediaType: String, databaseID: Int) throws -> [String: Any]? {
+        try openIfNeeded()
+        guard let handle else { throw Self.databaseError(nil, operation: "not_open") }
+        func readPayloads(_ sql: String) throws -> [[String: Any]] {
+            var statement: OpaquePointer?
+            guard sqlite3_prepare_v2(handle, sql, -1, &statement, nil) == SQLITE_OK, let statement else {
+                throw Self.databaseError(handle, operation: "prepare_local_detail")
+            }
+            defer { sqlite3_finalize(statement) }
+            sqlite3_bind_text(statement, 1, mediaType, -1, SQLITE_TRANSIENT)
+            sqlite3_bind_int64(statement, 2, sqlite3_int64(databaseID))
+            var rows: [[String: Any]] = []
+            while sqlite3_step(statement) == SQLITE_ROW {
+                guard let bytes = sqlite3_column_blob(statement, 0) else { continue }
+                let length = Int(sqlite3_column_bytes(statement, 0))
+                let data = Data(bytes: bytes, count: length)
+                if let row = try JSONSerialization.jsonObject(with: data) as? [String: Any] { rows.append(row) }
+            }
+            return rows
+        }
+        let titleRows = try readPayloads("SELECT payload FROM catalogue_titles WHERE media_type=? AND database_id=? LIMIT 1")
+        guard var title = titleRows.first else { return nil }
+        title["seasons"] = try readPayloads("SELECT payload FROM catalogue_seasons WHERE media_type=? AND title_id=? ORDER BY season_number")
+        title["episodes"] = try readPayloads("SELECT payload FROM catalogue_episodes WHERE media_type=? AND title_id=? ORDER BY season_number,episode_number")
+        return title
+    }
+
     func loadAllTitles(mediaType: String) throws -> [[String: Any]] {
         try openIfNeeded()
         guard let handle else { throw Self.databaseError(nil, operation: "not_open") }
