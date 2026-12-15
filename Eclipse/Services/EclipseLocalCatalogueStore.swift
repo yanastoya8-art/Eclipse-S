@@ -704,11 +704,12 @@ actor EclipseInAppCatalogueImporter {
 
     private func importTVBatch() async throws {
         let defaults = UserDefaults.standard
-        var countryIndex = max(0, defaults.integer(forKey: "eclipse.localCatalogue.tv.countryIndex"))
-        if countryIndex >= countries.count { countryIndex = 0 }
+        let countryIndex = ((defaults.integer(forKey: "eclipse.localCatalogue.tv.countryIndex") % countries.count) + countries.count) % countries.count
         let country = countries[countryIndex]
-        let page = max(1, defaults.integer(forKey: "eclipse.localCatalogue.tv.page"))
-        let offset = max(0, defaults.integer(forKey: "eclipse.localCatalogue.tv.offset"))
+        let pageKey = "eclipse.localCatalogue.tv.\(country).page"
+        let offsetKey = "eclipse.localCatalogue.tv.\(country).offset"
+        let page = max(1, defaults.integer(forKey: pageKey))
+        let offset = max(0, defaults.integer(forKey: offsetKey))
 
         let response = try await TMDBService.shared.discoverMedia(
             mediaType: "tv",
@@ -718,15 +719,14 @@ actor EclipseInAppCatalogueImporter {
             page: page
         )
         let candidates = response.results
-        guard !candidates.isEmpty else {
+        if candidates.isEmpty || offset >= candidates.count {
             if response.hasMore {
-                defaults.set(page + 1, forKey: "eclipse.localCatalogue.tv.page")
-                defaults.set(0, forKey: "eclipse.localCatalogue.tv.offset")
+                defaults.set(page + 1, forKey: pageKey)
             } else {
-                defaults.set((countryIndex + 1) % countries.count, forKey: "eclipse.localCatalogue.tv.countryIndex")
-                defaults.set(1, forKey: "eclipse.localCatalogue.tv.page")
-                defaults.set(0, forKey: "eclipse.localCatalogue.tv.offset")
+                defaults.set(1, forKey: pageKey)
             }
+            defaults.set(0, forKey: offsetKey)
+            defaults.set((countryIndex + 1) % countries.count, forKey: "eclipse.localCatalogue.tv.countryIndex")
             return
         }
 
@@ -745,18 +745,16 @@ actor EclipseInAppCatalogueImporter {
         let nextOffset = offset + batch.count
         if nextOffset >= candidates.count {
             if response.hasMore {
-                defaults.set(page + 1, forKey: "eclipse.localCatalogue.tv.page")
-                defaults.set(0, forKey: "eclipse.localCatalogue.tv.offset")
+                defaults.set(page + 1, forKey: pageKey)
             } else {
-                defaults.set((countryIndex + 1) % countries.count, forKey: "eclipse.localCatalogue.tv.countryIndex")
-                defaults.set(1, forKey: "eclipse.localCatalogue.tv.page")
-                defaults.set(0, forKey: "eclipse.localCatalogue.tv.offset")
+                defaults.set(1, forKey: pageKey)
             }
+            defaults.set(0, forKey: offsetKey)
         } else {
-            defaults.set(nextOffset, forKey: "eclipse.localCatalogue.tv.offset")
+            defaults.set(nextOffset, forKey: offsetKey)
         }
+        defaults.set((countryIndex + 1) % countries.count, forKey: "eclipse.localCatalogue.tv.countryIndex")
     }
-
     private func importGlobalCuevanaBatch() async throws {
         let defaults = UserDefaults.standard
         let page = max(1, defaults.integer(forKey: "eclipse.localCatalogue.tv.globalPage"))
