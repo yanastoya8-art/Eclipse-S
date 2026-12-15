@@ -228,7 +228,7 @@ actor EclipseLocalCatalogueDatabase {
         guard sqlite3_step(statement) == SQLITE_DONE else { throw Self.databaseError(handle, operation: "save_checkpoint") }
     }
 
-    func counts(for mediaType: String) throws -> (titles: Int, episodes: Int) {
+    func counts(for mediaType: String) throws -> (titles: Int, seasons: Int, episodes: Int) {
         try openIfNeeded()
         guard let handle else { throw Self.databaseError(nil, operation: "not_open") }
         func count(_ sql: String) throws -> Int {
@@ -243,11 +243,12 @@ actor EclipseLocalCatalogueDatabase {
         }
         return (
             try count("SELECT COUNT(*) FROM catalogue_titles WHERE media_type=?"),
+            try count("SELECT COUNT(*) FROM catalogue_seasons WHERE media_type=?"),
             try count("SELECT COUNT(*) FROM catalogue_episodes WHERE media_type=?")
         )
     }
 
-    func counts() throws -> (titles: Int, episodes: Int) {
+    func counts() throws -> (titles: Int, seasons: Int, episodes: Int) {
         try openIfNeeded()
         guard let handle else { throw Self.databaseError(nil, operation: "not_open") }
         func count(_ sql: String) throws -> Int {
@@ -259,7 +260,11 @@ actor EclipseLocalCatalogueDatabase {
             guard sqlite3_step(statement) == SQLITE_ROW else { throw Self.databaseError(handle, operation: "count") }
             return Int(sqlite3_column_int64(statement, 0))
         }
-        return (try count("SELECT COUNT(*) FROM catalogue_titles"), try count("SELECT COUNT(*) FROM catalogue_episodes"))
+        return (
+            try count("SELECT COUNT(*) FROM catalogue_titles"),
+            try count("SELECT COUNT(*) FROM catalogue_seasons"),
+            try count("SELECT COUNT(*) FROM catalogue_episodes")
+        )
     }
 
     private static func intValue(_ value: Any?) -> Int? {
@@ -302,6 +307,11 @@ actor EclipseInAppCatalogueImporter {
                 }
                 try await EclipseLocalCatalogueDatabase.shared.saveCheckpoint("titles:\(total)", for: "\(type).titles")
                 let seasonTotal = try await syncSeasons(type: type)
+                let localSeasonCount = try await EclipseLocalCatalogueDatabase.shared.counts(for: localType).seasons
+                guard localSeasonCount >= seasonTotal else {
+                    throw NSError(domain: "EclipseInAppCatalogueImporter", code: 6,
+                                  userInfo: [NSLocalizedDescriptionKey: "Local season verification failed for \(type): expected at least \(seasonTotal), found \(localSeasonCount)."])
+                }
                 try await EclipseLocalCatalogueDatabase.shared.saveCheckpoint("seasons:\(seasonTotal)", for: "\(type).seasons")
                 let episodeTotal = try await syncEpisodes(type: type)
                 let localEpisodeCount = try await EclipseLocalCatalogueDatabase.shared.counts(for: localType).episodes
@@ -313,7 +323,7 @@ actor EclipseInAppCatalogueImporter {
             }
             let counts = try await EclipseLocalCatalogueDatabase.shared.counts()
             UserDefaults.standard.set(Date(), forKey: lastSuccessfulSyncKey)
-            Logger.shared.log("Local catalogue mirror synced: \(counts.titles) titles, \(counts.episodes) episodes. Remote source remains authoritative during migration.", type: "Catalog")
+            Logger.shared.log("Local catalogue mirror synced: \(counts.titles) titles, \(counts.seasons) seasons, \(counts.episodes) episodes. Remote source remains authoritative during migration.", type: "Catalog")
             return true
         } catch is CancellationError {
             Logger.shared.log("Local catalogue sync paused; it will resume on the next launch/background opportunity.", type: "Catalog")
