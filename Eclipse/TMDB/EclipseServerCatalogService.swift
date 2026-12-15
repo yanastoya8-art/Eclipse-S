@@ -1600,12 +1600,12 @@ actor EclipseServerCatalogService {
             .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if let tmdbID, tmdbID > 0, tmdbResourceType != "movie" {
             do {
-                // Fetch status directly from TMDB on every detail open. This
-                // lightweight request is not persisted in SQLite.
-                let liveDetail = try await TMDBService.shared.getTVShowDetails(
-                    id: tmdbID, forSchedule: false, forceRefresh: true
+                // Fetch live TMDB status and season inventory on every detail
+                // open. Status remains transient and is never persisted in SQLite.
+                let show = try await TMDBService.shared.getTVShowWithSeasons(
+                    id: tmdbID, forSchedule: false, forEpisodeRecovery: true, forceRefresh: true
                 )
-                mapped.tmdbStatus = liveDetail.status
+                mapped.tmdbStatus = show.status
                 var seasons = mapped.catalogueSeasons ?? []
                 var episodes = mapped.catalogueEpisodes ?? []
                 let localMediaType = normalizedType == "anime" ? "anime" : "series"
@@ -1621,14 +1621,12 @@ actor EclipseServerCatalogService {
                     guard let season = episode.seasonNumber, let number = episode.episodeNumber else { return nil }
                     return "\(season):\(number)"
                 })
-                let expectedSeasonCount = liveDetail.numberOfSeasons ?? seasons.count
-                let expectedEpisodeCount = liveDetail.numberOfEpisodes ?? episodes.count
-                let needsEpisodeHydration = seasons.count < expectedSeasonCount
-                    || episodes.count < expectedEpisodeCount
+                let storedSeasonNumbers = Set(seasons.compactMap(\.seasonNumber))
+                let needsEpisodeHydration = show.seasons.contains { season in
+                    let existingCount = episodes.filter { $0.seasonNumber == season.seasonNumber }.count
+                    return !storedSeasonNumbers.contains(season.seasonNumber) || existingCount < season.episodeCount
+                }
                 if needsEpisodeHydration {
-                    let show = try await TMDBService.shared.getTVShowWithSeasons(
-                        id: tmdbID, forSchedule: false, forEpisodeRecovery: true, forceRefresh: true
-                    )
                     for season in show.seasons where season.seasonNumber >= 0 {
                     try Task.checkCancellation()
                     let existingCount = episodes.filter { $0.seasonNumber == season.seasonNumber }.count
