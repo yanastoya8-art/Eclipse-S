@@ -91,6 +91,7 @@
 	<array>
 		<string>$(PRODUCT_BUNDLE_IDENTIFIER).hls-download.*</string>
 		<string>$(PRODUCT_BUNDLE_IDENTIFIER).anime-schedule-refresh</string>
+		<string>$(PRODUCT_BUNDLE_IDENTIFIER).catalogue-processing</string>
 	</array>
 	<key>UIFileSharingEnabled</key>
 	<true/>
