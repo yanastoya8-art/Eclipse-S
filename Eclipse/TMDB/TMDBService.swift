@@ -1051,13 +1051,18 @@ class TMDBService: ObservableObject {
         }
     }
 
-    func getTVShowDetails(id: Int, forSchedule: Bool = false) async throws -> TMDBTVShowDetail {
+    func getTVShowDetails(
+        id: Int,
+        forSchedule: Bool = false,
+        forceRefresh: Bool = false
+    ) async throws -> TMDBTVShowDetail {
         guard RemoteMediaNumericBoundary.positiveIdentifier(id) != nil else {
             throw TMDBError.invalidURL
         }
         let language = currentLanguage
         let cacheKey = "tv_\(id)_\(language)"
-        if let cached: TMDBTVShowDetail = detailCache.get(key: cacheKey),
+        if !forceRefresh,
+           let cached: TMDBTVShowDetail = detailCache.get(key: cacheKey),
            cached.isValidRemotePayload {
             return cached
         }
