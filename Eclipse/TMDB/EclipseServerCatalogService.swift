@@ -574,8 +574,8 @@ actor EclipseServerCatalogService {
             let selectedCountries = Set(((filters["originCountries"] as? [String]) ?? []).map { $0.uppercased() })
             let minimumRuntime = max(20.0, (filters["minimumRuntimeMinutes"] as? NSNumber)?.doubleValue ?? 20.0)
             let maximumRuntime = (filters["maximumRuntimeMinutes"] as? NSNumber)?.doubleValue
-            let includeFanmade = (await Self.currentPreferences())["includeFanmade"] as? Bool == true
-            let suspiciousProductionTerms = ["fan made", "fan-made", "fan film", "youtube original", "youtuber", "unofficial", "independent web"]
+            let minimumRuntime = max(20.0, (filters["minimumRuntimeMinutes"] as? NSNumber)?.doubleValue ?? 20.0)
+            let maximumRuntime = (filters["maximumRuntimeMinutes"] as? NSNumber)?.doubleValue
 
             results = results.filter { result in
                 let genres = (result.genreIds ?? []).compactMap { genreNamesByTMDBID[$0] }.map(normalized)
@@ -606,8 +606,11 @@ actor EclipseServerCatalogService {
                 guard let runtime = detail.runtime, Double(runtime) >= minimumRuntime else { return false }
                 if let maximumRuntime, Double(runtime) > maximumRuntime { return false }
                 guard !detail.production.isEmpty else { return false }
-                let productionText = detail.production.joined(separator: " ").lowercased()
-                if !includeFanmade && suspiciousProductionTerms.contains(where: productionText.contains) { return false }
+                if TMDBContentFilter.isUnofficialCreatorContent(
+                    title: result.displayTitle,
+                    overview: result.overview ?? "",
+                    productionCompanies: detail.production
+                ) { return false }
                 if isAnime {
                     let animeGenreWords = Set(genres.joined(separator: " ")
                         .components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty })
