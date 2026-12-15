@@ -481,6 +481,7 @@ actor EclipseServerCatalogService {
             if let values = value as? [Any] {
                 return values.compactMap { item in
                     if let value = item as? String { return value }
+                    if let number = item as? NSNumber { return number.stringValue }
                     if let object = item as? [String: Any] {
                         return (object["name"] as? String) ?? (object["iso_3166_1"] as? String) ?? (object["key"] as? String)
                     }
@@ -527,8 +528,16 @@ actor EclipseServerCatalogService {
                     let metadata = row["metadata"] as? [String: Any] ?? [:]
                     let genreValues = localStringValues(row["genres"] ?? metadata["genres"])
                     let normalizedGenres = Set(genreValues.map { $0.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current) })
-                    if !includes.isEmpty && includes.isDisjoint(with: normalizedGenres) { return false }
-                    if !excludes.isDisjoint(with: normalizedGenres) { return false }
+                    let genreIDs = Set(localStringValues(row["genre_ids"] ?? row["genreIds"] ?? metadata["genre_ids"]).map { $0.lowercased() })
+                    func genreMatches(_ key: String) -> Bool {
+                        if normalizedGenres.contains(key) || genreIDs.contains(key) { return true }
+                        let tmdbID = key.replacingOccurrences(of: "tmdb-", with: "")
+                        if Int(tmdbID) != nil && genreIDs.contains(tmdbID) { return true }
+                        let slug = key.replacingOccurrences(of: "anime-genre-", with: "").replacingOccurrences(of: "-", with: " ")
+                        return normalizedGenres.contains(slug)
+                    }
+                    if !includes.isEmpty && !includes.contains(where: genreMatches) { return false }
+                    if excludes.contains(where: genreMatches) { return false }
                     let year = Int(String(localDate(row).prefix(4))) ?? localNumber(row["release_year"], row["releaseYear"]).map { Int($0) }
                     if !years.isEmpty && (year == nil || !years.contains(year!)) { return false }
                     if let year, excludedYears.contains(year) { return false }
