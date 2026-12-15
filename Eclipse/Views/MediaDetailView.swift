@@ -3069,7 +3069,10 @@ struct MediaDetailContentView: View {
         let artworkCacheKey = artworkCacheComponents.joined(separator: "|")
         let candidate = await TitlelessHeroArtworkService.shared.firstTitlelessURL(
             cacheKey: artworkCacheKey,
-            tmdbID: id,
+            tmdbID: databaseCatalogueDetail?.catalogueTMDBID
+                ?? searchResult.catalogueTMDBID
+                ?? (searchResult.isAnime ? 0 : id),
+            artworkLookupID: id,
             backdropPath: searchResult.backdropPath,
             isMovie: isMovie,
             isAnime: searchResult.isAnimeHint == true || searchResult.animeIdentitySeed != nil || isAnimeShow,
