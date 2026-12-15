@@ -5181,7 +5181,7 @@ private struct ProductionsSettingsView: View {
                 Toggle("Hide fan-made and YouTuber productions", isOn: $hideUnofficialContent)
                     .accessibilityIdentifier("settings.contentFilters.hideFanmade")
             } footer: {
-                Text("Checks titles, descriptions, schedule metadata and TMDB production-company names for fan-made, YouTuber, YouTube-original and unofficial-production indicators. Catalog and schedule entries remain hidden while production metadata is being checked.")
+                Text("Checks titles, descriptions, schedule metadata and TMDB production-company names for fan-made, YouTuber, YouTube-original and unofficial-production indicators. Catalogue entries remain hidden while production metadata is being checked.")
             }
         }
         .onChange(of: hideUnofficialContent) { _ in filtersDidChange() }
