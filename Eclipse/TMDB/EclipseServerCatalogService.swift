@@ -947,6 +947,37 @@ actor EclipseServerCatalogService {
         }
     }
 
+    /// Ask the maintenance worker to inspect only the database-owned episodic
+    /// title currently opened in the detail screen. This is intentionally
+    /// fire-and-forget from the UI and never blocks detail rendering.
+    func triggerEpisodeMaintenance(mediaType: String, databaseID: Int) async {
+        guard ["anime", "series"].contains(mediaType), databaseID > 0 else { return }
+        do {
+            var request = URLRequest(url: baseURL.appendingPathComponent("/api/v1/catalog/inspect-title"))
+            request.httpMethod = "POST"
+            request.timeoutInterval = 10
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.setValue("application/json", forHTTPHeaderField: "Accept")
+            request.httpBody = try JSONSerialization.data(withJSONObject: [
+                "mediaType": mediaType,
+                "databaseId": databaseID
+            ])
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+                let status = (response as? HTTPURLResponse)?.statusCode ?? -1
+                Logger.shared.log("Detail episode maintenance trigger was rejected (HTTP \(status)).", type: "Catalog")
+                return
+            }
+            let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+            Logger.shared.log(
+                "Detail episode maintenance accepted for \(mediaType):\(databaseID); queued=\(root["queued"] as? Bool ?? false).",
+                type: "Catalog"
+            )
+        } catch {
+            Logger.shared.log("Detail episode maintenance trigger failed: \(error.localizedDescription)", type: "Catalog")
+        }
+    }
+
     /// Resolve title-free detail hero artwork through the server-owned provider chain.
     func fetchTitlelessArtwork(mediaType: String, id: Int, title: String? = nil, malId: Int? = nil) async -> String? {
         guard ["movie", "series", "anime"].contains(mediaType), id > 0 else { return nil }
