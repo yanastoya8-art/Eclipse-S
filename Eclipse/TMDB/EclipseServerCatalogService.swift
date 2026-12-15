@@ -558,7 +558,7 @@ actor EclipseServerCatalogService {
                         return false
                     }
                     if mediaType != "anime",
-                       ["documentary", "talk show", "musical", "news", "podcast"].contains(where: { policyText.contains(" \($0) ") }) {
+                       ["documentary", "talk", "talk show", "musical", "music", "news", "podcast"].contains(where: { policyText.contains(" \($0) ") }) {
                         return false
                     }
                     let genreIDs = Set(localStringValues(row["genre_ids"] ?? row["genreIds"] ?? metadata["genre_ids"]).map { $0.lowercased() })
