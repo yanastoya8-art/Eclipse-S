@@ -1553,7 +1553,34 @@ actor EclipseServerCatalogService {
                 )
             }() : nil
             let animeTags = isAnime ? ((row["animeTags"] as? [String]) ?? (identityRow?["animeTags"] as? [String])) : nil
+            let metadataSources: [[String: Any]] = [
+                metadataIdentity,
+                metadataIdentity["tmdb"] as? [String: Any] ?? [:],
+                metadataIdentity["details"] as? [String: Any] ?? [:],
+                metadataIdentity["metadata"] as? [String: Any] ?? [:]
+            ]
+            func metadataInteger(_ keys: String...) -> Int? {
+                for source in metadataSources {
+                    for key in keys {
+                        if let value = source[key] as? Int { return value }
+                        if let value = source[key] as? NSNumber { return value.intValue }
+                        if let value = source[key] as? String, let parsed = Int(value) { return parsed }
+                    }
+                }
+                return nil
+            }
+            func metadataDouble(_ keys: String...) -> Double? {
+                for source in metadataSources {
+                    for key in keys {
+                        if let value = source[key] as? Double, value.isFinite { return value }
+                        if let value = source[key] as? NSNumber, value.doubleValue.isFinite { return value.doubleValue }
+                        if let value = source[key] as? String, let parsed = Double(value), parsed.isFinite { return parsed }
+                    }
+                }
+                return nil
+            }
             let releaseYear = integer("releaseYear", "release_year")
+                ?? metadataInteger("releaseYear", "release_year", "firstAirYear", "first_air_year", "year")
             let countries = (row["originCountry"] as? [String]) ?? (row["origin_country"] as? [String])
             let artwork = (row["artwork"] as? [String: Any]) ?? [:]
             let metadataObject = metadataIdentity
@@ -1615,7 +1642,8 @@ actor EclipseServerCatalogService {
                     ? (string("browseReleaseDate", "browse_release_date")
                         ?? releaseYear.map { String(format: "%04d-01-01", $0) })
                     : nil),
-                voteAverage: double("voteAverage", "vote_average"),
+                voteAverage: double("voteAverage", "vote_average")
+                    ?? metadataDouble("voteAverage", "vote_average", "tmdbVoteAverage", "tmdb_vote_average"),
                 popularity: double("popularity") ?? 0,
                 adult: row["adult"] as? Bool,
                 genreIds: genres,
