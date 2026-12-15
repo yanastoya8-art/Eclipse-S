@@ -5378,7 +5378,7 @@ private struct SearchPrivacySettingsView: View {
     @AppStorage("searchHistorySavingEnabled") private var saveSearchHistory = false
     @AppStorage("searchHistory") private var searchHistoryData: Data = Data()
     @AppStorage("hideMoviesBrowsingSection") private var hideMoviesBrowsingSection = false
-    @AppStorage(EclipseCatalogueBackgroundWork.backgroundEnabledKey, store: .standard) private var catalogueBackgroundSyncEnabled = false
+    @AppStorage("catalogueBackgroundSyncEnabled", store: .standard) private var catalogueBackgroundSyncEnabled = false
 
     var body: some View {
         List {
@@ -5394,6 +5394,7 @@ private struct SearchPrivacySettingsView: View {
                 Text("When disabled, Eclipse does not save new searches and clears the search history stored on this device.")
             }
 
+#if os(iOS)
             Section {
                 Toggle("Continue catalogue sync in background", isOn: $catalogueBackgroundSyncEnabled)
                     .accessibilityIdentifier("settings.catalogue.backgroundSync")
@@ -5403,6 +5404,7 @@ private struct SearchPrivacySettingsView: View {
             } footer: {
                 Text("Allows Eclipse to request iOS background processing for catalogue syncing after you leave the app. iOS decides when background time is granted; continuous execution is not guaranteed.")
             }
+#endif
 
             Section {
                 Toggle("Hide Movies Browsing Section", isOn: $hideMoviesBrowsingSection)
