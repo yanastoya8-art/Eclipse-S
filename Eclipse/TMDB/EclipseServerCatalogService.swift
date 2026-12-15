@@ -324,16 +324,17 @@ actor EclipseServerCatalogService {
                     let normalizedGenres = Set(genreValues.map { $0.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current) })
                     let animeIdentity = localObject(metadata["animeIdentitySeed"] ?? metadata["anime_identity_seed"])
                     let animeTags = localStringValues(row["animeTags"] ?? metadata["animeTags"] ?? animeIdentity["animeTags"])
-                    let policyWords = (genreValues + animeTags + [
-                        String(describing: row["title"] ?? row["name"] ?? "")
-                    ]).joined(separator: " ").lowercased()
-                        .components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }
+                    let animeGenreWords = Set((genreValues + animeTags).joined(separator: " ")
+                        .lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty })
+                    let animeTitleText = " " + String(describing: row["title"] ?? row["name"] ?? "")
+                        .lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted)
+                        .filter { !$0.isEmpty }.joined(separator: " ") + " "
                     let overviewWords = String(describing: row["overview"] ?? metadata["overview"] ?? "")
                         .lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }
-                    let policyText = " " + policyWords.joined(separator: " ") + " "
                     if mediaType == "anime",
-                       (["hentai", "yaoi", "yaori", "yuri"].contains(where: { policyWords.contains($0) })
-                        || policyText.contains(" boys love ") || policyText.contains(" girls love ")) {
+                       (["hentai", "yaoi", "yaori", "yuri"].contains(where: { animeGenreWords.contains($0) })
+                        || ["hentai", "yaoi", "yaori", "shounen ai", "shoujo ai", "boys love", "boy love", "girls love", "girl love"]
+                            .contains(where: { animeTitleText.contains(" ($0) ") || overviewWords.joined(separator: " ").contains($0) })) {
                         return false
                     }
                     if (["documentary", "talk", "talk show", "musical", "music", "news", "podcast"].contains(where: { policyText.contains(" \($0) ") })
@@ -608,11 +609,12 @@ actor EclipseServerCatalogService {
                 let productionText = detail.production.joined(separator: " ").lowercased()
                 if !includeFanmade && suspiciousProductionTerms.contains(where: productionText.contains) { return false }
                 if isAnime {
-                    let policyText = normalized([result.displayTitle, searchable, genres.joined(separator: " ")].joined(separator: " "))
-                    let words = Set(policyText.components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty })
-                    if ["hentai", "yaoi", "yaori", "yuri"].contains(where: words.contains)
-                        || policyText.contains("boys love") || policyText.contains("girls love")
-                        || policyText.contains("shounen ai") || policyText.contains("shoujo ai") { return false }
+                    let animeGenreWords = Set(genres.joined(separator: " ")
+                        .components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty })
+                    let animeTitleText = normalized([result.displayTitle, result.overview ?? ""].joined(separator: " "))
+                    if ["hentai", "yaoi", "yaori", "yuri"].contains(where: animeGenreWords.contains)
+                        || ["hentai", "yaoi", "yaori", "shounen ai", "shoujo ai", "boys love", "boy love", "girls love", "girl love"]
+                            .contains(where: animeTitleText.contains) { return false }
                 }
                 // Standard movie browsing honors the user's rating and
                 // English/Spanish language requirements. Upcoming deliberately
