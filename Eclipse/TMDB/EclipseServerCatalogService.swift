@@ -86,8 +86,8 @@ actor EclipseServerCatalogService {
                 results.append(contentsOf: response.results)
             } catch {
                 failedMediaTypes.append(mediaType)
-                warnings.append("local_search_failed:\(mediaType)")
-                Logger.shared.log("Local SQLite search failed for \(mediaType): \(error.localizedDescription)", type: "Catalog")
+                warnings.append("search_failed:\(mediaType)")
+                Logger.shared.log("Search failed for \(mediaType): \(error.localizedDescription)", type: "Catalog")
             }
         }
 
@@ -226,10 +226,8 @@ actor EclipseServerCatalogService {
         page: Int,
         filters: [String: Any]
     ) async -> EclipseServerBrowseResponse? {
-        // BrowseFilterPreferences is persisted per profile separately from the
-        // transient view filters. Merge the active profile's saved TV/anime
-        // configuration into every database request so the DB receives the
-        // actual selections even when the view model supplies an empty filter map.
+        // BrowseFilterPreferences is stored on this device. Merge the active
+        // profile's saved TV/anime configuration into the local SQLite query.
         let savedConfiguration: [String: Any] = await MainActor.run {
             guard let saved = BrowseFilterPreferences.load(profile: ProfileManager.shared.activeProfileID),
                   let data = try? JSONEncoder().encode(saved),
