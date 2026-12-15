@@ -324,21 +324,27 @@ actor EclipseServerCatalogService {
                     let normalizedGenres = Set(genreValues.map { $0.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current) })
                     let animeIdentity = localObject(metadata["animeIdentitySeed"] ?? metadata["anime_identity_seed"])
                     let animeTags = localStringValues(row["animeTags"] ?? metadata["animeTags"] ?? animeIdentity["animeTags"])
-                    let animeGenreWords = Set((genreValues + animeTags).joined(separator: " ")
-                        .lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty })
-                    let animeTitleText = " " + String(describing: row["title"] ?? row["name"] ?? "")
+                    let animeGenreText = " " + (genreValues + animeTags).joined(separator: " ")
                         .lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted)
                         .filter { !$0.isEmpty }.joined(separator: " ") + " "
-                    let overviewWords = String(describing: row["overview"] ?? metadata["overview"] ?? "")
-                        .lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }
-                    if mediaType == "anime",
-                       (["hentai", "yaoi", "yaori", "yuri"].contains(where: { animeGenreWords.contains($0) })
-                        || ["hentai", "yaoi", "yaori", "shounen ai", "shoujo ai", "boys love", "boy love", "girls love", "girl love"]
-                            .contains(where: { animeTitleText.contains(" ($0) ") || overviewWords.joined(separator: " ").contains($0) })) {
-                        return false
+                    let titleOverviewText = " " + [
+                        String(describing: row["title"] ?? row["name"] ?? ""),
+                        String(describing: row["overview"] ?? metadata["overview"] ?? "")
+                    ].joined(separator: " ").lowercased()
+                        .components(separatedBy: CharacterSet.alphanumerics.inverted)
+                        .filter { !$0.isEmpty }.joined(separator: " ") + " "
+                    if mediaType == "anime" {
+                        let forbiddenGenreTerms = ["hentai", "yaoi", "yaori", "yuri", "shounen ai", "shoujo ai", "boys love", "boy love", "girls love", "girl love"]
+                        let forbiddenTitleTerms = ["hentai", "yaoi", "yaori", "shounen ai", "shoujo ai", "boys love", "boy love", "girls love", "girl love"]
+                        if forbiddenGenreTerms.contains(where: { animeGenreText.contains(" \($0) ") })
+                            || forbiddenTitleTerms.contains(where: { titleOverviewText.contains(" \($0) ") }) {
+                            return false
+                        }
                     }
-                    if (["documentary", "talk", "talk show", "musical", "music", "news", "podcast"].contains(where: { policyText.contains(" \($0) ") })
-                        || overviewWords.contains("podcast")) {
+                    let editorialTerms = ["documentary", "talk", "talk show", "musical", "music", "news", "podcast"]
+                    if editorialTerms.contains(where: {
+                        animeGenreText.contains(" \($0) ") || titleOverviewText.contains(" \($0) ")
+                    }) {
                         return false
                     }
                     let genreIDs = Set(localStringValues(row["genre_ids"] ?? row["genreIds"] ?? metadata["genre_ids"]).map { $0.lowercased() })
