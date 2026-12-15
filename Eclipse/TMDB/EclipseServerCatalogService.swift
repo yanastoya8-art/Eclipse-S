@@ -761,6 +761,7 @@ actor EclipseServerCatalogService {
             if let row = try? await EclipseLocalCatalogueDatabase.shared.loadTitleDetail(
                 mediaType: localType, databaseID: id
             ), let artwork = row["artwork"] as? [String: Any],
+               artwork["heroTitlelessVerified"] as? Bool == true,
                let saved = artwork["heroURL"] as? String,
                let url = URL(string: saved), url.scheme?.lowercased() == "https" {
                 return url.absoluteString
