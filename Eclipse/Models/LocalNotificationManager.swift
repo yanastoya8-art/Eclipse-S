@@ -503,7 +503,10 @@ struct LocalMediaNotificationSubscription: Codable, Identifiable, Equatable {
         animeSpecialMediaIDs = try container.decodeIfPresent(Set<Int>.self, forKey: .animeSpecialMediaIDs) ?? []
         knownWesternSeasonIDs = try container.decodeIfPresent(Set<Int>.self, forKey: .knownWesternSeasonIDs) ?? []
         episodeNotifications = try container.decodeIfPresent(Bool.self, forKey: .episodeNotifications) ?? true
-        futureSeasonNotifications = try container.decodeIfPresent(Bool.self, forKey: .futureSeasonNotifications) ?? false
+        let storedFutureSeasonNotifications = try container.decodeIfPresent(Bool.self, forKey: .futureSeasonNotifications) ?? false
+        // Existing follows that already receive episode alerts now also receive
+        // season announcements and premieres without requiring users to re-follow.
+        futureSeasonNotifications = episodeNotifications || storedFutureSeasonNotifications
         mutedEpisodeKeys = try container.decodeIfPresent(Set<String>.self, forKey: .mutedEpisodeKeys) ?? []
         mutedEpisodeExpirations = try container.decodeIfPresent([String: Date].self, forKey: .mutedEpisodeExpirations) ?? [:]
         seasonPremieres = try container.decodeIfPresent([LocalSeasonPremiere].self, forKey: .seasonPremieres) ?? []
