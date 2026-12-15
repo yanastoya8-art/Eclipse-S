@@ -1460,7 +1460,14 @@ final class AnimeMetadataService {
                 let existing = merged[index]
                 let seed = existing.animeIdentitySeed?.merging(candidate.animeIdentitySeed)
                     ?? candidate.animeIdentitySeed
-                merged[index] = existing.withAnimeIdentitySeed(seed)
+                merged[index] = existing
+                    .mergingAnimeMetadata(
+                        genres: candidate.genreNames ?? [],
+                        tags: candidate.animeTags ?? [],
+                        studios: candidate.productionStudios ?? [],
+                        ageRating: candidate.ageRating
+                    )
+                    .withAnimeIdentitySeed(seed)
             } else {
                 indexes[candidate.stableIdentity] = merged.count
                 merged.append(candidate)
