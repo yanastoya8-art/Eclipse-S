@@ -393,6 +393,9 @@ struct ContentView: View {
             openPendingNotificationRouteIfNeeded()
 #endif
         }
+        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("eclipse.openLibraryAfterNotificationDetail"))) { _ in
+            selectedTab = .library
+        }
 #if DEBUG
         .onReceive(NotificationCenter.default.publisher(for: .eclipseDebugOpenSettings)) { _ in
             withAnimation(.spring(response: 0.35, dampingFraction: 0.86)) {
@@ -623,6 +626,11 @@ struct ContentView: View {
                     }
                 }
             }
+            if selectedTab == .schedule {
+                ScheduleView(isActive: true)
+                    .tabItem { Image(systemName: "bell"); Text("Notification") }
+                    .tag(AppTab.schedule)
+            }
         }
         .tint(accentColorManager.currentAccentColor)
 #if os(iOS)
@@ -776,6 +784,9 @@ struct ExperimentalContentView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .openScheduleFromLocalNotification)) { _ in
             openPendingNotificationRouteIfNeeded()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("eclipse.openLibraryAfterNotificationDetail"))) { _ in
+            selectedTab = .library
         }
 #if DEBUG
         .onReceive(NotificationCenter.default.publisher(for: .eclipseDebugOpenSettings)) { _ in
