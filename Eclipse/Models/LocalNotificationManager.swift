@@ -1443,7 +1443,7 @@ final class LocalNotificationManager: NSObject, ObservableObject {
                             airingAt: date,
                             episode: episode.episodeNumber,
                             season: episode.seasonNumber,
-                            coverImage: show.posterURL,
+                            coverImage: show.fullPosterURL,
                             englishTitle: show.name,
                             romajiTitle: show.originalName,
                             nativeTitle: nil,
