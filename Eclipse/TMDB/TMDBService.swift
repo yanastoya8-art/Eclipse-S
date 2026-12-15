@@ -1161,7 +1161,8 @@ class TMDBService: ObservableObject {
             }
 
             do {
-                let (data, _) = try await throttledData(from: url, purpose: forSchedule ? "schedule" : nil)
+                let purpose = forSchedule ? "schedule" : (forEpisodeRecovery ? "episode-recovery" : nil)
+                let (data, _) = try await throttledData(from: url, purpose: purpose)
                 let seasonDetail = try JSONDecoder().decode(TMDBSeasonDetail.self, from: data)
                 guard seasonDetail.isValidRemotePayload,
                       seasonDetail.seasonNumber == seasonNumber else {
