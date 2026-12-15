@@ -518,6 +518,21 @@ actor EclipseServerCatalogService {
                 let countries = Set(((effectiveFilters["originCountries"] as? [String]) ?? []).map { $0.uppercased() })
                 let minimumRating = max(6.0, localNumber(effectiveFilters["voteAverageGte"]) ?? 6.0)
                 let minimumAge = (effectiveFilters["browseAgeRating"] as? String ?? "").lowercased()
+                let contentPreferences = await Self.currentPreferences()
+                let mediaPreferenceKey = mediaType == "anime" ? "anime" : "series"
+                func preferenceObject(_ value: Any?) -> [String: Any] {
+                    if let object = value as? [String: Any] { return object }
+                    if let string = value as? String, let data = string.data(using: .utf8),
+                       let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] { return object }
+                    return [:]
+                }
+                let minimumYearMap = preferenceObject(contentPreferences["minimumReleaseYearByMediaType"])
+                let minimumYear = max(1994, Int(localNumber(minimumYearMap[mediaPreferenceKey]) ?? 1994))
+                let minimumRuntimeMap = preferenceObject(contentPreferences["minimumRuntimeMinutesByMediaType"])
+                let maximumRuntimeMap = preferenceObject(contentPreferences["maximumRuntimeMinutesByMediaType"])
+                let minimumRuntime = localNumber(minimumRuntimeMap[mediaPreferenceKey], effectiveFilters["minimumRuntimeMinutes"])
+                let maximumRuntime = localNumber(maximumRuntimeMap[mediaPreferenceKey], effectiveFilters["maximumRuntimeMinutes"])
+                let requireVerifiedProduction = contentPreferences["includeFanmade"] as? Bool != true
                 func ageRank(_ value: String) -> Int? {
                     let key = value.lowercased().replacingOccurrences(of: "+", with: "").trimmingCharacters(in: .whitespaces)
                     if let number = Int(key) { return number }
@@ -539,15 +554,40 @@ actor EclipseServerCatalogService {
                     if !includes.isEmpty && !includes.contains(where: genreMatches) { return false }
                     if excludes.contains(where: genreMatches) { return false }
                     let year = Int(String(localDate(row).prefix(4))) ?? localNumber(row["release_year"], row["releaseYear"]).map { Int($0) }
-                    if !years.isEmpty && (year == nil || !years.contains(year!)) { return false }
-                    if let year, excludedYears.contains(year) { return false }
+                    guard let year, year >= minimumYear else { return false }
+                    if !years.isEmpty && !years.contains(year) { return false }
+                    if excludedYears.contains(year) { return false }
                     let rowCountries = Set(localStringValues(row["origin_country"] ?? row["originCountries"] ?? row["originCountry"] ?? metadata["originCountries"]).map { $0.uppercased() })
                     if !countries.isEmpty && countries.isDisjoint(with: rowCountries) { return false }
-                    guard let rating = localNumber(row["rating"], row["vote_average"], metadata["rating"]) , rating >= minimumRating else { return false }
-                    if !minimumAge.isEmpty && minimumAge != "all",
-                       let requiredAge = ageRank(minimumAge),
-                       let actualAge = ageRank(String(describing: row["age_rating"] ?? row["ageRating"] ?? metadata["ageRating"] ?? "")),
-                       actualAge < requiredAge { return false }
+                    guard let rating = localNumber(row["rating"], row["vote_average"], metadata["rating"]), rating >= minimumRating else { return false }
+                    let ageValue = String(describing: row["age_rating"] ?? row["ageRating"] ?? metadata["ageRating"] ?? "")
+                    if !minimumAge.isEmpty && minimumAge != "all" {
+                        guard let requiredAge = ageRank(minimumAge), let actualAge = ageRank(ageValue), actualAge >= requiredAge else { return false }
+                    }
+                    if let maximumAge = contentPreferences["maximumAgeRating"] as? String,
+                       !maximumAge.isEmpty, maximumAge != "all" {
+                        guard let maximumAgeRank = ageRank(maximumAge), let actualAge = ageRank(ageValue), actualAge <= maximumAgeRank else { return false }
+                    }
+                    let runtime = localNumber(row["shortestEpisodeRuntime"], row["shortest_episode_runtime"],
+                        row["runtimeMinMinutes"], row["runtime_min_minutes"], row["runtimeMinutes"], row["runtime_minutes"],
+                        metadata["shortestEpisodeRuntime"], metadata["episodeRuntimeMinutes"], metadata["runtimeMinutes"])
+                    if let runtime {
+                        if let minimumRuntime, runtime < minimumRuntime { return false }
+                        if let maximumRuntime, runtime > maximumRuntime { return false }
+                    }
+                    if requireVerifiedProduction {
+                        let productionChecked = (row["productionMetadataChecked"] as? Bool)
+                            ?? (row["production_metadata_checked"] as? Bool)
+                            ?? (metadata["productionMetadataChecked"] as? Bool)
+                        let productionExempt = (row["productionFilterExempt"] as? Bool)
+                            ?? (row["production_filter_exempt"] as? Bool)
+                            ?? (metadata["productionFilterExempt"] as? Bool) ?? false
+                        let production = localStringValues(row["productionCompanies"] ?? row["production_companies"]
+                            ?? row["productionNetworks"] ?? row["production_networks"]
+                            ?? row["productionStudios"] ?? row["production_studios"]
+                            ?? metadata["productionCompanies"] ?? metadata["productionStudios"])
+                        if !productionExempt && (productionChecked != true || production.isEmpty) { return false }
+                    }
                     return true
                 }
                 let sortValue = mediaType == "anime"
