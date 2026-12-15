@@ -470,6 +470,12 @@ actor EclipseServerCatalogService {
             }
             return output
         }
+        func localObject(_ value: Any?) -> [String: Any] {
+            if let object = value as? [String: Any] { return object }
+            if let string = value as? String, let data = string.data(using: .utf8),
+               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] { return object }
+            return [:]
+        }
         func localStringValues(_ value: Any?) -> [String] {
             if let values = value as? [String] { return values }
             if let values = value as? [Any] {
@@ -495,7 +501,7 @@ actor EclipseServerCatalogService {
             return nil
         }
         func localDate(_ row: [String: Any]) -> String {
-            let metadata = row["metadata"] as? [String: Any] ?? [:]
+            let metadata = localObject(row["metadata"])
             return (row["releaseDate"] as? String) ?? (row["release_date"] as? String)
                 ?? (row["first_air_date"] as? String) ?? (metadata["releaseDate"] as? String)
                 ?? (metadata["firstAirDate"] as? String) ?? ""
@@ -523,7 +529,7 @@ actor EclipseServerCatalogService {
                     let normalizedGenres = Set(genreValues.map { $0.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current) })
                     if !includes.isEmpty && includes.isDisjoint(with: normalizedGenres) { return false }
                     if !excludes.isDisjoint(with: normalizedGenres) { return false }
-                    let year = Int(String(localDate(row).prefix(4))) ?? Int(String(row["release_year"] as? String ?? ""))
+                    let year = Int(String(localDate(row).prefix(4))) ?? localNumber(row["release_year"], row["releaseYear"]).map { Int($0) }
                     if !years.isEmpty && (year == nil || !years.contains(year!)) { return false }
                     if let year, excludedYears.contains(year) { return false }
                     let rowCountries = Set(localStringValues(row["origin_country"] ?? row["originCountries"] ?? row["originCountry"] ?? metadata["originCountries"]).map { $0.uppercased() })
@@ -543,6 +549,8 @@ actor EclipseServerCatalogService {
                     filteredRows.sort { (localNumber($0["rating"], $0["vote_average"]) ?? 0) > (localNumber($1["rating"], $1["vote_average"]) ?? 0) }
                 case "popular", "popularity":
                     filteredRows.sort { (localNumber($0["popularity"]) ?? 0) > (localNumber($1["popularity"]) ?? 0) }
+                case "oldest", "release_date_asc":
+                    filteredRows.sort { localDate($0) < localDate($1) }
                 default:
                     filteredRows.sort { localDate($0) > localDate($1) }
                 }
