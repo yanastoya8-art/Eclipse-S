@@ -1080,7 +1080,7 @@ class TMDBService: ObservableObject {
         }
     }
 
-    func getTVShowWithSeasons(id: Int, forSchedule: Bool = false) async throws -> TMDBTVShowWithSeasons {
+    func getTVShowWithSeasons(id: Int, forSchedule: Bool = false, forEpisodeRecovery: Bool = false) async throws -> TMDBTVShowWithSeasons {
         guard RemoteMediaNumericBoundary.positiveIdentifier(id) != nil else {
             throw TMDBError.invalidURL
         }
@@ -1098,7 +1098,8 @@ class TMDBService: ObservableObject {
         }
 
         do {
-            let (data, _) = try await throttledData(from: url, purpose: forSchedule ? "schedule" : nil)
+            let purpose = forSchedule ? "schedule" : (forEpisodeRecovery ? "episode-recovery" : nil)
+            let (data, _) = try await throttledData(from: url, purpose: purpose)
             let tvShowDetail = try JSONDecoder().decode(TMDBTVShowWithSeasons.self, from: data)
             guard tvShowDetail.isValidRemotePayload else {
                 throw TMDBError.decodingError
@@ -1110,7 +1111,7 @@ class TMDBService: ObservableObject {
         }
     }
 
-    func getSeasonDetails(tvShowId: Int, seasonNumber: Int, forSchedule: Bool = false) async throws -> TMDBSeasonDetail {
+    func getSeasonDetails(tvShowId: Int, seasonNumber: Int, forSchedule: Bool = false, forEpisodeRecovery: Bool = false) async throws -> TMDBSeasonDetail {
         guard RemoteMediaNumericBoundary.positiveIdentifier(tvShowId) != nil,
               RemoteMediaNumericBoundary.seasonNumber(seasonNumber, allowsZero: true) != nil else {
             throw TMDBError.invalidURL
@@ -1126,7 +1127,7 @@ class TMDBService: ObservableObject {
         // a Specials season. Some shows have no season 0 even though tracker
         // metadata can refer to a zero-based season; avoid a guaranteed 404.
         if seasonNumber == 0 {
-            let show = try await getTVShowWithSeasons(id: tvShowId, forSchedule: forSchedule)
+            let show = try await getTVShowWithSeasons(id: tvShowId, forSchedule: forSchedule, forEpisodeRecovery: forEpisodeRecovery)
             let hasSpecialsSeason = show.seasons.contains { $0.seasonNumber == 0 }
             guard hasSpecialsSeason else {
                 let emptySpecials = TMDBSeasonDetail(
