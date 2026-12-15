@@ -6234,8 +6234,17 @@ struct MediaDetailContentView: View {
             },
             uniquingKeysWith: { first, _ in first }
         )
+        var indexesByIMDbID = Dictionary(
+            databaseRows.enumerated().compactMap { index, row -> (String, Int)? in
+                guard let imdbId = row.imdbId?.trimmingCharacters(in: .whitespacesAndNewlines),
+                      !imdbId.isEmpty else { return nil }
+                return (imdbId, index)
+            },
+            uniquingKeysWith: { first, _ in first }
+        )
         for remote in supplementalTMDBCatalogueEpisodes {
-            let match = remote.id.flatMap { indexesByTMDBID[$0] }
+            let match = remote.imdbId.flatMap { indexesByIMDbID[$0] }
+                ?? remote.id.flatMap { indexesByTMDBID[$0] }
                 ?? {
                     guard let season = remote.seasonNumber, let episode = remote.episodeNumber else { return nil }
                     return indexesByCoordinate["\(season):\(episode)"]
@@ -6256,8 +6265,14 @@ struct MediaDetailContentView: View {
                     stillURL: saved.stillURL ?? remote.stillURL,
                     thumbnailURL: saved.thumbnailURL ?? remote.thumbnailURL,
                     seasonPosterURL: saved.seasonPosterURL ?? remote.seasonPosterURL,
-                    seasonHeroURL: saved.seasonHeroURL ?? remote.seasonHeroURL
+                    seasonHeroURL: saved.seasonHeroURL ?? remote.seasonHeroURL,
+                    imdbId: saved.imdbId ?? remote.imdbId
                 )
+                if let id = remote.id { indexesByTMDBID[id] = match }
+                if let imdbId = remote.imdbId { indexesByIMDbID[imdbId] = match }
+                if let season = remote.seasonNumber, let episode = remote.episodeNumber {
+                    indexesByCoordinate["\(season):\(episode)"] = match
+                }
             } else {
                 merged.append(remote)
                 if let id = remote.id { indexesByTMDBID[id] = merged.count - 1 }
@@ -6292,6 +6307,7 @@ struct MediaDetailContentView: View {
                     .filter { $0.seasonNumber > 0 }
                     .sorted { $0.seasonNumber < $1.seasonNumber }
                 var remoteRows: [TMDBCatalogueEpisode] = []
+                var imdbMappedCount = 0
                 for season in regularSeasons {
                     try Task.checkCancellation()
                     let seasonDetail = try await tmdbService.getSeasonDetails(
@@ -6318,6 +6334,41 @@ struct MediaDetailContentView: View {
                         )
                     })
                 }
+
+                for saved in existingRows {
+                    guard let imdbId = saved.imdbId,
+                          EpisodeExternalIdentity.validatedIMDbID(imdbId) != nil else { continue }
+                    try Task.checkCancellation()
+                    do {
+                        guard let match = try await tmdbService.findEpisodeByIMDbId(imdbId),
+                              match.showId == tmdbID,
+                              match.isValid else { continue }
+                        remoteRows.append(TMDBCatalogueEpisode(
+                            id: match.id,
+                            seasonNumber: match.seasonNumber,
+                            episodeNumber: match.episodeNumber,
+                            title: saved.title,
+                            synopsis: saved.synopsis,
+                            airDate: saved.airDate,
+                            runtimeMinutes: saved.runtimeMinutes,
+                            dubbed: saved.dubbed,
+                            dubProvider: saved.dubProvider,
+                            language: saved.language,
+                            stillURL: saved.stillURL,
+                            thumbnailURL: saved.thumbnailURL,
+                            seasonPosterURL: saved.seasonPosterURL,
+                            seasonHeroURL: saved.seasonHeroURL,
+                            imdbId: imdbId
+                        ))
+                        imdbMappedCount += 1
+                    } catch {
+                        Logger.shared.log("IMDb episode crosswalk failed for \(imdbId): \(error.localizedDescription)", type: "Catalogue")
+                    }
+                }
+                let tmdbInventoryRows = remoteRows.filter { $0.imdbId == nil }
+                let imdbCrosswalkRows = remoteRows.filter { $0.imdbId != nil }
+                remoteRows = imdbCrosswalkRows + tmdbInventoryRows
+
                 let remoteSeasons = regularSeasons.map { season in
                     TMDBCatalogueSeason(
                         id: season.id,
@@ -6376,7 +6427,7 @@ struct MediaDetailContentView: View {
                         )
                     }
                     Logger.shared.log(
-                        "TMDB_DETAIL_SUPPLEMENT_COMPLETE: tmdbId=\(tmdbID) seasons=\(remoteSeasons.count) episodes=\(remoteRows.count) databaseEpisodes=\(existingRows.count)",
+                        "TMDB_DETAIL_SUPPLEMENT_COMPLETE: tmdbId=\(tmdbID) seasons=\(remoteSeasons.count) episodes=\(remoteRows.count) imdbMapped=\(imdbMappedCount) databaseEpisodes=\(existingRows.count)",
                         type: "Catalogue"
                     )
                 }
