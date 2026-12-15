@@ -1219,7 +1219,7 @@ actor EclipseServerCatalogService {
         }
     }
 
-    private static func mapResults(_ rows: [[String: Any]], requestedMediaType: String) -> [TMDBSearchResult] {
+    static func mapResults(_ rows: [[String: Any]], requestedMediaType: String) -> [TMDBSearchResult] {
         rows.compactMap { row -> TMDBSearchResult? in
             func string(_ keys: String...) -> String? {
                 for key in keys { if let value = row[key] as? String, !value.isEmpty { return value } }
