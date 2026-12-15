@@ -1438,30 +1438,20 @@ final class LocalNotificationManager: NSObject, ObservableObject {
                               let date = localDateAtNineAM(rawDate),
                               date >= start, date <= end else { continue }
                         titleEntries.append(ScheduleEntry(
-                            id: "tmdb-\\(subscription.tmdbID)-s\\(episode.seasonNumber)-e\\(episode.episodeNumber)",
+                            tmdbNotificationID: "tmdb-\(subscription.tmdbID)-s\(episode.seasonNumber)-e\(episode.episodeNumber)",
                             source: source,
-                            provider: .tmdb,
                             sourceMediaId: subscription.tmdbID,
                             title: show.name,
                             airingAt: date,
                             episode: episode.episodeNumber,
                             season: episode.seasonNumber,
                             coverImage: show.fullPosterURL,
-                            englishTitle: show.name,
-                            romajiTitle: show.originalName,
-                            nativeTitle: nil,
-                            format: nil,
+                            originalName: show.originalName,
                             overview: episode.overview,
-                            metadataTags: [],
-                            hasKnownAiringTime: false,
-                            isStreamingRelease: false,
                             tmdbId: subscription.tmdbID,
                             originalLanguage: show.originalLanguage,
                             originCountryCodes: show.originCountry ?? [],
-                            releaseYear: Int(String((show.firstAirDate ?? "").prefix(4))),
-                            animeMALID: nil,
-                            airingTimeWithdrawn: false,
-                            isMovie: false
+                            releaseYear: Int(String((show.firstAirDate ?? "").prefix(4)))
                         ))
                     }
                 }
