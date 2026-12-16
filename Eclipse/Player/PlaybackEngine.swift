@@ -560,6 +560,23 @@ final class LocalFileLANServer {
 
     private let queue = DispatchQueue(label: "app.eclipse.local-media-server")
     private let lock = NSLock()
+    private final class RedirectGuard: NSObject, URLSessionTaskDelegate {
+        func urlSession(_ session: URLSession, task: URLSessionTask,
+                        willPerformHTTPRedirection response: HTTPURLResponse,
+                        newRequest request: URLRequest,
+                        completionHandler: @escaping (URLRequest?) -> Void) {
+            guard let url = request.url, LocalFileLANServer.isHTTPURL(url) else {
+                completionHandler(nil)
+                return
+            }
+            completionHandler(request)
+        }
+    }
+    private lazy var upstreamSession = URLSession(
+        configuration: .ephemeral,
+        delegate: RedirectGuard(),
+        delegateQueue: nil
+    )
     private var listener: NWListener?
     private var session: Session?
     private var localAddress: String?
@@ -769,7 +786,7 @@ final class LocalFileLANServer {
 
         do {
             if url.pathExtension.lowercased() == "mpd" {
-                let (data, response) = try await URLSession.shared.data(for: upstream)
+                let (data, response) = try await upstreamSession.data(for: upstream)
                 guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
                     sendSimple(502, "DASH Manifest Error", on: connection)
                     return
@@ -793,7 +810,7 @@ final class LocalFileLANServer {
                 return
             }
 
-            let (bytes, response) = try await URLSession.shared.bytes(for: upstream)
+            let (bytes, response) = try await upstreamSession.bytes(for: upstream)
             guard let http = response as? HTTPURLResponse,
                   let finalURL = http.url, Self.isHTTPURL(finalURL) else {
                 sendSimple(502, "Bad Gateway", on: connection); return
@@ -923,7 +940,8 @@ final class LocalFileLANServer {
         let count = max(0, end - start + 1)
         if request.method == "HEAD" {
             sendBody(Data(), status: status, contentType: CastMediaPolicy.contentType(for: url) ?? "application/octet-stream",
-                     extraHeaders: ["Content-Length": "\(count)", "Accept-Ranges": "bytes"], on: connection)
+                     extraHeaders: ["Content-Length": "\(count)", "Accept-Ranges": "bytes",
+                                                "Content-Range": status == 206 ? "bytes \(start)-\(end)/\(size)" : ""], on: connection)
             return
         }
         do {
