@@ -989,10 +989,15 @@ class TMDBContentFilter: ObservableObject {
         // verification flag. Reject explicit unverified legacy server rows,
         // but accept native TMDB rows with no pending metadata marker.
         if result.serverCatalogueVerified == false { return false }
-        if result.serverCatalogueVerified == nil,
-           Self.isAnimeResult(result),
-           !MyDubListDubFilter.shared.shouldInclude(result) {
-            return false
+        if result.serverCatalogueVerified == nil {
+            // Only native TMDB rows may use the direct-browse path. A legacy
+            // provider row without explicit server verification must not slip
+            // through merely because its pending-metadata array is empty.
+            guard result.catalogSource == nil else { return false }
+            if Self.isAnimeResult(result),
+               !MyDubListDubFilter.shared.shouldInclude(result) {
+                return false
+            }
         }
         guard !CatalogServerPendingMetadataPolicy.containsUnsupportedFields(result.metadataPending) else {
             return false
