@@ -138,6 +138,12 @@ actor EclipseServerCatalogService {
             if animeFilters["minimumRating"] == nil {
                 animeFilters["minimumRating"] = animeFilters["voteAverageGte"]
             }
+            if animeFilters["browseAgeRating"] == nil {
+                animeFilters["browseAgeRating"] = animeFilters["ageRatingRawValue"]
+            }
+            if animeFilters["upcomingOnly"] == nil {
+                animeFilters["upcomingOnly"] = animeFilters["showsUpcomingOnly"]
+            }
             if animeFilters["animeSort"] == nil {
                 animeFilters["animeSort"] = animeFilters["sortRawValue"] ?? animeFilters["sortBy"]
             }
