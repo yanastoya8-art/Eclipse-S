@@ -722,7 +722,7 @@ final class LocalFileLANServer {
               !Self.isPrivateOrLocalHost(host) else { return false }
         lock.lock()
         defer { lock.unlock() }
-        guard var current = session, current.token == token else { return false }
+        guard let current = session, current.token == token else { return false }
         if current.allowedHosts.contains(host) { return true }
         // A new CDN hostname is accepted only after it has been discovered in
         // a playlist fetched through this already-authenticated session.
@@ -754,21 +754,25 @@ final class LocalFileLANServer {
         do {
             if url.pathExtension.lowercased() == "m3u8" || url.pathExtension.lowercased() == "m3u" {
                 let (data, response) = try await URLSession.shared.data(for: upstream)
-                guard let http = response as? HTTPURLResponse else {
+                guard let http = response as? HTTPURLResponse,
+                      let finalURL = http.url, Self.isHTTPURL(finalURL) else {
                     sendSimple(502, "Bad Gateway", on: connection); return
                 }
                 guard (200..<300).contains(http.statusCode) else {
                     sendSimple(http.statusCode, HTTPURLResponse.localizedString(forStatusCode: http.statusCode), on: connection); return
                 }
-                let rewritten = rewriteHLS(data, baseURL: url, token: current.token)
+                allowDiscoveredHost(finalURL, token: current.token)
+                let rewritten = rewriteHLS(data, baseURL: finalURL, token: current.token)
                 sendBody(rewritten, status: http.statusCode, contentType: "application/vnd.apple.mpegurl", extraHeaders: [:], on: connection)
                 return
             }
 
             let (bytes, response) = try await URLSession.shared.bytes(for: upstream)
-            guard let http = response as? HTTPURLResponse else {
+            guard let http = response as? HTTPURLResponse,
+                  let finalURL = http.url, Self.isHTTPURL(finalURL) else {
                 sendSimple(502, "Bad Gateway", on: connection); return
             }
+            allowDiscoveredHost(finalURL, token: current.token)
             let status = http.statusCode
             guard (200..<300).contains(status) || status == 206 else {
                 sendSimple(status, HTTPURLResponse.localizedString(forStatusCode: status), on: connection); return
@@ -942,7 +946,10 @@ final class LocalFileLANServer {
     }
 
     private static func isPrivateOrLocalHost(_ host: String) -> Bool {
-        if host == "localhost" || host.hasSuffix(".localhost") || host == "::1" || host == "[::1]" { return true }
+        if host == "localhost" || host.hasSuffix(".localhost") || host.hasSuffix(".local")
+            || host.hasSuffix(".internal") || host.hasSuffix(".lan") || host.hasSuffix(".home")
+            || host == "::1" || host == "[::1]" || host.hasPrefix("fc") || host.hasPrefix("fd")
+            || host.hasPrefix("fe80:") || host.hasPrefix("[fe80:") { return true }
         if host.hasPrefix("10.") || host.hasPrefix("127.") || host.hasPrefix("192.168.") || host.hasPrefix("169.254.") { return true }
         if let second = host.split(separator: ".").dropFirst().first.flatMap({ Int($0) }), host.hasPrefix("172."), (16...31).contains(second) { return true }
         return false
