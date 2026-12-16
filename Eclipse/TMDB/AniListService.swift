@@ -1495,7 +1495,7 @@ final class AnimeMetadataService {
         hydrationPolicy: AnimeEpisodeHydrationPolicy = .complete,
         knownTMDBShowDetail: TMDBTVShowWithSeasons? = nil
     ) async throws -> AniListAnimeWithSeasons {
-        try await aniListService.fetchAnimeDetailsWithEpisodes(
+        let anime = try await aniListService.fetchAnimeDetailsWithEpisodes(
             title: title,
             tmdbShowId: tmdbShowId,
             tmdbService: tmdbService,
@@ -1505,6 +1505,23 @@ final class AnimeMetadataService {
             seedMALId: seedMALId,
             hydrationPolicy: hydrationPolicy,
             knownTMDBShowDetail: knownTMDBShowDetail
+        )
+        let dubEpisodes = await AniweebEpisodeDubService.shared.dubbedEpisodeNumbers(anilistID: anime.id)
+        let updatedSeasons = anime.seasons.map { original -> AniListSeasonWithPoster in
+            var season = original
+            season.episodes = original.episodes.map { episode in
+                var updated = episode
+                updated.isDubbed = dubEpisodes.contains(episode.number)
+                return updated
+            }
+            return season
+        }
+        return AniListAnimeWithSeasons(
+            id: anime.id, malId: anime.malId, title: anime.title, genres: anime.genres,
+            seasons: updatedSeasons, totalEpisodes: anime.totalEpisodes, status: anime.status,
+            rating: anime.rating, tags: anime.tags, isAdult: anime.isAdult,
+            seasonYear: anime.seasonYear, season: anime.season, format: anime.format,
+            nextAiringEpisode: anime.nextAiringEpisode
         )
     }
 
@@ -13056,6 +13073,8 @@ struct AniListEpisode: AniListEpisodeProtocol, Codable {
     let tmdbSeasonNumber: Int?
     let tmdbEpisodeNumber: Int?
     var unitProjection: AnimeEpisodeUnitProjection? = nil
+    /// True only when Aniweeb explicitly reports a dub for this episode.
+    var isDubbed: Bool? = nil
 }
 
 struct AniListAiringScheduleEntry: Identifiable, Codable, Sendable {
@@ -13096,7 +13115,7 @@ struct AniListSeasonWithPoster: Codable {
     let englishTitle: String?
     let romajiTitle: String?
     let nativeTitle: String?
-    let episodes: [AniListEpisode]
+    var episodes: [AniListEpisode]
     let posterUrl: String?
     var canonicalAniListEpisodeCount: Int? = nil
     var canonicalMALEpisodeCount: Int? = nil
@@ -17070,3 +17089,46 @@ enum AnimeMALMetadataValidation {
     }
 }
 #endif
+
+
+/// Aniweeb is used strictly for per-episode detail-page labels. It is never a
+/// catalogue eligibility provider; an empty or failed response leaves every
+/// episode unmarked rather than removing the anime.
+actor AniweebEpisodeDubService {
+    static let shared = AniweebEpisodeDubService()
+    private var cache: [Int: (expiresAt: Date, episodes: Set<Int>)] = [:]
+    private var inFlight: [Int: Task<Set<Int>, Never>] = [:]
+
+    func dubbedEpisodeNumbers(anilistID: Int) async -> Set<Int> {
+        guard anilistID > 0 else { return [] }
+        if let cached = cache[anilistID], cached.expiresAt > Date() { return cached.episodes }
+        if let task = inFlight[anilistID] { return await task.value }
+        let task = Task<Set<Int>, Never> {
+            guard let url = URL(string: "https://api.aniweeb.net/episodes/\\(anilistID)") else { return [] }
+            var request = URLRequest(url: url)
+            request.timeoutInterval = 12
+            request.setValue("application/json", forHTTPHeaderField: "Accept")
+            do {
+                let (data, response) = try await URLSession.shared.data(for: request)
+                guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+                      data.count <= 4 * 1_024 * 1_024,
+                      let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      let episodes = root["episodes"] as? [[String: Any]] else { return [] }
+                return Set(episodes.compactMap { row -> Int? in
+                    let number = (row["number"] as? NSNumber)?.intValue
+                        ?? (row["number"] as? String).flatMap(Int.init)
+                    guard let number, number > 0, (row["dub"] as? Bool) == true else { return nil }
+                    return number
+                })
+            } catch {
+                Logger.shared.log("Aniweeb episode labels unavailable for AniList \\(anilistID): \\(error.localizedDescription)", type: "Anime")
+                return []
+            }
+        }
+        inFlight[anilistID] = task
+        let result = await task.value
+        inFlight[anilistID] = nil
+        cache[anilistID] = (Date().addingTimeInterval(6 * 60 * 60), result)
+        return result
+    }
+}
