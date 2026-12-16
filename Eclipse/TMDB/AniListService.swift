@@ -10604,7 +10604,8 @@ final class AniListService {
             let mappedMALIDs = Set(identityRows.compactMap(\.malId))
             let mappedKitsuIDs = Set(identityRows.compactMap(\.kitsuId))
             let identityConflict = mappedMALIDs.count > 1 || mappedKitsuIDs.count > 1
-                || (anime.idMal.map { mappedMALIDs.contains(where: { $0 != $0 }) } ?? false)
+                || (anime.idMal.map { expected in mappedMALIDs.contains(where: { $0 != expected }) } ?? false)
+                || (anime.kitsuId.map { expected in mappedKitsuIDs.contains(where: { $0 != expected }) } ?? false)
             let mappedMALID = mappedMALIDs.count == 1 ? mappedMALIDs.first : nil
             let mappedKitsuID = mappedKitsuIDs.count == 1 ? mappedKitsuIDs.first : nil
             let identitySeed = AnimeMediaIdentitySeed(
@@ -10627,9 +10628,11 @@ final class AniListService {
                 try Task.checkCancellation()
                 let mappedResult: TMDBSearchResult?
                 if isMovie {
-                    mappedResult = try? await tmdbService.getMovieDetails(id: mappedTMDBID).asSearchResult
+                    let detail = try? await tmdbService.getMovieDetails(id: mappedTMDBID)
+                    mappedResult = detail?.asSearchResult
                 } else {
-                    mappedResult = try? await tmdbService.getTVShowDetails(id: mappedTMDBID).asSearchResult
+                    let detail = try? await tmdbService.getTVShowDetails(id: mappedTMDBID)
+                    mappedResult = detail?.asSearchResult
                 }
                 if let mappedResult, mappedResult.id == mappedTMDBID {
                     let result = mappedResult
