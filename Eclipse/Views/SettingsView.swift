@@ -5126,7 +5126,7 @@ private struct SearchPrivacySettingsView: View {
                         EclipseCatalogueBackgroundWork.schedule()
                     }
             } footer: {
-                Text("Allows Eclipse to request iOS background processing for on-device catalogue importing, eligibility checks, metadata repair and missing-episode recovery after you leave the app. iOS decides when background time is granted; continuous execution is not guaranteed.")
+                Text("Allows Eclipse to request iOS background processing for on-device catalogue importing, eligibility checks, metadata repair and missing-episode recovery after you leave the app. iOS decides when background time is granted; continuous execution is not guaranteed, and force-quitting Eclipse prevents background relaunch until you open it again.")
             }
 #endif
 
