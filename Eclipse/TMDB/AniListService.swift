@@ -10647,7 +10647,7 @@ final class AniListService {
                             ageRating: nil
                         )
                     Logger.shared.log(
-                        "AniListService: AniMap resolved '(AniListTitlePicker.title(from: anime.title, preferredLanguageCode: langCode))' -> TMDB (mappedTMDBID)",
+                        "AniListService: AniMap resolved '\(AniListTitlePicker.title(from: anime.title, preferredLanguageCode: langCode))' -> TMDB \(mappedTMDBID)",
                         type: "AniList"
                     )
                     return (
