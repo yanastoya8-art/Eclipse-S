@@ -305,7 +305,7 @@ actor EclipseServerCatalogService {
                 let queryFilter = (effectiveFilters["query"] as? String ?? "")
                     .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
                     .trimmingCharacters(in: .whitespacesAndNewlines)
-                let filteredRows = allRows.filter { row in
+                var filteredRows = allRows.filter { row in
                     let metadata = row["metadata"] as? [String: Any] ?? [:]
                     if !queryFilter.isEmpty {
                         let searchable = [
@@ -633,7 +633,7 @@ actor EclipseServerCatalogService {
                     let minimumStars = max(6.0,
                         (filters["minimumRating"] as? NSNumber)?.doubleValue
                             ?? (filters["voteAverageGte"] as? NSNumber)?.doubleValue ?? 6.0)
-                    if result.voteAverage < minimumStars { return false }
+                    guard let voteAverage = result.voteAverage, voteAverage >= minimumStars else { return false }
                     let requestedLanguages = (filters["originalLanguages"] as? [String]
                         ?? filters["languageCodes"] as? [String] ?? ["en", "es"])
                         .map { $0.lowercased().split(separator: "-").first.map(String.init) ?? $0.lowercased() }
