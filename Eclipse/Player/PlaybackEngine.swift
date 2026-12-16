@@ -677,7 +677,7 @@ final class LocalFileLANServer {
         for line in lines.dropFirst() {
             guard let colon = line.firstIndex(of: ":") else { continue }
             let key = line[..<colon].trimmingCharacters(in: .whitespaces).lowercased()
-            let value = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+            let value = String(line[line.index(after: colon)...]).trimmingCharacters(in: .whitespaces)
             headers[key] = value
         }
         return HTTPRequest(method: String(parts[0]).uppercased(), target: String(parts[1]), headers: headers)
@@ -692,10 +692,7 @@ final class LocalFileLANServer {
         let path = components.path.split(separator: "/").map(String.init)
         guard path.count >= 2 else { sendSimple(404, "Not Found", on: connection); return }
 
-        lock.lock()
-        let current = session
-        lock.unlock()
-        guard let current, path[0] == current.token else {
+        guard let current = sessionSnapshot(), path[0] == current.token else {
             sendSimple(403, "Expired Session", on: connection)
             return
         }
@@ -721,6 +718,12 @@ final class LocalFileLANServer {
         } else {
             await serveRemote(upstreamURL, session: current, request: request, on: connection)
         }
+    }
+
+    private func sessionSnapshot() -> Session? {
+        lock.lock()
+        defer { lock.unlock() }
+        return session
     }
 
     private func isAllowed(_ url: URL, token: String) -> Bool {
