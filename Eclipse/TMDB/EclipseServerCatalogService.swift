@@ -95,6 +95,54 @@ actor EclipseServerCatalogService {
         let normalizedType = mediaType.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         switch normalizedType {
         case "anime":
+            // BrowseFilterPreferences is profile-scoped. Merge it with the live
+            // screen request so changed controls are sent immediately while
+            // persisted choices remain active when the screen omits a field.
+            var animeFilters = filters
+            let savedAnimeFilters: [String: Any] = await MainActor.run {
+                guard let saved = BrowseFilterPreferences.load(profile: ProfileManager.shared.activeProfileID),
+                      let data = try? JSONEncoder().encode(saved),
+                      let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      let configurations = root["configurationsByMediaType"] as? [String: Any] else {
+                    return [:]
+                }
+                return (configurations["anime"] ?? configurations["Anime"]) as? [String: Any] ?? [:]
+            }
+            for (key, value) in savedAnimeFilters {
+                let current = animeFilters[key]
+                let isEmpty = (current as? [Any])?.isEmpty == true
+                    || (current as? String)?.isEmpty == true
+                if current == nil || isEmpty { animeFilters[key] = value }
+            }
+            let selectedGenreKeys = animeFilters["selectedGenreKeys"] as? [String] ?? []
+            let excludedGenreKeys = animeFilters["excludedGenreKeys"] as? [String] ?? []
+            if animeFilters["animeGenres"] == nil {
+                animeFilters["animeGenres"] = selectedGenreKeys.filter { !$0.lowercased().hasPrefix("keyword-") }
+            }
+            if animeFilters["animeKeywords"] == nil {
+                animeFilters["animeKeywords"] = selectedGenreKeys
+                    .filter { $0.lowercased().hasPrefix("keyword-") }
+                    .map { String($0.dropFirst("keyword-".count)) }
+            }
+            if animeFilters["excludedAnimeGenres"] == nil {
+                animeFilters["excludedAnimeGenres"] = excludedGenreKeys.filter { !$0.lowercased().hasPrefix("keyword-") }
+            }
+            if animeFilters["excludedAnimeKeywords"] == nil {
+                animeFilters["excludedAnimeKeywords"] = excludedGenreKeys
+                    .filter { $0.lowercased().hasPrefix("keyword-") }
+                    .map { String($0.dropFirst("keyword-".count)) }
+            }
+            if animeFilters["originCountries"] == nil {
+                animeFilters["originCountries"] = animeFilters["selectedCountryCodes"]
+            }
+            if animeFilters["minimumRating"] == nil {
+                animeFilters["minimumRating"] = animeFilters["voteAverageGte"]
+            }
+            if animeFilters["animeSort"] == nil {
+                animeFilters["animeSort"] = animeFilters["sortRawValue"] ?? animeFilters["sortBy"]
+            }
+            if animeFilters["minimumReleaseYear"] == nil { animeFilters["minimumReleaseYear"] = 1994 }
+
             if !MyDubListDubFilter.shared.prepareCachedSnapshot() {
                 _ = await MyDubListDubFilter.shared.refresh()
             }
@@ -106,10 +154,14 @@ actor EclipseServerCatalogService {
                     warnings: ["mydublist_unavailable_no_verified_snapshot"]
                 )
             }
-            let sort = (filters["animeSort"] as? String ?? filters["sortBy"] as? String ?? "").lowercased()
-            let kind: AniListService.AniListCatalogKind = sort.contains("rating") ? .topRated : (sort.contains("air") ? .airing : (sort.contains("trend") ? .trending : .popular))
+            let sort = (animeFilters["animeSort"] as? String ?? animeFilters["sortBy"] as? String ?? "").lowercased()
+            let kind: AniListService.AniListCatalogKind =
+                sort.contains("rating") || sort.contains("score") ? .topRated
+                : (sort.contains("air") ? .airing
+                : (sort.contains("trend") ? .trending : .popular))
             guard let pageResult = await AnimeMetadataService.shared.fetchAnimeCatalogPageWithMAL(
-                kind, page: page, limit: 50, tmdbService: TMDBService.shared
+                kind, page: page, limit: 50, tmdbService: TMDBService.shared,
+                filters: animeFilters
             ) else {
                 lastSearchSucceeded = false
                 return EclipseServerBrowseResponse(results: [], hasMore: false, isPartial: true, warnings: ["anime_discovery_unavailable"])
