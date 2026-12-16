@@ -97,6 +97,68 @@ final class AnimeStructurePolicyTests: XCTestCase {
         )
     }
 
+    func testMyDubListAcceptsEnglishOrSpanishAndAniListCrosswalks() {
+        XCTAssertTrue(MyDubListTitleEligibilityPolicy.includes(
+            anilistID: nil,
+            malID: 100,
+            englishAniListIDs: [],
+            spanishAniListIDs: [],
+            englishMALIDs: [100],
+            spanishMALIDs: []
+        ))
+        XCTAssertTrue(MyDubListTitleEligibilityPolicy.includes(
+            anilistID: nil,
+            malID: 200,
+            englishAniListIDs: [],
+            spanishAniListIDs: [],
+            englishMALIDs: [],
+            spanishMALIDs: [200]
+        ))
+        XCTAssertTrue(MyDubListTitleEligibilityPolicy.includes(
+            anilistID: 300,
+            malID: nil,
+            englishAniListIDs: [],
+            spanishAniListIDs: [300],
+            englishMALIDs: [],
+            spanishMALIDs: []
+        ))
+        XCTAssertFalse(MyDubListTitleEligibilityPolicy.includes(
+            anilistID: nil,
+            malID: 400,
+            englishAniListIDs: [],
+            spanishAniListIDs: [],
+            englishMALIDs: [100],
+            spanishMALIDs: [200]
+        ))
+        XCTAssertFalse(MyDubListTitleEligibilityPolicy.includes(
+            anilistID: nil,
+            malID: nil,
+            englishAniListIDs: [],
+            spanishAniListIDs: [],
+            englishMALIDs: [100],
+            spanishMALIDs: [200]
+        ))
+    }
+
+    func testAniweebEmptyOrMissingEpisodeEvidenceNeverMarksOrRemovesEpisodes() {
+        XCTAssertNil(AniweebEpisodeDubMarkingPolicy.markedStatus(
+            episodeNumber: 1,
+            dubbedEpisodeNumbers: []
+        ))
+        XCTAssertNil(AniweebEpisodeDubMarkingPolicy.markedStatus(
+            episodeNumber: 2,
+            dubbedEpisodeNumbers: [1, 3]
+        ))
+        XCTAssertEqual(AniweebEpisodeDubMarkingPolicy.markedStatus(
+            episodeNumber: 3,
+            dubbedEpisodeNumbers: [1, 3]
+        ), true)
+        XCTAssertNil(AniweebEpisodeDubMarkingPolicy.markedStatus(
+            episodeNumber: 0,
+            dubbedEpisodeNumbers: [1, 3]
+        ))
+    }
+
     func testContainedCourKeepsKnownFinishedPrefixAndLeavesUndatedTailUnowned() throws {
         let rows = [courProofEpisode(1, date: "2024-07-06"), courProofEpisode(2, date: "2024-07-13"), courProofEpisode(3, date: nil)]
         let result = try XCTUnwrap(containedCourProof(count: 2, end: "2024-07-13", rows: rows))
