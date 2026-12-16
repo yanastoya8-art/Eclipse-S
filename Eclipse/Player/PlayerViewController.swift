@@ -13506,6 +13506,11 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         let providerRequiresProxy = playbackLaunchContext?.sourceKind == .nuvio
             || playbackLaunchContext?.usesMangayomiSource == true
         let isMKV = url.pathExtension.lowercased() == "mkv"
+        let isDASH = url.pathExtension.lowercased() == "mpd"
+        if isDASH && (providerRequiresProxy || !headers.isEmpty) {
+            showPlayerNotice("This authenticated DASH stream needs a registered receiver. Eclipse's registration-free proxy currently supports HLS, MP4 and WebM streams.")
+            return
+        }
         if isMKV {
             // The Default Media Receiver cannot decode MKV containers. Keep the
             // existing compatible LG route rather than claiming the proxy transcodes.
