@@ -12232,7 +12232,7 @@ private struct ScopedSettingsDefaults {
                     type: "Error"
                 )
             }
-            snapshot.settings = captureProfileScopedSettings(forProfile: profile.id)
+            snapshot.settings = try captureProfileScopedSettings(forProfile: profile.id)
             if !includeCloudSourceMetadata {
                 let profileStore = ProfileSettingsStore.shared.store(for: profile.id)
                 snapshot.mangayomiMediaState = BackupMangayomiMediaState.capture(
@@ -12985,7 +12985,7 @@ private struct ScopedSettingsDefaults {
         return !key.hasPrefix("com.")
     }
 
-    private static func captureProfileScopedSettings(forProfile profileID: UUID) -> [String: Data] {
+    private static func captureProfileScopedSettings(forProfile profileID: UUID) throws -> [String: Data] {
         let store = ProfileSettingsStore.shared.store(for: profileID)
         let domainName = profileID == ProfileManager.defaultProfileID
             ? (Bundle.main.bundleIdentifier ?? "app.Eclipse")
@@ -12999,28 +12999,38 @@ private struct ScopedSettingsDefaults {
         }.sorted())
 
         var result: [String: Data] = [:]
-        var skippedOversizedKeys = 0
+        var oversizedKeys: [String] = []
+        var unencodableKeys: [String] = []
         for key in keys {
-            guard result.count < maximumProfileSettingKeys else { break }
-            guard let value = store.object(forKey: key),
-                  PropertyListSerialization.propertyList(value, isValidFor: .binary),
+            guard let value = store.object(forKey: key) else { continue }
+            guard PropertyListSerialization.propertyList(value, isValidFor: .binary),
                   let data = try? PropertyListSerialization.data(
                     fromPropertyList: value,
                     format: .binary,
                     options: 0
                   ) else {
+                unencodableKeys.append(key)
                 continue
             }
             guard data.count <= maximumProfileSettingValueBytes else {
-                skippedOversizedKeys += 1
+                oversizedKeys.append(key)
                 continue
+            }
+            guard result.count < maximumProfileSettingKeys else {
+                throw NSError(
+                    domain: "EclipseBackupCapture",
+                    code: 1,
+                    userInfo: [NSLocalizedDescriptionKey: "Profile settings exceed the backup limit for profile \\(profileID). No incomplete cloud snapshot was created."]
+                )
             }
             result[key] = data
         }
-        if skippedOversizedKeys > 0 {
-            Logger.shared.log(
-                "BackupManager: skipped \(skippedOversizedKeys) oversized profile setting(s) for profile \(profileID)",
-                type: "Info"
+        guard oversizedKeys.isEmpty, unencodableKeys.isEmpty else {
+            let omitted = (oversizedKeys + unencodableKeys).sorted().prefix(8).joined(separator: ", ")
+            throw NSError(
+                domain: "EclipseBackupCapture",
+                code: 2,
+                userInfo: [NSLocalizedDescriptionKey: "Could not safely capture every profile setting for profile \\(profileID) (\\(omitted)). No incomplete cloud snapshot was created."]
             )
         }
         return result
