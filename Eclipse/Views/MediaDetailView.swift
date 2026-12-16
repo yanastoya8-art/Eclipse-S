@@ -381,9 +381,6 @@ struct MediaDetailContentView: View {
     @StateObject private var trackerManager = TrackerManager.shared
     @State private var movieDetail: TMDBMovieDetail?
     @State private var tvShowDetail: TMDBTVShowWithSeasons?
-    @State private var databaseCatalogueDetail: TMDBSearchResult?
-    @State private var supplementalTMDBCatalogueEpisodes: [TMDBCatalogueEpisode] = []
-    @State private var supplementalTMDBCatalogueSeasons: [TMDBCatalogueSeason] = []
     @State private var selectedSeason: TMDBSeason?
     @State private var seasonDetail: TMDBSeasonDetail?
     @State private var isLoading = true
@@ -3011,17 +3008,13 @@ struct MediaDetailContentView: View {
     @MainActor
     private func loadTitlelessHeroBackdrop() async {
         let identity = searchResult.stableIdentity
-        // Anime detail cards use the database row as their local UI identity.
-        // Artwork providers must receive the canonical AniList ID instead.
+        // Anime artwork providers receive the canonical AniList ID; TMDB IDs are
+        // used only for TMDB movie/TV artwork lookups.
         let id = searchResult.isAnime
             ? (searchResult.animeIdentitySeed?.anilistId ?? searchResult.id)
-            : (searchResult.isDatabaseOwnedEpisodicMedia
-                ? (searchResult.catalogueTMDBID ?? searchResult.id)
-                : searchResult.id)
+            : searchResult.id
         let isMovie = searchResult.isMovie
-        let canonicalTMDBID = databaseCatalogueDetail?.catalogueTMDBID
-            ?? searchResult.catalogueTMDBID
-            ?? ((isMovie || !searchResult.isAnime || searchResult.isDatabaseOwnedEpisodicMedia) ? searchResult.id : 0)
+        let canonicalTMDBID = (isMovie || !searchResult.isAnime) ? searchResult.id : 0
         guard id > 0, resolvedHeroBackdropURL == nil, searchResult.heroArtworkURL == nil else { return }
 
         // Prefer a TMDB backdrop whose text-free status is confirmed by OCR.
@@ -3071,11 +3064,7 @@ struct MediaDetailContentView: View {
         let candidate = await TitlelessHeroArtworkService.shared.firstTitlelessURL(
             cacheKey: artworkCacheKey,
             tmdbID: canonicalTMDBID,
-            artworkLookupID: searchResult.isAnime
-                ? id
-                : (searchResult.isDatabaseOwnedEpisodicMedia
-                    ? (Int(searchResult.databaseId ?? "") ?? id)
-                    : id),
+            artworkLookupID: id,
             backdropPath: searchResult.backdropPath,
             isMovie: isMovie,
             isAnime: searchResult.isAnimeHint == true || searchResult.animeIdentitySeed != nil || isAnimeShow,
@@ -3362,10 +3351,6 @@ struct MediaDetailContentView: View {
             ? movieDetail?.releaseDates?.preferredCertification
             : tvShowDetail?.contentRatings?.preferredCertification
         if let certification { return certification.ageBand }
-        if let databaseRating = searchResult.ageRating?.trimmingCharacters(in: .whitespacesAndNewlines),
-           !databaseRating.isEmpty {
-            return databaseRating
-        }
         if let rating = tmdbMaturityRatingStore.rating(isMovie: searchResult.isMovie, id: searchResult.id) {
             return rating == .unknown ? "Not rated" : rating.ageBand
         }
@@ -3392,10 +3377,8 @@ struct MediaDetailContentView: View {
         ].compactMap { $0 }.first(where: { $0 > 0 })
 
         let anilistID: Int?
-        if searchResult.isAnime {
-            // The Anime and Series database owns anime identity and metadata.
-            // Age-rating fallback is resolved server-side by MAL ID/title, never AniList.
-            anilistID = nil
+        if searchResult.isAnime, let seededID {
+            anilistID = seededID
         } else if let seededID {
             anilistID = seededID
         } else {
@@ -3901,10 +3884,8 @@ struct MediaDetailContentView: View {
                 seasonSelectorInsertedContent: AnyView(specialsOVASection),
                 hasSpecialEpisodeChoices: !hideAnimeSpecialsAndOVAs && !animeSpecialEntries.isEmpty,
                 animeEpisodes: anilistEpisodes,
-                catalogueEpisodes: activeCatalogueEpisodes,
+                catalogueEpisodes: [],
                 catalogueEpisodeSourceOnly: false,
-                // Live TMDB seasons and AniList canonical anime episodes are
-                // authoritative; no imported catalogue database is involved.
                 databaseCatalogueIsAuthoritative: false,
                 animeEpisodeContextIndex: AnimeEpisodeContextIndex(episodes: anilistEpisodes ?? []),
                 animeSeasonTitles: animeSeasonTitles,
@@ -4853,8 +4834,7 @@ struct MediaDetailContentView: View {
         baseAniListIds: [Int] = [],
         detailCacheKey: String
     ) {
-        guard isAnimeShow, !searchResult.isMovie, !searchResult.isProviderOwnedAnime,
-              !searchResult.isDatabaseOwnedEpisodicMedia else {
+        guard isAnimeShow, !searchResult.isMovie, !searchResult.isProviderOwnedAnime else {
             animeSpecialEntries = []
             isLoadingAnimeSpecials = false
             selectedSpecialEpisodeContext = nil
@@ -5660,20 +5640,6 @@ struct MediaDetailContentView: View {
                 return .notice(missing)
             }
         case .traktEpisode(let season, let number, let tmdbID):
-            if searchResult.isDatabaseOwnedEpisodicMedia || searchResult.isServerCatalogueVerified {
-                guard let episode = databaseEpisode(seasonNumber: season, episodeNumber: number),
-                      !TrackerLibraryPlaybackPolicy.isKnownFutureDate(episode.airDate) else {
-                    return .notice(missing)
-                }
-                return .ready(episode, nil, nil)
-            }
-            if searchResult.catalogueEpisodeSourceOnly == true {
-                guard let episode = catalogueEpisode(seasonNumber: season, episodeNumber: number),
-                      !TrackerLibraryPlaybackPolicy.isKnownFutureDate(episode.airDate) else {
-                    return .notice(missing)
-                }
-                return .ready(episode, nil, nil)
-            }
             do {
                 let detail = try await tmdbService.getSeasonDetails(tvShowId: searchResult.id, seasonNumber: season)
                 guard trackerPlaybackIsCurrent(intent) else { return .notice(missing) }
@@ -6167,21 +6133,10 @@ struct MediaDetailContentView: View {
 
     @MainActor
     private func episodeForPlayback(seasonNumber: Int, episodeNumber: Int) async -> TMDBEpisode? {
-        // Anime episodes are always database-authoritative. AniList can
-        // supply identity and promotional metadata, never playable episode rows.
-        if searchResult.isAnime {
-            return databaseEpisode(seasonNumber: seasonNumber, episodeNumber: episodeNumber)
-        }
         let aniEpisode = isAnimeShow ? anilistEpisodes?.first(where: {
             $0.seasonNumber == seasonNumber && $0.number == episodeNumber
         }) : nil
         guard !isAnimeShow || anilistEpisodes == nil || aniEpisode != nil else { return nil }
-        if searchResult.isServerCatalogueVerified || searchResult.isDatabaseOwnedEpisodicMedia {
-            return databaseEpisode(seasonNumber: seasonNumber, episodeNumber: episodeNumber)
-        }
-        if searchResult.catalogueEpisodeSourceOnly == true {
-            return catalogueEpisode(seasonNumber: seasonNumber, episodeNumber: episodeNumber)
-        }
 
         if let loaded = seasonDetail,
            loaded.seasonNumber == seasonNumber,
@@ -6927,7 +6882,7 @@ struct MediaDetailContentView: View {
 
     private func startTraktFeatureLoad() {
         traktFeatureLoadTask?.cancel()
-        guard !searchResult.isAnime, !searchResult.isDatabaseOwnedEpisodicMedia else {
+        guard !searchResult.isAnime else {
             traktComments = []
             traktRating = nil
             isLoadingTraktComments = false
@@ -6997,7 +6952,7 @@ struct MediaDetailContentView: View {
         // contract, not the experimental TMDB extras path. Keep the existing
         // feature gate for ordinary TMDB titles, but do not suppress trailers
         // for a database TV row when the user has enabled the section.
-        guard ExperimentalFeatureState.isEnabledAtLaunch || searchResult.isDatabaseOwnedEpisodicMedia else {
+        guard ExperimentalFeatureState.isEnabledAtLaunch else {
             detailStills = []
             detailTrailers = []
             isLoadingExperimentalExtras = false
@@ -7014,11 +6969,7 @@ struct MediaDetailContentView: View {
 
         let routeIdentity = searchResult.stableIdentity
         let isMovie = searchResult.isMovie
-        let resolvedTMDBID = isMovie
-            ? searchResult.id
-            : (searchResult.isDatabaseOwnedEpisodicMedia
-                ? (databaseCatalogueDetail?.catalogueTMDBID ?? searchResult.catalogueTMDBID)
-                : searchResult.id)
+        let resolvedTMDBID = searchResult.id
         guard let tmdbId = resolvedTMDBID, tmdbId > 0, tmdbId <= Int(Int32.max) else {
             detailStills = []
             detailTrailers = []
@@ -7704,21 +7655,6 @@ struct MediaDetailContentView: View {
 
     @MainActor
     private func resumeOptionalPresentationIfNeeded() {
-        if searchResult.isDatabaseOwnedEpisodicMedia {
-            // Database-owned titles must use the transparent logo returned by
-            // the catalogue API. Do not clear it or start a TMDB/AniList logo
-            // lookup using a provider-specific numeric identifier.
-            logoURL = searchResult.isAnime
-                ? (databaseCatalogueDetail?.animeLogoURL
-                    ?? searchResult.animeLogoURL
-                    ?? databaseCatalogueDetail?.titleLogoURL
-                    ?? searchResult.titleLogoURL)
-                : (databaseCatalogueDetail?.titleLogoURL
-                    ?? searchResult.titleLogoURL)
-            titleArtworkLookupComplete = true
-            optionalPresentationIsComplete = true
-            return
-        }
         guard hasLoadedContent, !isLoading, isDetailVisible, errorMessage == nil,
               detailLoadedLanguage == selectedLanguage,
               detailLoadedIdentity == searchResult.stableIdentity,
@@ -7860,9 +7796,6 @@ struct MediaDetailContentView: View {
 
     private func loadMediaDetails() {
         resolvedHeroBackdropURL = nil
-        databaseCatalogueDetail = nil
-        supplementalTMDBCatalogueEpisodes = []
-        supplementalTMDBCatalogueSeasons = []
         errorMessage = nil
 #if DEBUG
         posterAuditSelectorIsPending = false
@@ -8213,47 +8146,22 @@ struct MediaDetailContentView: View {
 
                 } else {
                     var detail: TMDBTVShowWithSeasons
-                    if searchResult.isAnime, let linkedTMDBID = searchResult.catalogueTMDBID {
-                        // The stored anime identity is crosswalked to TMDB; use
-                        // TMDB for live status and episode/season metadata.
-                        detail = try await tmdbService.getTVShowWithSeasons(id: linkedTMDBID)
-                    } else if searchResult.isAnime {
-                        // Legacy provider-only rows without a TMDB crosswalk can
-                        // render a shell, but cannot claim a TMDB status.
+                    if searchResult.isAnime, searchResult.animeIdentitySeed?.tmdbID == nil {
                         detail = TMDBTVShowWithSeasons(
-                            id: searchResult.id,
-                            name: searchResult.displayTitle,
-                            overview: searchResult.overview,
-                            posterPath: searchResult.posterPath,
-                            backdropPath: searchResult.backdropPath,
-                            firstAirDate: searchResult.firstAirDate,
-                            lastAirDate: nil,
-                            voteAverage: searchResult.voteAverage ?? 0,
-                            popularity: searchResult.popularity,
-                            genres: [],
-                            tagline: nil,
-                            status: nil,
-                            originalLanguage: searchResult.originalLanguage,
-                            originalName: searchResult.originalName,
-                            adult: searchResult.adult ?? false,
-                            voteCount: searchResult.voteCount ?? 0,
-                            numberOfSeasons: nil,
-                            numberOfEpisodes: nil,
-                            episodeRunTime: nil,
-                            inProduction: nil,
-                            languages: nil,
-                            originCountry: nil,
-                            type: nil,
-                            seasons: [],
-                            contentRatings: nil,
-                            externalIds: nil
+                            id: searchResult.id, name: searchResult.displayTitle,
+                            overview: searchResult.overview, posterPath: searchResult.posterPath,
+                            backdropPath: searchResult.backdropPath, firstAirDate: searchResult.firstAirDate,
+                            lastAirDate: nil, voteAverage: searchResult.voteAverage ?? 0,
+                            popularity: searchResult.popularity, genres: [], tagline: nil, status: nil,
+                            originalLanguage: searchResult.originalLanguage, originalName: searchResult.originalName,
+                            adult: searchResult.adult ?? false, voteCount: searchResult.voteCount ?? 0,
+                            numberOfSeasons: nil, numberOfEpisodes: nil, episodeRunTime: nil,
+                            inProduction: nil, languages: nil, originCountry: nil, type: nil,
+                            seasons: [], contentRatings: nil, externalIds: nil
                         )
                     } else {
                         async let detailTask = tmdbService.getTVShowWithSeasons(id: searchResult.id)
                         detail = try await detailTask
-                    }
-                    if let catalogueSeasons = searchResult.catalogueSeasons, !catalogueSeasons.isEmpty {
-                        detail = detail.replacingCatalogueSeasons(catalogueSeasons)
                     }
                     guard !Task.isCancelled else { return }
 
