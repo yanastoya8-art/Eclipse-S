@@ -5283,7 +5283,7 @@ private struct RuntimeFiltersSettingsView: View {
                 Toggle("Hide episodes that haven't aired", isOn: $hideUnairedEpisodes)
                     .accessibilityIdentifier("settings.contentFilters.hideUnairedEpisodes")
             } footer: {
-                Text("Movie runtime and TV episode runtimes are read from TMDB. A series is excluded if any reported episode runtime is under 20 minutes. The unaired-episode option uses TMDB air dates and your device's current local date; it only hides episodes in the app and never removes them from the database.")
+                Text("Movie runtime and TV episode runtimes are read from TMDB. A series is excluded if any reported episode runtime is under 20 minutes. The unaired-episode option uses TMDB air dates and your device's current local date; it only hides episodes in the app.")
             }
         }
         .eclipsePageTitle("Runtime Filters")
