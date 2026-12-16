@@ -17111,6 +17111,15 @@ enum AnimeMALMetadataValidation {
 #endif
 
 
+enum AniweebEpisodeDubMarkingPolicy {
+    /// Return a positive marker only for an exact episode number explicitly
+    /// reported as dubbed. Missing/empty Aniweeb data leaves the episode unmarked.
+    static func markedStatus(episodeNumber: Int, dubbedEpisodeNumbers: Set<Int>) -> Bool? {
+        guard episodeNumber > 0, dubbedEpisodeNumbers.contains(episodeNumber) else { return nil }
+        return true
+    }
+}
+
 /// Aniweeb is used strictly for per-episode detail-page labels. It is never a
 /// catalogue eligibility provider; an empty or failed response leaves every
 /// episode unmarked rather than removing the anime.
