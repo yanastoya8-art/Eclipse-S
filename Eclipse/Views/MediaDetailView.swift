@@ -3902,12 +3902,10 @@ struct MediaDetailContentView: View {
                 hasSpecialEpisodeChoices: !hideAnimeSpecialsAndOVAs && !animeSpecialEntries.isEmpty,
                 animeEpisodes: anilistEpisodes,
                 catalogueEpisodes: activeCatalogueEpisodes,
-                catalogueEpisodeSourceOnly: databaseCatalogueDetail?.catalogueEpisodeSourceOnly
-                    ?? searchResult.catalogueEpisodeSourceOnly == true,
-                // This entire detail route is database-owned, even when an older
-                // browse payload omitted the server-verified marker. Never expand
-                // the episode list from TMDB; use only persisted database episodes.
-                databaseCatalogueIsAuthoritative: searchResult.isAnime || searchResult.isDatabaseOwnedEpisodicMedia,
+                catalogueEpisodeSourceOnly: false,
+                // Live TMDB seasons and AniList canonical anime episodes are
+                // authoritative; no imported catalogue database is involved.
+                databaseCatalogueIsAuthoritative: false,
                 animeEpisodeContextIndex: AnimeEpisodeContextIndex(episodes: anilistEpisodes ?? []),
                 animeSeasonTitles: animeSeasonTitles,
                 animeSeasonRomajiTitles: animeSeasonRomajiTitles,
