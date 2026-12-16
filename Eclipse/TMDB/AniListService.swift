@@ -2970,7 +2970,14 @@ private enum AniListAnimeCatalogFilterBuilder {
 
     static func arguments(filters: [String: Any], defaults suppliedDefaults: UserDefaults? = nil) -> String {
         let defaults = suppliedDefaults ?? ProfileSettingsStore.active
-        var clauses: [String] = ["isAdult: false"]
+        let ageRating = (filters["ageRatingRawValue"] as? String
+            ?? filters["browseAgeRating"] as? String ?? "all").lowercased()
+        var clauses: [String] = []
+        if ageRating == "adult" && !defaults.bool(forKey: "catalogHideBelowPG13Anime") {
+            clauses.append("isAdult: true")
+        } else if ageRating != "all" || defaults.bool(forKey: "catalogHideBelowPG13Anime") {
+            clauses.append("isAdult: false")
+        }
         let selectedKeys = strings(filters["selectedGenreKeys"])
         let excludedKeys = strings(filters["excludedGenreKeys"])
         let selectedGenres = strings(filters["animeGenres"]).isEmpty
@@ -3041,7 +3048,10 @@ private enum AniListAnimeCatalogFilterBuilder {
         if defaults.bool(forKey: "catalogHideUnder20MinuteContent") {
             clauses.append("duration_greater: 19")
         }
-        if filters["upcomingOnly"] as? Bool == true {
+        let upcomingOnly = (filters["upcomingOnly"] as? Bool)
+            ?? (filters["showsUpcomingOnly"] as? Bool)
+            ?? false
+        if upcomingOnly {
             clauses.append("status_in: [NOT_YET_RELEASED, NOT_YET_AIRED]")
         } else if defaults.bool(forKey: "catalogHideUnreleasedAnime") {
             clauses.append("status_not_in: [NOT_YET_RELEASED, NOT_YET_AIRED]")
