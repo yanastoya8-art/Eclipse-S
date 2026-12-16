@@ -102,6 +102,20 @@ actor EclipseServerCatalogService {
                 return EclipseServerBrowseResponse(results: [], hasMore: false, isPartial: true, warnings: ["anime_discovery_unavailable"])
             }
             let eligible = pageResult.results.filter { MyDubListDubFilter.shared.shouldInclude($0) }
+            // Warm canonical AniList episode/detail snapshots for the first
+            // visible titles so opening a card can reuse already-resolved data.
+            await withTaskGroup(of: Void.self) { group in
+                for result in eligible.prefix(4) {
+                    group.addTask {
+                        _ = await AniListService.shared.prefetchAnimeDetailSnapshot(
+                            tmdbShowId: result.id,
+                            seedAniListId: result.animeIdentitySeed?.anilistId,
+                            seedMALId: result.animeIdentitySeed?.malId,
+                            allowStaleSnapshot: true
+                        )
+                    }
+                }
+            }
             lastSearchSucceeded = true
             return EclipseServerBrowseResponse(results: eligible, hasMore: pageResult.hasMore, isPartial: false, warnings: [])
         case "series", "tv":
