@@ -413,6 +413,30 @@ actor EclipseServerCatalogService {
                 )
             }
 
+            // Prewarm TMDB detail and artwork caches for the first visible cards.
+            // This keeps navigation fast without introducing a separate catalogue DB.
+            for result in results.prefix(6) {
+                Task(priority: .utility) {
+                    if isMovie {
+                        guard let detail = try? await TMDBService.shared.getMovieDetails(id: result.id) else { return }
+                        async let logo = FanartTVLogoService.shared.logoURL(imdbID: detail.imdbId)
+                        async let hero = FanartTVLogoService.shared.backgroundURL(imdbID: detail.imdbId, tvdbID: nil)
+                        async let poster = TMDBService.shared.getEnglishFullHDTitlePoster(id: result.id, mediaType: "movie")
+                        _ = await (logo, hero, poster)
+                    } else {
+                        guard let detail = try? await TMDBService.shared.getTVShowDetails(id: result.id) else { return }
+                        async let logo = FanartTVLogoService.shared.logoURL(
+                            imdbID: detail.externalIds?.imdbId, tvdbID: detail.externalIds?.tvdbId
+                        )
+                        async let hero = FanartTVLogoService.shared.backgroundURL(
+                            imdbID: detail.externalIds?.imdbId, tvdbID: detail.externalIds?.tvdbId
+                        )
+                        async let poster = TMDBService.shared.getEnglishFullHDTitlePoster(id: result.id, mediaType: "tv")
+                        _ = await (logo, hero, poster)
+                    }
+                }
+            }
+
             lastSearchSucceeded = true
             return EclipseServerBrowseResponse(
                 results: results,
