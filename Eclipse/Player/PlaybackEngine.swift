@@ -2,6 +2,8 @@ import Foundation
 #if os(iOS)
 import GoogleCast
 import UIKit
+import Network
+import Darwin
 #endif
 
 
@@ -532,6 +534,410 @@ enum TVNextEpisodePolicy {
         default:
             return TVNextEpisodeTransition(state: state, action: .none)
         }
+    }
+}
+#endif
+
+
+#if os(iOS)
+/// A short-lived LAN media endpoint used by Google Cast's Default Media Receiver.
+/// Provider credentials remain on the phone; the receiver sees only this random,
+/// temporary URL. Only the current source and resources discovered in its HLS
+/// manifests can be requested through the endpoint.
+final class LocalFileLANServer {
+    static let shared = LocalFileLANServer()
+
+    private struct Session {
+        let token: String
+        let sourceURL: URL
+        let headers: [String: String]
+        var allowedHosts: Set<String>
+    }
+
+    private let queue = DispatchQueue(label: "app.eclipse.local-media-server")
+    private let lock = NSLock()
+    private var listener: NWListener?
+    private var session: Session?
+    private var localAddress: String?
+    private var localPort: UInt16?
+
+    private init() {}
+
+    func publish(_ sourceURL: URL) -> URL? {
+        publish(sourceURL, headers: [:])
+    }
+
+    func publish(_ sourceURL: URL, headers: [String: String]) -> URL? {
+        guard sourceURL.isFileURL || Self.isHTTPURL(sourceURL) else { return nil }
+        guard ensureListener() else { return nil }
+        guard let address = localAddress, let port = localPort else { return nil }
+
+        let token = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+        var allowed = Set<String>()
+        if let host = sourceURL.host?.lowercased() { allowed.insert(host) }
+        lock.lock()
+        session = Session(token: token, sourceURL: sourceURL, headers: headers, allowedHosts: allowed)
+        lock.unlock()
+
+        let ext = sourceURL.pathExtension.lowercased()
+        let suffix = ext.isEmpty ? "mp4" : ext
+        return URL(string: "http://\(address):\(port)/\(token)/stream.\(suffix)")
+    }
+
+    func stop() {
+        lock.lock()
+        session = nil
+        lock.unlock()
+    }
+
+    private func ensureListener() -> Bool {
+        if listener != nil, localAddress != nil, localPort != nil { return true }
+        do {
+            let newListener = try NWListener(using: .tcp, on: .any)
+            newListener.newConnectionHandler = { [weak self] connection in
+                self?.handle(connection)
+            }
+            newListener.stateUpdateHandler = { state in
+                if case .failed(let error) = state {
+                    Logger.shared.log("Local media server failed: \(error.localizedDescription)", type: "Player")
+                }
+            }
+            listener = newListener
+            newListener.start(queue: queue)
+            guard let port = newListener.port?.rawValue,
+                  let address = Self.wifiIPv4Address() else {
+                newListener.cancel()
+                listener = nil
+                return false
+            }
+            localPort = port
+            localAddress = address
+            return true
+        } catch {
+            Logger.shared.log("Could not start local media server: \(error.localizedDescription)", type: "Player")
+            return false
+        }
+    }
+
+    private func handle(_ connection: NWConnection) {
+        connection.start(queue: queue)
+        receiveRequest(on: connection, accumulated: Data())
+    }
+
+    private func receiveRequest(on connection: NWConnection, accumulated: Data) {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { [weak self] data, _, isComplete, error in
+            guard let self, error == nil else { connection.cancel(); return }
+            var buffer = accumulated
+            if let data { buffer.append(data) }
+            if let range = buffer.range(of: Data("\r\n\r\n".utf8)) {
+                let headerData = buffer.subdata(in: 0..<range.lowerBound)
+                guard let text = String(data: headerData, encoding: .utf8),
+                      let request = Self.parseRequest(text) else {
+                    self.sendSimple(400, "Bad Request", on: connection)
+                    return
+                }
+                Task { await self.serve(request, on: connection) }
+            } else if isComplete || buffer.count > 65_536 {
+                self.sendSimple(400, "Bad Request", on: connection)
+            } else {
+                self.receiveRequest(on: connection, accumulated: buffer)
+            }
+        }
+    }
+
+    private struct HTTPRequest {
+        let method: String
+        let target: String
+        let headers: [String: String]
+    }
+
+    private static func parseRequest(_ text: String) -> HTTPRequest? {
+        let lines = text.components(separatedBy: "\r\n")
+        guard let first = lines.first else { return nil }
+        let parts = first.split(separator: " ")
+        guard parts.count >= 2 else { return nil }
+        var headers: [String: String] = [:]
+        for line in lines.dropFirst() {
+            guard let colon = line.firstIndex(of: ":") else { continue }
+            let key = line[..<colon].trimmingCharacters(in: .whitespaces).lowercased()
+            let value = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+            headers[key] = value
+        }
+        return HTTPRequest(method: String(parts[0]).uppercased(), target: String(parts[1]), headers: headers)
+    }
+
+    private func serve(_ request: HTTPRequest, on connection: NWConnection) async {
+        guard request.method == "GET" || request.method == "HEAD",
+              let components = URLComponents(string: "http://eclipse.local\(request.target)") else {
+            sendSimple(405, "Method Not Allowed", on: connection)
+            return
+        }
+        let path = components.path.split(separator: "/").map(String.init)
+        guard path.count >= 2 else { sendSimple(404, "Not Found", on: connection); return }
+
+        lock.lock()
+        let current = session
+        lock.unlock()
+        guard let current, path[0] == current.token else {
+            sendSimple(403, "Expired Session", on: connection)
+            return
+        }
+
+        let upstreamURL: URL
+        if path[1].hasPrefix("stream.") {
+            upstreamURL = current.sourceURL
+        } else if path[1] == "resource",
+                  let encoded = components.queryItems?.first(where: { $0.name == "u" })?.value,
+                  let data = Data(base64Encoded: encoded),
+                  let value = String(data: data, encoding: .utf8),
+                  let url = URL(string: value),
+                  Self.isHTTPURL(url),
+                  isAllowed(url, token: current.token) {
+            upstreamURL = url
+        } else {
+            sendSimple(404, "Not Found", on: connection)
+            return
+        }
+
+        if upstreamURL.isFileURL {
+            await serveFile(upstreamURL, request: request, on: connection)
+        } else {
+            await serveRemote(upstreamURL, session: current, request: request, on: connection)
+        }
+    }
+
+    private func isAllowed(_ url: URL, token: String) -> Bool {
+        guard let host = url.host?.lowercased(), !host.isEmpty,
+              !Self.isPrivateOrLocalHost(host) else { return false }
+        lock.lock()
+        defer { lock.unlock() }
+        guard var current = session, current.token == token else { return false }
+        if current.allowedHosts.contains(host) { return true }
+        // A new CDN hostname is accepted only after it has been discovered in
+        // a playlist fetched through this already-authenticated session.
+        return false
+    }
+
+    private func allowDiscoveredHost(_ url: URL, token: String) {
+        guard let host = url.host?.lowercased(), !Self.isPrivateOrLocalHost(host) else { return }
+        lock.lock()
+        if var current = session, current.token == token {
+            current.allowedHosts.insert(host)
+            session = current
+        }
+        lock.unlock()
+    }
+
+    private func serveRemote(_ url: URL, session current: Session, request: HTTPRequest, on connection: NWConnection) async {
+        var upstream = URLRequest(url: url)
+        upstream.httpMethod = request.method
+        upstream.timeoutInterval = 60
+        let blocked = Set(["host", "connection", "content-length", "transfer-encoding", "accept-encoding"])
+        for (key, value) in current.headers where !blocked.contains(key.lowercased()) {
+            guard !value.contains("\r"), !value.contains("\n") else { continue }
+            upstream.setValue(value, forHTTPHeaderField: key)
+        }
+        if let range = request.headers["range"] { upstream.setValue(range, forHTTPHeaderField: "Range") }
+        if let accept = request.headers["accept"] { upstream.setValue(accept, forHTTPHeaderField: "Accept") }
+
+        do {
+            if url.pathExtension.lowercased() == "m3u8" || url.pathExtension.lowercased() == "m3u" {
+                let (data, response) = try await URLSession.shared.data(for: upstream)
+                guard let http = response as? HTTPURLResponse else {
+                    sendSimple(502, "Bad Gateway", on: connection); return
+                }
+                guard (200..<300).contains(http.statusCode) else {
+                    sendSimple(http.statusCode, HTTPURLResponse.localizedString(forStatusCode: http.statusCode), on: connection); return
+                }
+                let rewritten = rewriteHLS(data, baseURL: url, token: current.token)
+                sendBody(rewritten, status: http.statusCode, contentType: "application/vnd.apple.mpegurl", extraHeaders: [:], on: connection)
+                return
+            }
+
+            let (bytes, response) = try await URLSession.shared.bytes(for: upstream)
+            guard let http = response as? HTTPURLResponse else {
+                sendSimple(502, "Bad Gateway", on: connection); return
+            }
+            let status = http.statusCode
+            guard (200..<300).contains(status) || status == 206 else {
+                sendSimple(status, HTTPURLResponse.localizedString(forStatusCode: status), on: connection); return
+            }
+            var responseHeaders: [String: String] = [:]
+            for key in ["content-range", "accept-ranges", "last-modified", "etag"] {
+                if let value = http.value(forHTTPHeaderField: key) { responseHeaders[key] = value }
+            }
+            let mime = http.value(forHTTPHeaderField: "content-type")
+                ?? CastMediaPolicy.contentType(for: url)
+                ?? "application/octet-stream"
+            sendStreamingHeaders(status, contentType: mime, extraHeaders: responseHeaders, on: connection)
+            if request.method == "HEAD" { connection.cancel(); return }
+            var chunk = Data()
+            for try await byte in bytes {
+                chunk.append(byte)
+                if chunk.count >= 64 * 1024 {
+                    try await sendChunk(chunk, on: connection)
+                    chunk.removeAll(keepingCapacity: true)
+                }
+            }
+            if !chunk.isEmpty { try await sendChunk(chunk, on: connection) }
+            try await sendChunk(Data(), on: connection, final: true)
+            connection.cancel()
+        } catch {
+            Logger.shared.log("Local media proxy request failed: \(error.localizedDescription)", type: "Player")
+            sendSimple(502, "Upstream Error", on: connection)
+        }
+    }
+
+    private func rewriteHLS(_ data: Data, baseURL: URL, token: String) -> Data {
+        guard var playlist = String(data: data, encoding: .utf8) else { return data }
+        func proxy(_ raw: String) -> String {
+            guard let resolved = URL(string: raw, relativeTo: baseURL)?.absoluteURL,
+                  Self.isHTTPURL(resolved),
+                  !Self.isPrivateOrLocalHost(resolved.host?.lowercased() ?? "") else { return raw }
+            allowDiscoveredHost(resolved, token: token)
+            let encoded = Data(resolved.absoluteString.utf8).base64EncodedString()
+            let safe = encoded.replacingOccurrences(of: "+", with: "-")
+                .replacingOccurrences(of: "/", with: "_")
+                .replacingOccurrences(of: "=", with: "")
+            return "/\(token)/resource?u=\(safe)"
+        }
+        let lines = playlist.components(separatedBy: .newlines)
+        playlist = lines.map { line in
+            if line.hasPrefix("#") {
+                guard let regex = try? NSRegularExpression(pattern: #"URI="([^"]+)""#) else { return line }
+                let ns = line as NSString
+                let matches = regex.matches(in: line, range: NSRange(location: 0, length: ns.length))
+                var updated = line
+                for match in matches.reversed() where match.numberOfRanges > 1 {
+                    let range = match.range(at: 1)
+                    let value = ns.substring(with: range)
+                    let replacement = proxy(value)
+                    updated = (updated as NSString).replacingCharacters(in: range, with: replacement)
+                }
+                return updated
+            }
+            let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? line : proxy(trimmed)
+        }.joined(separator: "\n")
+        return Data(playlist.utf8)
+    }
+
+    private func serveFile(_ url: URL, request: HTTPRequest, on connection: NWConnection) async {
+        guard FileManager.default.fileExists(atPath: url.path),
+              let handle = try? FileHandle(forReadingFrom: url) else {
+            sendSimple(404, "File Not Found", on: connection); return
+        }
+        defer { try? handle.close() }
+        let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
+        let size = (attributes?[.size] as? NSNumber)?.int64Value ?? 0
+        var start: Int64 = 0
+        var end = max(0, size - 1)
+        var status = 200
+        if let range = request.headers["range"], range.hasPrefix("bytes=") {
+            let parts = range.dropFirst(6).split(separator: "-", omittingEmptySubsequences: false)
+            if let first = parts.first, let parsed = Int64(first), parsed >= 0 { start = parsed }
+            if parts.count > 1, let last = Int64(parts[1]) { end = min(end, last) }
+            if start <= end, start < size { status = 206 } else {
+                sendSimple(416, "Range Not Satisfiable", on: connection); return
+            }
+        }
+        let count = max(0, end - start + 1)
+        if request.method == "HEAD" {
+            sendBody(Data(), status: status, contentType: CastMediaPolicy.contentType(for: url) ?? "application/octet-stream",
+                     extraHeaders: ["Content-Length": "\(count)", "Accept-Ranges": "bytes"], on: connection)
+            return
+        }
+        do {
+            try handle.seek(toOffset: UInt64(start))
+            sendStreamingHeaders(status, contentType: CastMediaPolicy.contentType(for: url) ?? "application/octet-stream",
+                                 extraHeaders: ["Content-Length": "\(count)", "Accept-Ranges": "bytes",
+                                                "Content-Range": status == 206 ? "bytes \(start)-\(end)/\(size)" : ""],
+                                 chunked: false, on: connection)
+            var remaining = count
+            while remaining > 0 {
+                let part = try handle.read(upToCount: Int(min(64 * 1024, remaining))) ?? Data()
+                if part.isEmpty { break }
+                try await sendRaw(part, on: connection)
+                remaining -= Int64(part.count)
+            }
+            connection.cancel()
+        } catch {
+            connection.cancel()
+        }
+    }
+
+    private func sendSimple(_ status: Int, _ message: String, on connection: NWConnection) {
+        sendBody(Data(message.utf8), status: status, contentType: "text/plain; charset=utf-8", extraHeaders: [:], on: connection)
+    }
+
+    private func sendBody(_ body: Data, status: Int, contentType: String, extraHeaders: [String: String], on connection: NWConnection) {
+        var headers = extraHeaders
+        headers["Content-Length"] = "\(body.count)"
+        sendStreamingHeaders(status, contentType: contentType, extraHeaders: headers, chunked: false, on: connection)
+        Task {
+            try? await sendRaw(body, on: connection)
+            connection.cancel()
+        }
+    }
+
+    private func sendStreamingHeaders(_ status: Int, contentType: String, extraHeaders: [String: String],
+                                      chunked: Bool = true, on connection: NWConnection) {
+        let phrase = HTTPURLResponse.localizedString(forStatusCode: status)
+        var text = "HTTP/1.1 \(status) \(phrase)\r\nContent-Type: \(contentType)\r\nConnection: close\r\n"
+        if chunked { text += "Transfer-Encoding: chunked\r\n" }
+        for (key, value) in extraHeaders where !value.isEmpty && !key.contains("\r") && !value.contains("\r") && !value.contains("\n") {
+            text += "\(key): \(value)\r\n"
+        }
+        text += "\r\n"
+        connection.send(content: Data(text.utf8), completion: .contentProcessed { error in
+            if error != nil { connection.cancel() }
+        })
+    }
+
+    private func sendChunk(_ data: Data, on connection: NWConnection, final: Bool = false) async throws {
+        if final { try await sendRaw(Data("0\r\n\r\n".utf8), on: connection); return }
+        var framed = Data(String(data.count, radix: 16).utf8)
+        framed.append(Data("\r\n".utf8))
+        framed.append(data)
+        framed.append(Data("\r\n".utf8))
+        try await sendRaw(framed, on: connection)
+    }
+
+    private func sendRaw(_ data: Data, on connection: NWConnection) async throws {
+        try await withCheckedThrowingContinuation { continuation in
+            connection.send(content: data, completion: .contentProcessed { error in
+                if let error { continuation.resume(throwing: error) }
+                else { continuation.resume() }
+            })
+        }
+    }
+
+    private static func isHTTPURL(_ url: URL) -> Bool {
+        guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
+              let host = url.host, !host.isEmpty, url.user == nil, url.password == nil else { return false }
+        return !isPrivateOrLocalHost(host.lowercased())
+    }
+
+    private static func isPrivateOrLocalHost(_ host: String) -> Bool {
+        if host == "localhost" || host.hasSuffix(".localhost") || host == "::1" || host == "[::1]" { return true }
+        if host.hasPrefix("10.") || host.hasPrefix("127.") || host.hasPrefix("192.168.") || host.hasPrefix("169.254.") { return true }
+        if let second = host.split(separator: ".").dropFirst().first.flatMap({ Int($0) }), host.hasPrefix("172."), (16...31).contains(second) { return true }
+        return false
+    }
+
+    private static func wifiIPv4Address() -> String? {
+        var interfaces: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&interfaces) == 0, let first = interfaces else { return nil }
+        defer { freeifaddrs(interfaces) }
+        for item in sequence(first: first, next: { $0.pointee.ifa_next }) {
+            let interface = item.pointee
+            guard let name = String(validatingUTF8: interface.ifa_name), name == "en0",
+                  let address = interface.ifa_addr, address.pointee.sa_family == UInt8(AF_INET) else { continue }
+            var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+            let result = getnameinfo(address, socklen_t(address.pointee.sa_len), &host, socklen_t(host.count), nil, 0, NI_NUMERICHOST)
+            if result == 0 { return String(cString: host) }
+        }
+        return nil
     }
 }
 #endif
