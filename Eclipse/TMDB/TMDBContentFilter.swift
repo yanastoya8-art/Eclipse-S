@@ -1007,6 +1007,11 @@ class TMDBContentFilter: ObservableObject {
         _ result: TMDBSearchResult,
         allowUnresolved: Bool
     ) -> Bool {
+        // Apply the strict MyDubList title gate to every anime source, including
+        // legacy verified rows. Aniweeb never participates in eligibility.
+        if Self.isAnimeResult(result), !MyDubListDubFilter.shared.shouldInclude(result) {
+            return false
+        }
         // Live movie/TV browse results are fetched directly from TMDB and
         // fully filtered by browseUpcomingFromTMDB before they reach this
         // shared result pipeline. They intentionally have no server-catalogue
@@ -1018,10 +1023,6 @@ class TMDBContentFilter: ObservableObject {
             // provider row without explicit server verification must not slip
             // through merely because its pending-metadata array is empty.
             guard result.catalogSource == nil else { return false }
-            if Self.isAnimeResult(result),
-               !MyDubListDubFilter.shared.shouldInclude(result) {
-                return false
-            }
         }
         guard !CatalogServerPendingMetadataPolicy.containsUnsupportedFields(result.metadataPending) else {
             return false
