@@ -478,6 +478,31 @@ final class BrowseHybridEligibilityRegressionTests: XCTestCase {
         }
     }
 
+    func testLiveTMDBRowsWithoutServerVerificationAreAcceptedWhenFullyResolved() {
+        let tmdbRow = TMDBSearchResult(
+            id: 9201,
+            mediaType: "tv",
+            title: "Live TMDB Fixture",
+            name: nil,
+            overview: nil,
+            posterPath: nil,
+            backdropPath: nil,
+            releaseDate: nil,
+            firstAirDate: "2020-01-01",
+            voteAverage: 7.5,
+            popularity: 10,
+            adult: false,
+            genreIds: []
+        )
+        let result = TMDBContentFilter.shared.filterSearchResults(
+            [tmdbRow],
+            resolveMetadataInBackground: false,
+            allowUnresolvedOptionalMetadata: false
+        )
+        XCTAssertEqual(result.map(\\.id), [9201],
+                       "Native TMDB results have no server verification flag after direct live browsing")
+    }
+
     func testBrowseTrustsServerForFieldsThatHaveNoPendingMarker() {
         withProfileSettings([
             "catalogHideUnder20MinuteContent": true,
