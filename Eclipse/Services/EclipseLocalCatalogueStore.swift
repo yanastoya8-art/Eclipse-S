@@ -739,13 +739,14 @@ actor EclipseLocalCatalogueDatabase {
         let titleCount = try scalarInt("SELECT COUNT(*) FROM catalogue_titles")
         let seasonCount = try scalarInt("SELECT COUNT(*) FROM catalogue_seasons")
         let episodeCount = try scalarInt("SELECT COUNT(*) FROM catalogue_episodes")
+        let connectionChanges = try scalarInt("SELECT total_changes()")
         let latestTitle = try scalarText("SELECT COALESCE(MAX(updated_at),'') FROM catalogue_titles") ?? ""
         let latestSeason = try scalarText("SELECT COALESCE(MAX(updated_at),'') FROM catalogue_seasons") ?? ""
         let latestEpisode = try scalarText("SELECT COALESCE(MAX(updated_at),'') FROM catalogue_episodes") ?? ""
         let latestMaintenance = try scalarText("SELECT COALESCE(MAX(last_checked_at),'') FROM catalogue_maintenance_state") ?? ""
         let latestState = try scalarText("SELECT COALESCE(MAX(updated_at),'') FROM catalogue_sync_state") ?? ""
         return [
-            String(titleCount), String(seasonCount), String(episodeCount),
+            String(titleCount), String(seasonCount), String(episodeCount), String(connectionChanges),
             latestTitle, latestSeason, latestEpisode, latestMaintenance, latestState
         ].joined(separator: "|")
     }
@@ -1851,7 +1852,7 @@ final class EclipsePairedDeviceSyncManager: NSObject, ObservableObject {
                 withContext: pairingCode.data(using: .utf8),
                 timeout: 60
             )
-            status = "Pairing with \\(peer.displayName)…"
+            status = "Pairing with \(peer.displayName)…"
             return
         }
     }
@@ -1863,14 +1864,14 @@ final class EclipsePairedDeviceSyncManager: NSObject, ObservableObject {
                 let fingerprint = try await EclipseLocalCatalogueDatabase.shared.deviceTransferFingerprint()
                 guard force || fingerprint != self.lastSentFingerprint else { return }
                 let url = FileManager.default.temporaryDirectory
-                    .appendingPathComponent("eclipse-catalogue-\\(UUID().uuidString).sqlite")
+                    .appendingPathComponent("eclipse-catalogue-\(UUID().uuidString).sqlite")
                 try await EclipseLocalCatalogueDatabase.shared.exportDeviceTransferSnapshot(to: url)
                 guard self.session.connectedPeers.contains(peer) else {
                     try? FileManager.default.removeItem(at: url)
                     return
                 }
                 self.lastSentFingerprint = fingerprint
-                self.status = "Sending catalogue to \\(peer.displayName)…"
+                self.status = "Sending catalogue to \(peer.displayName)…"
                 self.session.sendResource(
                     at: url,
                     withName: "catalogue.sqlite",
@@ -1881,14 +1882,14 @@ final class EclipsePairedDeviceSyncManager: NSObject, ObservableObject {
                         guard let self else { return }
                         if let error {
                             self.lastSentFingerprint = nil
-                            self.status = "Transfer failed: \\(error.localizedDescription)"
+                            self.status = "Transfer failed: \(error.localizedDescription)"
                         } else {
-                            self.status = "Catalogue sent to \\(peer.displayName)"
+                            self.status = "Catalogue sent to \(peer.displayName)"
                         }
                     }
                 }
             } catch {
-                self.status = "Could not prepare catalogue: \\(error.localizedDescription)"
+                self.status = "Could not prepare catalogue: \(error.localizedDescription)"
             }
         }
     }
@@ -1921,7 +1922,7 @@ extension EclipsePairedDeviceSyncManager: MCNearbyServiceAdvertiserDelegate {
                 return
             }
             invitationHandler(true, self.session)
-            self.status = "Connecting to \\(peerID.displayName)…"
+            self.status = "Connecting to \(peerID.displayName)…"
         }
     }
 
@@ -1929,7 +1930,7 @@ extension EclipsePairedDeviceSyncManager: MCNearbyServiceAdvertiserDelegate {
         _ advertiser: MCNearbyServiceAdvertiser,
         didNotStartAdvertisingPeer error: Error
     ) {
-        Task { @MainActor in self.status = "Nearby advertising failed: \\(error.localizedDescription)" }
+        Task { @MainActor in self.status = "Nearby advertising failed: \(error.localizedDescription)" }
     }
 }
 
@@ -1954,7 +1955,7 @@ extension EclipsePairedDeviceSyncManager: MCNearbyServiceBrowserDelegate {
         _ browser: MCNearbyServiceBrowser,
         didNotStartBrowsingForPeers error: Error
     ) {
-        Task { @MainActor in self.status = "Nearby discovery failed: \\(error.localizedDescription)" }
+        Task { @MainActor in self.status = "Nearby discovery failed: \(error.localizedDescription)" }
     }
 }
 
@@ -1964,11 +1965,11 @@ extension EclipsePairedDeviceSyncManager: MCSessionDelegate {
             self.connectedDeviceNames = session.connectedPeers.map(\.displayName)
             switch state {
             case .connected:
-                self.status = "Connected to \\(peerID.displayName)"
+                self.status = "Connected to \(peerID.displayName)"
                 self.startChangeMonitor()
                 self.sendCatalogueSnapshot(to: peerID, force: true)
             case .connecting:
-                self.status = "Connecting to \\(peerID.displayName)…"
+                self.status = "Connecting to \(peerID.displayName)…"
             case .notConnected:
                 self.status = self.connectedDeviceNames.isEmpty ? "Not connected" : "Connected to another device"
                 if self.connectedDeviceNames.isEmpty {
@@ -2011,16 +2012,16 @@ extension EclipsePairedDeviceSyncManager: MCSessionDelegate {
     ) {
         guard resourceName == "catalogue.sqlite", let localURL, error == nil else {
             Task { @MainActor in
-                self.status = error.map { "Receive failed: \\( $0.localizedDescription)" } ?? "Received an unsupported transfer"
+                self.status = error.map { "Receive failed: \( $0.localizedDescription)" } ?? "Received an unsupported transfer"
             }
             return
         }
         let receivedURL = FileManager.default.temporaryDirectory
-            .appendingPathComponent("eclipse-received-\\(UUID().uuidString).sqlite")
+            .appendingPathComponent("eclipse-received-\(UUID().uuidString).sqlite")
         do {
             try FileManager.default.copyItem(at: localURL, to: receivedURL)
         } catch {
-            Task { @MainActor in self.status = "Could not stage received catalogue: \\(error.localizedDescription)" }
+            Task { @MainActor in self.status = "Could not stage received catalogue: \(error.localizedDescription)" }
             return
         }
         Task { [weak self] in
@@ -2032,11 +2033,11 @@ extension EclipsePairedDeviceSyncManager: MCSessionDelegate {
                 await MainActor.run {
                     guard let self else { return }
                     self.lastSentFingerprint = fingerprint
-                    self.status = "Merged catalogue from \\(peerID.displayName): \\(counts.titles) titles, \\(counts.episodes) episodes"
+                    self.status = "Merged catalogue from \(peerID.displayName): \(counts.titles) titles, \(counts.episodes) episodes"
                 }
             } catch {
                 await MainActor.run {
-                    self?.status = "Catalogue merge rejected: \\(error.localizedDescription)"
+                    self?.status = "Catalogue merge rejected: \(error.localizedDescription)"
                 }
             }
         }
