@@ -29,5 +29,9 @@ TRAKT_CLIENT_SECRET =
 TRAKT_REDIRECT_URI = luna:/$()/trakt-callback
 SIMKL_CLIENT_ID =
 
+// TMDB API key is supplied by Build.local.xcconfig from Eclipse secrets.
+TMDB_API_KEY =
+INFOPLIST_KEY_TMDB_API_KEY = $(TMDB_API_KEY)
+
 // Optional local overrides (ignored in Git)
 #include? "Build.local.xcconfig"
