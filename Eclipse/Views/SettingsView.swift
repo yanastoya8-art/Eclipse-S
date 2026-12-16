@@ -3718,6 +3718,26 @@ private struct EclipseLicenseAndSourceView: View {
                         )
                     }
                 }
+
+                GlassSection(header: "Third-Party Data") {
+                    VStack(spacing: 0) {
+                        LegalInfoText("Dub data © MyDubList — https://mydublist.com — licensed under Creative Commons Attribution 4.0 International. Eclipse uses the English and Spanish title-level ID lists for anime eligibility; data is filtered by exact MAL ID.")
+                        GlassDivider(leadingInset: 16)
+                        LegalExternalLinkRow(
+                            title: "MyDubList",
+                            icon: "globe",
+                            color: .purple,
+                            url: URL(string: "https://mydublist.com/")!
+                        )
+                        GlassDivider(leadingInset: 16)
+                        LegalExternalLinkRow(
+                            title: "Creative Commons Attribution 4.0",
+                            icon: "doc.text",
+                            color: .blue,
+                            url: URL(string: "https://creativecommons.org/licenses/by/4.0/")!
+                        )
+                    }
+                }
             }
             .padding(.top, 16)
             .padding(.bottom, 32)
