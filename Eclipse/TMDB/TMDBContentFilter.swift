@@ -969,13 +969,11 @@ class TMDBContentFilter: ObservableObject {
 
     func filterAnimeBrowseResults(
         _ results: [TMDBSearchResult],
-        allowUpcomingContent: Bool = false
+        allowUpcomingContent: Bool = false,
+        ageRatingRawValue: String? = nil
     ) -> [TMDBSearchResult] {
         let defaults = ProfileSettingsStore.active
-        let savedAge = BrowseFilterPreferences.load(
-            profile: ProfileManager.shared.activeProfileID
-        )?.configurationsByMediaType["anime"]?.ageRatingRawValue ?? "all"
-        let selectedAge = BrowseAgeRating(rawValue: savedAge) ?? .all
+        let selectedAge = BrowseAgeRating(rawValue: ageRatingRawValue ?? "all") ?? .all
 
         return results.filter { result in
             guard Self.isAnimeResult(result) else { return true }
