@@ -4423,6 +4423,7 @@ struct ExperimentalCloudSyncView: View {
     @AppStorage(CloudSyncProvider.googleDrive.syncEnabledKey, store: ProfileSettingsStore.device) private var googleDriveSyncEnabled = false
     @AppStorage(CloudSyncProvider.oneDrive.syncEnabledKey, store: ProfileSettingsStore.device) private var oneDriveSyncEnabled = false
     @StateObject private var cloudSyncManager = ExperimentalCloudSyncManager.shared
+    @StateObject private var pairedDeviceSyncManager = EclipsePairedDeviceSyncManager.shared
     @StateObject private var accentColorManager = AccentColorManager.shared
     @StateObject private var profileManager = ProfileManager.shared
 
@@ -4473,6 +4474,70 @@ struct ExperimentalCloudSyncView: View {
                 }
 
                 if isAdministrable {
+                    GlassSection(header: "Pair Another Eclipse Device") {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text("Connect two devices on the same Wi-Fi or local network. Enter the six-digit code shown on the other device. Eclipse transfers and merges the local catalogue; it does not replace your existing catalogue.")
+                                .font(.caption)
+                                .foregroundColor(.white.opacity(0.65))
+                                .fixedSize(horizontal: false, vertical: true)
+
+                            HStack {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text("This device's pairing code")
+                                        .font(.caption2)
+                                        .foregroundColor(.white.opacity(0.55))
+                                    Text(pairedDeviceSyncManager.pairingCode)
+                                        .font(.system(size: 28, weight: .semibold, design: .rounded).monospacedDigit())
+                                        .foregroundColor(.white)
+                                        .textSelection(.enabled)
+                                }
+                                Spacer()
+                                Button(pairedDeviceSyncManager.isRunning ? "Stop" : "Start Pairing") {
+                                    if pairedDeviceSyncManager.isRunning {
+                                        pairedDeviceSyncManager.stopPairing()
+                                    } else {
+                                        pairedDeviceSyncManager.startPairing()
+                                    }
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .tint(accent)
+                            }
+
+                            HStack(spacing: 10) {
+                                TextField("Other device's 6-digit code", text: $pairedDeviceSyncManager.remotePairingCode)
+                                    .keyboardType(.numberPad)
+                                    .textContentType(.oneTimeCode)
+                                    .textFieldStyle(.roundedBorder)
+                                    .frame(maxWidth: 210)
+                                Button("Connect") {
+                                    pairedDeviceSyncManager.startPairing()
+                                }
+                                .buttonStyle(.bordered)
+                                .disabled(pairedDeviceSyncManager.remotePairingCode.filter(\.isNumber).count != 6)
+                            }
+
+                            if !pairedDeviceSyncManager.connectedDeviceNames.isEmpty {
+                                ForEach(pairedDeviceSyncManager.connectedDeviceNames, id: \.self) { name in
+                                    Label(name, systemImage: "iphone.gen3")
+                                        .font(.subheadline)
+                                        .foregroundColor(.white.opacity(0.85))
+                                }
+                                Button("Sync Catalogue Now") {
+                                    pairedDeviceSyncManager.syncNow()
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .tint(accent)
+                            }
+
+                            Text(pairedDeviceSyncManager.status)
+                                .font(.caption)
+                                .foregroundColor(.white.opacity(0.6))
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 14)
+                    }
+
                     GlassSection(header: "Preferences") {
                         VStack(spacing: 0) {
                             GlassSettingsRow(
