@@ -259,7 +259,14 @@ jobs:
         run: |
           set -euo pipefail
 
-          for name in ANILIST_CLIENT_ID ANILIST_CLIENT_SECRET TRAKT_CLIENT_ID TRAKT_CLIENT_SECRET SIMKL_CLIENT_ID ANIMESCHEDULE_API_TOKEN DUBSONLY_API_KEY TMDB_API_KEY; do
+          # TMDB is required for the on-device TV/anime catalogue importer.
+          # Do not publish an IPA that silently ships without its core metadata key.
+          if [ -z "${TMDB_API_KEY:-}" ]; then
+            echo "::error::TMDB_API_KEY is required. Configure it in the Eclipse GitHub Actions secrets before building the iOS app."
+            exit 1
+          fi
+
+          for name in ANILIST_CLIENT_ID ANILIST_CLIENT_SECRET TRAKT_CLIENT_ID TRAKT_CLIENT_SECRET SIMKL_CLIENT_ID ANIMESCHEDULE_API_TOKEN DUBSONLY_API_KEY; do
             if [ -z "${!name:-}" ]; then
               echo "::warning::$name is not configured in GitHub Actions secrets; related optional account features may be unavailable"
             fi
