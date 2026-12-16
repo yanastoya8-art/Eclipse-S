@@ -583,7 +583,7 @@ actor EclipseLocalCatalogueDatabase {
             throw Self.databaseError(destination, operation: "transfer_export_copy")
         }
         guard FileManager.default.fileExists(atPath: destinationURL.path),
-              (try FileManager.default.attributesOfItem(atPath: destinationURL.path)[.size] as? NSNumber)?.intValue ?? 0 > 0 else {
+              ((try FileManager.default.attributesOfItem(atPath: destinationURL.path)[.size] as? NSNumber)?.intValue ?? 0) > 0 else {
             throw NSError(
                 domain: "EclipseLocalCatalogueDatabase",
                 code: 30,
