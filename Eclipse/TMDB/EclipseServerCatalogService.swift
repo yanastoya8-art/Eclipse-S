@@ -95,7 +95,14 @@ actor EclipseServerCatalogService {
         switch normalizedType {
         case "anime":
             if !MyDubListDubFilter.shared.prepareCachedSnapshot() {
-                await MyDubListDubFilter.shared.refresh()
+                _ = await MyDubListDubFilter.shared.refresh()
+            }
+            guard MyDubListDubFilter.shared.isReadyForCurrentSelection() else {
+                lastSearchSucceeded = false
+                return EclipseServerBrowseResponse(
+                    results: [], hasMore: false, isPartial: true,
+                    warnings: ["mydublist_unavailable_no_verified_snapshot"]
+                )
             }
             let sort = (filters["animeSort"] as? String ?? filters["sortBy"] as? String ?? "").lowercased()
             let kind: AniListService.AniListCatalogKind = sort.contains("rating") ? .topRated : (sort.contains("air") ? .airing : (sort.contains("trend") ? .trending : .popular))
