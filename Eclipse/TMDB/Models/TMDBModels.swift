@@ -642,26 +642,10 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
     /// it is deliberately not persisted in the local catalogue.
     var tmdbStatus: String? = nil
 
-    var isServerCatalogueVerified: Bool { serverCatalogueVerified == true }
-
-    /// Anime and episodic series with a database ID are owned by the catalogue API,
-    /// even when older browse payloads omit the verified-dub flag. Their IDs are not TMDB IDs.
-    var isDatabaseOwnedEpisodicMedia: Bool {
-        guard !isMovie else { return false }
-        let hasDatabaseID = !(databaseId?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
-        // Older catalogue payloads can omit both database_id and the verified
-        // flag while still carrying database-owned season/episode metadata.
-        // Treat explicit catalogue payload markers as ownership signals so
-        // their numeric row IDs are never sent to TMDB as TV IDs.
-        let hasCataloguePayload = !(catalogueSeasons?.isEmpty ?? true)
-            || !(catalogueEpisodes?.isEmpty ?? true)
-            || catalogueEpisodeSourceOnly == true
-            || !(catalogueMetadataJSON?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
-        // TMDB identifiers are signed 32-bit integers. Large 64-bit IDs
-        // are catalogue/database row identifiers, never valid TMDB TV IDs.
-        let hasNonTMDBRowID = id > Int(Int32.max)
-        return isServerCatalogueVerified || hasDatabaseID || hasCataloguePayload || hasNonTMDBRowID
-    }
+    // Legacy catalogue fields remain decodable for old cache compatibility,
+    // but no local catalogue/database is used by current browse or detail flows.
+    var isServerCatalogueVerified: Bool { false }
+    var isDatabaseOwnedEpisodicMedia: Bool { false }
 
     // Dub-provider provenance is not proof of official production.
     // Only an explicit, server-verified exemption may bypass this filter.
