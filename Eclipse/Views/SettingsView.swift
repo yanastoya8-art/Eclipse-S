@@ -4510,7 +4510,7 @@ struct ExperimentalCloudSyncView: View {
                                     .textFieldStyle(.roundedBorder)
                                     .frame(maxWidth: 210)
                                 Button("Connect") {
-                                    pairedDeviceSyncManager.startPairing()
+                                    pairedDeviceSyncManager.connectToDevice()
                                 }
                                 .buttonStyle(.bordered)
                                 .disabled(pairedDeviceSyncManager.remotePairingCode.filter(\.isNumber).count != 6)
