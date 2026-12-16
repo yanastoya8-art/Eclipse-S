@@ -1363,31 +1363,29 @@ final class AnimeMetadataService {
         _ kind: AniListService.AniListCatalogKind,
         page: Int = 1,
         limit: Int = 20,
-        tmdbService: TMDBService
+        tmdbService: TMDBService,
+        filters: [String: Any] = [:]
     ) async -> AniListCatalogPageResult? {
+        let providerConstraints = AniListAnimeCatalogFilterBuilder.arguments(filters: filters)
         async let aniListTask: AniListCatalogPageResult? = try? await aniListService.fetchAnimeCatalogPage(
-            kind,
-            page: page,
-            limit: limit,
-            tmdbService: tmdbService
+            kind, page: page, limit: limit, tmdbService: tmdbService, filters: filters
         )
-        async let malTask: AniListCatalogPageResult? = try? await MALMetadataService.shared.fetchAnimeCatalogPage(
-            kind,
-            page: page,
-            limit: limit,
-            tmdbService: tmdbService
-        )
+        // MAL's public ranking endpoint cannot express the active provider filters.
+        // Never merge an unfiltered MAL page into a filtered AniList result set.
+        async let malTask: AniListCatalogPageResult? = providerConstraints.isEmpty
+            ? try? await MALMetadataService.shared.fetchAnimeCatalogPage(
+                kind, page: page, limit: limit, tmdbService: tmdbService
+            )
+            : nil
         let aniListPage = await aniListTask
         let malPage = await malTask
         guard aniListPage != nil || malPage != nil else { return nil }
 
-        let merged = mergeAnimeCatalogueResults(
-            aniListPage?.results ?? [],
-            malPage?.results ?? []
-        )
+        let merged = mergeAnimeCatalogueResults(aniListPage?.results ?? [], malPage?.results ?? [])
         let enriched = await enrichAnimeIdentitiesForActiveFilters(merged)
+        let yearFiltered = AniListAnimeCatalogFilterBuilder.applyExactYearSelection(enriched, filters: filters)
         return AniListCatalogPageResult(
-            results: enriched,
+            results: yearFiltered,
             hasMore: AniListCatalogPageResult.shouldContinue(
                 aniListHasNextPage: aniListPage?.hasMore ?? false,
                 malHasNextPage: malPage?.hasMore ?? false
@@ -1399,13 +1397,11 @@ final class AnimeMetadataService {
         _ kind: AniListService.AniListCatalogKind,
         page: Int = 1,
         limit: Int = 20,
-        tmdbService: TMDBService
+        tmdbService: TMDBService,
+        filters: [String: Any] = [:]
     ) async -> [TMDBSearchResult] {
         guard let pageResult = await fetchAnimeCatalogPageWithMAL(
-            kind,
-            page: page,
-            limit: limit,
-            tmdbService: tmdbService
+            kind, page: page, limit: limit, tmdbService: tmdbService, filters: filters
         ) else { return [] }
         return pageResult.results
     }
@@ -2929,6 +2925,139 @@ actor AnimeSeasonIdentityRequestCoordinator {
                 cached[key] = CachedValue(value: value, expiresAt: expiresAt)
             }
             continuations.forEach { $0.resume(returning: value) }
+        }
+    }
+}
+
+private enum AniListAnimeCatalogFilterBuilder {
+    private static func strings(_ value: Any?) -> [String] {
+        guard let values = value as? [String] else { return [] }
+        var seen = Set<String>()
+        return values.compactMap {
+            let item = $0.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !item.isEmpty, item.utf8.count <= 100,
+                  seen.insert(item.lowercased()).inserted else { return nil }
+            return item
+        }
+    }
+
+    private static func quotedArray(_ values: [String]) -> String? {
+        guard !values.isEmpty,
+              let data = try? JSONSerialization.data(withJSONObject: values),
+              let encoded = String(data: data, encoding: .utf8) else { return nil }
+        return encoded
+    }
+
+    private static func enumArray(_ values: [String]) -> String? {
+        let safe = values.filter { $0.range(of: "^[A-Z_]+$", options: .regularExpression) != nil }
+        return safe.isEmpty ? nil : "[" + safe.joined(separator: ", ") + "]"
+    }
+
+    static func sort(filters: [String: Any], fallback: String) -> String {
+        let raw = (filters["animeSort"] as? String ?? filters["sortBy"] as? String ?? fallback)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .uppercased()
+        switch raw {
+        case "SCORE_DESC", "VOTE_AVERAGE.DESC", "RATING", "RANK": return "SCORE_DESC"
+        case "START_DATE_DESC", "NEWEST": return "START_DATE_DESC"
+        case "START_DATE", "START_DATE_ASC", "OLDEST": return "START_DATE"
+        case "TITLE_ROMAJI", "TITLE": return "TITLE_ROMAJI"
+        case "TRENDING_DESC", "TRENDING": return "TRENDING_DESC"
+        case "POPULARITY_DESC", "POPULARITY", "POPULARITY.DESC": return "POPULARITY_DESC"
+        default: return fallback
+        }
+    }
+
+    static func arguments(filters: [String: Any], defaults suppliedDefaults: UserDefaults? = nil) -> String {
+        let defaults = suppliedDefaults ?? ProfileSettingsStore.active
+        var clauses: [String] = ["isAdult: false"]
+        let selectedKeys = strings(filters["selectedGenreKeys"])
+        let excludedKeys = strings(filters["excludedGenreKeys"])
+        let selectedGenres = strings(filters["animeGenres"]).isEmpty
+            ? selectedKeys.filter { !$0.lowercased().hasPrefix("keyword-") }
+            : strings(filters["animeGenres"])
+        let excludedGenres = strings(filters["excludedAnimeGenres"]).isEmpty
+            ? excludedKeys.filter { !$0.lowercased().hasPrefix("keyword-") }
+            : strings(filters["excludedAnimeGenres"])
+        let selectedTagsFromKeys = selectedKeys.filter { $0.lowercased().hasPrefix("keyword-") }
+            .map { String($0.dropFirst("keyword-".count)) }
+        let excludedTagsFromKeys = excludedKeys.filter { $0.lowercased().hasPrefix("keyword-") }
+            .map { String($0.dropFirst("keyword-".count)) }
+        let selectedTags = strings(filters["animeKeywords"]).isEmpty
+            ? selectedTagsFromKeys : strings(filters["animeKeywords"])
+        let excludedTags = strings(filters["excludedAnimeKeywords"]).isEmpty
+            ? excludedTagsFromKeys : strings(filters["excludedAnimeKeywords"])
+
+        if let value = quotedArray(selectedGenres) { clauses.append("genre_in: \(value)") }
+        if let value = quotedArray(excludedGenres) { clauses.append("genre_not_in: \(value)") }
+        if let value = quotedArray(selectedTags) { clauses.append("tag_in: \(value)") }
+
+        var blockedTags = excludedTags
+        if defaults.bool(forKey: "catalogHideHentai") {
+            blockedTags += ["Hentai", "Ecchi", "Erotic", "Pornographic", "Explicit Sex"]
+        }
+        if defaults.bool(forKey: "catalogHideYuri") {
+            blockedTags += ["Yuri", "Girls' Love", "Girls Love", "GL"]
+        }
+        if defaults.bool(forKey: "catalogHideYaoi") {
+            blockedTags += ["Yaoi", "Boys' Love", "Boys Love", "BL"]
+        }
+        if defaults.bool(forKey: "catalogHideAllAgesAnime") {
+            blockedTags += ["Kids", "Children", "All Ages", "For Kids"]
+        }
+        if defaults.bool(forKey: "catalogHideBelowPG13Anime") {
+            blockedTags += ["Hentai", "Ecchi", "Nudity", "Sexual Content", "Explicit Sex"]
+        }
+        if defaults.bool(forKey: "catalogHideUnofficialContent") {
+            blockedTags += ["Fan Animation", "Fan Made", "Independent Animation", "YouTube Animation"]
+        }
+        if let value = quotedArray(Array(Set(blockedTags)).sorted()) {
+            clauses.append("tag_not_in: \(value)")
+        }
+
+        let countries = strings(filters["originCountries"]).isEmpty
+            ? strings(filters["selectedCountryCodes"]) : strings(filters["originCountries"])
+        let countryCodes = countries.map { $0.uppercased() }
+            .filter { $0.range(of: "^[A-Z]{2}$", options: .regularExpression) != nil }
+        if let value = enumArray(countryCodes) { clauses.append("countryOfOrigin_in: \(value)") }
+
+        let years = (filters["selectedYears"] as? [Int] ?? []).filter { (1800...3000).contains($0) }
+        let minimumYear = max(1994, (filters["minimumReleaseYear"] as? Int) ?? 1994)
+        let lowerYear = max(minimumYear, years.min() ?? minimumYear)
+        let upperYear = years.max() ?? Calendar.current.component(.year, from: Date())
+        clauses.append("startDate_greater: \((lowerYear - 1) * 10000 + 1231)")
+        clauses.append("startDate_lesser: \((upperYear + 1) * 10000 + 101)")
+
+        let minimumRating = max(0.0, min(10.0,
+            (filters["minimumRating"] as? NSNumber)?.doubleValue
+                ?? (filters["voteAverageGte"] as? NSNumber)?.doubleValue ?? 0.0))
+        if minimumRating > 0 {
+            clauses.append("averageScore_greater: \(max(0, Int(ceil(minimumRating * 10.0)) - 1))")
+        }
+
+        if defaults.bool(forKey: "catalogHideAnimeSpecialsAndOVAs") {
+            clauses.append("format_not_in: [SPECIAL, OVA, OAD]")
+        }
+        if defaults.bool(forKey: "catalogHideUnder20MinuteContent") {
+            clauses.append("duration_greater: 19")
+        }
+        if filters["upcomingOnly"] as? Bool == true {
+            clauses.append("status_in: [NOT_YET_RELEASED, NOT_YET_AIRED]")
+        } else if defaults.bool(forKey: "catalogHideUnreleasedAnime") {
+            clauses.append("status_not_in: [NOT_YET_RELEASED, NOT_YET_AIRED]")
+        }
+        return clauses.map { ", " + $0 }.joined()
+    }
+
+    static func applyExactYearSelection(_ results: [TMDBSearchResult], filters: [String: Any]) -> [TMDBSearchResult] {
+        let selected = Set((filters["selectedYears"] as? [Int]) ?? [])
+        let excluded = Set((filters["excludedYears"] as? [Int]) ?? [])
+        guard !selected.isEmpty || !excluded.isEmpty else { return results }
+        return results.filter { result in
+            let rawDate = result.firstAirDate ?? result.releaseDate ?? ""
+            guard let year = Int(rawDate.prefix(4)) else { return false }
+            if !selected.isEmpty && !selected.contains(year) { return false }
+            return !excluded.contains(year)
         }
     }
 }
@@ -5691,34 +5820,37 @@ final class AniListService {
         _ kind: AniListCatalogKind,
         page: Int = 1,
         limit: Int = 20,
-        tmdbService: TMDBService
+        tmdbService: TMDBService,
+        filters: [String: Any] = [:]
     ) async throws -> AniListCatalogPageResult {
         let pageRequest = AniListCatalogPageRequest(page: page, requestedPageSize: limit)
-        let sort: String
+        let fallbackSort: String
         let status: String?
 
         switch kind {
         case .trending:
-            sort = "TRENDING_DESC"
+            fallbackSort = "TRENDING_DESC"
             status = nil
         case .popular:
-            sort = "POPULARITY_DESC"
+            fallbackSort = "POPULARITY_DESC"
             status = nil
         case .topRated:
-            sort = "SCORE_DESC"
+            fallbackSort = "SCORE_DESC"
             status = nil
         case .airing:
-            sort = "POPULARITY_DESC"
+            fallbackSort = "POPULARITY_DESC"
             status = "RELEASING"
         }
 
+        let sort = AniListAnimeCatalogFilterBuilder.sort(filters: filters, fallback: fallbackSort)
         let statusClause = status.map { ", status: \($0)" } ?? ""
+        let filterArguments = AniListAnimeCatalogFilterBuilder.arguments(filters: filters)
 
         let query = """
         query {
             Page(\(pageRequest.graphQLArguments)) {
                 pageInfo { hasNextPage }
-                media(type: ANIME, sort: [\(sort)]\(statusClause)) {
+                media(type: ANIME, sort: [\(sort)]\(statusClause)\(filterArguments)) {
                     id
                     idMal
                     externalLinks { site siteId url }
