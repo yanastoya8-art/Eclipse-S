@@ -983,14 +983,17 @@ class TMDBContentFilter: ObservableObject {
         _ result: TMDBSearchResult,
         allowUnresolved: Bool
     ) -> Bool {
-        // An empty marker list means the server completed every required
-        // eligibility check. Trust that decision; the client must not
-        // independently reinterpret unmarked fields or run fallback checks.
-        // Browse eligibility is server-owned. Never allow an unverified
-        // provider row to bypass the server contract just because it has no
-        // pending markers. Unknown pending fields also fail closed: the app
-        // must not silently treat an unsupported server check as complete.
-        guard result.isServerCatalogueVerified else { return false }
+        // Live movie/TV browse results are fetched directly from TMDB and
+        // fully filtered by browseUpcomingFromTMDB before they reach this
+        // shared result pipeline. They intentionally have no server-catalogue
+        // verification flag. Reject explicit unverified legacy server rows,
+        // but accept native TMDB rows with no pending metadata marker.
+        if result.serverCatalogueVerified == false { return false }
+        if result.serverCatalogueVerified == nil,
+           Self.isAnimeResult(result),
+           !MyDubListDubFilter.shared.shouldInclude(result) {
+            return false
+        }
         guard !CatalogServerPendingMetadataPolicy.containsUnsupportedFields(result.metadataPending) else {
             return false
         }
