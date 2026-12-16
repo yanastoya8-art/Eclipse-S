@@ -6664,7 +6664,7 @@ struct MediaDetailContentView: View {
                 (aniEpisode.seasonNumber, 10_000),
                 (aniEpisode.number, 1)
             ]),
-            name: aniEpisode.title,
+            name: aniEpisode.isDubbed == true ? "Dubbed · \(aniEpisode.title)" : aniEpisode.title,
             overview: aniEpisode.description,
             stillPath: aniEpisode.stillPath,
             episodeNumber: aniEpisode.number,
