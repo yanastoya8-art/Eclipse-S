@@ -7374,7 +7374,6 @@ struct MediaDetailContentView: View {
         let detailLanguage = selectedLanguage
 
         if initialNotificationSelection == nil,
-           !searchResult.isDatabaseOwnedEpisodicMedia,
            let cached = MediaDetailCacheStore.shared.get(key: detailCacheKey),
            exactRegularAnimeSeedAniListId.map({ requestedID in
                cached.animeSeasonAniListIds.values.contains { storedID in
