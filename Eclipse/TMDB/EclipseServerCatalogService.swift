@@ -18,8 +18,6 @@ struct EclipseServerBrowseResponse {
 actor EclipseServerCatalogService {
     static let shared = EclipseServerCatalogService()
 
-    static let providerBaseURL = URL(string: "https://catalogue-api-production-2d437ab5.up.railway.app")!
-    private let baseURL = EclipseServerCatalogService.providerBaseURL
     private var lastSearchSucceeded = false
 
     private init() {}
@@ -570,35 +568,6 @@ actor EclipseServerCatalogService {
         }
     }
 
-    /// Resolves anime age certification through the server-owned provider chain.
-    func fetchAnimeAgeRating(anilistID: Int?, malID: Int?, title: String? = nil, year: Int? = nil) async -> MaturityRating? {
-        let titleQuery = title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        guard (anilistID ?? 0) > 0 || (malID ?? 0) > 0 || !titleQuery.isEmpty else { return nil }
-        do {
-            var request = URLRequest(url: baseURL.appendingPathComponent("/api/v1/provider/anime-age"))
-            request.httpMethod = "POST"
-            request.timeoutInterval = 12
-            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            request.setValue("application/json", forHTTPHeaderField: "Accept")
-            var body: [String: Any] = [:]
-            if let anilistID, anilistID > 0 { body["anilistID"] = anilistID }
-            if let malID, malID > 0 { body["malID"] = malID }
-            if !titleQuery.isEmpty { body["title"] = titleQuery }
-            if let year, (1900...2100).contains(year) { body["year"] = year }
-            request.httpBody = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
-            let (data, response) = try await URLSession.shared.data(for: request)
-            guard let http = response as? HTTPURLResponse,
-                  (200..<300).contains(http.statusCode),
-                  let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let certification = root["ageRating"] as? String,
-                  !certification.isEmpty else { return nil }
-            return MaturityRating.ratingForFiltering(certification: certification)
-        } catch {
-            Logger.shared.log("Server anime age metadata unavailable: \(error.localizedDescription)", type: "Anime")
-            return nil
-        }
-    }
-
     /// Resolve title-free detail hero artwork from the local row or TMDB.
     /// No database-backed artwork endpoint is used.
     func fetchTitlelessArtwork(mediaType: String, id: Int, title: String? = nil, malId: Int? = nil) async -> String? {
@@ -621,115 +590,5 @@ actor EclipseServerCatalogService {
         return resolved?.url
     }
 
-    func fetchFanartProvider(mediaType: String, id: String) async -> Data? {
-        guard mediaType == "movie" || mediaType == "tv",
-              !id.isEmpty, id.utf8.count <= 32 else { return nil }
-        do {
-            var request = URLRequest(url: baseURL.appendingPathComponent("/api/v1/provider/fanart"))
-            request.httpMethod = "POST"
-            request.timeoutInterval = 10
-            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            request.setValue("application/json", forHTTPHeaderField: "Accept")
-            request.httpBody = try JSONSerialization.data(withJSONObject: ["type": mediaType, "id": id])
-            let (data, response) = try await URLSession.shared.data(for: request)
-            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return nil }
-            return data
-        } catch { return nil }
-    }
 
-    func fetchTVMazeProvider(imdbID: String?, tvdbID: Int?) async -> Data? {
-        var body: [String: Any] = [:]
-        if let imdbID, imdbID.range(of: #"^tt[0-9]{7,12}$"#, options: .regularExpression) != nil {
-            body["imdbID"] = imdbID
-        } else if let tvdbID, tvdbID > 0 {
-            body["tvdbID"] = tvdbID
-        } else { return nil }
-        do {
-            var request = URLRequest(url: baseURL.appendingPathComponent("/api/v1/provider/tvmaze"))
-            request.httpMethod = "POST"
-            request.timeoutInterval = 12
-            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            request.setValue("application/json", forHTTPHeaderField: "Accept")
-            request.httpBody = try JSONSerialization.data(withJSONObject: body)
-            let (data, response) = try await URLSession.shared.data(for: request)
-            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return nil }
-            return data
-        } catch { return nil }
-    }
-
-    private static func currentPreferences() async -> [String: Any] {
-        await MainActor.run {
-            let defaults = ProfileSettingsStore.active
-            let kidsMode = ProfileManager.shared.isKidsModeActive
-            // Catalogue eligibility always requires verified English OR Spanish
-            // audio. Country browsing selections are sent separately as originCountries
-            // and can never disable or replace this language gate.
-            let selectedAudioLanguages = ["en", "es"]
-            let audioLanguages = ["en", "es"]
-
-            var ageRatings: [String: String] = [:]
-            if defaults.bool(forKey: "catalogHideBelowPG13Movies") || defaults.bool(forKey: "catalogHideAllAgesMovies") {
-                ageRatings["movie"] = "PG-13"
-            }
-            if defaults.bool(forKey: "catalogHideBelowTV14Shows") || defaults.bool(forKey: "catalogHideAllAgesSeries") {
-                ageRatings["series"] = "TV-14"
-            }
-            if defaults.bool(forKey: "catalogHideBelowPG13Anime") || defaults.bool(forKey: "catalogHideAllAgesAnime") {
-                ageRatings["anime"] = "PG-13"
-            }
-            if kidsMode {
-                ageRatings["movie"] = "PG-13"
-                ageRatings["series"] = "PG-13"
-                ageRatings["anime"] = "PG-13"
-            }
-
-            var excluded: [String] = []
-            if defaults.bool(forKey: "catalogHideHentai") { excluded.append("hentai") }
-            if defaults.bool(forKey: "catalogHideYuri") { excluded.append("yuri") }
-            if defaults.bool(forKey: "catalogHideYaoi") { excluded.append("yaoi") }
-            if TMDBContentFilter.shared.filterHorror { excluded.append("horror") }
-            if kidsMode {
-                excluded.append(contentsOf: ["horror", "thriller", "crime", "war", "mystery", "war politics"])
-            }
-
-            var preferences: [String: Any] = [
-                "kidsMode": kidsMode,
-                "audioLanguages": audioLanguages,
-                "animeDubLanguages": selectedAudioLanguages,
-                "minimumAgeRatingByMediaType": ageRatings,
-                "includeSpecials": !defaults.bool(forKey: "catalogHideAnimeSpecialsAndOVAs"),
-                "includeOVAs": !defaults.bool(forKey: "catalogHideAnimeSpecialsAndOVAs"),
-                "includeFanmade": !defaults.bool(forKey: "catalogHideUnofficialContent"),
-                "excludedCategories": excluded,
-                // Upcoming titles are excluded by default. An explicit
-                // per-catalogue Browse upcoming filter overrides this server-side.
-                "includeUpcoming": false,
-                "includeUpcomingByMediaType": [
-                    "anime": false,
-                    "movie": false,
-                    "series": false
-                ]
-            ]
-            // Enforce the catalogue-wide minimum independently of local
-            // settings so every request uses the same release-year boundary.
-            preferences["minimumReleaseYearByMediaType"] = [
-                "anime": 1994,
-                "movie": 1994,
-                "series": 1994
-            ]
-            // Do not serialize legacy original-language preferences. The fixed
-            // English/Spanish audio eligibility is independent from browse
-            // origin-country selection, which is sent as originCountries.
-            if defaults.bool(forKey: "catalogHideUnder20MinuteContent") {
-                // Apply the same minimum episode/movie duration to each catalogue type.
-                // The server uses "series" for TV shows.
-                preferences["minimumRuntimeMinutesByMediaType"] = [
-                    "anime": 20,
-                    "movie": 20,
-                    "series": 20
-                ]
-            }
-            return preferences
-        }
-    }
 }
