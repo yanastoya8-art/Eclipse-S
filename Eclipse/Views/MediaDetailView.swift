@@ -3014,7 +3014,9 @@ struct MediaDetailContentView: View {
             ? (searchResult.animeIdentitySeed?.anilistId ?? searchResult.id)
             : searchResult.id
         let isMovie = searchResult.isMovie
-        let canonicalTMDBID = (isMovie || !searchResult.isAnime) ? searchResult.id : 0
+        // Anime catalogue results are AniMap-crosswalked to TMDB IDs before
+        // they reach Browse, so the same TMDB artwork pipeline applies.
+        let canonicalTMDBID = searchResult.id
         guard id > 0, resolvedHeroBackdropURL == nil, searchResult.heroArtworkURL == nil else { return }
 
         // Prefer a TMDB backdrop whose text-free status is confirmed by OCR.
@@ -7184,15 +7186,6 @@ struct MediaDetailContentView: View {
               optionalPresentationTask == nil,
               !optionalPresentationIsComplete else { return }
 
-        if searchResult.isAnime {
-            // Anime provider artwork is already attached to the canonical result.
-            // Never send an AniList/MAL ID to TMDB's image endpoints.
-            logoURL = searchResult.animeLogoURL ?? searchResult.titleLogoURL
-            titleArtworkLookupComplete = true
-            optionalPresentationIsComplete = true
-            return
-        }
-
         let generation = UUID()
         optionalPresentationGeneration = generation
         let identity = searchResult.stableIdentity
@@ -7667,23 +7660,11 @@ struct MediaDetailContentView: View {
 
                 } else {
                     var detail: TMDBTVShowWithSeasons
-                    if searchResult.isAnime {
-                        detail = TMDBTVShowWithSeasons(
-                            id: searchResult.id, name: searchResult.displayTitle,
-                            overview: searchResult.overview, posterPath: searchResult.posterPath,
-                            backdropPath: searchResult.backdropPath, firstAirDate: searchResult.firstAirDate,
-                            lastAirDate: nil, voteAverage: searchResult.voteAverage ?? 0,
-                            popularity: searchResult.popularity, genres: [], tagline: nil, status: nil,
-                            originalLanguage: searchResult.originalLanguage, originalName: searchResult.originalName,
-                            adult: searchResult.adult ?? false, voteCount: searchResult.voteCount ?? 0,
-                            numberOfSeasons: nil, numberOfEpisodes: nil, episodeRunTime: nil,
-                            inProduction: nil, languages: nil, originCountry: nil, type: nil,
-                            seasons: [], contentRatings: nil, externalIds: nil
-                        )
-                    } else {
-                        async let detailTask = tmdbService.getTVShowWithSeasons(id: searchResult.id)
-                        detail = try await detailTask
-                    }
+                    // AniMap resolves anime identities to exact TMDB show IDs.
+                    // Load the regular TMDB detail payload for seasons, ratings,
+                    // external IDs and artwork; AniList still enriches anime data.
+                    async let detailTask = tmdbService.getTVShowWithSeasons(id: searchResult.id)
+                    detail = try await detailTask
                     guard !Task.isCancelled else { return }
 
                     // Reveal the TMDB-backed page immediately. Anime/provider enrichment can
