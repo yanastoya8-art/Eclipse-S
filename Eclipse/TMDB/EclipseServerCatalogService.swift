@@ -549,7 +549,7 @@ actor EclipseServerCatalogService {
                         async let credits = TMDBService.shared.getMovieCredits(id: result.id)
                         async let englishImages = TMDBService.shared.getMovieImages(id: result.id, preferredLanguage: "en")
                         async let spanishImages = TMDBService.shared.getMovieImages(id: result.id, preferredLanguage: "es")
-                        _ = await (logo, hero, poster, credits, englishImages, spanishImages)
+                        _ = try? await (logo, hero, poster, credits, englishImages, spanishImages)
                     } else {
                         guard let detail = try? await TMDBService.shared.getTVShowWithSeasons(id: result.id) else { return }
                         async let logo = FanartTVLogoService.shared.logoURL(
@@ -558,7 +558,10 @@ actor EclipseServerCatalogService {
                         async let hero = FanartTVLogoService.shared.backgroundURL(
                             imdbID: detail.externalIds?.imdbId, tvdbID: detail.externalIds?.tvdbId
                         )
-                        _ = await (logo, hero)
+                        async let credits = TMDBService.shared.getTVCredits(id: result.id)
+                        async let englishImages = TMDBService.shared.getTVShowImages(id: result.id, preferredLanguage: "en")
+                        async let spanishImages = TMDBService.shared.getTVShowImages(id: result.id, preferredLanguage: "es")
+                        _ = try? await (logo, hero, credits, englishImages, spanishImages)
                         if let firstSeason = detail.seasons
                             .filter({ $0.seasonNumber > 0 })
                             .sorted(by: { $0.seasonNumber < $1.seasonNumber })
