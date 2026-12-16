@@ -531,6 +531,10 @@ final class AnimeProviderHealthCenter {
 
         if nsError.domain == "AniList" {
             if nsError.code == 429 { return .anilistRateLimited }
+            // A stale/misconfigured Eclipse proxy can return AniList's
+            // "Application not found" 404. Treat it as an AniList outage so
+            // MAL remains eligible as an independent discovery fallback.
+            if nsError.code == 404 { return .anilistUnavailable }
             if nsError.code == 403,
                nsError.localizedDescription.localizedCaseInsensitiveContains("temporarily disabled")
                 || nsError.localizedDescription.localizedCaseInsensitiveContains("severe stability issues") {
@@ -11391,19 +11395,16 @@ struct AniListAnimeScheduleMetadata: Sendable {
         if let variables { body["variables"] = variables }
         directRequest.httpBody = try JSONSerialization.data(withJSONObject: body)
 
-        // Public AniList reads go through Eclipse's server-side CDN cache.
-        // Authenticated or unusually large operations remain direct requests.
-        var request: URLRequest
-        if AniListGraphQLDocumentPolicy.isReadOnly(query) && (token == nil || isDetailReadyPath) {
-            guard let serverRequest = makeCachedBackendGraphQLRequest(
-                query: query,
-                variables: variables,
-                timeout: isDetailReadyPath ? 8 : 30
-            ) else {
-                throw NSError(domain: "AniList", code: -1,
-                              userInfo: [NSLocalizedDescriptionKey: "AniList metadata is available only through the Eclipse server."])
-            }
-            request = serverRequest
+        // AniList public GraphQL reads do not require an OAuth application
+        // or Client-ID. Use the official public endpoint directly: the old
+        // Eclipse proxy can return AniList's HTTP 404 "Application not found"
+        // when its optional application credentials are stale. Do not let a
+        // proxy credential/configuration outage disable public catalogue reads.
+        // Mutations remain unsupported; authenticated reads retain the bearer
+        // token when one is explicitly supplied.
+        let request: URLRequest
+        if AniListGraphQLDocumentPolicy.isReadOnly(query) {
+            request = directRequest
         } else if token != nil {
             request = directRequest
         } else {
