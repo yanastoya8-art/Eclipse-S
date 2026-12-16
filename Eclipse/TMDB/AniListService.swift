@@ -3058,9 +3058,6 @@ private enum AniListAnimeCatalogFilterBuilder {
         if defaults.bool(forKey: "catalogHideUnder20MinuteContent") {
             clauses.append("duration_greater: 19")
         }
-        let upcomingOnly = (filters["upcomingOnly"] as? Bool)
-            ?? (filters["showsUpcomingOnly"] as? Bool)
-            ?? false
         if upcomingOnly {
             clauses.append("status_in: [NOT_YET_RELEASED, NOT_YET_AIRED]")
         } else if defaults.bool(forKey: "catalogHideUnreleasedAnime") {
