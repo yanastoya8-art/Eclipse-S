@@ -10629,7 +10629,22 @@ final class AniListService {
                 let mappedResult: TMDBSearchResult?
                 if isMovie {
                     let detail = try? await tmdbService.getMovieDetails(id: mappedTMDBID)
-                    mappedResult = detail?.asSearchResult
+                    mappedResult = detail.map { movie in
+                        TMDBMovie(
+                            id: movie.id,
+                            title: movie.title,
+                            overview: movie.overview,
+                            posterPath: movie.posterPath,
+                            backdropPath: movie.backdropPath,
+                            releaseDate: movie.releaseDate,
+                            voteAverage: movie.voteAverage,
+                            popularity: movie.popularity,
+                            adult: movie.adult,
+                            genreIds: movie.genres.map(\.id),
+                            originalLanguage: movie.originalLanguage,
+                            originCountry: nil
+                        ).asSearchResult
+                    }
                 } else {
                     let detail = try? await tmdbService.getTVShowDetails(id: mappedTMDBID)
                     mappedResult = detail?.asSearchResult
