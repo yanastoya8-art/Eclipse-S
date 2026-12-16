@@ -3667,14 +3667,22 @@ actor FanartTVLogoService {
         let likes: String?
     }
 
+    private struct Background: Decodable {
+        let url: String
+        let lang: String?
+        let likes: String?
+    }
+
     private struct MovieResponse: Decodable {
         let hdmovielogo: [Logo]?
         let movielogo: [Logo]?
+        let moviebackground: [Background]?
     }
 
     private struct TVResponse: Decodable {
         let hdtvlogo: [Logo]?
         let clearlogo: [Logo]?
+        let showbackground: [Background]?
     }
 
     private var cache: [String: String] = [:]
@@ -3691,6 +3699,49 @@ actor FanartTVLogoService {
         if let best { cache[cacheKey] = best }
         attempted.insert(cacheKey)
         return cache[cacheKey]
+    }
+
+    func backgroundURL(imdbID: String?, tvdbID: Int?) async -> String? {
+        let key = imdbID ?? (tvdbID.map { "tvdb:\($0)" } ?? "")
+        guard !key.isEmpty else { return nil }
+        let cacheKey = "background:\(key)"
+        if attempted.contains(cacheKey) { return cache[cacheKey] }
+        let data: Data?
+        if let imdbID, imdbID.range(of: #"^tt[0-9]{7,12}$"#, options: .regularExpression) != nil {
+            data = await EclipseServerCatalogService.shared.fetchFanartProvider(mediaType: "movie", id: imdbID)
+        } else if let tvdbID, tvdbID > 0 {
+            data = await EclipseServerCatalogService.shared.fetchFanartProvider(mediaType: "tv", id: String(tvdbID))
+        } else {
+            data = nil
+        }
+        let backgrounds: [Background]
+        if let data, let imdbID, !imdbID.isEmpty,
+           let payload = try? JSONDecoder().decode(MovieResponse.self, from: data) {
+            backgrounds = payload.moviebackground ?? []
+        } else if let data, let payload = try? JSONDecoder().decode(TVResponse.self, from: data) {
+            backgrounds = payload.showbackground ?? []
+        } else {
+            backgrounds = []
+        }
+        let best = backgrounds.filter { item in
+            guard let url = URL(string: item.url), url.scheme?.lowercased() == "https",
+                  url.host?.lowercased() == "assets.fanart.tv" else { return false }
+            return item.lang == nil || item.lang == "00" || item.lang == "en"
+        }.sorted { lhs, rhs in
+            func resolutionRank(_ value: String) -> Int {
+                let lower = value.lowercased()
+                if lower.contains("4k") || lower.contains("3840") { return 2 }
+                if lower.contains("1920") { return 1 }
+                return 0
+            }
+            if resolutionRank(lhs.url) != resolutionRank(rhs.url) {
+                return resolutionRank(lhs.url) > resolutionRank(rhs.url)
+            }
+            return (Int(lhs.likes ?? "") ?? 0) > (Int(rhs.likes ?? "") ?? 0)
+        }.first?.url
+        if let best { cache[cacheKey] = best }
+        attempted.insert(cacheKey)
+        return best
     }
 
     func logoURL(imdbID: String?) async -> String? {
