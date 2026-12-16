@@ -593,7 +593,8 @@ final class LocalFileLANServer {
     private func ensureListener() -> Bool {
         if listener != nil, localAddress != nil, localPort != nil { return true }
         do {
-            let newListener = try NWListener(using: .tcp, on: .any)
+            let chosenPort = NWEndpoint.Port(rawValue: UInt16.random(in: 49_152...65_535))!
+            let newListener = try NWListener(using: .tcp, on: chosenPort)
             newListener.newConnectionHandler = { [weak self] connection in
                 self?.handle(connection)
             }
@@ -604,13 +605,12 @@ final class LocalFileLANServer {
             }
             listener = newListener
             newListener.start(queue: queue)
-            guard let port = newListener.port?.rawValue,
-                  let address = Self.wifiIPv4Address() else {
+            guard let address = Self.wifiIPv4Address() else {
                 newListener.cancel()
                 listener = nil
                 return false
             }
-            localPort = port
+            localPort = chosenPort.rawValue
             localAddress = address
             return true
         } catch {
@@ -688,7 +688,7 @@ final class LocalFileLANServer {
             upstreamURL = current.sourceURL
         } else if path[1] == "resource",
                   let encoded = components.queryItems?.first(where: { $0.name == "u" })?.value,
-                  let data = Data(base64Encoded: encoded),
+                  let data = Self.decodeURLSafeBase64(encoded),
                   let value = String(data: data, encoding: .utf8),
                   let url = URL(string: value),
                   Self.isHTTPURL(url),
@@ -910,6 +910,13 @@ final class LocalFileLANServer {
                 else { continuation.resume() }
             })
         }
+    }
+
+    private static func decodeURLSafeBase64(_ value: String) -> Data? {
+        var normalized = value.replacingOccurrences(of: "-", with: "+")
+            .replacingOccurrences(of: "_", with: "/")
+        while normalized.count % 4 != 0 { normalized.append("=") }
+        return Data(base64Encoded: normalized)
     }
 
     private static func isHTTPURL(_ url: URL) -> Bool {
