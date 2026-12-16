@@ -472,8 +472,8 @@ final class MyDubListDubFilter: @unchecked Sendable {
         guard isLoaded, loadedLanguages == selectedLanguagesIncludingCatalogAudioRequirement else {
             return true
         }
-        if let aniListID, aniListID > 0 {
-            return allowedAniListIDs.isEmpty || allowedAniListIDs.contains(aniListID)
+        if let aniListID, aniListID > 0, !allowedAniListIDs.isEmpty {
+            return allowedAniListIDs.contains(aniListID)
                 || (malID.map(allowedMALIDs.contains) ?? false)
         }
         if let malID, malID > 0 {
