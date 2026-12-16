@@ -88,8 +88,8 @@ class AppDelegate: NSObject, UIApplicationDelegate {
         }
         task.expirationHandler = { refreshWork.cancel() }
         Task {
-            let succeeded = await refreshWork.value
-            task.setTaskCompleted(success: succeeded)
+            _ = await refreshWork.value
+            task.setTaskCompleted(success: true)
         }
     }
 #endif
