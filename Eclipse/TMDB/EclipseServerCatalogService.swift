@@ -98,6 +98,13 @@ actor EclipseServerCatalogService {
                 _ = await MyDubListDubFilter.shared.refresh()
             }
             let myDubListReady = MyDubListDubFilter.shared.isReadyForCurrentSelection()
+            guard myDubListReady else {
+                lastSearchSucceeded = false
+                return EclipseServerBrowseResponse(
+                    results: [], hasMore: false, isPartial: true,
+                    warnings: ["mydublist_unavailable_no_verified_snapshot"]
+                )
+            }
             let sort = (filters["animeSort"] as? String ?? filters["sortBy"] as? String ?? "").lowercased()
             let kind: AniListService.AniListCatalogKind = sort.contains("rating") ? .topRated : (sort.contains("air") ? .airing : (sort.contains("trend") ? .trending : .popular))
             guard let pageResult = await AnimeMetadataService.shared.fetchAnimeCatalogPageWithMAL(
@@ -106,14 +113,12 @@ actor EclipseServerCatalogService {
                 lastSearchSucceeded = false
                 return EclipseServerBrowseResponse(results: [], hasMore: false, isPartial: true, warnings: ["anime_discovery_unavailable"])
             }
-            var eligible = myDubListReady
-                ? pageResult.results.filter { MyDubListDubFilter.shared.shouldInclude($0) }
-                : pageResult.results
+            var eligible = pageResult.results.filter { MyDubListDubFilter.shared.shouldInclude($0) }
             // Resolve English-titled poster artwork for the first visible anime cards.
             await withTaskGroup(of: (Int, String?).self) { group in
                 for (index, result) in eligible.prefix(6).enumerated() {
                     group.addTask {
-                        let poster = await TMDBService.shared.getEnglishFullHDTitlePoster(id: result.id, mediaType: "tv")
+                        let poster = await TMDBService.shared.getEnglishFullHDTitlePoster(id: result.id, mediaType: result.isMovie ? "movie" : "tv")
                         return (index, poster?.url)
                     }
                 }
@@ -121,6 +126,28 @@ actor EclipseServerCatalogService {
                     if let posterURL { eligible[index] = eligible[index].withFanartTVPosterURL(posterURL) }
                 }
             }
+            // Warm Fanart logos and 4K titleless hero backgrounds for visible
+            // AniMap-crosswalked anime cards, alongside their TMDB detail cache.
+            for result in eligible.prefix(6) {
+                Task(priority: .utility) {
+                    if result.isMovie {
+                        guard let detail = try? await TMDBService.shared.getMovieDetails(id: result.id) else { return }
+                        async let logo = FanartTVLogoService.shared.logoURL(imdbID: detail.imdbId)
+                        async let hero = FanartTVLogoService.shared.backgroundURL(imdbID: detail.imdbId, tvdbID: nil)
+                        _ = await (logo, hero)
+                    } else {
+                        guard let detail = try? await TMDBService.shared.getTVShowDetails(id: result.id) else { return }
+                        async let logo = FanartTVLogoService.shared.logoURL(
+                            imdbID: detail.externalIds?.imdbId, tvdbID: detail.externalIds?.tvdbId
+                        )
+                        async let hero = FanartTVLogoService.shared.backgroundURL(
+                            imdbID: detail.externalIds?.imdbId, tvdbID: detail.externalIds?.tvdbId
+                        )
+                        _ = await (logo, hero)
+                    }
+                }
+            }
+
             // Warm canonical AniList episode/detail snapshots for the first
             // visible titles so opening a card can reuse already-resolved data.
             for result in eligible.filter({ !$0.isMovie }).prefix(4) {
@@ -136,8 +163,8 @@ actor EclipseServerCatalogService {
             lastSearchSucceeded = true
             return EclipseServerBrowseResponse(
                 results: eligible, hasMore: pageResult.hasMore,
-                isPartial: !myDubListReady,
-                warnings: myDubListReady ? [] : ["mydublist_unavailable_results_not_filtered"]
+                isPartial: false,
+                warnings: []
             )
         case "series", "tv":
             var tvFilters = filters
