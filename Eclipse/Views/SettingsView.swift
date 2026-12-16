@@ -6,8 +6,10 @@
 //
 
 import SwiftUI
-#if DEBUG && os(iOS)
+#if os(iOS)
 import UIKit
+#endif
+#if DEBUG && os(iOS)
 #endif
 #if os(tvOS)
 import CoreImage.CIFilterBuiltins
@@ -2581,6 +2583,34 @@ private struct NotificationFollowingSettingsView: View {
         )
         showingMediaDetail = true
     }
+}
+
+private func notificationSettingsAlert(_ notice: LocalNotificationNotice) -> Alert {
+    guard notice.offersSettings else {
+        return Alert(
+            title: Text(notice.title),
+            message: Text(notice.message),
+            dismissButton: .default(Text("OK"))
+        )
+    }
+
+#if os(iOS)
+    return Alert(
+        title: Text(notice.title),
+        message: Text(notice.message),
+        primaryButton: .default(Text("Open Settings")) {
+            guard let settingsURL = URL(string: UIApplication.openSettingsURLString) else { return }
+            UIApplication.shared.open(settingsURL)
+        },
+        secondaryButton: .cancel()
+    )
+#else
+    return Alert(
+        title: Text(notice.title),
+        message: Text(notice.message),
+        dismissButton: .default(Text("OK"))
+    )
+#endif
 }
 
 private struct NotificationSettingsEmptyRow: View {
