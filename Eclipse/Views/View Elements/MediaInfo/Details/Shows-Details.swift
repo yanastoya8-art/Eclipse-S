@@ -232,11 +232,6 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
     let seasonSelectorInsertedContent: AnyView
     let hasSpecialEpisodeChoices: Bool
     var animeEpisodes: [AniListEpisode]? = nil
-    var catalogueEpisodes: [TMDBCatalogueEpisode]? = nil
-    /// Cuevana-origin non-English series use only the episodes persisted from Cuevana season pages.
-    var catalogueEpisodeSourceOnly: Bool = false
-    /// Verified Anime and Series database detail is authoritative even when a season has zero eligible episodes.
-    var databaseCatalogueIsAuthoritative: Bool = false
     let animeEpisodeContextIndex: AnimeEpisodeContextIndex
     var animeSeasonTitles: [Int: String]? = nil
     var animeSeasonRomajiTitles: [Int: String] = [:]
@@ -276,7 +271,6 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
     @State private var currentSeasonTitle: String?
     @State private var seasonLoadTask: Task<Void, Never>?
     @State private var seasonLoadGeneration = 0
-    @State private var catalogueSeasonDetailsByNumber: [Int: TMDBSeasonDetail] = [:]
     @State private var selectedEpisodePageStartByKey: [String: Int] = [:]
     @State private var hydratedAnimeEpisodePageKeys = Set<String>()
     @State private var episodeClassificationsBySeason: [Int: AnimeEpisodeClassifications] = [:]
@@ -379,14 +373,13 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
 
     private let episodePageSize = 100
 
-    // The catalogue database already returns only eligible dubbed episodes.
-    // Treat its episode list as authoritative; never re-check or filter it in the app.
+    // The active TMDB or AniList season payload is the canonical episode list.
     private func visibleEpisodes(for detail: TMDBSeasonDetail) -> [TMDBEpisode] {
         detail.episodes
     }
 
-    // Compatibility helper: database-provided episode lists are authoritative.
-    // Keep every episode, including entries without an air date or with a future air date.
+    // Preserve provider episode rows here; visibility policy is applied by the
+    // normal episode presentation path rather than by a retired catalogue source.
     nonisolated static func visibleEpisodes(_ episodes: [TMDBEpisode], showUnairedEpisodes: Bool, today: String) -> [TMDBEpisode] {
         episodes
     }
@@ -1523,7 +1516,7 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
 #endif
 
     private func pageSourceEpisodes(for detail: TMDBSeasonDetail) -> [TMDBEpisode] {
-        // Paging operates on the complete database response, without app-side filtering.
+        // Page the complete TMDB/AniList season response.
         detail.episodes
     }
 
@@ -1572,12 +1565,6 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
             return
         }
 
-        // Database-owned anime episodes already contain the canonical episode
-        // rows and artwork. Never hydrate or expand that list through AniList/TMDB.
-        guard !databaseCatalogueIsAuthoritative else {
-            selectedEpisodePageStartByKey[detailKey] = page.startIndex
-            return
-        }
         let displayedEpisodes = pageSourceEpisodes(for: detail)
         guard page.endIndex <= displayedEpisodes.count else {
             selectedEpisodePageStartByKey[detailKey] = page.startIndex
@@ -1867,32 +1854,6 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
     }
 
     private func loadSeasonDetails(tvShowId: Int, season: TMDBSeason) {
-        if databaseCatalogueIsAuthoritative,
-           let cached = catalogueSeasonDetailsByNumber[season.seasonNumber],
-           cached.id == season.id {
-            // An empty database response can be a transient/incomplete detail
-            // payload. Never let an empty season cache replace a later complete
-            // payload, and keep previously loaded episodes when switching away
-            // and back to a season.
-            let latestRows = (catalogueEpisodes ?? []).filter {
-                $0.seasonNumber == season.seasonNumber
-                    && (!catalogueEpisodeSourceOnly || $0.dubbed == true)
-                    && ($0.episodeNumber ?? 0) > 0
-            }
-            if !cached.episodes.isEmpty || latestRows.isEmpty {
-                seasonLoadTask?.cancel()
-                seasonLoadGeneration += 1
-                selectedSeason = season
-                seasonDetail = cached
-                isLoadingSeason = false
-                currentSeasonTitle = isAnime ? (animeSeasonTitles?[season.seasonNumber] ?? season.name) : nil
-                if specialEpisodeContext == nil {
-                    selectedEpisodeForSearch = preferredEpisodeAfterSeasonLoad(cached)
-                }
-                return
-            }
-            catalogueSeasonDetailsByNumber.removeValue(forKey: season.seasonNumber)
-        }
         guard seasonDetail?.seasonNumber != season.seasonNumber || seasonDetail?.id != season.id else {
             currentSeasonTitle = isAnime ? (animeSeasonTitles?[season.seasonNumber] ?? season.name) : nil
             isLoadingSeason = false
@@ -1916,81 +1877,7 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
         seasonLoadTask = Task {
             do {
 
-                let databaseSeasonEpisodes = (catalogueEpisodes ?? []).filter {
-                    $0.seasonNumber == season.seasonNumber
-                        && (!catalogueEpisodeSourceOnly || $0.dubbed == true)
-                        && ($0.episodeNumber ?? 0) > 0
-                }
-                if databaseCatalogueIsAuthoritative || !databaseSeasonEpisodes.isEmpty {
-                    let episodes = databaseSeasonEpisodes.compactMap { row -> TMDBEpisode? in
-                        guard let number = row.episodeNumber, number > 0 else { return nil }
-                        return TMDBEpisode(
-                            id: row.id ?? number,
-                            name: row.title?.isEmpty == false ? row.title! : "Episode \(number)",
-                            overview: row.synopsis,
-                            stillPath: nil,
-                            stillURL: row.stillURL ?? row.thumbnailURL,
-                            episodeNumber: number,
-                            seasonNumber: season.seasonNumber,
-                            airDate: row.airDate,
-                            runtime: row.runtimeMinutes,
-                            voteAverage: 0,
-                            voteCount: 0
-                        )
-                    }.sorted { $0.episodeNumber < $1.episodeNumber }
-                    let detail = TMDBSeasonDetail(
-                        id: season.id,
-                        name: season.name,
-                        overview: nil,
-                        posterPath: season.posterPath,
-                        posterURL: season.posterURL,
-                        heroURL: season.heroURL,
-                        seasonNumber: season.seasonNumber,
-                        airDate: season.airDate,
-                        episodes: episodes
-                    )
-                    await MainActor.run {
-                        guard !Task.isCancelled,
-                              generation == self.seasonLoadGeneration,
-                              self.selectedSeason?.id == season.id else { return }
-                        if !episodes.isEmpty {
-                            self.catalogueSeasonDetailsByNumber[season.seasonNumber] = detail
-                        } else {
-                            // Do not memoize an empty response: the parent may
-                            // still be hydrating the complete database detail.
-                            self.catalogueSeasonDetailsByNumber.removeValue(forKey: season.seasonNumber)
-                        }
-                        self.seasonDetail = detail
-                        self.isLoadingSeason = false
-                        self.seasonLoadTask = nil
-                        if self.specialEpisodeContext == nil {
-                            self.selectedEpisodeForSearch = self.preferredEpisodeAfterSeasonLoad(detail)
-                        }
-                    }
-                } else if catalogueEpisodeSourceOnly {
-                    // An empty Cuevana episode list is authoritative too: never
-                    // substitute TMDB's undubbed original-language episode list.
-                    let detail = TMDBSeasonDetail(
-                        id: season.id,
-                        name: season.name,
-                        overview: season.overview ?? "",
-                        posterPath: season.posterPath,
-                        seasonNumber: season.seasonNumber,
-                        airDate: season.airDate,
-                        episodes: []
-                    )
-                    await MainActor.run {
-                        guard !Task.isCancelled,
-                              generation == self.seasonLoadGeneration,
-                              self.selectedSeason?.id == season.id else { return }
-                        self.seasonDetail = detail
-                        self.isLoadingSeason = false
-                        self.seasonLoadTask = nil
-                        if self.specialEpisodeContext == nil {
-                            self.selectedEpisodeForSearch = nil
-                        }
-                    }
-                } else if isAnime, animeEpisodes != nil {
+                if isAnime, animeEpisodes != nil {
                     let seasonEpisodes = animeEpisodeContextIndex.episodes(seasonNumber: season.seasonNumber)
                     let detail = try await AniListService.shared.hydrateAnimeSeasonDetail(
                         tmdbShowId: tvShowId,
@@ -2073,7 +1960,7 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
         downloadAllOwner = ProfileManager.shared.activeProfileID
         downloadAllScopeGeneration = ServiceStoreScope.generation
         let downloadGeneration = downloadAllGeneration
-        if isAnime, !databaseCatalogueIsAuthoritative,
+        if isAnime,
            specialEpisodeContext == nil, !showUnairedEpisodes,
            detail.episodes.contains(where: { Self.validatedAirDateString($0.airDate) == nil }),
            let tvShow, let selectedSeason {
