@@ -967,6 +967,70 @@ class TMDBContentFilter: ObservableObject {
         }
     }
 
+    func filterAnimeBrowseResults(
+        _ results: [TMDBSearchResult],
+        allowUpcomingContent: Bool = false
+    ) -> [TMDBSearchResult] {
+        let defaults = ProfileSettingsStore.active
+        let savedAge = BrowseFilterPreferences.load(
+            profile: ProfileManager.shared.activeProfileID
+        )?.configurationsByMediaType["anime"]?.ageRatingRawValue ?? "all"
+        let selectedAge = BrowseAgeRating(rawValue: savedAge) ?? .all
+
+        return results.filter { result in
+            guard Self.isAnimeResult(result) else { return true }
+            guard !shouldExcludeAnimeSpecialOrOVA(result, defaults: defaults),
+                  shouldIncludeAnimeCategoryFilters(result),
+                  !Self.shouldExcludeAnimeCategory(
+                    title: result.displayTitle,
+                    overview: result.overview,
+                    tags: result.animeTags ?? result.animeIdentitySeed?.animeTags ?? [],
+                    defaults: defaults
+                  ) else { return false }
+
+            if let rawRating = result.ageRating {
+                let rating = MaturityRating.ratingForFiltering(certification: rawRating)
+                if rating != .unknown {
+                    if defaults.bool(forKey: "catalogHideAllAgesAnime") && rating == .general { return false }
+                    if defaults.bool(forKey: "catalogHideBelowPG13Anime") && rating < .teen { return false }
+                    if !selectedAge.includes(rating, hasExplicitContent: result.adult == true) { return false }
+                }
+            } else if let rating = cachedAnimeAgeRating(for: result), rating != .unknown {
+                if defaults.bool(forKey: "catalogHideAllAgesAnime") && rating == .general { return false }
+                if defaults.bool(forKey: "catalogHideBelowPG13Anime") && rating < .teen { return false }
+                if !selectedAge.includes(rating, hasExplicitContent: result.adult == true) { return false }
+            } else if result.adult == true && selectedAge != .all && selectedAge != .adult {
+                return false
+            }
+
+            if defaults.bool(forKey: "catalogHideUnder20MinuteContent"),
+               let runtime = result.runtimeMinMinutes ?? result.runtimeMinutes,
+               runtime > 0, runtime < 20 {
+                return false
+            }
+            if !shouldIncludeUnofficialProduction(
+                title: result.displayTitle,
+                overview: result.overview,
+                result: result,
+                allowUnresolvedMetadata: true
+            ) { return false }
+            if Self.shouldHideForReleaseDate(
+                result,
+                defaults: defaults,
+                allowUpcomingContent: allowUpcomingContent
+            ) { return false }
+            if !shouldIncludeContent(genreIds: result.genreIds) { return false }
+            if kidsModeEnabled && !shouldIncludeForKids(
+                title: result.displayTitle,
+                overview: result.overview,
+                isMovie: result.isMovie,
+                tmdbID: result.id,
+                animeResult: result
+            ) { return false }
+            return true
+        }
+    }
+
     func filterFastAnimeSearchResults(_ results: [TMDBSearchResult]) -> [TMDBSearchResult] {
         // No local media classification or post-filtering of server results.
         results
@@ -1481,16 +1545,22 @@ class TMDBContentFilter: ObservableObject {
         guard ProfileSettingsStore.active.bool(forKey: "catalogHideUnofficialContent") else { return true }
         if Self.isUnofficialCreatorContent(title: title, overview: overview) { return false }
 
+        let suppliedCompanies = result.productionStudios ?? []
+        if !suppliedCompanies.isEmpty {
+            return !Self.isUnofficialCreatorContent(
+                title: title,
+                overview: overview,
+                productionCompanies: suppliedCompanies
+            )
+        }
         let key = Self.runtimeCacheKey(for: result)
         runtimeMetadataLock.lock()
         let isChecked = productionMetadataCheckedKeys.contains(key)
         let companyNames = productionCompaniesByKey[key] ?? []
         runtimeMetadataLock.unlock()
 
-        // Browse waits for production-company metadata before admitting an
-        // unknown item. Search is different: an optional metadata timeout must
-        // not make a valid title disappear permanently from the user's query.
-        // Once details resolve, the retained search snapshot is re-filtered.
+        // Unknown producer metadata remains eligible while AniList/Jikan
+        // enrichment is pending; explicit fan-made titles are rejected above.
         guard isChecked else { return allowUnresolvedMetadata }
         return !Self.isUnofficialCreatorContent(
             title: title,
@@ -1873,7 +1943,9 @@ class TMDBContentFilter: ObservableObject {
     private func shouldIncludeAnimeCategoryFilters(_ result: TMDBSearchResult) -> Bool {
         !Self.shouldExcludeAnimeCategory(
             title: result.displayTitle,
-            overview: result.overview
+            overview: result.overview,
+            tags: result.animeTags ?? result.animeIdentitySeed?.animeTags ?? [],
+            defaults: ProfileSettingsStore.active
         )
     }
 
