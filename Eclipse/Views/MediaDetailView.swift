@@ -8554,7 +8554,9 @@ struct MediaDetailContentView: View {
                                 let aniweebDubbedNumbers = aniweebDubbedBySeasonID[season.anilistId] ?? []
                                 let episodesWithDubLabels = season.episodes.map { episode -> AniListEpisode in
                                     var marked = episode
-                                    marked.isDubbed = aniweebDubbedNumbers.contains(episode.number)
+                                    // Only positive Aniweeb evidence adds a badge.
+                                    // Missing/non-dub entries remain visually unmarked.
+                                    marked.isDubbed = aniweebDubbedNumbers.contains(episode.number) ? true : nil
                                     return marked
                                 }
                                 allEpisodes.append(contentsOf: episodesWithDubLabels)
