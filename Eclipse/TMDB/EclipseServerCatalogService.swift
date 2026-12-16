@@ -171,7 +171,11 @@ actor EclipseServerCatalogService {
                 lastSearchSucceeded = false
                 return EclipseServerBrowseResponse(results: [], hasMore: false, isPartial: true, warnings: ["anime_discovery_unavailable"])
             }
-            var eligible = pageResult.results.filter { MyDubListDubFilter.shared.shouldInclude($0) }
+            let locallyEligible = TMDBContentFilter.shared.filterAnimeBrowseResults(
+                pageResult.results,
+                allowUpcomingContent: animeFilters["upcomingOnly"] as? Bool == true
+            )
+            var eligible = locallyEligible.filter { MyDubListDubFilter.shared.shouldInclude($0) }
             // Resolve English-titled poster artwork for the first visible anime cards.
             await withTaskGroup(of: (Int, String?).self) { group in
                 for (index, result) in eligible.prefix(6).enumerated() {
