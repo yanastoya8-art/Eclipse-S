@@ -279,7 +279,8 @@ actor EclipseServerCatalogService {
                     let response = try await TMDBService.shared.discoverMedia(
                         mediaType: "movie",
                         genreIds: (filters["genreIds"] as? [Int]) ?? (filters["selectedGenreIDs"] as? [Int]) ?? [],
-                        excludedGenreIds: (filters["excludedGenreIds"] as? [Int]) ?? [],
+                        requiredGenreIds: (filters["requiredGenreIds"] as? [Int]) ?? [],
+excludedGenreIds: (filters["excludedGenreIds"] as? [Int]) ?? [],
                         year: (filters["selectedYears"] as? [Int])?.count == 1 ? (filters["selectedYears"] as? [Int])?.first : nil,
                         dateGte: "1994-01-01",
                         originCountries: (filters["originCountries"] as? [String]) ?? [],
@@ -299,7 +300,8 @@ actor EclipseServerCatalogService {
                 let response = try await TMDBService.shared.discoverMedia(
                     mediaType: "tv",
                     genreIds: (filters["genreIds"] as? [Int]) ?? (filters["selectedGenreIDs"] as? [Int]) ?? [],
-                    excludedGenreIds: (filters["excludedGenreIds"] as? [Int]) ?? [],
+                    requiredGenreIds: (filters["requiredGenreIds"] as? [Int]) ?? [],
+excludedGenreIds: (filters["excludedGenreIds"] as? [Int]) ?? [],
                     year: (filters["selectedYears"] as? [Int])?.count == 1 ? (filters["selectedYears"] as? [Int])?.first : nil,
                     dateGte: "1994-01-01",
                     originCountries: (filters["originCountries"] as? [String]) ?? [],
@@ -376,8 +378,12 @@ actor EclipseServerCatalogService {
             let excludedGenres = isAnime
                 ? ((filters["excludedAnimeGenres"] as? [String]) ?? [])
                 : ((filters["excludedGenreNames"] as? [String]) ?? [])
-            let includedKeywords = isAnime ? ((filters["animeKeywords"] as? [String]) ?? []) : []
-            let excludedKeywords = isAnime ? ((filters["excludedAnimeKeywords"] as? [String]) ?? []) : []
+            let includedKeywords = isAnime
+                ? ((filters["animeKeywords"] as? [String]) ?? [])
+                : ((filters["keywordNames"] as? [String]) ?? [])
+            let excludedKeywords = isAnime
+                ? ((filters["excludedAnimeKeywords"] as? [String]) ?? [])
+                : ((filters["excludedKeywordNames"] as? [String]) ?? [])
             let includeGenreKeys = includedGenres.map(normalized).filter { !$0.isEmpty }
             let excludeGenreKeys = excludedGenres.map(normalized).filter { !$0.isEmpty }
             let includeKeywordKeys = includedKeywords.map(normalized).filter { !$0.isEmpty }
