@@ -17104,7 +17104,7 @@ actor AniweebEpisodeDubService {
         if let cached = cache[anilistID], cached.expiresAt > Date() { return cached.episodes }
         if let task = inFlight[anilistID] { return await task.value }
         let task = Task<Set<Int>, Never> {
-            guard let url = URL(string: "https://api.aniweeb.net/episodes/\\(anilistID)") else { return [] }
+            guard let url = URL(string: "https://api.aniweeb.net/episodes/\(anilistID)") else { return [] }
             var request = URLRequest(url: url)
             request.timeoutInterval = 12
             request.setValue("application/json", forHTTPHeaderField: "Accept")
@@ -17121,7 +17121,7 @@ actor AniweebEpisodeDubService {
                     return number
                 })
             } catch {
-                Logger.shared.log("Aniweeb episode labels unavailable for AniList \\(anilistID): \\(error.localizedDescription)", type: "Anime")
+                Logger.shared.log("Aniweeb episode labels unavailable for AniList \(anilistID): \(error.localizedDescription)", type: "Anime")
                 return []
             }
         }
