@@ -4,8 +4,8 @@ import Kingfisher
 /// Tracks only successfully fetched pages. A failed request leaves the cursor
 /// unchanged so Retry asks the provider for the same page again.
 struct DiscoverPaginationCursor: Equatable {
-    // TMDB caps Discover at 500 upstream pages and the server batches eight
-    // pages at a time. Anime has its own AniList pagination. Keep scanning
+    // TMDB caps Discover at 500 upstream pages. Anime has its own AniList
+    // pagination. Keep scanning
     // through sparse filtered batches instead of declaring the catalogue empty
     // after four misses; the server's hasMore=false remains the real end signal.
     static let maximumConsecutiveEmptyPages = 100
@@ -59,9 +59,9 @@ struct DiscoverDetailView: View {
     @State private var activePaginationSentinelID: String?
     @State private var loadGeneration = UUID()
     private var displayedItems: [TMDBSearchResult] { items }
-    /// Catalogue eligibility and genre filtering are owned by the database.
-    /// Keep this compatibility helper as a pass-through so Browse never hides
-    /// database rows with a second, device-side filter.
+    /// TMDB/AniList catalogue requests apply the active Browse preferences
+    /// before returning a page. Keep this compatibility helper as a pass-through
+    /// so Browse never applies a conflicting second eligibility filter.
     private func locallyEligible(_ results: [TMDBSearchResult]) -> [TMDBSearchResult] {
         results
     }
@@ -255,8 +255,8 @@ struct DiscoverDetailView: View {
         // left titles visible after users changed their eligibility filters.
         .onReceive(NotificationCenter.default.publisher(for: TMDBContentFilter.catalogFiltersDidChangeNotification)) { notification in
             if notification.userInfo?["metadataOnly"] as? Bool == true {
-                // Metadata completion does not change the database-owned catalogue page.
-                // Keep the current database result set and pagination state intact.
+                // Metadata-only notifications do not change the already-filtered
+                // TMDB/AniList page. Keep the current result set and cursor intact.
                 Task { @MainActor in
                     items = locallyEligible(serverItemsSnapshot)
                 }
@@ -542,8 +542,8 @@ struct DiscoverDetailView: View {
         let generation = UUID()
         loadGeneration = generation
         Task { @MainActor in
-            // Database results are already filtered at the source. Do not apply
-            // a second catalogue eligibility filter in the iOS client.
+            // TMDB/AniList results are already filtered by the active Browse
+            // preferences. Do not apply a second client-side eligibility filter.
             let targetVisibleItems = 12
             let maximumPagesPerTrigger = 6
             var scannedPages = 0
