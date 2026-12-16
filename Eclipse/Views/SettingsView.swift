@@ -5350,7 +5350,6 @@ private struct RuntimeFiltersSettingsView: View {
 }
 
 
-#if os(iOS)
 private struct CatalogueImportSettingsView: View {
     @StateObject private var accentColorManager = AccentColorManager.shared
     @AppStorage("catalogueBackgroundSyncEnabled", store: .standard)
@@ -5413,6 +5412,7 @@ private struct CatalogueImportSettingsView: View {
                 Text("Anime and TV shows are imported into this device's database. Movies and Upcoming anime/movie browsing continue to use TMDB directly. Import progress is saved locally so the next run can resume.")
             }
 
+#if os(iOS)
             Section {
                 Toggle("Continue catalogue importing in background", isOn: $catalogueBackgroundSyncEnabled)
                     .accessibilityIdentifier("settings.catalogue.backgroundSync")
@@ -5422,6 +5422,7 @@ private struct CatalogueImportSettingsView: View {
             } footer: {
                 Text("Requests iOS background processing for catalogue importing and maintenance after you leave Eclipse. iOS decides when to grant background time; continuous execution is not guaranteed, and force-quitting Eclipse prevents background relaunch until you open it again.")
             }
+#endif
         }
         .eclipsePageTitle("Database & Importing")
         .eclipseSettingsStyle()
@@ -5444,4 +5445,3 @@ private struct CatalogueImportSettingsView: View {
         }
     }
 }
-#endif
