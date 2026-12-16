@@ -2347,7 +2347,7 @@ actor JikanAnimeAgeRatingService {
         }
         nextRequestAt = Date().addingTimeInterval(0.35)
 
-        guard let url = URL(string: "https://api.jikan.moe/v4/anime/\\(malID)") else {
+        guard let url = URL(string: "https://api.jikan.moe/v4/anime/\(malID)") else {
             throw URLError(.badURL)
         }
         var request = URLRequest(url: url)
