@@ -9,6 +9,7 @@ import UIKit
 enum CastMediaPolicy {
     static let defaultReceiverApplicationID = kGCKDefaultMediaReceiverApplicationID
 
+    // Build.xcconfig supplies the registered receiver ID; CC1AD845 is the safe default.
     static var receiverApplicationID: String {
         guard let configured = Bundle.main.object(forInfoDictionaryKey: "EclipseCastReceiverApplicationID") as? String else {
             return defaultReceiverApplicationID
