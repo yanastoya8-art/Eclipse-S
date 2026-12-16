@@ -6176,7 +6176,10 @@ struct MediaDetailContentView: View {
                 let markedEpisodes = currentEpisodes.map { episode -> AniListEpisode in
                     var marked = episode
                     let numbers = dubbedBySeason[episode.seasonNumber] ?? []
-                    marked.isDubbed = numbers.contains(episode.number) ? true : nil
+                    marked.isDubbed = AniweebEpisodeDubMarkingPolicy.markedStatus(
+                        episodeNumber: episode.number,
+                        dubbedEpisodeNumbers: numbers
+                    )
                     return marked
                 }
                 self.anilistEpisodes = markedEpisodes
