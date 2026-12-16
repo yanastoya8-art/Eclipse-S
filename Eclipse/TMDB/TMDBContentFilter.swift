@@ -980,13 +980,7 @@ class TMDBContentFilter: ObservableObject {
         return results.filter { result in
             guard Self.isAnimeResult(result) else { return true }
             guard !shouldExcludeAnimeSpecialOrOVA(result, defaults: defaults),
-                  shouldIncludeAnimeCategoryFilters(result),
-                  !Self.shouldExcludeAnimeCategory(
-                    title: result.displayTitle,
-                    overview: result.overview,
-                    tags: result.animeTags ?? result.animeIdentitySeed?.animeTags ?? [],
-                    defaults: defaults
-                  ) else { return false }
+                  shouldIncludeAnimeCategoryFilters(result) else { return false }
 
             if let rawRating = result.ageRating {
                 let rating = MaturityRating.ratingForFiltering(certification: rawRating)
