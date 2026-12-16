@@ -1036,13 +1036,13 @@ actor EclipseInAppCatalogueImporter {
         animeAgeRating: String? = nil
     ) async {
         let localType = mediaType == "anime" ? "anime" : "series"
-        let previousRow = (try? await EclipseLocalCatalogueDatabase.shared.loadAllTitles(mediaType: localType))?
-            .first(where: {
-                let value = $0["database_id"] ?? $0["id"]
-                if let number = value as? NSNumber { return number.intValue == tmdbID }
-                if let string = value as? String { return Int(string) == tmdbID }
-                return false
-            })
+        let previousRows = try? await EclipseLocalCatalogueDatabase.shared.loadAllTitles(mediaType: localType)
+        let previousRow = previousRows?.first(where: {
+            let value = $0["database_id"] ?? $0["id"]
+            if let number = value as? NSNumber { return number.intValue == tmdbID }
+            if let string = value as? String { return Int(string) == tmdbID }
+            return false
+        })
         let previousArtwork = previousRow?["artwork"] as? [String: Any] ?? [:]
         let previousMetadata: [String: Any] = {
             if let value = previousRow?["metadata"] as? [String: Any] { return value }
