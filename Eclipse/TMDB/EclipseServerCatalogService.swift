@@ -523,7 +523,16 @@ actor EclipseServerCatalogService {
                 } else {
                     let sort = filters["sortBy"] as? String ?? "popularity.desc"
                     let response = try await TMDBService.shared.discoverMedia(
-                        mediaType: "movie", sortBy: sort, minimumVoteCount: 1, page: page
+                        mediaType: "movie",
+                        genreIds: (filters["genreIds"] as? [Int]) ?? (filters["selectedGenreIDs"] as? [Int]) ?? [],
+                        excludedGenreIds: (filters["excludedGenreIds"] as? [Int]) ?? [],
+                        year: (filters["selectedYears"] as? [Int])?.count == 1 ? (filters["selectedYears"] as? [Int])?.first : nil,
+                        dateGte: "1994-01-01",
+                        originCountries: (filters["originCountries"] as? [String]) ?? [],
+                        sortBy: sort,
+                        minimumVoteCount: 1,
+                        voteAverageGte: max(6.0, (filters["minimumRating"] as? NSNumber)?.doubleValue ?? (filters["voteAverageGte"] as? NSNumber)?.doubleValue ?? 6.0),
+                        page: page
                     )
                     resultsFromTMDB = response.results
                 }
@@ -535,9 +544,14 @@ actor EclipseServerCatalogService {
                 let sort = filters["sortBy"] as? String ?? "popularity.desc"
                 let response = try await TMDBService.shared.discoverMedia(
                     mediaType: "tv",
+                    genreIds: (filters["genreIds"] as? [Int]) ?? (filters["selectedGenreIDs"] as? [Int]) ?? [],
+                    excludedGenreIds: (filters["excludedGenreIds"] as? [Int]) ?? [],
+                    year: (filters["selectedYears"] as? [Int])?.count == 1 ? (filters["selectedYears"] as? [Int])?.first : nil,
+                    dateGte: "1994-01-01",
+                    originCountries: (filters["originCountries"] as? [String]) ?? [],
                     sortBy: sort,
                     minimumVoteCount: 1,
-                    voteAverageGte: max(6.0, (filters["minimumRating"] as? NSNumber)?.doubleValue ?? 6.0),
+                    voteAverageGte: max(6.0, (filters["minimumRating"] as? NSNumber)?.doubleValue ?? (filters["voteAverageGte"] as? NSNumber)?.doubleValue ?? 6.0),
                     page: page
                 )
                 resultsFromTMDB = response.results
