@@ -13672,10 +13672,12 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
     }
 
     @objc private func handleCastSessionEnded() {
+        LocalFileLANServer.shared.stop()
         showPlayerNotice("Casting ended. Tap Play to continue on this device.")
     }
 
     @objc private func handleCastMediaFailed(_ notification: Notification) {
+        LocalFileLANServer.shared.stop()
         showPlayerNotice(notification.object as? String ?? "The TV could not start this stream.")
     }
 
