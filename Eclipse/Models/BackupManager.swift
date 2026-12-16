@@ -913,8 +913,16 @@ struct BackupData: Codable {
         }
 
         for profile in profiles {
-            guard profile.trackerStateWasCaptured,
-                  profile.trackerCredentialsAndRosterWereCaptured else {
+            guard profile.progressWasCaptured,
+                  profile.ratingsWereCaptured,
+                  profile.collectionsWereCaptured,
+                  profile.catalogsWereCaptured,
+                  profile.trackerStateWasCaptured,
+                  profile.trackerCredentialsAndRosterWereCaptured,
+                  profile.mangaCollectionsWereCaptured,
+                  profile.mangaReadingProgressWereCaptured,
+                  profile.mangaCatalogsWereCaptured,
+                  profile.customCatalogsWereCaptured else {
                 return false
             }
 #if !os(tvOS)
@@ -9418,6 +9426,13 @@ class BackupManager {
             decoder.dateDecodingStrategy = .iso8601
             var snapshot = try decoder.decode(BackupData.self, from: data).redactedForExperimentalCloudSync()
             snapshot.removeReaderDomainsWithoutCompletePrivateCloudAuthority()
+            guard snapshot.privateCloudConfigurationWasCapturedCompletely else {
+                Logger.shared.log(
+                    "Refused to restore an incomplete cloud snapshot; existing local data was left unchanged",
+                    type: "CloudSync"
+                )
+                return nil
+            }
             let intendedScope = activeProfileScopeToken()
             let restoreStart = try await beginShareServicesRestoreTransaction(
                 for: snapshot,
