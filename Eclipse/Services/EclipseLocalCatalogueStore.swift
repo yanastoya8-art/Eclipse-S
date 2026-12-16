@@ -662,11 +662,21 @@ actor EclipseInAppCatalogueImporter {
                         .lowercased().contains("podcast")
                 let forbiddenAnime = mediaType == "anime"
                     && Self.isForbiddenAnime(genres: genres, title: title)
+                let hasCompleteMetadata = year != nil && rating != nil && !age.isEmpty
+                    && ageTier != .unknown && runtime != nil
+                    && productionChecked && productionSource == "tmdb" && !companies.isEmpty
+                    && !genres.isEmpty && audioVerified && !audio.isEmpty
+                    && !evidenceSource.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    && validAudioSource
+                // Missing metadata is a repair queue item, not proof that a title
+                // violates policy. Keep it locally hidden until TMDB/providers can
+                // complete the record; only delete once the evidence is complete.
+                guard hasCompleteMetadata else { continue }
+
                 let valid = year.map { $0 >= 1994 } == true
                     && (rating ?? 0) >= 6
                     && ageTier >= .teen
                     && (runtime ?? 0) >= 20
-                    && productionChecked && productionSource == "tmdb" && !companies.isEmpty
                     && !companies.joined(separator: " ").lowercased().contains("unofficial")
                     && !companies.joined(separator: " ").lowercased().contains("unoficial")
                     && !companies.joined(separator: " ").lowercased().contains("unknown")
@@ -680,8 +690,7 @@ actor EclipseInAppCatalogueImporter {
                         productionCompanies: companies
                     )
                     && !hasEditorialGenre && !forbiddenAnime
-                    && audioVerified && audio.contains(where: { ["en", "es"].contains($0.lowercased()) })
-                    && validAudioSource
+                    && audio.contains(where: { ["en", "es"].contains($0.lowercased()) })
                 if !valid, let id = (row["database_id"] as? NSNumber)?.intValue
                     ?? (row["id"] as? NSNumber)?.intValue {
                     try await EclipseLocalCatalogueDatabase.shared.deleteTitle(mediaType: localType, databaseID: id)
