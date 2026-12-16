@@ -174,6 +174,7 @@ final class EclipseCastCoordinator: NSObject, @preconcurrency GCKSessionManagerL
 
     func sessionManager(_ sessionManager: GCKSessionManager, didFailToStartSessionWithError error: Error?) {
         pendingMediaInformation = nil
+        LocalFileLANServer.shared.stop()
         NotificationCenter.default.post(
             name: Self.didFailMediaNotification,
             object: error?.localizedDescription ?? "Could not connect to the TV."
@@ -182,6 +183,7 @@ final class EclipseCastCoordinator: NSObject, @preconcurrency GCKSessionManagerL
 
     func sessionManager(_ sessionManager: GCKSessionManager, didFailToResumeSession session: GCKSession, withError error: Error?) {
         pendingMediaInformation = nil
+        LocalFileLANServer.shared.stop()
         NotificationCenter.default.post(
             name: Self.didFailMediaNotification,
             object: error?.localizedDescription ?? "Could not reconnect to the TV."
@@ -198,6 +200,7 @@ final class EclipseCastCoordinator: NSObject, @preconcurrency GCKSessionManagerL
     func request(_ request: GCKRequest, didFailWithError error: GCKError) {
         guard activeLoadRequest === request else { return }
         activeLoadRequest = nil
+        LocalFileLANServer.shared.stop()
         NotificationCenter.default.post(name: Self.didFailMediaNotification, object: error.localizedDescription)
     }
 }
