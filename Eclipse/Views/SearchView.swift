@@ -1519,8 +1519,8 @@ struct BrowseMediaView: View {
         // persists its TV/Anime genre selections and broadcasts a change, but
         // this already-open Browse view previously refreshed using its stale
         // in-memory filterConfigurations. Reload the profile snapshot before
-        // issuing the database request so each media type sends its own latest
-        // includeGenre/excludeGenre values to the database.
+        // issuing the live TMDB/AniList request so each media type sends its own latest
+        // includeGenre/excludeGenre values to the provider.
         let restored = Self.restoredFilters(for: filterOwner)
         filterConfigurations = restored.configurations
         reloadResults()
@@ -2635,9 +2635,8 @@ struct BrowseMediaView: View {
                 }
                 // The live TMDB browse pipeline has already applied the user's
                 // production, runtime, age, rating, year, country and genre rules
-                // before returning this page. Do not pass these non-database rows
-                // through the retired server-catalogue pending-metadata gate:
-                // that gate intentionally rejects unverified database rows.
+                // before returning this page. Do not pass these live TMDB/AniList
+                // rows through the retired server-catalogue pending-metadata gate.
                 let eligibleServerResults = deduplicatedServerResults(existingRawResults + newlyFetchedServerResults)
 
                 await MainActor.run {
