@@ -1276,20 +1276,6 @@ struct MediaDetailContentView: View {
         }
         .onAppear {
             isDetailVisible = true
-            if (searchResult.isAnime || searchResult.isDatabaseOwnedEpisodicMedia),
-               !searchResult.isMovie,
-               let databaseID = Int(searchResult.databaseId ?? ""),
-               databaseID > 0,
-               episodeMaintenanceTriggeredIdentity != searchResult.stableIdentity {
-                episodeMaintenanceTriggeredIdentity = searchResult.stableIdentity
-                let mediaType = searchResult.isAnime ? "anime" : "series"
-                Task {
-                    await EclipseServerCatalogService.shared.triggerEpisodeMaintenance(
-                        mediaType: mediaType,
-                        databaseID: databaseID
-                    )
-                }
-            }
             startTrackerPlaybackPreparation()
             if !hasLoadedContent || detailLoadedLanguage != selectedLanguage || detailLoadedIdentity != searchResult.stableIdentity {
                 loadMediaDetails()
