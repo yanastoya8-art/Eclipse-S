@@ -45,9 +45,23 @@ class AppDelegate: NSObject, UIApplicationDelegate {
         registerTMDBNotificationRefresh()
         EclipseCatalogueBackgroundWork.register()
         EclipseCatalogueBackgroundWork.schedule()
+        // The on-device catalogue is authoritative. Start import and maintenance
+        // as soon as the app launches instead of waiting for a settings screen.
+        Task(priority: .utility) {
+            _ = await EclipseInAppCatalogueImporter.shared.run()
+        }
 #endif
         return true
     }
+
+#if os(iOS)
+    func applicationDidBecomeActive(_ application: UIApplication) {
+        EclipseCatalogueBackgroundWork.schedule()
+        Task(priority: .utility) {
+            _ = await EclipseInAppCatalogueImporter.shared.run()
+        }
+    }
+#endif
 
 #if os(iOS)
     private var tmdbNotificationRefreshIdentifier: String {
