@@ -2364,7 +2364,7 @@ actor JikanAnimeAgeRatingService {
         }
 
         // Query Jikan directly. Anime age metadata no longer depends on the
-        // retired catalogue/maintenance backend or its provider proxy.
+        // any catalogue or maintenance backend.
         // Reserve a distinct request slot before suspending so concurrent
         // detail pages cannot all wake and hit Jikan at the same instant.
         let requestSlot = max(Date(), nextRequestAt)
