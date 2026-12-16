@@ -2224,7 +2224,15 @@ actor TaizenAnimeAgeRatingService {
         let fetched = await withTaskGroup(of: (Int, MaturityRating?).self) { group in
             for id in missing {
                 group.addTask {
-                    (id, await EclipseServerCatalogService.shared.fetchAnimeAgeRating(anilistID: id, malID: nil))
+                    let mapping = await AniMapMappingService.shared.mappingsResult(forAniListId: id)
+                    let malIDs = Set(mapping.mappings
+                        .filter { $0.anilistId == id }
+                        .compactMap(\.malId))
+                    guard malIDs.count == 1, let malID = malIDs.first else {
+                        return (id, nil)
+                    }
+                    let rating = try? await JikanAnimeAgeRatingService.shared.rating(malID: malID)
+                    return (id, rating)
                 }
             }
             var values: [Int: MaturityRating] = [:]
@@ -2324,15 +2332,43 @@ actor JikanAnimeAgeRatingService {
 
     func rating(malID: Int) async throws -> MaturityRating {
         guard (1...1_000_000_000).contains(malID) else { return .unknown }
-        if let cached = cache[malID],
-           Date().timeIntervalSince(cached.fetchedAt) < cacheLifetime {
-            return cached.rating
+        if let cached = cache[malID] {
+            let lifetime = cached.rating == .unknown ? unknownCacheLifetime : cacheLifetime
+            if Date().timeIntervalSince(cached.fetchedAt) < lifetime {
+                return cached.rating
+            }
         }
-        let rating = await EclipseServerCatalogService.shared.fetchAnimeAgeRating(
-            anilistID: nil,
-            malID: malID
-        ) ?? .unknown
-        cache[malID] = CachedRating(fetchedAt: Date(), rating: rating, studioNames: nil)
+
+        // Query Jikan directly. Anime age metadata no longer depends on the
+        // retired catalogue/maintenance backend or its provider proxy.
+        let delay = nextRequestAt.timeIntervalSinceNow
+        if delay > 0 {
+            try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+        }
+        nextRequestAt = Date().addingTimeInterval(0.35)
+
+        guard let url = URL(string: "https://api.jikan.moe/v4/anime/\\(malID)") else {
+            throw URLError(.badURL)
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.timeoutInterval = 10
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard data.count <= 512 * 1_024,
+              let http = response as? HTTPURLResponse else {
+            throw URLError(.cannotParseResponse)
+        }
+        guard http.statusCode == 200 else {
+            throw URLError(http.statusCode == 429 ? .networkConnectionLost : .badServerResponse)
+        }
+        let rating = Self.parseRating(from: data)
+        let studios = Self.parseStudioNames(from: data)
+        cache[malID] = CachedRating(
+            fetchedAt: Date(),
+            rating: rating,
+            studioNames: studios
+        )
         return rating
     }
 }
