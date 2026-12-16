@@ -5440,7 +5440,7 @@ private struct CatalogueImportSettingsView: View {
                 statusMessage = "Local database is available."
             }
         } catch {
-            statusMessage = "Local database error: \\(error.localizedDescription)"
+            statusMessage = "Local database error: \(error.localizedDescription)"
         }
     }
 }
