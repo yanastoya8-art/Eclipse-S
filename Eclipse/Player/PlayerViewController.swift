@@ -13503,32 +13503,49 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
             return
         }
         let headers = playbackLaunchContext?.headers ?? initialHeaders ?? [:]
-        let requiresHeaderProxy = headers.keys.contains { key in
-            !["user-agent", "accept", "accept-encoding"].contains(key.lowercased())
-        }
-        let providerRequiresLGRoute = playbackLaunchContext?.sourceKind == .nuvio
+        let providerRequiresProxy = playbackLaunchContext?.sourceKind == .nuvio
             || playbackLaunchContext?.usesMangayomiSource == true
-        let requiresLGWebOS = url.isFileURL
-            || url.pathExtension.lowercased() == "mkv"
-            || ((providerRequiresLGRoute || requiresHeaderProxy) && !CastMediaPolicy.usesCustomReceiver)
-        if requiresLGWebOS {
-            // Until Eclipse's custom Cast receiver is registered, preserve the
-            // authenticated LG route for streams the Default Media Receiver cannot request.
+        let isMKV = url.pathExtension.lowercased() == "mkv"
+        if isMKV {
+            // The Default Media Receiver cannot decode MKV containers. Keep the
+            // existing compatible LG route rather than claiming the proxy transcodes.
             prepareLGWebOSCastForCurrentStream()
-        } else {
-            guard let castableURL = candidates.first(where: {
-                CastMediaPolicy.rejectionReason(for: $0, headers: headers) == nil
-            }) else {
-                let reason = candidates.first.flatMap {
-                    CastMediaPolicy.rejectionReason(for: $0, headers: headers)
-                } ?? "This stream cannot be cast to Chromecast."
+            return
+        }
+
+        let needsLocalProxy = url.isFileURL || providerRequiresProxy || !headers.isEmpty
+        if needsLocalProxy {
+            guard let proxyURL = LocalFileLANServer.shared.publish(url, headers: headers) else {
+                showPlayerNotice("Eclipse could not start its local media server. Allow Local Network access, connect to the same Wi-Fi network as your TV, and try again.")
+                return
+            }
+            let rawTitle = (playerTitleLabel.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let title = rawTitle.isEmpty ? "Eclipse" : rawTitle
+            if let reason = EclipseCastCoordinator.shared.prepareForCasting(
+                url: proxyURL,
+                title: title,
+                headers: [:]
+            ) {
+                LocalFileLANServer.shared.stop()
                 showPlayerNotice(reason)
                 return
             }
-            _ = castableURL
-            prepareCastForCurrentStream()
             GCKCastContext.sharedInstance().presentCastDialog()
+            return
         }
+
+        guard let castableURL = candidates.first(where: {
+            CastMediaPolicy.rejectionReason(for: $0, headers: headers) == nil
+        }) else {
+            let reason = candidates.first.flatMap {
+                CastMediaPolicy.rejectionReason(for: $0, headers: headers)
+            } ?? "This stream cannot be cast to Chromecast."
+            showPlayerNotice(reason)
+            return
+        }
+        _ = castableURL
+        prepareCastForCurrentStream()
+        GCKCastContext.sharedInstance().presentCastDialog()
     }
 
     @objc private func prepareCastForCurrentStream() {
