@@ -3554,28 +3554,25 @@ actor TitlelessHeroArtworkService {
             return cached
         }
 
-        // Series artwork is keyed by the database row ID. Anime artwork is
-        // resolved by its AniList/MAL crosswalk plus exact title; the database
-        // row ID must never be mistaken for an AniList ID.
+        // Anime identity/cache keys use AniList/MAL, but Fanart and TMDB
+        // artwork endpoints require the exact TMDB crosswalk ID.
         let mediaType = isAnime ? "anime" : (isMovie ? "movie" : "series")
         let artworkID = isAnime ? (artworkLookupID ?? anilistID ?? malID ?? tmdbID) : tmdbID
         guard artworkID > 0 else { return nil }
-        if let databaseCandidate = await EclipseServerCatalogService.shared.fetchTitlelessArtwork(
-            mediaType: mediaType,
-            id: artworkID,
-            title: title,
-            malId: malID
-        ) {
-            resolvedURLs[cacheKey] = databaseCandidate
-            UserDefaults.standard.set(databaseCandidate, forKey: storageKey)
-            return databaseCandidate
+        if tmdbID > 0,
+           let providerCandidate = await EclipseServerCatalogService.shared.fetchTitlelessArtwork(
+                mediaType: mediaType,
+                id: tmdbID,
+                title: title,
+                malId: malID
+           ) {
+            resolvedURLs[cacheKey] = providerCandidate
+            UserDefaults.standard.set(providerCandidate, forKey: storageKey)
+            return providerCandidate
         }
 
-        // If the internal catalogue has no saved hero yet, ask TMDB for
-        // language-neutral Full-HD backdrops and verify the actual pixels with
-        // OCR before allowing one onto the detail page. Anime lookup still
-        // uses its AniList/MAL identity above; only the image request uses the
-        // canonical TMDB crosswalk ID.
+        // Fanart 4K is preferred by the provider helper; TMDB's verified
+        // language-neutral Full-HD backdrop is its fallback.
         guard tmdbID > 0 else { return nil }
         let images: TMDBImagesResponse?
         do {
