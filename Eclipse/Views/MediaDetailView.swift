@@ -3382,18 +3382,18 @@ struct MediaDetailContentView: View {
                   selectedLanguage == requestLanguage else { return }
             if let resolvedID, resolvedID > 0 {
                 // Exact, unambiguous title fallback also covers anime opened
-                // before the catalogue has attached an AniList identity.
+                // before the live catalogue has attached an AniList identity.
                 anilistID = resolvedID
             } else if (resolvedMALID ?? 0) > 0 {
                 // DubFinder may supply a verified MAL identity before an
-                // AniList crosswalk is available. The server can query Jikan
-                // directly with that MAL ID instead of incorrectly showing
+                // AniList crosswalk is available. Query Jikan directly with
+                // that MAL ID instead of incorrectly showing
                 // "Not rated" merely because AniList did not match.
                 anilistID = nil
             } else {
                 // Keep the title-based lookup available when neither provider
-                // has supplied a numeric crosswalk yet. The server accepts only
-                // an exact Jikan title/alias match with a compatible release year.
+                // has supplied a numeric crosswalk yet; no unverified title-only
+                // match is accepted for the age-rating gate.
                 anilistID = nil
             }
         }
