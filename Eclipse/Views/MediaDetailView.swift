@@ -6160,6 +6160,68 @@ struct MediaDetailContentView: View {
         )
     }
 
+    /// Aniweeb only decorates episodes after the detail page is visible.
+    /// A timeout, empty response or unavailable dub leaves episodes unmarked.
+    private func startAniweebEpisodeDubLoad(
+        seasonIDsByNumber: [Int: Int],
+        routeIdentity: String
+    ) {
+        let validSeasons = seasonIDsByNumber.filter { $0.key > 0 && $0.value > 0 }
+        guard !validSeasons.isEmpty else { return }
+        Task(priority: .utility) {
+            let dubbedBySeason = await withTaskGroup(of: (Int, Set<Int>).self) { group in
+                for (seasonNumber, anilistID) in validSeasons {
+                    group.addTask {
+                        let numbers = await AniweebEpisodeDubService.shared.dubbedEpisodeNumbers(
+                            anilistID: anilistID
+                        )
+                        return (seasonNumber, numbers)
+                    }
+                }
+                var values: [Int: Set<Int>] = [:]
+                for await (seasonNumber, numbers) in group {
+                    values[seasonNumber] = numbers
+                }
+                return values
+            }
+            await MainActor.run {
+                guard self.searchResult.stableIdentity == routeIdentity,
+                      let currentEpisodes = self.anilistEpisodes else { return }
+                let markedEpisodes = currentEpisodes.map { episode -> AniListEpisode in
+                    var marked = episode
+                    let numbers = dubbedBySeason[episode.seasonNumber] ?? []
+                    marked.isDubbed = numbers.contains(episode.number) ? true : nil
+                    return marked
+                }
+                self.anilistEpisodes = markedEpisodes
+                if let currentSeason = self.seasonDetail {
+                    let updatedSeasonEpisodes = markedEpisodes
+                        .filter { $0.seasonNumber == currentSeason.seasonNumber }
+                        .sorted(by: self.episodeSort)
+                        .map(self.tmdbEpisode(from:))
+                    self.seasonDetail = TMDBSeasonDetail(
+                        id: currentSeason.id,
+                        name: currentSeason.name,
+                        overview: currentSeason.overview,
+                        posterPath: currentSeason.posterPath,
+                        posterURL: currentSeason.posterURL,
+                        heroURL: currentSeason.heroURL,
+                        seasonNumber: currentSeason.seasonNumber,
+                        airDate: currentSeason.airDate,
+                        episodes: updatedSeasonEpisodes
+                    )
+                }
+                if let selected = self.selectedEpisodeForSearch,
+                   let updated = markedEpisodes.first(where: {
+                       $0.seasonNumber == selected.seasonNumber && $0.number == selected.episodeNumber
+                   }) {
+                    self.selectedEpisodeForSearch = self.tmdbEpisode(from: updated)
+                }
+                self.refreshDetailContentLayout(reason: "aniweeb-dub-labels")
+            }
+        }
+    }
+
     private func episodeSort(_ lhs: AniListEpisode, _ rhs: AniListEpisode) -> Bool {
         if lhs.seasonNumber == rhs.seasonNumber {
             return lhs.number < rhs.number
@@ -7437,6 +7499,10 @@ struct MediaDetailContentView: View {
                 self.animeGenreLoadID = nil
                 self.startAnimeMALGenreLoad(malId: self.searchResult.animeIdentitySeed?.malId, routeIdentity: routeIdentity)
                 self.anilistEpisodes = cached.anilistEpisodes
+                self.startAniweebEpisodeDubLoad(
+                    seasonIDsByNumber: cached.animeSeasonAniListIds,
+                    routeIdentity: routeIdentity
+                )
                 self.animeSeasonTitles = cached.animeSeasonTitles
                 self.animeSeasonRomajiTitles = cached.animeSeasonRomajiTitles
                 self.animeSeasonAniListIds = cached.animeSeasonAniListIds
@@ -7771,22 +7837,6 @@ struct MediaDetailContentView: View {
                         )
                     }
                     let animeData = animeMetadata.anime
-                    var aniweebDubbedBySeasonID: [Int: Set<Int>] = [:]
-                    if detectedAsAnime, let animeData {
-                        await withTaskGroup(of: (Int, Set<Int>).self) { group in
-                            for season in animeData.seasons where season.anilistId > 0 {
-                                group.addTask {
-                                    let episodes = await AniweebEpisodeDubService.shared.dubbedEpisodeNumbers(
-                                        anilistID: season.anilistId
-                                    )
-                                    return (season.anilistId, episodes)
-                                }
-                            }
-                            for await (id, episodes) in group {
-                                aniweebDubbedBySeasonID[id] = episodes
-                            }
-                        }
-                    }
                     if detectedAsAnime, let malId = animeData?.malId {
                         await MainActor.run {
                             self.startAnimeMALGenreLoad(malId: malId, routeIdentity: routeIdentity)
@@ -7961,15 +8011,9 @@ struct MediaDetailContentView: View {
                                 if let kitsuId = season.kitsuId, kitsuId > 0 {
                                     seasonKitsuIds[season.seasonNumber] = kitsuId
                                 }
-                                let aniweebDubbedNumbers = aniweebDubbedBySeasonID[season.anilistId] ?? []
-                                let episodesWithDubLabels = season.episodes.map { episode -> AniListEpisode in
-                                    var marked = episode
-                                    // Only positive Aniweeb evidence adds a badge.
-                                    // Missing/non-dub entries remain visually unmarked.
-                                    marked.isDubbed = aniweebDubbedNumbers.contains(episode.number) ? true : nil
-                                    return marked
-                                }
-                                allEpisodes.append(contentsOf: episodesWithDubLabels)
+                                // Render episodes immediately. Aniweeb labels
+                                // are loaded asynchronously after first paint.
+                                allEpisodes.append(contentsOf: season.episodes)
                                 canonicalEpisodeContexts.append(contentsOf: season.episodes.map { episode in
                                     EpisodePlaybackContext(
                                         localSeasonNumber: season.seasonNumber,
@@ -8002,6 +8046,10 @@ struct MediaDetailContentView: View {
                             self.animeSeasonAniListIds = seasonAniListIds
                             self.animeSeasonKitsuIds = seasonKitsuIds
                             self.anilistEpisodes = allEpisodes
+                            self.startAniweebEpisodeDubLoad(
+                                seasonIDsByNumber: seasonAniListIds,
+                                routeIdentity: routeIdentity
+                            )
                             let canonicalProviderIDByStoredID = Self.animeProviderAliasMap(
                                 seasons: animeData.seasons,
                                 specials: resolvedAnimeSpecials
