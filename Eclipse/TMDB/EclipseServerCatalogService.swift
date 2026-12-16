@@ -112,7 +112,19 @@ actor EclipseServerCatalogService {
                 lastSearchSucceeded = false
                 return EclipseServerBrowseResponse(results: [], hasMore: false, isPartial: true, warnings: ["anime_discovery_unavailable"])
             }
-            let eligible = pageResult.results.filter { MyDubListDubFilter.shared.shouldInclude($0) }
+            var eligible = pageResult.results.filter { MyDubListDubFilter.shared.shouldInclude($0) }
+            // Resolve English-titled poster artwork for the first visible anime cards.
+            await withTaskGroup(of: (Int, String?).self) { group in
+                for (index, result) in eligible.prefix(6).enumerated() {
+                    group.addTask {
+                        let poster = await TMDBService.shared.getEnglishFullHDTitlePoster(id: result.id, mediaType: "tv")
+                        return (index, poster?.url)
+                    }
+                }
+                for await (index, posterURL) in group {
+                    if let posterURL { eligible[index] = eligible[index].withFanartTVPosterURL(posterURL) }
+                }
+            }
             // Warm canonical AniList episode/detail snapshots for the first
             // visible titles so opening a card can reuse already-resolved data.
             for result in eligible.filter({ !$0.isMovie }).prefix(4) {
@@ -425,7 +437,22 @@ actor EclipseServerCatalogService {
                 )
             }
 
-            // Prewarm TMDB detail and artwork caches for the first visible cards.
+            // Resolve English-titled poster artwork for the first visible live TMDB cards.
+            await withTaskGroup(of: (Int, String?).self) { group in
+                for (index, result) in results.prefix(6).enumerated() {
+                    group.addTask {
+                        let poster = await TMDBService.shared.getEnglishFullHDTitlePoster(
+                            id: result.id, mediaType: isMovie ? "movie" : "tv"
+                        )
+                        return (index, poster?.url)
+                    }
+                }
+                for await (index, posterURL) in group {
+                    if let posterURL { results[index] = results[index].withFanartTVPosterURL(posterURL) }
+                }
+            }
+
+            // Prewarm TMDB detail and Fanart hero/logo caches for visible cards.
             // This keeps navigation fast without introducing a separate catalogue DB.
             for result in results.prefix(6) {
                 Task(priority: .utility) {
