@@ -1367,18 +1367,19 @@ final class AnimeMetadataService {
         filters: [String: Any] = [:]
     ) async -> AniListCatalogPageResult? {
         let providerConstraints = AniListAnimeCatalogFilterBuilder.arguments(filters: filters)
-        async let aniListTask: AniListCatalogPageResult? = try? await aniListService.fetchAnimeCatalogPage(
+        let aniListPage = try? await aniListService.fetchAnimeCatalogPage(
             kind, page: page, limit: limit, tmdbService: tmdbService, filters: filters
         )
         // MAL's public ranking endpoint cannot express the active provider filters.
-        // Never merge an unfiltered MAL page into a filtered AniList result set.
-        async let malTask: AniListCatalogPageResult? = providerConstraints.isEmpty
-            ? try? await MALMetadataService.shared.fetchAnimeCatalogPage(
+        // Only use it as an unfiltered fallback when AniList is unavailable.
+        let malPage: AniListCatalogPageResult?
+        if aniListPage == nil && providerConstraints.isEmpty {
+            malPage = try? await MALMetadataService.shared.fetchAnimeCatalogPage(
                 kind, page: page, limit: limit, tmdbService: tmdbService
             )
-            : nil
-        let aniListPage = await aniListTask
-        let malPage = await malTask
+        } else {
+            malPage = nil
+        }
         guard aniListPage != nil || malPage != nil else { return nil }
 
         let merged = mergeAnimeCatalogueResults(aniListPage?.results ?? [], malPage?.results ?? [])
