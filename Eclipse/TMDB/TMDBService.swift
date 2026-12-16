@@ -3702,23 +3702,23 @@ actor FanartTVLogoService {
     }
 
     func backgroundURL(imdbID: String?, tvdbID: Int?) async -> String? {
-        let key = imdbID ?? (tvdbID.map { "tvdb:\($0)" } ?? "")
+        let key = tvdbID.map { "tvdb:\($0)" } ?? (imdbID ?? "")
         guard !key.isEmpty else { return nil }
         let cacheKey = "background:\(key)"
         if attempted.contains(cacheKey) { return cache[cacheKey] }
         let data: Data?
-        if let imdbID, imdbID.range(of: #"^tt[0-9]{7,12}$"#, options: .regularExpression) != nil {
-            data = await EclipseServerCatalogService.shared.fetchFanartProvider(mediaType: "movie", id: imdbID)
-        } else if let tvdbID, tvdbID > 0 {
+        if let tvdbID, tvdbID > 0 {
             data = await EclipseServerCatalogService.shared.fetchFanartProvider(mediaType: "tv", id: String(tvdbID))
+        } else if let imdbID, imdbID.range(of: #"^tt[0-9]{7,12}$"#, options: .regularExpression) != nil {
+            data = await EclipseServerCatalogService.shared.fetchFanartProvider(mediaType: "movie", id: imdbID)
         } else {
             data = nil
         }
         let backgrounds: [Background]
-        if let data, let imdbID, !imdbID.isEmpty,
-           let payload = try? JSONDecoder().decode(MovieResponse.self, from: data) {
-            backgrounds = payload.moviebackground ?? []
-        } else if let data, let payload = try? JSONDecoder().decode(TVResponse.self, from: data) {
+        if let data, let tvdbID, tvdbID > 0,
+           let payload = try? JSONDecoder().decode(TVResponse.self, from: data) {
+            backgrounds = payload.showbackground ?? []
+        } else if let data, let payload = try? JSONDecoder().decode(MovieResponse.self, from: data) {
             backgrounds = payload.showbackground ?? []
         } else {
             backgrounds = []
