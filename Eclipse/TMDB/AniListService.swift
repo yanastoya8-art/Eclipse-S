@@ -1413,17 +1413,17 @@ final class AnimeMetadataService {
     private func enrichAnimeIdentitiesForActiveFilters(
         _ results: [TMDBSearchResult]
     ) async -> [TMDBSearchResult] {
-        let defaults = ProfileSettingsStore.active
-        let needsIdentity = defaults.bool(forKey: "catalogHideBelowPG13Anime")
-            || defaults.bool(forKey: "catalogHideAllAgesAnime")
-            || defaults.bool(forKey: "catalogHideAnimeSpecialsAndOVAs")
-        guard needsIdentity else { return results }
-
+        // Resolve canonical AniList/MAL identities for every returned catalogue
+        // page so MyDubList can apply its English-or-Spanish title eligibility
+        // rule even when age/special filters are disabled.
         var enriched = results
         let candidates = Array(
             results.enumerated()
-                .filter { $0.element.animeIdentitySeed?.anilistId == nil || $0.element.animeIdentitySeed?.anilistId == 0 }
-                .prefix(12)
+                .filter {
+                    let seed = $0.element.animeIdentitySeed
+                    return seed?.malId == nil || seed?.malId == 0
+                }
+                .prefix(50)
         )
         guard !candidates.isEmpty else { return results }
 
