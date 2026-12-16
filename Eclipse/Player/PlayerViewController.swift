@@ -13504,7 +13504,7 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         }
         let headers = playbackLaunchContext?.headers ?? initialHeaders ?? [:]
         let requiresHeaderProxy = headers.keys.contains { key in
-            !["user-agent", "accept", "accept-language", "connection", "range"].contains(key.lowercased())
+            !["user-agent", "accept", "accept-encoding"].contains(key.lowercased())
         }
         let providerRequiresLGRoute = playbackLaunchContext?.sourceKind == .nuvio
             || playbackLaunchContext?.usesMangayomiSource == true
