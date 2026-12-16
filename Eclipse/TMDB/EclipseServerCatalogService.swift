@@ -77,7 +77,18 @@ actor EclipseServerCatalogService {
         let normalizedType = mediaType.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         switch normalizedType {
         case "anime":
-            return await browseLocalCatalogue(mediaType: "anime", page: page, filters: filters)
+            await MyDubListDubFilter.shared.refresh()
+            let sort = (filters["animeSort"] as? String ?? filters["sortBy"] as? String ?? "").lowercased()
+            let kind: AniListService.AniListCatalogKind = sort.contains("rating") ? .topRated : (sort.contains("air") ? .airing : (sort.contains("trend") ? .trending : .popular))
+            guard let pageResult = await AnimeMetadataService.shared.fetchAnimeCatalogPageWithMAL(
+                kind, page: page, limit: 50, tmdbService: TMDBService.shared
+            ) else {
+                lastSearchSucceeded = false
+                return EclipseServerBrowseResponse(results: [], hasMore: false, isPartial: true, warnings: ["anime_discovery_unavailable"])
+            }
+            let eligible = pageResult.results.filter { MyDubListDubFilter.shared.shouldInclude($0) }
+            lastSearchSucceeded = true
+            return EclipseServerBrowseResponse(results: eligible, hasMore: pageResult.hasMore, isPartial: false, warnings: [])
         case "series", "tv":
             return await browseLocalCatalogue(mediaType: "series", page: page, filters: filters)
         case "movie":
@@ -496,22 +507,20 @@ actor EclipseServerCatalogService {
                     )
                     resultsFromTMDB = response.results
                 }
-            } else {
+            } else if isUpcoming {
                 resultsFromTMDB = try await TMDBService.shared.getUpcomingTVShows(
                     page: page, animeOnly: isAnime
-                ).map { show in
-                    let result = show.asSearchResult
-                    guard isAnime else { return result }
-                    return TMDBSearchResult(
-                        id: result.id, mediaType: result.mediaType, title: result.title, name: result.name,
-                        originalName: result.originalName, overview: result.overview, posterPath: result.posterPath,
-                        posterURL: result.posterURL, heroArtworkURL: result.heroArtworkURL, titleLogoURL: result.titleLogoURL,
-                        backdropPath: result.backdropPath, releaseDate: result.releaseDate, firstAirDate: result.firstAirDate,
-                        voteAverage: result.voteAverage, popularity: result.popularity, adult: result.adult,
-                        genreIds: result.genreIds, genreNames: result.genreNames, originalLanguage: result.originalLanguage,
-                        originCountry: result.originCountry, voteCount: result.voteCount, isAnimeHint: true
-                    )
-                }
+                ).map { $0.asSearchResult }
+            } else {
+                let sort = filters["sortBy"] as? String ?? "popularity.desc"
+                let response = try await TMDBService.shared.discoverMedia(
+                    mediaType: "tv",
+                    sortBy: sort,
+                    minimumVoteCount: 1,
+                    voteAverageGte: max(6.0, (filters["minimumRating"] as? NSNumber)?.doubleValue ?? 6.0),
+                    page: page
+                )
+                resultsFromTMDB = response.results
             }
             var results = resultsFromTMDB.filter { $0.adult != true }
 
