@@ -947,6 +947,71 @@ actor EclipseInAppCatalogueImporter {
             || forbiddenTitleTerms.contains { containsTerm(titleText, $0) }
     }
 
+
+    /// Re-fetches authoritative metadata for an existing local row. This is
+    /// intentionally the same eligibility/import path as discovery so stale
+    /// artwork, ratings, production data, genres and episode lists are repaired
+    /// together instead of maintaining episodes while leaving title metadata stale.
+    func refreshStoredTitle(_ row: [String: Any], mediaType: String) async {
+        func intValue(_ value: Any?) -> Int? {
+            if let number = value as? NSNumber { return number.intValue }
+            if let string = value as? String { return Int(string) }
+            return nil
+        }
+        func objectValue(_ value: Any?) -> [String: Any] {
+            if let object = value as? [String: Any] { return object }
+            if let string = value as? String, let data = string.data(using: .utf8),
+               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] { return object }
+            return [:]
+        }
+        func strings(_ value: Any?) -> [String] {
+            if let values = value as? [String] { return values }
+            if let values = value as? [Any] { return values.compactMap { $0 as? String } }
+            return []
+        }
+
+        let metadata = objectValue(row["metadata"])
+        let sourceIDs = objectValue(row["source_ids"] ?? row["sourceIds"])
+        let identityObject = objectValue(metadata["animeIdentitySeed"] ?? row["animeIdentitySeed"])
+        let identity: AnimeMediaIdentitySeed? = {
+            guard !identityObject.isEmpty,
+                  let data = try? JSONSerialization.data(withJSONObject: identityObject),
+                  let decoded = try? JSONDecoder().decode(AnimeMediaIdentitySeed.self, from: data) else { return nil }
+            return decoded.sanitizedForPersistence
+        }()
+        guard let databaseID = intValue(row["database_id"] ?? row["id"] ?? row["tmdb_id"]),
+              databaseID > 0 else { return }
+        let tmdbID = intValue(sourceIDs["tmdb"] ?? sourceIDs["tmdbId"] ?? row["tmdb_id"] ?? row["tmdbId"]) ?? databaseID
+        let isAnime = mediaType == "anime"
+        let sourceGenres = objectValue(metadata["animeGenresBySource"])
+        let providerGenres = strings(sourceGenres["AniListAndMAL"])
+        let kitsuGenres = strings(sourceGenres["Kitsu"])
+        let tags = strings(row["animeTags"] ?? metadata["animeTags"] ?? identity?.animeTags)
+        let genres = Array(Set(strings(row["genres"]) + providerGenres + kitsuGenres + tags)).sorted()
+        let studios = strings(row["production_studios"] ?? metadata["productionStudios"])
+        let ageRating = metadata["ageRating"] as? String ?? row["age_rating"] as? String
+
+        if isAnime && identity == nil {
+            try? await EclipseLocalCatalogueDatabase.shared.deleteTitle(mediaType: "anime", databaseID: databaseID)
+            try? await EclipseLocalCatalogueDatabase.shared.markTitleMaintained(
+                mediaType: mediaType, titleID: databaseID, status: "skipped_missing_anime_identity"
+            )
+            return
+        }
+
+        await importTMDBShow(
+            tmdbID: tmdbID,
+            mediaType: mediaType,
+            animeIdentity: identity,
+            animeGenres: genres,
+            animeTags: tags,
+            animeProviderGenres: providerGenres,
+            kitsuGenreNames: kitsuGenres,
+            animeProductionStudios: studios,
+            animeAgeRating: ageRating
+        )
+    }
+
     private func importTMDBShow(
         tmdbID: Int,
         mediaType: String,
@@ -1255,6 +1320,9 @@ actor EclipseInAppCatalogueImporter {
             try await EclipseLocalCatalogueDatabase.shared.upsertTitles([titleRow], mediaType: localType)
             try await EclipseLocalCatalogueDatabase.shared.upsertSeasons(seasonRows, mediaType: localType)
             try await EclipseLocalCatalogueDatabase.shared.upsertEpisodes(episodeRows, mediaType: localType)
+            try await EclipseLocalCatalogueDatabase.shared.markTitleMaintained(
+                mediaType: localType, titleID: tmdbID, status: "checked"
+            )
             Logger.shared.log(
                 "Imported local \(mediaType) TMDB:\(tmdbID), seasons=\(seasonRows.count), episodes=\(episodeRows.count), shortest=\(shortestRuntime)m.",
                 type: "Catalog"
@@ -1262,6 +1330,9 @@ actor EclipseInAppCatalogueImporter {
         } catch is CancellationError {
             return
         } catch {
+            try? await EclipseLocalCatalogueDatabase.shared.markTitleMaintained(
+                mediaType: localType, titleID: tmdbID, status: "error", error: error.localizedDescription
+            )
             Logger.shared.log("Local \(mediaType) TMDB import failed for \(tmdbID): \(error.localizedDescription)", type: "Catalog")
         }
     }
@@ -1316,116 +1387,23 @@ actor EclipseInAppCatalogueMaintenance {
         running = true
         defer { running = false }
         var successful = true
-        for (databaseType, mediaType) in [("anime", "anime"), ("tv", "series")] {
+        for mediaType in ["anime", "series"] {
             if let targetMediaType, targetMediaType != mediaType { continue }
             do {
-                let titles = try await EclipseLocalCatalogueDatabase.shared.nextTitlesForMaintenance(
-                    mediaType: mediaType, limit: limitPerMediaType,
+                let rows = try await EclipseLocalCatalogueDatabase.shared.nextTitlesForMaintenance(
+                    mediaType: mediaType,
+                    limit: limitPerMediaType,
                     titleID: targetMediaType == mediaType ? targetTitleID : nil
                 )
-                for row in titles {
+                for row in rows {
                     guard !Task.isCancelled else { return false }
-                    let id = Self.intValue(row["id"] ?? row["database_id"])
-                    let metadata = Self.objectValue(row["metadata"])
-                    let animeIdentity = Self.objectValue(metadata["animeIdentitySeed"])
-                    let tmdbMediaType = String(describing: metadata["tmdbMediaType"] ?? animeIdentity["tmdbMediaType"] ?? "")
-                        .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-                    if databaseType == "anime" && tmdbMediaType == "movie" {
-                        if let id, id > 0 {
-                            try await EclipseLocalCatalogueDatabase.shared.markTitleMaintained(
-                                mediaType: mediaType, titleID: id, status: "skipped_anime_movie"
-                            )
-                        }
-                        continue
-                    }
-                    let titleDubLanguages = Self.verifiedLanguages(row)
-                    let titleDubProof = Self.hasDubProof(row, mediaType: databaseType)
-                    let titleMetadata = metadata
-                    let isNativeTMDBAudio = databaseType == "tv"
-                        && (titleMetadata["tvImportSourcePolicy"] as? String == "tmdb-native-country"
-                            || (titleMetadata["audioEvidenceSource"] as? String)?
-                                .localizedCaseInsensitiveContains("TMDB origin-country") == true)
-                    let episodeDubProvider = databaseType == "anime"
-                        ? "MyDubList title-level audio evidence"
-                        : (isNativeTMDBAudio ? "TMDB native audio" : "Cuevana3")
-                    guard let id, id > 0, let tmdbID = Self.tmdbID(from: row) else {
-                        if let id, id > 0 {
-                            try await EclipseLocalCatalogueDatabase.shared.markTitleMaintained(
-                                mediaType: mediaType, titleID: id, status: "skipped_no_tmdb_id"
-                            )
-                        }
-                        continue
-                    }
-                    guard titleDubProof else {
-                        try await EclipseLocalCatalogueDatabase.shared.markTitleMaintained(
-                            mediaType: mediaType, titleID: id, status: "skipped_no_dub_proof"
-                        )
-                        continue
-                    }
-                    do {
-                        let show = try await TMDBService.shared.getTVShowWithSeasons(
-                            id: tmdbID, forSchedule: false,
-                            forEpisodeRecovery: true, forceRefresh: true
-                        )
-                        var seasonRows: [[String: Any]] = []
-                        var episodeRows: [[String: Any]] = []
-                        for season in show.seasons where season.seasonNumber >= 0 {
-                            try Task.checkCancellation()
-                            let detail = try await TMDBService.shared.getSeasonDetails(
-                                tvShowId: tmdbID, seasonNumber: season.seasonNumber,
-                                forSchedule: false, forEpisodeRecovery: true,
-                                forceRefresh: true
-                            )
-                            seasonRows.append([
-                                "title_id": id, "season_number": season.seasonNumber,
-                                "season_title": season.name, "release_date": season.airDate as Any? ?? NSNull(),
-                                "episode_count": detail.episodes.count,
-                                "source_ids": ["tmdbSeasonId": season.id],
-                                "metadata": ["posterURL": season.fullPosterURL as Any? ?? NSNull()]
-                            ])
-                            for episode in detail.episodes where episode.episodeNumber >= 0 {
-                                episodeRows.append([
-                                    "title_id": id, "season_number": episode.seasonNumber,
-                                    "episode_number": episode.episodeNumber,
-                                    "title": episode.name, "synopsis": episode.overview as Any? ?? NSNull(),
-                                    "air_date": episode.airDate as Any? ?? NSNull(),
-                                    "runtime_minutes": episode.runtime as Any? ?? NSNull(),
-                                    "dubbed": true,
-                                    "dub_provider": episodeDubProvider,
-                                    "dub_languages": titleDubLanguages,
-                                    "audio_languages": titleDubLanguages,
-                                    "language": titleDubLanguages.first ?? (databaseType == "tv" ? "es" : "en"),
-                                    "title_type": databaseType,
-                                    "source_ids": [
-                                        "provider": episodeDubProvider,
-                                        "catalogSource": "TMDB",
-                                        "tmdbEpisodeId": episode.id,
-                                        "stillURL": episode.stillURL as Any? ?? NSNull(),
-                                        "dubLanguages": titleDubLanguages,
-                                        "audioLanguages": titleDubLanguages,
-                                        "nativeAudioVerified": isNativeTMDBAudio,
-                                        "myDubListTitleEvidence": databaseType == "anime"
-                                    ]
-                                ])
-                            }
-                        }
-                        try await EclipseLocalCatalogueDatabase.shared.upsertSeasons(seasonRows, mediaType: mediaType)
-                        try await EclipseLocalCatalogueDatabase.shared.insertMissingEpisodes(episodeRows, mediaType: mediaType)
-                        try await EclipseLocalCatalogueDatabase.shared.markTitleMaintained(
-                            mediaType: mediaType, titleID: id, status: "checked"
-                        )
-                    } catch is CancellationError {
-                        return false
-                    } catch {
-                        successful = false
-                        try? await EclipseLocalCatalogueDatabase.shared.markTitleMaintained(
-                            mediaType: mediaType, titleID: id, status: "error", error: error.localizedDescription
-                        )
-                    }
+                    // Full revalidation also repairs title metadata and artwork,
+                    // while importing every season/episode currently exposed by TMDB.
+                    await EclipseInAppCatalogueImporter.shared.refreshStoredTitle(row, mediaType: mediaType)
                 }
             } catch {
                 successful = false
-                Logger.shared.log("Local \(databaseType) maintenance queue failed: \(error.localizedDescription)", type: "Catalog")
+                Logger.shared.log("Local \(mediaType) maintenance queue failed: \(error.localizedDescription)", type: "Catalog")
             }
         }
         return successful
