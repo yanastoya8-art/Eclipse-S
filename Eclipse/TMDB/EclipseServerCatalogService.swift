@@ -186,6 +186,11 @@ actor EclipseServerCatalogService {
             }
         }
 
+        // TV browsing is live TMDB discovery; never read imported SQLite rows.
+        if mediaType != "anime" {
+            return await browseUpcomingFromTMDB(mediaType: "series", page: page, filters: effectiveFilters)
+        }
+
         // TMDB is the catalogue source for movies and the source for upcoming
         // anime only. TV shows (including their Upcoming view) always come from
         // the in-app SQLite catalogue.
@@ -761,20 +766,6 @@ actor EclipseServerCatalogService {
             return nil
         }
     }
-
-    /// Inspect the opened database-owned title using the on-device maintenance worker.
-    /// No remote maintenance process is invoked.
-    func triggerEpisodeMaintenance(mediaType: String, databaseID: Int) async {
-        guard ["anime", "series"].contains(mediaType), databaseID > 0 else { return }
-        let succeeded = await EclipseInAppCatalogueMaintenance.shared.runBatch(
-            limitPerMediaType: 1, targetMediaType: mediaType, targetTitleID: databaseID
-        )
-        Logger.shared.log(
-            "On-device detail maintenance for \(mediaType):\(databaseID) \(succeeded ? "completed" : "will retry").",
-            type: "Catalog"
-        )
-    }
-
 
     /// Resolve title-free detail hero artwork from the local row or TMDB.
     /// No database-backed artwork endpoint is used.
