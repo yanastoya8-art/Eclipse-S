@@ -9,6 +9,7 @@ This is the Vercel Functions project used by Eclipse. It provides the Spanish-la
 3. Add these Environment Variables in Vercel (Preview and Production as appropriate):
    - `GEMINI_API_KEY` — Google AI Studio API key.
    - `OPENAI_API_KEY` — OpenAI Responses API key.
+   - `TMDB_API_KEY` — server-side TMDB API key for catalogue imports and metadata requests. Do not place this key in the IPA or an app setting.
    - `BLOB_READ_WRITE_TOKEN` — Vercel Blob read/write token for public, expiring download uploads.
    - Optional `GEMINI_MODEL` (default `gemini-2.5-flash`).
    - Optional `OPENAI_MODEL` (default `gpt-5.4`).
@@ -28,7 +29,7 @@ The iOS client can use three read-only backend routes:
 - `GET /api/anime/anidub?language=en|es-419|es-es&page=1&limit=24` proxies AniDub's documented dub catalogue with bounded filters, server-side caching and optional `ANIDUB_API_KEY` support. It exposes AniList/MAL identity, dub status, episode counts and verification timestamps; it does not expose playback URLs. AniDub allows 100 anonymous requests per day, so the endpoint caches each filter/page for one hour (stale for six hours).
 - `GET /api/catalog/mdblist?type=show&language=en&limit=100&cursor=...` proxies MDBList's cursor-paginated show/movie catalogues. Eclipse uses `language=en` for the English original-language catalogue, not as evidence of an English dub. It keeps the API key server-side in `MDBLIST_API_KEY`, forwards MDBList's 202/retry and quota responses, and caches successful pages for six hours on the edge (MDBList's own catalogue cache is also six hours).
 - `GET /api/catalog/anikoto?url=...` fetches only allowlisted Anikoto catalogue pages (`/filter`, `/latest-updated`) and descriptive `/watch/<slug>/ep-<n>` pages. It never follows player, iframe, episode-stream, or media URLs. The app keeps the existing Anikoto card parser and filtering logic.
-- `GET /api/catalog/tmdb?path=...&params=...` forwards allowlisted public TMDB catalogue and metadata reads. The app sends its existing TMDB API key in the `x-tmdb-api-key` header; the key is not placed in the URL or stored by the backend. Successful public responses are cached for five minutes, with a fifteen-minute stale-while-revalidate window.
+- `GET /api/catalog/tmdb?path=...&params=...` forwards allowlisted public TMDB catalogue and metadata reads. The backend uses the server-side `TMDB_API_KEY` environment variable; the iOS app never receives or stores the key. A request-header key remains supported only as a compatibility fallback. Successful public responses are cached for five minutes, with a fifteen-minute stale-while-revalidate window.
 
 The iOS client uses the existing **Settings → Storage → Internet Share Links** backend URL as its base URL and falls back to direct provider requests if a proxy is unavailable. The backend does not solve CAPTCHAs, imitate challenge tokens, or bypass provider access controls. A provider challenge is treated as an unavailable source.
 
