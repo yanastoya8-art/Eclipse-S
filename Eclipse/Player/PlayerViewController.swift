@@ -17288,7 +17288,7 @@ private final class LGWebOSCastCoordinator {
     }
 
     func cast(url: URL, title: String, address rawAddress: String, headers: [String: String]) async throws {
-        let isSharedLocalFile = LocalFileLANServer.shared.isPublishedURL(url)
+        let isSharedLocalFile = LocalDownloadedFileLANServer.shared.isPublishedURL(url)
         if !isSharedLocalFile, let reason = LGWebOSCastPolicy.rejectionReason(for: url, headers: headers) {
             throw LGWebOSCastError.unsupported(reason)
         }
@@ -17310,7 +17310,7 @@ private final class LGWebOSCastCoordinator {
         } else {
             throw LGWebOSCastError.proxyUnavailable
         }
-        let mediaMimeType = LocalFileLANServer.shared.mimeType(forPublishedURL: url)
+        let mediaMimeType = LocalDownloadedFileLANServer.shared.mimeType(forPublishedURL: url)
             ?? LGWebOSCastPolicy.mimeType(for: url)
             ?? "application/octet-stream"
 
