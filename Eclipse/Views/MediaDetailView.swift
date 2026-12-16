@@ -6736,121 +6736,6 @@ struct MediaDetailContentView: View {
     private func prefetchExactAnimeSnapshotIfNeeded(knownTMDBShowDetail: TMDBTVShowWithSeasons) async -> Bool {
         // Resolve canonical anime identity and warm the live AniList detail snapshot.
         guard !searchResult.isMovie else { return false }
-        if skipAniListTraversal {
-            Logger.shared.log(
-                "MediaDetailView: Skipping AniList traversal for \(detail.name) because detail traversal performance mode is enabled",
-                type: "AniList"
-            )
-            let rating = detail.voteAverage > 0
-                ? AnimeMetadataRating(value: detail.voteAverage, source: .tmdb)
-                : nil
-            return ResolvedAnimeDetailMetadata(
-                anime: nil,
-                rating: rating,
-                specialEntries: [],
-                shouldLoadSpecialsAfterReveal: false,
-                initialSeasonNumber: nil,
-                initialSeasonDetail: nil,
-                initialEpisodeNumber: nil,
-                initialSpecialID: nil,
-                initialRouteNotice: nil,
-                needsBackgroundRevalidation: false
-            )
-        }
-
-        // Resolve the canonical AniMap graph before deriving season/special
-        // navigation. This must remain independent of the removed Eclipse
-        // server catalogue.
-        let animeData: AniListAnimeWithSeasons
-        var animeDataNeedsRevalidation = false
-        do {
-            try Task.checkCancellation()
-            Logger.shared.log(
-                "MediaDetailView: Starting AniMap-backed anime detail fetch for \(detail.name) (tmdbId=\(detail.id)) performanceMode=\(performanceModeEnabled)",
-                type: "AniList"
-            )
-            let navigationSeed = exactAnimeNavigationSeedAniListId
-                ?? searchResult.animeIdentitySeed?.anilistId
-            let detailSeedAniListID = navigationSeed.flatMap { seed in
-                seed < 0 || prefetchedSeedHasRegularMapping || searchResult.isProviderOwnedAnime ? seed : nil
-            }
-
-            if let fresh = await AniListService.shared.cachedAnimeDetailsForImmediateReveal(
-                title: detail.name,
-                tmdbShowId: detail.id,
-                seedAniListId: detailSeedAniListID,
-                seedMALId: searchResult.animeIdentitySeed?.malId
-            ) {
-                animeData = fresh
-            } else if allowStaleRevalidation,
-                      let stale = await AniListService.shared.staleAnimeDetailsForRevalidation(
-                          title: detail.name,
-                          tmdbShowId: detail.id,
-                          seedAniListId: navigationSeed,
-                          seedMALId: searchResult.animeIdentitySeed?.malId
-                      ) {
-                Logger.shared.log(
-                    "MediaDetailView: revealing stale anime graph for tmdbId=\(detail.id); background revalidation will follow",
-                    type: "AniList"
-                )
-                animeData = stale
-                animeDataNeedsRevalidation = true
-            } else {
-                animeData = try await AniListService.shared.fetchAnimeDetailsWithEpisodes(
-                    title: detail.name,
-                    tmdbShowId: detail.id,
-                    tmdbService: tmdbService,
-                    tmdbShowPoster: detail.fullPosterURL,
-                    token: nil,
-                    seedAniListId: detailSeedAniListID,
-                    seedMALId: searchResult.animeIdentitySeed?.malId,
-                    hydrationPolicy: .initiallyVisible,
-                    knownTMDBShowDetail: detail
-                )
-            }
-            try Task.checkCancellation()
-            Logger.shared.log(
-                "MediaDetailView: Fetched AniList hybrid data for \(detail.name) with \(animeData.seasons.count) seasons, \(animeData.totalEpisodes) total episodes",
-                type: "AniList"
-            )
-        } catch is CancellationError {
-            throw CancellationError()
-        } catch {
-            if Task.isCancelled || (error as? URLError)?.code == .cancelled {
-                throw CancellationError()
-            }
-            Logger.shared.log(
-                "MediaDetailView: FAILED AniList fetch for \(detail.name): \(error.localizedDescription)",
-                type: "Error"
-            )
-            throw error
-        }
-
-        try Task.checkCancellation()
-        let regularProviderAliases = Self.animeProviderAliasMap(
-            seasons: animeData.seasons
-        )
-        func regularProviderIDsMatch(_ lhs: Int, _ rhs: Int) -> Bool {
-            Self.animeProviderIDsMatch(
-                lhs,
-                rhs,
-                aliases: regularProviderAliases
-            )
-        }
-        let notificationMappedSeason: AniListSeasonWithPoster? = initialNotificationSelection.flatMap { selection in
-            guard selection.source == .anime,
-                  let sourceMediaID = selection.sourceMediaID else { return nil }
-            return animeData.seasons.first {
-                regularProviderIDsMatch($0.anilistId, sourceMediaID)
-            }
-        }
-        let notificationSpecialID: Int? = initialNotificationSelection.flatMap { selection in
-            if selection.source == .anime, let sourceMediaID = selection.sourceMediaID {
-                return notificationMappedSeason == nil ? sourceMediaID : nil
-            }
-            return selection.isAnimeSpecial ? selection.sourceMediaID : nil
-        }
-
         let catalogSeedID = searchResult.animeIdentitySeed?.anilistId
         let seedID = exactAnimeNavigationSeedAniListId ?? catalogSeedID
         if seedID == nil {
@@ -6994,6 +6879,121 @@ struct MediaDetailContentView: View {
                 initialRouteNotice: nil,
                 needsBackgroundRevalidation: false
             )
+        }
+
+        if skipAniListTraversal {
+            Logger.shared.log(
+                "MediaDetailView: Skipping AniList traversal for \(detail.name) because detail traversal performance mode is enabled",
+                type: "AniList"
+            )
+            let rating = detail.voteAverage > 0
+                ? AnimeMetadataRating(value: detail.voteAverage, source: .tmdb)
+                : nil
+            return ResolvedAnimeDetailMetadata(
+                anime: nil,
+                rating: rating,
+                specialEntries: [],
+                shouldLoadSpecialsAfterReveal: false,
+                initialSeasonNumber: nil,
+                initialSeasonDetail: nil,
+                initialEpisodeNumber: nil,
+                initialSpecialID: nil,
+                initialRouteNotice: nil,
+                needsBackgroundRevalidation: false
+            )
+        }
+
+        // Resolve the canonical AniMap graph before deriving season/special
+        // navigation. This must remain independent of the removed Eclipse
+        // server catalogue.
+        let animeData: AniListAnimeWithSeasons
+        var animeDataNeedsRevalidation = false
+        do {
+            try Task.checkCancellation()
+            Logger.shared.log(
+                "MediaDetailView: Starting AniMap-backed anime detail fetch for \(detail.name) (tmdbId=\(detail.id)) performanceMode=\(performanceModeEnabled)",
+                type: "AniList"
+            )
+            let navigationSeed = exactAnimeNavigationSeedAniListId
+                ?? searchResult.animeIdentitySeed?.anilistId
+            let detailSeedAniListID = navigationSeed.flatMap { seed in
+                seed < 0 || prefetchedSeedHasRegularMapping || searchResult.isProviderOwnedAnime ? seed : nil
+            }
+
+            if let fresh = await AniListService.shared.cachedAnimeDetailsForImmediateReveal(
+                title: detail.name,
+                tmdbShowId: detail.id,
+                seedAniListId: detailSeedAniListID,
+                seedMALId: searchResult.animeIdentitySeed?.malId
+            ) {
+                animeData = fresh
+            } else if allowStaleRevalidation,
+                      let stale = await AniListService.shared.staleAnimeDetailsForRevalidation(
+                          title: detail.name,
+                          tmdbShowId: detail.id,
+                          seedAniListId: navigationSeed,
+                          seedMALId: searchResult.animeIdentitySeed?.malId
+                      ) {
+                Logger.shared.log(
+                    "MediaDetailView: revealing stale anime graph for tmdbId=\(detail.id); background revalidation will follow",
+                    type: "AniList"
+                )
+                animeData = stale
+                animeDataNeedsRevalidation = true
+            } else {
+                animeData = try await AniListService.shared.fetchAnimeDetailsWithEpisodes(
+                    title: detail.name,
+                    tmdbShowId: detail.id,
+                    tmdbService: tmdbService,
+                    tmdbShowPoster: detail.fullPosterURL,
+                    token: nil,
+                    seedAniListId: detailSeedAniListID,
+                    seedMALId: searchResult.animeIdentitySeed?.malId,
+                    hydrationPolicy: .initiallyVisible,
+                    knownTMDBShowDetail: detail
+                )
+            }
+            try Task.checkCancellation()
+            Logger.shared.log(
+                "MediaDetailView: Fetched AniList hybrid data for \(detail.name) with \(animeData.seasons.count) seasons, \(animeData.totalEpisodes) total episodes",
+                type: "AniList"
+            )
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            if Task.isCancelled || (error as? URLError)?.code == .cancelled {
+                throw CancellationError()
+            }
+            Logger.shared.log(
+                "MediaDetailView: FAILED AniList fetch for \(detail.name): \(error.localizedDescription)",
+                type: "Error"
+            )
+            throw error
+        }
+
+        try Task.checkCancellation()
+        let regularProviderAliases = Self.animeProviderAliasMap(
+            seasons: animeData.seasons
+        )
+        func regularProviderIDsMatch(_ lhs: Int, _ rhs: Int) -> Bool {
+            Self.animeProviderIDsMatch(
+                lhs,
+                rhs,
+                aliases: regularProviderAliases
+            )
+        }
+        let notificationMappedSeason: AniListSeasonWithPoster? = initialNotificationSelection.flatMap { selection in
+            guard selection.source == .anime,
+                  let sourceMediaID = selection.sourceMediaID else { return nil }
+            return animeData.seasons.first {
+                regularProviderIDsMatch($0.anilistId, sourceMediaID)
+            }
+        }
+        let notificationSpecialID: Int? = initialNotificationSelection.flatMap { selection in
+            if selection.source == .anime, let sourceMediaID = selection.sourceMediaID {
+                return notificationMappedSeason == nil ? sourceMediaID : nil
+            }
+            return selection.isAnimeSpecial ? selection.sourceMediaID : nil
         }
 
 
