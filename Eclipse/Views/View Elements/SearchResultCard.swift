@@ -117,6 +117,12 @@ enum PosterArtworkURLResolver {
             }
             return []
         }
+        // Prefer the OCR-verified English-title poster attached during
+        // live TMDB browsing, including for AniMap-mapped anime.
+        if let englishPoster = result.fanartTVPosterURL,
+           !englishPoster.isEmpty {
+            return [englishPoster]
+        }
         if result.isAnimeHint == true,
            let animeArtwork = result.animeArtworkURL,
            !animeArtwork.isEmpty {
