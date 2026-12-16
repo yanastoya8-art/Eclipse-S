@@ -7,6 +7,49 @@ import UIKit
 
 #if os(iOS)
 enum CastMediaPolicy {
+    static let defaultReceiverApplicationID = kGCKDefaultMediaReceiverApplicationID
+
+    static var receiverApplicationID: String {
+        guard let configured = Bundle.main.object(forInfoDictionaryKey: "EclipseCastReceiverApplicationID") as? String else {
+            return defaultReceiverApplicationID
+        }
+        let identifier = configured.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let isValid = identifier.count == 8 && identifier.unicodeScalars.allSatisfy {
+            CharacterSet(charactersIn: "0123456789ABCDEF").contains($0)
+        }
+        return isValid ? identifier : defaultReceiverApplicationID
+    }
+
+    static var usesCustomReceiver: Bool {
+        receiverApplicationID != defaultReceiverApplicationID
+    }
+
+    static func validCandidates(streamURL: String?, initialURL: URL?) -> [URL] {
+        var result: [URL] = []
+        if let raw = streamURL?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !raw.isEmpty,
+           let url = URL(string: raw),
+           isUsableSourceURL(url) {
+            result.append(url)
+        }
+        if let initialURL, isUsableSourceURL(initialURL),
+           !result.contains(where: { $0.absoluteString == initialURL.absoluteString }) {
+            result.append(initialURL)
+        }
+        return result
+    }
+
+    private static func isUsableSourceURL(_ url: URL) -> Bool {
+        if url.isFileURL { return true }
+        guard let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https",
+              let host = url.host, !host.isEmpty,
+              url.user == nil, url.password == nil else {
+            return false
+        }
+        return true
+    }
+
     static func contentType(for url: URL) -> String? {
         switch url.pathExtension.lowercased() {
         case "m3u8":
@@ -33,8 +76,8 @@ enum CastMediaPolicy {
             return "This TV does not support this stream format. Cast supports HLS, DASH, MP4, and WebM; MKV requires a compatible receiver or transcoding."
         }
         let receiverSafeHeaders: Set<String> = ["user-agent", "accept", "accept-encoding"]
-        if headers.keys.contains(where: { !receiverSafeHeaders.contains($0.lowercased()) }) {
-            return "This source requires custom request headers that the standard Cast receiver cannot send. A custom receiver is required."
+        if !usesCustomReceiver && headers.keys.contains(where: { !receiverSafeHeaders.contains($0.lowercased()) }) {
+            return "This source requires custom request headers. Configure Eclipse's registered Web Receiver to cast it to Chromecast."
         }
         let host = (url.host ?? "").lowercased()
         if host == "localhost" || host.hasSuffix(".localhost") || host == "127.0.0.1" || host == "::1" || host == "[::1]" {
@@ -53,8 +96,11 @@ enum CastMediaPolicy {
 
         let builder = GCKMediaInformationBuilder(contentURL: url)
         builder.contentType = contentType
-        builder.streamType = .none
+        builder.streamType = .buffered
         builder.metadata = metadata
+        if usesCustomReceiver, !headers.isEmpty {
+            builder.customData = ["eclipse": ["headers": headers]]
+        }
         return builder.build()
     }
 }
@@ -72,7 +118,7 @@ final class EclipseCastCoordinator: NSObject, @preconcurrency GCKSessionManagerL
 
     func configure() {
         guard !isConfigured else { return }
-        let criteria = GCKDiscoveryCriteria(applicationID: kGCKDefaultMediaReceiverApplicationID)
+        let criteria = GCKDiscoveryCriteria(applicationID: CastMediaPolicy.receiverApplicationID)
         let options = GCKCastOptions(discoveryCriteria: criteria)
         GCKCastContext.setSharedInstanceWith(options)
         let context = GCKCastContext.sharedInstance()
