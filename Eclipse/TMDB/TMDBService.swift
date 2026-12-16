@@ -438,8 +438,15 @@ class TMDBService: ObservableObject {
             configuredRequest.cachePolicy = .reloadIgnoringLocalCacheData
         }
 #endif
+        guard url.host?.lowercased() == "api.themoviedb.org",
+              url.path.hasPrefix("/3/") else {
+            throw TMDBError.invalidURL
+        }
         guard let request = directTMDBRequest(for: url, timeout: configuredRequest.timeoutInterval, purpose: purpose) else {
-            throw TMDBError.decodingError
+            // A missing injected key is configuration failure, not a JSON
+            // decoding failure. Keeping these errors distinct makes it
+            // possible to diagnose broken local catalogue builds immediately.
+            throw TMDBError.missingAPIKey
         }
         var session = URLSession.shared
 #if DEBUG
