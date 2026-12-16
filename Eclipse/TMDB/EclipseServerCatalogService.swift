@@ -175,8 +175,11 @@ actor EclipseServerCatalogService {
             }
         }
 
-        if effectiveFilters["upcomingOnly"] as? Bool == true {
-            return await browseUpcomingFromTMDB(mediaType: mediaType, page: page, filters: effectiveFilters)
+        // TMDB is the catalogue source for movies and the source for upcoming
+        // anime only. TV shows (including their Upcoming view) always come from
+        // the in-app SQLite catalogue.
+        if mediaType == "anime", effectiveFilters["upcomingOnly"] as? Bool == true {
+            return await browseUpcomingFromTMDB(mediaType: "anime", page: page, filters: effectiveFilters)
         }
 
         let databaseType = mediaType == "anime" ? "anime" : "tv"
