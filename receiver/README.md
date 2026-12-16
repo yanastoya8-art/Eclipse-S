@@ -7,6 +7,11 @@ requests made to the original media host.
 
 ## Deploy
 
+A public HTTPS deployment is currently available at
+https://eclipse-cast-receiver.vercel.app/ . The static deployment was created
+from the receiver files in this repository. It is not yet linked to Git-based
+automatic deployments, so future receiver changes must be redeployed.
+
 Deploy this directory as a static HTTPS site. The deployed root must serve
 `index.html` and `receiver.js` at stable HTTPS URLs. Do not put credentials
 or provider tokens in this site; request headers arrive in the Cast LOAD
