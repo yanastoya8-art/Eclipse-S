@@ -6255,8 +6255,8 @@ final class MPVHeaderProxy {
 
 /// Short-lived, token-protected LAN file endpoint used when a user casts a file
 /// already stored in Eclipse's private downloads directory.
-final class LocalFileLANServer {
-    static let shared = LocalFileLANServer()
+final class LocalDownloadedFileLANServer {
+    static let shared = LocalDownloadedFileLANServer()
 
     private struct PublishedFile {
         let url: URL
