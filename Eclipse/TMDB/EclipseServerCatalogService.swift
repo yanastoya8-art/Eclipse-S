@@ -173,7 +173,9 @@ actor EclipseServerCatalogService {
             }
             let locallyEligible = TMDBContentFilter.shared.filterAnimeBrowseResults(
                 pageResult.results,
-                allowUpcomingContent: animeFilters["upcomingOnly"] as? Bool == true
+                allowUpcomingContent: animeFilters["upcomingOnly"] as? Bool == true,
+                ageRatingRawValue: animeFilters["browseAgeRating"] as? String
+                    ?? animeFilters["ageRatingRawValue"] as? String
             )
             var eligible = locallyEligible.filter { MyDubListDubFilter.shared.shouldInclude($0) }
             // Resolve English-titled poster artwork for the first visible anime cards.
