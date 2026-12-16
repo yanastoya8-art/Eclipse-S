@@ -638,7 +638,7 @@ struct SettingsView: View {
                         GlassDivider()
 
                         NavigationLink(destination: settingsSearchableContent(CatalogueImportSettingsView())) {
-                            GlassSettingsRow(icon: "externaldrive.fill", iconColor: .teal, title: "Database & Importing") {
+                            GlassSettingsRow(icon: "externaldrive.fill", iconColor: .teal, title: "Maintenance & Importing") {
                                 Text("Local catalogue · Import status")
                                     .font(.subheadline)
                                     .foregroundColor(.white.opacity(0.5))
@@ -5414,17 +5414,17 @@ private struct CatalogueImportSettingsView: View {
 
 #if os(iOS)
             Section {
-                Toggle("Continue catalogue importing in background", isOn: $catalogueBackgroundSyncEnabled)
+                Toggle("Continue maintenance and importing in background", isOn: $catalogueBackgroundSyncEnabled)
                     .accessibilityIdentifier("settings.catalogue.backgroundSync")
                     .onChange(of: catalogueBackgroundSyncEnabled) { _ in
                         EclipseCatalogueBackgroundWork.schedule()
                     }
             } footer: {
-                Text("Requests iOS background processing for catalogue importing and maintenance after you leave Eclipse. iOS decides when to grant background time; continuous execution is not guaranteed, and force-quitting Eclipse prevents background relaunch until you open it again.")
+                Text("Requests iOS background processing for catalogue importing, metadata repair and maintenance after you leave Eclipse. iOS decides when to grant background time; continuous execution is not guaranteed, and force-quitting Eclipse prevents background relaunch until you open it again.")
             }
 #endif
         }
-        .eclipsePageTitle("Database & Importing")
+        .eclipsePageTitle("Maintenance & Importing")
         .eclipseSettingsStyle()
         .tint(accentColorManager.currentAccentColor)
         .preferredColorScheme(.dark)
