@@ -1791,6 +1791,30 @@ enum AniMapStructuralRole {
             regularStoryEpisodeCounts: regularStoryEpisodeCounts)
     }
 
+    /// Returns a TMDB show only when every applicable AniMap row for this
+    /// AniList identity points to the same show. Conflicting franchise or
+    /// season mappings remain unresolved instead of being guessed by title.
+    static func catalogTMDBShowID(forAniListId id: Int, format: String?, mappings: [AniMapMapping]) -> Int? {
+        guard RemoteMediaNumericBoundary.positiveIdentifier(id) != nil,
+              (format ?? "").uppercased() != "MOVIE" else { return nil }
+        let rows = mappings.filter {
+            $0.anilistId == id && isRegularStory($0, fallbackMediaType: format)
+        }
+        let identifiers = Set(rows.compactMap { RemoteMediaNumericBoundary.positiveIdentifier($0.tmdbShowId) })
+        return identifiers.count == 1 ? identifiers.first : nil
+    }
+
+    /// Movie identities are resolved separately from episodic TMDB shows.
+    static func catalogTMDBMovieID(forAniListId id: Int, format: String?, mappings: [AniMapMapping]) -> Int? {
+        guard RemoteMediaNumericBoundary.positiveIdentifier(id) != nil,
+              (format ?? "").uppercased() == "MOVIE" else { return nil }
+        let rows = mappings.filter {
+            $0.anilistId == id && ($0.mediaType ?? format)?.uppercased() == "MOVIE"
+        }
+        let identifiers = Set(rows.compactMap { RemoteMediaNumericBoundary.positiveIdentifier($0.tmdbMovieId) })
+        return identifiers.count == 1 ? identifiers.first : nil
+    }
+
     static func regularStoryMappings(
         _ mappings: [AniMapMapping],
         tmdbShowId: Int,
@@ -10557,7 +10581,7 @@ final class AniListService {
         let langCode = self.preferredLanguageCode
         // Bump the match-cache namespace when the lookup strategy changes so
         // old first-page-only misses do not keep hiding valid anime results.
-        let cacheLanguage = self.tmdbMatchCacheLanguage + "|expanded-search-v2"
+        let cacheLanguage = self.tmdbMatchCacheLanguage + "|animap-first-v1"
 
         guard let matches = try? await TrackerImportWork.map(animeList, operation: { anime -> (Int, TMDBSearchResult?, AnimeTMDBMatchCacheRecord?) in
             try Task.checkCancellation()
@@ -10572,16 +10596,68 @@ final class AniListService {
                 format: anime.format
             )
 
-            if let cached = await AnimeTMDBMatchCache.shared.lookup(cacheKey) {
-                let seededResult = cached.result?.withAnimeIdentitySeed(
-                    AnimeMediaIdentitySeed(
-                        anilistId: anime.id,
-                        malId: anime.idMal,
-                        kitsuId: anime.kitsuId,
-                        format: anime.format,
-                        animeTags: anime.tags?.map(\.name)
+            // AniMap is the preferred identity bridge. Only accept a direct
+            // TMDB target when all relevant rows agree on one ID; otherwise
+            // continue to the existing title/year TMDB fallback below.
+            let aniMapResult = await AniMapMappingService.shared.mappingsResult(forAniListId: anime.id)
+            let identityRows = aniMapResult.mappings.filter { $0.anilistId == anime.id }
+            let mappedMALIDs = Set(identityRows.compactMap(\.malId))
+            let mappedKitsuIDs = Set(identityRows.compactMap(\.kitsuId))
+            let identityConflict = mappedMALIDs.count > 1 || mappedKitsuIDs.count > 1
+                || (anime.idMal.map { mappedMALIDs.contains(where: { $0 != $0 }) } ?? false)
+            let mappedMALID = mappedMALIDs.count == 1 ? mappedMALIDs.first : nil
+            let mappedKitsuID = mappedKitsuIDs.count == 1 ? mappedKitsuIDs.first : nil
+            let identitySeed = AnimeMediaIdentitySeed(
+                anilistId: anime.id,
+                malId: anime.idMal ?? mappedMALID,
+                kitsuId: anime.kitsuId ?? mappedKitsuID,
+                format: anime.format,
+                animeTags: anime.tags?.map(\.name)
+            )
+            let isMovie = anime.format?.uppercased() == "MOVIE"
+            let mappedTMDBID = isMovie
+                ? AniMapStructuralRole.catalogTMDBMovieID(
+                    forAniListId: anime.id, format: anime.format, mappings: identityRows
+                )
+                : AniMapStructuralRole.catalogTMDBShowID(
+                    forAniListId: anime.id, format: anime.format, mappings: identityRows
+                )
+
+            if aniMapResult.isComplete, !identityConflict, let mappedTMDBID {
+                try Task.checkCancellation()
+                let mappedResult: TMDBSearchResult?
+                if isMovie {
+                    mappedResult = try? await tmdbService.getMovieDetails(id: mappedTMDBID).asSearchResult
+                } else {
+                    mappedResult = try? await tmdbService.getTVShowDetails(id: mappedTMDBID).asSearchResult
+                }
+                if let mappedResult, mappedResult.id == mappedTMDBID {
+                    let result = mappedResult
+                        .withAnimeHint(true)
+                        .withAnimeIdentitySeed(identitySeed)
+                        .withAnimeArtworkURL(anime.coverImage?.preferredURL())
+                        .withAnimeTags(anime.tags?.map(\.name))
+                        .mergingAnimeMetadata(
+                            genres: anime.genres ?? [],
+                            tags: anime.tags?.map(\.name) ?? [],
+                            studios: [],
+                            ageRating: nil
+                        )
+                    Logger.shared.log(
+                        "AniListService: AniMap resolved '(AniListTitlePicker.title(from: anime.title, preferredLanguageCode: langCode))' -> TMDB (mappedTMDBID)",
+                        type: "AniList"
                     )
-                ).withAnimeArtworkURL(anime.coverImage?.preferredURL())
+                    return (
+                        anime.id,
+                        result,
+                        AnimeTMDBMatchCacheRecord(key: cacheKey, result: result)
+                    )
+                }
+            }
+
+            if let cached = await AnimeTMDBMatchCache.shared.lookup(cacheKey) {
+                let seededResult = cached.result?.withAnimeIdentitySeed(identitySeed)
+                    .withAnimeArtworkURL(anime.coverImage?.preferredURL())
                     .withAnimeTags(anime.tags?.map(\.name))
                     .mergingAnimeMetadata(
                         genres: anime.genres ?? [],
