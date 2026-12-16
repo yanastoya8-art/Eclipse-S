@@ -5880,7 +5880,7 @@ final class AniListService {
                     status
                     seasonYear
                     season
-                    averageScore isAdult genres tags { name rank isMediaSpoiler } nextAiringEpisode { episode airingAt } coverImage { large medium }
+                    averageScore isAdult countryOfOrigin duration genres tags { name rank isMediaSpoiler } studios { nodes { name isAnimationStudio } } nextAiringEpisode { episode airingAt } coverImage { large medium }
                     format
                 }
             }
@@ -10854,7 +10854,7 @@ final class AniListService {
                         .mergingAnimeMetadata(
                             genres: anime.genres ?? [],
                             tags: anime.tags?.map(\.name) ?? [],
-                            studios: [],
+                            studios: anime.detailStudioNames,
                             ageRating: nil
                         )
                     Logger.shared.log(
@@ -10876,7 +10876,7 @@ final class AniListService {
                     .mergingAnimeMetadata(
                         genres: anime.genres ?? [],
                         tags: anime.tags?.map(\.name) ?? [],
-                        studios: [],
+                        studios: anime.detailStudioNames,
                         ageRating: nil
                     )
                 return (anime.id, seededResult, nil)
@@ -10989,7 +10989,7 @@ final class AniListService {
                 .mergingAnimeMetadata(
                     genres: anime.genres ?? [],
                     tags: anime.tags?.map(\.name) ?? [],
-                    studios: [],
+                    studios: anime.detailStudioNames,
                     ageRating: nil
                 )
             let cacheRecord = result != nil || lookupCompleted
