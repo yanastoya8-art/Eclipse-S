@@ -266,6 +266,10 @@ actor EclipseServerCatalogService {
                     ?? (filters["voteAverageGte"] as? NSNumber)?.doubleValue
                     ?? 6.0
             )
+            let minimumVoteCount = max(
+                0,
+                (filters["minimumVoteCount"] as? NSNumber)?.intValue ?? 1
+            )
             let resultsFromTMDB: [TMDBSearchResult]
             if isMovie {
                 if filters["upcomingOnly"] as? Bool == true {
@@ -280,7 +284,7 @@ actor EclipseServerCatalogService {
                         dateGte: "1994-01-01",
                         originCountries: (filters["originCountries"] as? [String]) ?? [],
                         sortBy: sort,
-                        minimumVoteCount: 1,
+                        minimumVoteCount: minimumVoteCount,
                         voteAverageGte: minimumVoteAverage,
                         page: page
                     )
@@ -300,7 +304,7 @@ actor EclipseServerCatalogService {
                     dateGte: "1994-01-01",
                     originCountries: (filters["originCountries"] as? [String]) ?? [],
                     sortBy: sort,
-                    minimumVoteCount: 1,
+                    minimumVoteCount: minimumVoteCount,
                     voteAverageGte: minimumVoteAverage,
                     page: page
                 )
@@ -491,7 +495,8 @@ actor EclipseServerCatalogService {
             let selectedAgeRaw = BrowseFilterPreferences.load(
                 profile: ProfileManager.shared.activeProfileID
             )?.configurationsByMediaType[mediaTypeKey]?.ageRatingRawValue
-            let selectedAge = BrowseAgeRating(rawValue: selectedAgeRaw ?? "") ?? .all
+            let requestedAgeRaw = filters["browseAgeRating"] as? String ?? selectedAgeRaw
+            let selectedAge = BrowseAgeRating(rawValue: requestedAgeRaw ?? "") ?? .all
             results = results.filter { result in
                 guard let rating = TMDBMaturityRatingStore.shared.rating(
                     isMovie: isMovie, id: result.id
