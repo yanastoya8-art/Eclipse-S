@@ -37,6 +37,7 @@ class AppDelegate: NSObject, UIApplicationDelegate {
     ) -> Bool {
         EclipseCastCoordinator.shared.configure()
 #if os(iOS)
+        LocalFileLANServer.shared.start()
         if #available(iOS 26.0, *) {
             // Register the continued-processing wildcard during launch, before
             // BGTaskScheduler's registration window closes.
@@ -56,6 +57,7 @@ class AppDelegate: NSObject, UIApplicationDelegate {
 
 #if os(iOS)
     func applicationDidBecomeActive(_ application: UIApplication) {
+        LocalFileLANServer.shared.start()
         EclipseCatalogueBackgroundWork.schedule()
         Task(priority: .utility) {
             _ = await EclipseInAppCatalogueImporter.shared.run()
