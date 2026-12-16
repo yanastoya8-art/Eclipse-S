@@ -123,10 +123,19 @@ enum PosterArtworkURLResolver {
            !englishPoster.isEmpty {
             return [englishPoster]
         }
-        if result.isAnimeHint == true,
-           let animeArtwork = result.animeArtworkURL,
-           !animeArtwork.isEmpty {
-            return [animeArtwork]
+        if result.isAnimeHint == true {
+            if let poster = result.posterURL,
+               let url = URL(string: poster),
+               url.scheme?.lowercased() == "https", url.host != nil {
+                return [url.absoluteString]
+            }
+            if let path = result.posterPath?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !path.isEmpty {
+                return [TMDBImageRequestPolicy.urlString(for: path, kind: .poster)]
+            }
+            if let animeArtwork = result.animeArtworkURL, !animeArtwork.isEmpty {
+                return [animeArtwork]
+            }
         }
         var values = candidates(for: result)
         if let fallback = fallbackTMDBPosterURL(for: result) {
