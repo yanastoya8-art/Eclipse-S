@@ -353,8 +353,9 @@ actor EclipseServerCatalogService {
                 if !selectedCountries.isEmpty && selectedCountries.isDisjoint(with: countries) { return false }
                 guard let runtime = detail.runtime, Double(runtime) >= minimumRuntime else { return false }
                 if let maximumRuntime, Double(runtime) > maximumRuntime { return false }
-                guard !detail.production.isEmpty else { return false }
-                if TMDBContentFilter.isUnofficialCreatorContent(
+                let hideUnofficial = ProfileSettingsStore.active.bool(forKey: "catalogHideUnofficialContent")
+                if detail.production.isEmpty && hideUnofficial { return false }
+                if hideUnofficial && TMDBContentFilter.isUnofficialCreatorContent(
                     title: result.displayTitle,
                     overview: result.overview ?? "",
                     productionCompanies: detail.production
