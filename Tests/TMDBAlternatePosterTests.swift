@@ -41,8 +41,9 @@ final class TMDBAlternatePosterTests: XCTestCase {
         XCTAssertEqual(episode.id, 27568)
         XCTAssertEqual(episode.stillURL, stillURL)
         XCTAssertEqual(episode.thumbnailURL, thumbnailURL)
+        let decodedStillURL = try XCTUnwrap(episode.stillURL)
         XCTAssertEqual(
-            TMDBImageRequestPolicy.urlString(for: episode.stillURL, kind: .still),
+            TMDBImageRequestPolicy.urlString(for: decodedStillURL, kind: .still),
             stillURL
         )
     }
