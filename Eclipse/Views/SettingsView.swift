@@ -637,17 +637,6 @@ struct SettingsView: View {
 
                         GlassDivider()
 
-                        NavigationLink(destination: settingsSearchableContent(CatalogueImportSettingsView())) {
-                            GlassSettingsRow(icon: "externaldrive.fill", iconColor: .teal, title: "Maintenance & Importing") {
-                                Text("Local catalogue · Import status")
-                                    .font(.subheadline)
-                                    .foregroundColor(.white.opacity(0.5))
-                            }
-                        }
-                        .buttonStyle(.plain)
-
-                        GlassDivider()
-
 
                         NavigationLink(destination: settingsSearchableContent(PlayerSettingsView())) {
                             GlassSettingsRow(icon: "play.fill", iconColor: .white, title: "Media Player")
@@ -5350,98 +5339,4 @@ private struct RuntimeFiltersSettingsView: View {
 }
 
 
-private struct CatalogueImportSettingsView: View {
-    @StateObject private var accentColorManager = AccentColorManager.shared
-    @AppStorage("catalogueBackgroundSyncEnabled", store: .standard)
-    private var catalogueBackgroundSyncEnabled = false
-    @State private var isImporting = false
-    @State private var titleCount = 0
-    @State private var seasonCount = 0
-    @State private var episodeCount = 0
-    @State private var statusMessage = "Reading the local catalogue…"
 
-    var body: some View {
-        List {
-            Section {
-                LabeledContent("Titles", value: titleCount.formatted())
-                LabeledContent("Seasons", value: seasonCount.formatted())
-                LabeledContent("Episodes", value: episodeCount.formatted())
-                Button {
-                    Task { await refreshCounts() }
-                } label: {
-                    Label("Refresh database status", systemImage: "arrow.clockwise")
-                }
-                .accessibilityIdentifier("settings.catalogue.refreshStatus")
-            } header: {
-                Text("On-device database")
-            } footer: {
-                Text("These records are stored in Eclipse's persistent SQLite database in Application Support. They are separate from temporary artwork, network and playback caches. Clearing the app cache does not clear this catalogue database.")
-            }
-
-            Section {
-                Button {
-                    guard !isImporting else { return }
-                    isImporting = true
-                    statusMessage = "Importing titles and reconciling episodes…"
-                    Task {
-                        let succeeded = await EclipseInAppCatalogueImporter.shared.run()
-                        await refreshCounts()
-                        isImporting = false
-                        statusMessage = succeeded
-                            ? "The import cycle finished. Check the Catalog log for any provider errors."
-                            : "The import cycle did not complete. Check the Catalog log for the exact provider or database error."
-                    }
-                } label: {
-                    HStack {
-                        if isImporting {
-                            ProgressView()
-                            Text("Importing…")
-                        } else {
-                            Label("Import now", systemImage: "arrow.down.to.line")
-                        }
-                    }
-                }
-                .disabled(isImporting)
-                .accessibilityIdentifier("settings.catalogue.importNow")
-                Text(statusMessage)
-                    .font(.footnote)
-                    .foregroundColor(.secondary)
-            } header: {
-                Text("Catalogue importing")
-            } footer: {
-                Text("Anime and TV shows are imported into this device's database. Movies and Upcoming anime/movie browsing continue to use TMDB directly. Import progress is saved locally so the next run can resume.")
-            }
-
-#if os(iOS)
-            Section {
-                Toggle("Continue maintenance and importing in background", isOn: $catalogueBackgroundSyncEnabled)
-                    .accessibilityIdentifier("settings.catalogue.backgroundSync")
-                    .onChange(of: catalogueBackgroundSyncEnabled) { _ in
-                        EclipseCatalogueBackgroundWork.schedule()
-                    }
-            } footer: {
-                Text("Requests iOS background processing for catalogue importing, metadata repair and maintenance after you leave Eclipse. iOS decides when to grant background time; continuous execution is not guaranteed, and force-quitting Eclipse prevents background relaunch until you open it again.")
-            }
-#endif
-        }
-        .eclipsePageTitle("Maintenance & Importing")
-        .eclipseSettingsStyle()
-        .tint(accentColorManager.currentAccentColor)
-        .preferredColorScheme(.dark)
-        .task { await refreshCounts() }
-    }
-
-    private func refreshCounts() async {
-        do {
-            let counts = try await EclipseLocalCatalogueDatabase.shared.counts()
-            titleCount = counts.titles
-            seasonCount = counts.seasons
-            episodeCount = counts.episodes
-            if !isImporting {
-                statusMessage = "Local database is available."
-            }
-        } catch {
-            statusMessage = "Local database error: \(error.localizedDescription)"
-        }
-    }
-}
