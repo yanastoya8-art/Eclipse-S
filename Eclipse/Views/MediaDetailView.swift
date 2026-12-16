@@ -7529,7 +7529,7 @@ struct MediaDetailContentView: View {
                 animeData = stale
                 animeDataNeedsRevalidation = true
             } else {
-                animeData = try await AniListService.shared.fetchAnimeDetailsWithEpisodes(
+                animeData = try await AnimeMetadataService.shared.fetchAnimeDetailsWithEpisodes(
                     title: detail.name,
                     tmdbShowId: detail.id,
                     tmdbService: tmdbService,
