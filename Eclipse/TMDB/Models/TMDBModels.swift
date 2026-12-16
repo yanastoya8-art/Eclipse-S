@@ -1030,9 +1030,13 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
     /// use the regular title-bearing TMDB poster; detail pages continue to use
     /// the separately validated titleless artwork pipeline.
     var cataloguePosterURL: String? {
-        // Browse cards intentionally use the ordinary title-bearing TMDB
-        // poster for every media type, including anime. The titleless artwork
-        // pipeline is reserved for full detail-page hero backgrounds.
+        // Prefer the OCR-verified English-title Full-HD poster resolved for
+        // this card. Fall back to the provider's ordinary title-bearing poster.
+        if let fanartTVPosterURL,
+           let url = URL(string: fanartTVPosterURL),
+           url.scheme?.lowercased() == "https", url.host != nil {
+            return url.absoluteString
+        }
         if let posterURL, let url = URL(string: posterURL), url.scheme?.lowercased() == "https", url.host != nil {
             return url.absoluteString
         }
