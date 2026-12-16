@@ -117,7 +117,36 @@ actor EclipseServerCatalogService {
             lastSearchSucceeded = true
             return EclipseServerBrowseResponse(results: eligible, hasMore: pageResult.hasMore, isPartial: false, warnings: [])
         case "series", "tv":
-            return await browseLocalCatalogue(mediaType: "series", page: page, filters: filters)
+            var tvFilters = filters
+            let savedTVFilters: [String: Any] = await MainActor.run {
+                guard let saved = BrowseFilterPreferences.load(profile: ProfileManager.shared.activeProfileID),
+                      let data = try? JSONEncoder().encode(saved),
+                      let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      let configurations = root["configurationsByMediaType"] as? [String: Any] else {
+                    return [:]
+                }
+                return configurations["series"] as? [String: Any] ?? [:]
+            }
+            for (key, value) in savedTVFilters {
+                let current = tvFilters[key]
+                let isEmpty = (current as? [Any])?.isEmpty == true
+                    || (current as? String)?.isEmpty == true
+                if current == nil || isEmpty { tvFilters[key] = value }
+            }
+            if tvFilters["genreIds"] == nil {
+                tvFilters["genreIds"] = tvFilters["selectedGenreIDs"] ?? tvFilters["selectedGenreIds"]
+            }
+            if tvFilters["originCountries"] == nil {
+                tvFilters["originCountries"] = tvFilters["selectedCountryCodes"]
+            }
+            if tvFilters["minimumRating"] == nil {
+                tvFilters["minimumRating"] = tvFilters["voteAverageGte"] ?? tvFilters["minimumStars"]
+            }
+            if tvFilters["sortBy"] == nil {
+                tvFilters["sortBy"] = tvFilters["sortRawValue"]
+            }
+            if tvFilters["minimumReleaseYear"] == nil { tvFilters["minimumReleaseYear"] = 1994 }
+            return await browseUpcomingFromTMDB(mediaType: "series", page: page, filters: tvFilters)
         case "movie":
             var movieFilters = filters
             let savedMovieFilters: [String: Any] = await MainActor.run {
