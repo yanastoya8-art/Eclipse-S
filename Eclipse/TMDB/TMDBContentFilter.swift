@@ -998,9 +998,10 @@ class TMDBContentFilter: ObservableObject {
         _ result: TMDBSearchResult,
         allowUnresolvedOptionalMetadata: Bool = false
     ) -> Bool {
-        // Audio-language eligibility is enforced by Eclipse Server Catalogue.
-        // The iOS client must never apply a second native/dub language filter.
-        true
+        // Every anime result must have an exact MyDubList English OR Spanish
+        // title match. Aniweeb is never part of catalogue eligibility.
+        _ = allowUnresolvedOptionalMetadata
+        return MyDubListDubFilter.shared.shouldInclude(result)
     }
 
     private func shouldIncludeServerPendingMetadata(
@@ -1142,8 +1143,12 @@ class TMDBContentFilter: ObservableObject {
         allowUpcomingContent: Bool = false,
         allowUnresolvedOptionalMetadata: Bool = false
     ) -> Bool {
-        // Server-owned rows are never checked for audio language locally.
-        // Only fields explicitly returned as metadataPending may be rechecked.
+        // Enforce the title-level MyDubList gate for every anime row,
+        // including legacy cached rows, before any optional metadata checks.
+        if Self.isAnimeResult(result), !MyDubListDubFilter.shared.shouldInclude(result) {
+            return false
+        }
+        // Only explicitly pending optional metadata may be rechecked locally.
         if result.isServerCatalogueVerified {
             return shouldIncludeServerPendingMetadata(
                 result,
@@ -1152,16 +1157,11 @@ class TMDBContentFilter: ObservableObject {
         }
         guard result.catalogSource != .soloLatino else { return false }
         guard !shouldExcludeAnimeSpecialOrOVA(result) else { return false }
-        // Anikoto is itself the verified English anime catalogue, so it
-        // does not need a second language gate.
-        if result.catalogSource == nil {
-            if !shouldIncludeSelectedAnimeDub(
-                result,
-                allowUnresolvedOptionalMetadata: allowUnresolvedOptionalMetadata
-            ) { return false }
-        }
-        // Exempt only rows explicitly tagged by the remaining catalogue
-        // adapters; ordinary TMDB/AniList/MAL results retain this filter.
+        if Self.isAnimeResult(result), !shouldIncludeSelectedAnimeDub(
+            result,
+            allowUnresolvedOptionalMetadata: allowUnresolvedOptionalMetadata
+        ) { return false }
+        // Keep the configured unofficial-production rule for every source.
         if !result.bypassesUnofficialProducerFilter {
             guard shouldIncludeUnofficialProduction(
                 title: result.displayTitle,
