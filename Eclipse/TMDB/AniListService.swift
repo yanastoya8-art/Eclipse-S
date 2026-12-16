@@ -2969,8 +2969,8 @@ private enum AniListAnimeCatalogFilterBuilder {
 
     static func arguments(filters: [String: Any], defaults suppliedDefaults: UserDefaults? = nil) -> String {
         let defaults = suppliedDefaults ?? ProfileSettingsStore.active
-        let ageRating = (filters["ageRatingRawValue"] as? String
-            ?? filters["browseAgeRating"] as? String ?? "all").lowercased()
+        let ageRating = (filters["browseAgeRating"] as? String
+            ?? filters["ageRatingRawValue"] as? String ?? "all").lowercased()
         var clauses: [String] = []
         if ageRating == "adult" && !defaults.bool(forKey: "catalogHideBelowPG13Anime") {
             clauses.append("isAdult: true")
@@ -3043,8 +3043,8 @@ private enum AniListAnimeCatalogFilterBuilder {
         }
 
         let minimumRating = max(0.0, min(10.0,
-            (filters["minimumRating"] as? NSNumber)?.doubleValue
-                ?? (filters["voteAverageGte"] as? NSNumber)?.doubleValue ?? 0.0))
+            (filters["voteAverageGte"] as? NSNumber)?.doubleValue
+                ?? (filters["minimumRating"] as? NSNumber)?.doubleValue ?? 0.0))
         if minimumRating > 0 {
             clauses.append("averageScore_greater: \(max(0, Int(ceil(minimumRating * 10.0)) - 1))")
         }
