@@ -25,10 +25,11 @@ Register a Custom Receiver in the Google Cast SDK Developer Console:
 1. Register the HTTPS URL of this deployed `index.html` as the receiver URL.
 2. Register each Cast device used for development.
 3. Save the receiver and copy its 8-character application ID.
-4. Put that ID in `Eclipse/Info.plist` under
-   `EclipseCastReceiverApplicationID`.
-5. Add `_<APP_ID>._googlecast._tcp` to `NSBonjourServices` in the same plist.
-6. Build and install Eclipse again.
+4. Replace `CC1AD845` in `Build.xcconfig` on the
+   `ECLIPSE_CAST_RECEIVER_APPLICATION_ID` setting with the registered ID.
+   The Info.plist receiver ID and Bonjour service are expanded from this one
+   setting at build time.
+5. Build and install Eclipse again.
 
 Until an application ID is registered and configured, Eclipse safely falls back
 to Google's Default Media Receiver. That fallback cannot use custom provider
