@@ -97,13 +97,7 @@ actor EclipseServerCatalogService {
             if !MyDubListDubFilter.shared.prepareCachedSnapshot() {
                 _ = await MyDubListDubFilter.shared.refresh()
             }
-            guard MyDubListDubFilter.shared.isReadyForCurrentSelection() else {
-                lastSearchSucceeded = false
-                return EclipseServerBrowseResponse(
-                    results: [], hasMore: false, isPartial: true,
-                    warnings: ["mydublist_unavailable_no_verified_snapshot"]
-                )
-            }
+            let myDubListReady = MyDubListDubFilter.shared.isReadyForCurrentSelection()
             let sort = (filters["animeSort"] as? String ?? filters["sortBy"] as? String ?? "").lowercased()
             let kind: AniListService.AniListCatalogKind = sort.contains("rating") ? .topRated : (sort.contains("air") ? .airing : (sort.contains("trend") ? .trending : .popular))
             guard let pageResult = await AnimeMetadataService.shared.fetchAnimeCatalogPageWithMAL(
@@ -112,7 +106,9 @@ actor EclipseServerCatalogService {
                 lastSearchSucceeded = false
                 return EclipseServerBrowseResponse(results: [], hasMore: false, isPartial: true, warnings: ["anime_discovery_unavailable"])
             }
-            var eligible = pageResult.results.filter { MyDubListDubFilter.shared.shouldInclude($0) }
+            var eligible = myDubListReady
+                ? pageResult.results.filter { MyDubListDubFilter.shared.shouldInclude($0) }
+                : pageResult.results
             // Resolve English-titled poster artwork for the first visible anime cards.
             await withTaskGroup(of: (Int, String?).self) { group in
                 for (index, result) in eligible.prefix(6).enumerated() {
@@ -138,7 +134,11 @@ actor EclipseServerCatalogService {
                 }
             }
             lastSearchSucceeded = true
-            return EclipseServerBrowseResponse(results: eligible, hasMore: pageResult.hasMore, isPartial: false, warnings: [])
+            return EclipseServerBrowseResponse(
+                results: eligible, hasMore: pageResult.hasMore,
+                isPartial: !myDubListReady,
+                warnings: myDubListReady ? [] : ["mydublist_unavailable_results_not_filtered"]
+            )
         case "series", "tv":
             var tvFilters = filters
             let savedTVFilters: [String: Any] = await MainActor.run {
