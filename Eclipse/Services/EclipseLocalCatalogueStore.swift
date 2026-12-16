@@ -423,6 +423,7 @@ actor EclipseLocalCatalogueDatabase {
             WHERE t.media_type=? AND (
               (? IS NOT NULL AND t.database_id=?) OR
               (? IS NULL AND (m.last_checked_at IS NULL OR
+                m.status LIKE 'incomplete_%' OR m.status='error' OR
                 m.last_checked_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-7 days')))
             )
             ORDER BY COALESCE(m.last_checked_at,'1970-01-01T00:00:00Z') ASC, t.database_id ASC
