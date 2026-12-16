@@ -109,10 +109,9 @@ actor EclipseServerCatalogService {
                 return (configurations["anime"] ?? configurations["Anime"]) as? [String: Any] ?? [:]
             }
             for (key, value) in savedAnimeFilters {
-                let current = animeFilters[key]
-                let isEmpty = (current as? [Any])?.isEmpty == true
-                    || (current as? String)?.isEmpty == true
-                if current == nil || isEmpty { animeFilters[key] = value }
+                // An explicitly empty live selection means "no filter";
+                // saved preferences are only a fallback for omitted fields.
+                if animeFilters[key] == nil { animeFilters[key] = value }
             }
             let selectedGenreKeys = animeFilters["selectedGenreKeys"] as? [String] ?? []
             let excludedGenreKeys = animeFilters["excludedGenreKeys"] as? [String] ?? []
@@ -205,7 +204,7 @@ actor EclipseServerCatalogService {
                         async let credits = TMDBService.shared.getTVCredits(id: result.id)
                         async let englishImages = TMDBService.shared.getTVShowImages(id: result.id, preferredLanguage: "en")
                         async let spanishImages = TMDBService.shared.getTVShowImages(id: result.id, preferredLanguage: "es")
-                        _ = await (logo, hero, credits, englishImages, spanishImages)
+                        _ = try? await (logo, hero, credits, englishImages, spanishImages)
                         if let firstSeason = detail.seasons
                             .filter({ $0.seasonNumber > 0 })
                             .sorted(by: { $0.seasonNumber < $1.seasonNumber })
@@ -248,10 +247,9 @@ actor EclipseServerCatalogService {
                 return configurations["series"] as? [String: Any] ?? [:]
             }
             for (key, value) in savedTVFilters {
-                let current = tvFilters[key]
-                let isEmpty = (current as? [Any])?.isEmpty == true
-                    || (current as? String)?.isEmpty == true
-                if current == nil || isEmpty { tvFilters[key] = value }
+                // Preserve an explicit empty live selection; only omitted
+                // request fields inherit the saved profile preference.
+                if tvFilters[key] == nil { tvFilters[key] = value }
             }
             if tvFilters["genreIds"] == nil {
                 tvFilters["genreIds"] = tvFilters["selectedGenreIDs"] ?? tvFilters["selectedGenreIds"]
@@ -279,10 +277,9 @@ actor EclipseServerCatalogService {
                 return configurations["movie"] as? [String: Any] ?? [:]
             }
             for (key, value) in savedMovieFilters {
-                let current = movieFilters[key]
-                let isEmpty = (current as? [Any])?.isEmpty == true
-                    || (current as? String)?.isEmpty == true
-                if current == nil || isEmpty { movieFilters[key] = value }
+                // Preserve an explicit empty live selection; only omitted
+                // request fields inherit the saved profile preference.
+                if movieFilters[key] == nil { movieFilters[key] = value }
             }
             // Translate the saved BrowseFilterPreferences shape into the
             // TMDB in-app filter contract used for normal and Upcoming movies.
@@ -676,7 +673,7 @@ actor EclipseServerCatalogService {
             request.timeoutInterval = 10
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.setValue("application/json", forHTTPHeaderField: "Accept")
-            request.httpBody = try JSONSerialization.data(withJSONObject: ["type": mediaType, "id": id])
+            request.httpBody = try JSONSerialization.data(withJSONObject: ["mediaType": mediaType, "id": id])
             let (data, response) = try await URLSession.shared.data(for: request)
             guard let http = response as? HTTPURLResponse,
                   (200..<300).contains(http.statusCode) else { return nil }
