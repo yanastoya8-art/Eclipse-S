@@ -8820,6 +8820,7 @@ class BackupManager {
         case profileRosterUnreadable
         case activeProfileCompatibilityDomainsUnreadable([String])
         case privateCloudConfigurationIncomplete
+        case cloudSourcesUnreadable
 
         var errorDescription: String? {
             switch self {
@@ -8833,6 +8834,8 @@ class BackupManager {
                 return "The active profile's \(domains.joined(separator: ", ")) data could not be read. Eclipse refused to create a backup whose legacy compatibility copy could erase healthy data when restored by an older version."
             case .privateCloudConfigurationIncomplete:
                 return "A private cloud configuration domain could not be captured completely, so Eclipse left the existing cloud snapshot unchanged."
+            case .cloudSourcesUnreadable:
+                return "Eclipse could not read the configured services and addons completely. The cloud snapshot was not updated, so the previous complete backup remains available."
             }
         }
     }
@@ -11318,6 +11321,9 @@ private struct ScopedSettingsDefaults {
                 return nil
             }
         }()
+        if useSafeCloudSkyStreamSnapshot, sourceCapture == nil {
+            throw BackupCreationError.cloudSourcesUnreadable
+        }
         let services = sourceCapture?.services ?? []
         let stremioAddons = sourceCapture?.addons
 
@@ -11678,6 +11684,9 @@ private struct ScopedSettingsDefaults {
             backupWithProfiles.servicesSettings = servicesSettings
             backupWithProfiles.servicesSettingsWereCaptured = true
         } else {
+            guard !useSafeCloudSkyStreamSnapshot else {
+                throw BackupCreationError.cloudSourcesUnreadable
+            }
             backupWithProfiles.servicesSettings = nil
             backupWithProfiles.servicesSettingsWereCaptured = false
         }
