@@ -30,6 +30,9 @@ extension EnvironmentValues {
 }
 
 class AppDelegate: NSObject, UIApplicationDelegate {
+#if os(iOS)
+    private var catalogueForegroundTask: Task<Void, Never>?
+#endif
 
     func application(
         _ application: UIApplication,
@@ -46,11 +49,6 @@ class AppDelegate: NSObject, UIApplicationDelegate {
         registerTMDBNotificationRefresh()
         EclipseCatalogueBackgroundWork.register()
         EclipseCatalogueBackgroundWork.schedule()
-        // The on-device catalogue is authoritative. Start import and maintenance
-        // as soon as the app launches instead of waiting for a settings screen.
-        Task(priority: .utility) {
-            _ = await EclipseInAppCatalogueImporter.shared.run()
-        }
 #endif
         return true
     }
@@ -59,9 +57,24 @@ class AppDelegate: NSObject, UIApplicationDelegate {
     func applicationDidBecomeActive(_ application: UIApplication) {
         LocalFileLANServer.shared.start()
         EclipseCatalogueBackgroundWork.schedule()
-        Task(priority: .utility) {
-            _ = await EclipseInAppCatalogueImporter.shared.run()
+        guard catalogueForegroundTask == nil else { return }
+        // Keep catalogue import and repair moving while Eclipse is foregrounded.
+        // Each run is serialized by the importer actor and persists its cursors.
+        catalogueForegroundTask = Task(priority: .utility) {
+            while !Task.isCancelled {
+                _ = await EclipseInAppCatalogueImporter.shared.run()
+                do {
+                    try await Task.sleep(nanoseconds: 10 * 60 * 1_000_000_000)
+                } catch {
+                    break
+                }
+            }
         }
+    }
+
+    func applicationWillResignActive(_ application: UIApplication) {
+        catalogueForegroundTask?.cancel()
+        catalogueForegroundTask = nil
     }
 #endif
 
