@@ -417,17 +417,20 @@ class TMDBService: ObservableObject {
         let parameters = Dictionary(grouping: (URLComponents(url: tmdbURL, resolvingAgainstBaseURL: false)?.queryItems ?? [])
             .filter { $0.name != "api_key" }, by: \.name)
             .mapValues { $0.compactMap(\.value) }
-        let serverURL = URL(string: "https://catalogue-api-production-2d437ab5.up.railway.app/api/v1/provider/tmdb")!
-        var request = URLRequest(url: serverURL)
-        request.httpMethod = "POST"
+        guard let parameterData = try? JSONSerialization.data(withJSONObject: parameters, options: [.sortedKeys]),
+              let parameterString = String(data: parameterData, encoding: .utf8),
+              var components = URLComponents(string: "https://eclipse-tmdb-proxy.vercel.app/api/catalog/tmdb") else {
+            return nil
+        }
+        components.queryItems = [
+            URLQueryItem(name: "path", value: tmdbURL.path),
+            URLQueryItem(name: "params", value: parameterString)
+        ]
+        guard let proxyURL = components.url else { return nil }
+        var request = URLRequest(url: proxyURL)
+        request.httpMethod = "GET"
         request.timeoutInterval = timeout
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        request.httpBody = try? JSONSerialization.data(withJSONObject: [
-            "path": tmdbURL.path,
-            "parameters": parameters,
-            "purpose": purpose.map { $0 as Any } ?? NSNull()
-        ], options: [.sortedKeys])
         return request
     }
 
