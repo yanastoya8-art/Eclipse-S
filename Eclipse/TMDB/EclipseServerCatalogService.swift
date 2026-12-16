@@ -377,6 +377,12 @@ actor EclipseServerCatalogService {
             let excludedYears = Set((filters["excludedYears"] as? [Int]) ?? [])
             let minimumYear = max(1994, (filters["minimumReleaseYear"] as? Int) ?? 1994)
             let selectedCountries = Set(((filters["originCountries"] as? [String]) ?? []).map { $0.uppercased() })
+            let dateFormatter = DateFormatter()
+            dateFormatter.locale = Locale(identifier: "en_US_POSIX")
+            dateFormatter.calendar = Calendar(identifier: .gregorian)
+            dateFormatter.timeZone = TimeZone.current
+            dateFormatter.dateFormat = "yyyy-MM-dd"
+            let todayKey = dateFormatter.string(from: Date())
             let runtimeFilterEnabled = ProfileSettingsStore.active.bool(forKey: "catalogHideUnder20MinuteContent")
                 || filters["minimumRuntimeMinutes"] != nil
                 || filters["maximumRuntimeMinutes"] != nil
@@ -405,6 +411,12 @@ actor EclipseServerCatalogService {
                 }
 
                 guard let detail = detailPolicy[result.id] else { return false }
+                // Unreleased titles stay out of ordinary browsing. They appear
+                // only when the user explicitly selects the Upcoming filter.
+                if !isUpcoming {
+                    let releaseDate = isMovie ? result.releaseDate : result.firstAirDate
+                    if let releaseDate, releaseDate > todayKey { return false }
+                }
                 guard let year = detail.year, year >= minimumYear else { return false }
                 if !selectedYears.isEmpty && !selectedYears.contains(year) { return false }
                 if excludedYears.contains(year) { return false }
