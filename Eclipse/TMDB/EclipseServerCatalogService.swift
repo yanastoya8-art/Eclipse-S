@@ -314,8 +314,7 @@ actor EclipseServerCatalogService {
 
             // Fetch each result's TMDB detail record so upcoming filtering uses
             // real production, runtime and country metadata instead of guesses
-            // from a discovery card. This is intentionally independent of the
-            // imported SQLite catalogue.
+            // from a discovery card. TMDB is the live source for these filters.
             typealias TMDBDetailPolicy = (runtime: Int?, production: [String], countries: [String], year: Int?, originalLanguage: String?, spokenLanguages: [String])
             var detailPolicy: [Int: TMDBDetailPolicy] = [:]
             func fetchDetailPolicy(for result: TMDBSearchResult) async -> (Int, TMDBDetailPolicy?) {
@@ -573,8 +572,7 @@ actor EclipseServerCatalogService {
         }
     }
 
-    /// Resolve title-free detail hero artwork from the local row or TMDB.
-    /// No database-backed artwork endpoint is used.
+    /// Resolve title-free detail hero artwork directly from TMDB/Fanart.
     func fetchTitlelessArtwork(mediaType: String, id: Int, title: String? = nil, malId: Int? = nil) async -> String? {
         guard ["movie", "series", "anime"].contains(mediaType), id > 0 else { return nil }
         if mediaType == "movie",
