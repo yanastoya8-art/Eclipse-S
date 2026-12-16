@@ -1383,9 +1383,8 @@ final class AnimeMetadataService {
 
         let merged = mergeAnimeCatalogueResults(aniListPage?.results ?? [], malPage?.results ?? [])
         let enriched = await enrichAnimeIdentitiesForActiveFilters(merged)
-        let yearFiltered = AniListAnimeCatalogFilterBuilder.applyExactYearSelection(enriched, filters: filters)
         return AniListCatalogPageResult(
-            results: yearFiltered,
+            results: enriched,
             hasMore: AniListCatalogPageResult.shouldContinue(
                 aniListHasNextPage: aniListPage?.hasMore ?? false,
                 malHasNextPage: malPage?.hasMore ?? false
@@ -3059,13 +3058,12 @@ private enum AniListAnimeCatalogFilterBuilder {
         return clauses.map { ", " + $0 }.joined()
     }
 
-    static func applyExactYearSelection(_ results: [TMDBSearchResult], filters: [String: Any]) -> [TMDBSearchResult] {
+    static func applyExactYearSelection(_ entries: [AniListAnime], filters: [String: Any]) -> [AniListAnime] {
         let selected = Set((filters["selectedYears"] as? [Int]) ?? [])
         let excluded = Set((filters["excludedYears"] as? [Int]) ?? [])
-        guard !selected.isEmpty || !excluded.isEmpty else { return results }
-        return results.filter { result in
-            let rawDate = result.firstAirDate ?? result.releaseDate ?? ""
-            guard let year = Int(rawDate.prefix(4)) else { return false }
+        guard !selected.isEmpty || !excluded.isEmpty else { return entries }
+        return entries.filter { entry in
+            guard let year = entry.seasonYear else { return false }
             if !selected.isEmpty && !selected.contains(year) { return false }
             return !excluded.contains(year)
         }
@@ -5853,7 +5851,12 @@ final class AniListService {
         }
 
         let sort = AniListAnimeCatalogFilterBuilder.sort(filters: filters, fallback: fallbackSort)
-        let statusClause = status.map { ", status: \($0)" } ?? ""
+        let wantsUpcoming = (filters["upcomingOnly"] as? Bool)
+            ?? (filters["showsUpcomingOnly"] as? Bool)
+            ?? false
+        let statusClause = (status == "RELEASING" && wantsUpcoming)
+            ? ""
+            : (status.map { ", status: \($0)" } ?? "")
         let filterArguments = AniListAnimeCatalogFilterBuilder.arguments(filters: filters)
 
         let query = """
@@ -5888,7 +5891,11 @@ final class AniListService {
 
         let data = try await executeGraphQLQuery(query, token: nil)
         let decoded = try JSONDecoder().decode(CatalogResponse.self, from: data)
-        let animeList = decoded.data.Page.media
+        // Exact year inclusion/exclusion is applied to AniList season entries
+        // before AniMap folds separate seasons into their shared TMDB series.
+        let animeList = AniListAnimeCatalogFilterBuilder.applyExactYearSelection(
+            decoded.data.Page.media, filters: filters
+        )
         let tmdbMap = await batchMapAniListToTMDB(animeList, tmdbService: tmdbService)
         return AniListCatalogPageResult(
             results: animeList.compactMap { tmdbMap[$0.id] },
