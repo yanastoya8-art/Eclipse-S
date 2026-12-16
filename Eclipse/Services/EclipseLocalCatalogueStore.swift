@@ -84,6 +84,85 @@ actor EclipseLocalCatalogueDatabase {
             CREATE INDEX IF NOT EXISTS catalogue_titles_year_idx ON catalogue_titles(media_type, release_year);
             CREATE INDEX IF NOT EXISTS catalogue_seasons_title_idx ON catalogue_seasons(media_type, title_id, season_number);
             CREATE INDEX IF NOT EXISTS catalogue_episodes_title_idx ON catalogue_episodes(media_type, title_id, season_number, episode_number);
+
+            INSERT OR IGNORE INTO catalogue_sync_state(key,value,updated_at)
+                VALUES('device_transfer_revision','0',strftime('%Y-%m-%dT%H:%M:%fZ','now'));
+
+            CREATE TRIGGER IF NOT EXISTS catalogue_titles_transfer_insert AFTER INSERT ON catalogue_titles BEGIN
+                INSERT INTO catalogue_sync_state(key,value,updated_at)
+                VALUES('device_transfer_revision','1',strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+                ON CONFLICT(key) DO UPDATE SET value=CAST(catalogue_sync_state.value AS INTEGER)+1,
+                    updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now');
+            END;
+            CREATE TRIGGER IF NOT EXISTS catalogue_titles_transfer_update AFTER UPDATE ON catalogue_titles BEGIN
+                INSERT INTO catalogue_sync_state(key,value,updated_at)
+                VALUES('device_transfer_revision','1',strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+                ON CONFLICT(key) DO UPDATE SET value=CAST(catalogue_sync_state.value AS INTEGER)+1,
+                    updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now');
+            END;
+            CREATE TRIGGER IF NOT EXISTS catalogue_titles_transfer_delete AFTER DELETE ON catalogue_titles BEGIN
+                INSERT INTO catalogue_sync_state(key,value,updated_at)
+                VALUES('device_transfer_revision','1',strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+                ON CONFLICT(key) DO UPDATE SET value=CAST(catalogue_sync_state.value AS INTEGER)+1,
+                    updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now');
+            END;
+
+            CREATE TRIGGER IF NOT EXISTS catalogue_seasons_transfer_insert AFTER INSERT ON catalogue_seasons BEGIN
+                INSERT INTO catalogue_sync_state(key,value,updated_at)
+                VALUES('device_transfer_revision','1',strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+                ON CONFLICT(key) DO UPDATE SET value=CAST(catalogue_sync_state.value AS INTEGER)+1,
+                    updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now');
+            END;
+            CREATE TRIGGER IF NOT EXISTS catalogue_seasons_transfer_update AFTER UPDATE ON catalogue_seasons BEGIN
+                INSERT INTO catalogue_sync_state(key,value,updated_at)
+                VALUES('device_transfer_revision','1',strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+                ON CONFLICT(key) DO UPDATE SET value=CAST(catalogue_sync_state.value AS INTEGER)+1,
+                    updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now');
+            END;
+            CREATE TRIGGER IF NOT EXISTS catalogue_seasons_transfer_delete AFTER DELETE ON catalogue_seasons BEGIN
+                INSERT INTO catalogue_sync_state(key,value,updated_at)
+                VALUES('device_transfer_revision','1',strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+                ON CONFLICT(key) DO UPDATE SET value=CAST(catalogue_sync_state.value AS INTEGER)+1,
+                    updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now');
+            END;
+
+            CREATE TRIGGER IF NOT EXISTS catalogue_episodes_transfer_insert AFTER INSERT ON catalogue_episodes BEGIN
+                INSERT INTO catalogue_sync_state(key,value,updated_at)
+                VALUES('device_transfer_revision','1',strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+                ON CONFLICT(key) DO UPDATE SET value=CAST(catalogue_sync_state.value AS INTEGER)+1,
+                    updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now');
+            END;
+            CREATE TRIGGER IF NOT EXISTS catalogue_episodes_transfer_update AFTER UPDATE ON catalogue_episodes BEGIN
+                INSERT INTO catalogue_sync_state(key,value,updated_at)
+                VALUES('device_transfer_revision','1',strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+                ON CONFLICT(key) DO UPDATE SET value=CAST(catalogue_sync_state.value AS INTEGER)+1,
+                    updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now');
+            END;
+            CREATE TRIGGER IF NOT EXISTS catalogue_episodes_transfer_delete AFTER DELETE ON catalogue_episodes BEGIN
+                INSERT INTO catalogue_sync_state(key,value,updated_at)
+                VALUES('device_transfer_revision','1',strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+                ON CONFLICT(key) DO UPDATE SET value=CAST(catalogue_sync_state.value AS INTEGER)+1,
+                    updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now');
+            END;
+
+            CREATE TRIGGER IF NOT EXISTS catalogue_maintenance_transfer_insert AFTER INSERT ON catalogue_maintenance_state BEGIN
+                INSERT INTO catalogue_sync_state(key,value,updated_at)
+                VALUES('device_transfer_revision','1',strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+                ON CONFLICT(key) DO UPDATE SET value=CAST(catalogue_sync_state.value AS INTEGER)+1,
+                    updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now');
+            END;
+            CREATE TRIGGER IF NOT EXISTS catalogue_maintenance_transfer_update AFTER UPDATE ON catalogue_maintenance_state BEGIN
+                INSERT INTO catalogue_sync_state(key,value,updated_at)
+                VALUES('device_transfer_revision','1',strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+                ON CONFLICT(key) DO UPDATE SET value=CAST(catalogue_sync_state.value AS INTEGER)+1,
+                    updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now');
+            END;
+            CREATE TRIGGER IF NOT EXISTS catalogue_maintenance_transfer_delete AFTER DELETE ON catalogue_maintenance_state BEGIN
+                INSERT INTO catalogue_sync_state(key,value,updated_at)
+                VALUES('device_transfer_revision','1',strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+                ON CONFLICT(key) DO UPDATE SET value=CAST(catalogue_sync_state.value AS INTEGER)+1,
+                    updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now');
+            END;
             """)
     }
 
@@ -700,7 +779,7 @@ actor EclipseLocalCatalogueDatabase {
 
                 INSERT INTO catalogue_sync_state(key,value,updated_at)
                 SELECT key,value,updated_at FROM eclipse_peer.catalogue_sync_state
-                WHERE 1
+                WHERE key <> 'device_transfer_revision'
                 ON CONFLICT(key) DO UPDATE SET
                     value=excluded.value, updated_at=excluded.updated_at
                 WHERE excluded.updated_at > catalogue_sync_state.updated_at;
@@ -745,8 +824,9 @@ actor EclipseLocalCatalogueDatabase {
         let latestEpisode = try scalarText("SELECT COALESCE(MAX(updated_at),'') FROM catalogue_episodes") ?? ""
         let latestMaintenance = try scalarText("SELECT COALESCE(MAX(last_checked_at),'') FROM catalogue_maintenance_state") ?? ""
         let latestState = try scalarText("SELECT COALESCE(MAX(updated_at),'') FROM catalogue_sync_state") ?? ""
+        let transferRevision = try scalarText("SELECT COALESCE(value,'0') FROM catalogue_sync_state WHERE key='device_transfer_revision'") ?? "0"
         return [
-            String(titleCount), String(seasonCount), String(episodeCount), String(connectionChanges),
+            String(titleCount), String(seasonCount), String(episodeCount), transferRevision,
             latestTitle, latestSeason, latestEpisode, latestMaintenance, latestState
         ].joined(separator: "|")
     }
@@ -1791,8 +1871,14 @@ final class EclipsePairedDeviceSyncManager: NSObject, ObservableObject {
         session.delegate = self
     }
 
+    func connectToDevice() {
+        if !isRunning { startPairing() }
+        inviteMatchingPeers()
+    }
+
     func startPairing() {
         guard !isRunning else { return }
+        pairingCode = String(format: "%06d", Int.random(in: 100_000...999_999))
         discoveredPeers.removeAll()
         lastSentFingerprint = nil
         session.disconnect()
