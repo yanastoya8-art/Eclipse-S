@@ -581,7 +581,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
     var posterPath: String?
     /// Full provider-native poster URL; may be hosted outside TMDB.
     var posterURL: String?
-    /// Signed titleless hero artwork supplied by the Anime and Series database.
+    /// Optional titleless hero artwork retained for legacy payload compatibility.
     let heroArtworkURL: String?
     let titleLogoURL: String?
     let backdropPath: String?
@@ -591,7 +591,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
     let popularity: Double
     let adult: Bool?
     let genreIds: [Int]?
-    /// Human-readable genres supplied directly by the catalogue database.
+    /// Optional normalized genre names retained for legacy payload compatibility.
     let genreNames: [String]?
     let originalLanguage: String?
     let originCountry: [String]?
@@ -631,7 +631,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
     let productionStudios: [String]?
     let productionMetadataChecked: Bool?
     let databaseId: String?
-    /// Exact TMDB identity attached to a database-owned TV record; nil when the row only has a provider/database ID.
+    /// Legacy source identity field; current catalogue results use TMDB IDs directly.
     let catalogueTMDBID: Int?
     var catalogueSeasons: [TMDBCatalogueSeason]?
     var catalogueEpisodes: [TMDBCatalogueEpisode]?
@@ -1014,10 +1014,8 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
     var isAnime: Bool {
         let language = originalLanguage?.lowercased() ?? ""
         let asianAnimationCountries: Set<String> = ["JP", "CN", "KR", "TW"]
-        // The server database emits media_type="anime" for authoritative
-        // catalogue rows. Do not require a secondary hint or identity seed:
-        // older/partial database rows may omit both, and falling through here
-        // sends the provider row ID to TMDB as /tv/{id} when opening details.
+        // Legacy provider payloads may explicitly tag anime as a distinct
+        // media type; live catalogue results use TMDB IDs and anime identity hints.
         return mediaType.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "anime"
             || animeIdentitySeed != nil
             || isAnimeHint == true
@@ -1435,8 +1433,8 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             return verified && !source.isEmpty && ["en", "es"].contains(language) && !titleless
         }()
         // A non-empty legacy posterURL is not proof that its printed title is
-        // English. Prefer AniList's mapped cover unless the database explicitly
-        // verified its own regular English/Spanish poster.
+        // English. Prefer AniList's mapped cover unless explicit metadata
+        // verifies a regular English/Spanish poster.
         let preferredPoster = hasVerifiedRegularPoster
             ? (posterURL ?? url)
             : (url ?? posterURL)
@@ -2444,65 +2442,7 @@ struct TMDBTVShowWithSeasons: Codable, Identifiable {
         return "\(runtime)m"
     }
 
-    /// Replaces TMDB's partial season index with the season metadata stored in
-    /// the shared catalogue database when that richer index is available.
-    func replacingCatalogueSeasons(
-        _ catalogueSeasons: [TMDBCatalogueSeason],
-        catalogueEpisodes: [TMDBCatalogueEpisode]? = nil
-    ) -> TMDBTVShowWithSeasons {
-        guard !catalogueSeasons.isEmpty else { return self }
-        let mapped = catalogueSeasons.compactMap { row -> TMDBSeason? in
-            guard let number = row.seasonNumber, number > 0 else { return nil }
-            let savedSeasonEpisodes = (catalogueEpisodes ?? []).filter {
-                $0.seasonNumber == number && ($0.episodeNumber ?? 0) > 0
-            }
-            let savedEpisodeCount = savedSeasonEpisodes.count
-            let episodeSeasonPoster = savedSeasonEpisodes.compactMap(\.seasonPosterURL).first
-            let episodeSeasonHero = savedSeasonEpisodes.compactMap(\.seasonHeroURL).first
-            return TMDBSeason(
-                id: row.id ?? number,
-                name: row.name?.isEmpty == false ? row.name! : "Season \(number)",
-                overview: nil,
-                posterPath: nil,
-                posterURL: row.posterURL ?? episodeSeasonPoster ?? posterURL,
-                heroURL: row.heroURL ?? episodeSeasonHero,
-                seasonNumber: number,
-                episodeCount: max(max(0, row.episodeCount ?? 0), savedEpisodeCount),
-                airDate: row.airDate
-            )
-        }.sorted { $0.seasonNumber < $1.seasonNumber }
-        guard !mapped.isEmpty else { return self }
-        let catalogueEpisodeCount = mapped.reduce(0) { $0 + $1.episodeCount }
-        return TMDBTVShowWithSeasons(
-            id: id,
-            name: name,
-            overview: overview,
-            posterPath: posterPath,
-            posterURL: posterURL,
-            backdropPath: backdropPath,
-            firstAirDate: firstAirDate,
-            lastAirDate: lastAirDate,
-            voteAverage: voteAverage,
-            popularity: popularity,
-            genres: genres,
-            tagline: tagline,
-            status: status,
-            originalLanguage: originalLanguage,
-            originalName: originalName,
-            adult: adult,
-            voteCount: voteCount,
-            numberOfSeasons: mapped.count,
-            numberOfEpisodes: catalogueEpisodeCount > 0 ? catalogueEpisodeCount : numberOfEpisodes,
-            episodeRunTime: episodeRunTime,
-            inProduction: inProduction,
-            languages: languages,
-            originCountry: originCountry,
-            type: type,
-            seasons: mapped,
-            contentRatings: contentRatings,
-            externalIds: externalIds
-        )
-    }
+
 }
 
 extension TMDBEpisode {
