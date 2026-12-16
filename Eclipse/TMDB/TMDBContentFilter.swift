@@ -2365,11 +2365,14 @@ actor JikanAnimeAgeRatingService {
 
         // Query Jikan directly. Anime age metadata no longer depends on the
         // retired catalogue/maintenance backend or its provider proxy.
-        let delay = nextRequestAt.timeIntervalSinceNow
+        // Reserve a distinct request slot before suspending so concurrent
+        // detail pages cannot all wake and hit Jikan at the same instant.
+        let requestSlot = max(Date(), nextRequestAt)
+        nextRequestAt = requestSlot.addingTimeInterval(0.35)
+        let delay = requestSlot.timeIntervalSinceNow
         if delay > 0 {
             try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
         }
-        nextRequestAt = Date().addingTimeInterval(0.35)
 
         guard let url = URL(string: "https://api.jikan.moe/v4/anime/\(malID)") else {
             throw URLError(.badURL)
