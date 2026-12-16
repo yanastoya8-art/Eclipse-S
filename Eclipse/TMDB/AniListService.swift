@@ -2972,10 +2972,13 @@ private enum AniListAnimeCatalogFilterBuilder {
         let ageRating = (filters["browseAgeRating"] as? String
             ?? filters["ageRatingRawValue"] as? String ?? "all").lowercased()
         var clauses: [String] = []
-        if ageRating == "adult" && !defaults.bool(forKey: "catalogHideBelowPG13Anime") {
+        switch ageRating {
+        case "adult":
             clauses.append("isAdult: true")
-        } else if ageRating != "all" || defaults.bool(forKey: "catalogHideBelowPG13Anime") {
+        case "general", "teen", "mature":
             clauses.append("isAdult: false")
+        default:
+            break
         }
         let selectedKeys = strings(filters["selectedGenreKeys"])
         let excludedKeys = strings(filters["excludedGenreKeys"])
