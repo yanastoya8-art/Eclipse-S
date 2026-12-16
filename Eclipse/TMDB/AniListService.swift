@@ -1486,12 +1486,14 @@ final class AnimeMetadataService {
         _ primary: [TMDBSearchResult],
         _ secondary: [TMDBSearchResult]
     ) -> [TMDBSearchResult] {
-        var merged = primary.map { $0.withAnimeHint(true) }
+        // AniMap can map several AniList season IDs to one canonical TMDB show.
+        // Deduplicate both provider pages by that canonical identity, not only
+        // the secondary fallback page, so one franchise appears as one card.
+        var merged: [TMDBSearchResult] = []
         var indexes: [String: Int] = [:]
-        for (index, result) in merged.enumerated() {
-            indexes[result.stableIdentity] = index
-        }
-        for candidate in secondary.map({ $0.withAnimeHint(true) }) {
+
+        func appendOrMerge(_ rawCandidate: TMDBSearchResult) {
+            let candidate = rawCandidate.withAnimeHint(true)
             if let index = indexes[candidate.stableIdentity] {
                 let existing = merged[index]
                 let seed = existing.animeIdentitySeed?.merging(candidate.animeIdentitySeed)
@@ -1509,6 +1511,9 @@ final class AnimeMetadataService {
                 merged.append(candidate)
             }
         }
+
+        for candidate in primary { appendOrMerge(candidate) }
+        for candidate in secondary { appendOrMerge(candidate) }
         return merged
     }
 
