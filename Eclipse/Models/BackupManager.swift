@@ -924,7 +924,7 @@ struct BackupData: Codable {
 #if !os(tvOS)
             if PlatformCapabilities.current.supportsReader {
                 guard profile.mangaCollectionsWereCaptured,
-                      profile.mangaReadingProgressWereCaptured,
+                      profile.mangaReadingProgressWasCaptured,
                       profile.mangaCatalogsWereCaptured,
                       profile.customCatalogsWereCaptured else {
                     return false
