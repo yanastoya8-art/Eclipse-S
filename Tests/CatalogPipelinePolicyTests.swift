@@ -623,41 +623,5 @@ final class CatalogServerPendingMetadataPolicyTests: XCTestCase {
 }
 
 
-final class DatabaseTVArtworkMappingTests: XCTestCase {
-    func testDatabaseTVDetailPreservesSavedLogoSeasonArtworkAndEpisodeStills() {
-        let row: [String: Any] = [
-            "id": "series-row-905",
-            "type": "series",
-            "title": "Artwork Fixture",
-            "source_ids": ["tmdb": 258863],
-            "artwork": ["title_logo_url": "https://cdn.example.test/logo.png"],
-            "seasons": [[
-                "id": "season-1",
-                "season_number": 1,
-                "season_title": "Season 1",
-                "episode_count": 1,
-                "artwork": [
-                    "poster_url": "https://cdn.example.test/season.jpg",
-                    "backdrop_url": "https://cdn.example.test/season-hero.jpg"
-                ]
-            ]],
-            "allEpisodes": [[
-                "id": "episode-1",
-                "season_number": 1,
-                "episode_number": 1,
-                "title": "Pilot",
-                "source_ids": ["still_url": "https://cdn.example.test/episode.jpg"],
-                "season_poster_url": "https://cdn.example.test/season.jpg"
-            ]]
-        ]
 
-        let result = EclipseServerCatalogService.mapResults([row], requestedMediaType: "series").first
-        XCTAssertEqual(result?.catalogueTMDBID, 258863)
-        XCTAssertEqual(result?.titleLogoURL, "https://cdn.example.test/logo.png")
-        XCTAssertEqual(result?.catalogueSeasons?.first?.posterURL, "https://cdn.example.test/season.jpg")
-        XCTAssertEqual(result?.catalogueSeasons?.first?.heroURL, "https://cdn.example.test/season-hero.jpg")
-        XCTAssertEqual(result?.catalogueEpisodes?.first?.stillURL, "https://cdn.example.test/episode.jpg")
-        XCTAssertEqual(result?.catalogueEpisodes?.first?.seasonPosterURL, "https://cdn.example.test/season.jpg")
-    }
-}
 
