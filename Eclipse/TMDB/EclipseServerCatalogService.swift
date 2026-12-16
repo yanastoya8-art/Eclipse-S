@@ -143,7 +143,10 @@ actor EclipseServerCatalogService {
                         async let hero = FanartTVLogoService.shared.backgroundURL(
                             imdbID: detail.externalIds?.imdbId, tvdbID: detail.externalIds?.tvdbId
                         )
-                        _ = await (logo, hero)
+                        async let credits = TMDBService.shared.getTVCredits(id: result.id)
+                        async let englishImages = TMDBService.shared.getTVShowImages(id: result.id, preferredLanguage: "en")
+                        async let spanishImages = TMDBService.shared.getTVShowImages(id: result.id, preferredLanguage: "es")
+                        _ = await (logo, hero, credits, englishImages, spanishImages)
                         if let firstSeason = detail.seasons
                             .filter({ $0.seasonNumber > 0 })
                             .sorted(by: { $0.seasonNumber < $1.seasonNumber })
@@ -259,6 +262,12 @@ actor EclipseServerCatalogService {
             let isMovie = mediaType == "movie"
             let isAnime = mediaType == "anime"
             let isUpcoming = filters["upcomingOnly"] as? Bool == true
+            let minimumVoteAverage = max(
+                0.0,
+                (filters["minimumRating"] as? NSNumber)?.doubleValue
+                    ?? (filters["voteAverageGte"] as? NSNumber)?.doubleValue
+                    ?? 6.0
+            )
             let resultsFromTMDB: [TMDBSearchResult]
             if isMovie {
                 if filters["upcomingOnly"] as? Bool == true {
@@ -274,7 +283,7 @@ actor EclipseServerCatalogService {
                         originCountries: (filters["originCountries"] as? [String]) ?? [],
                         sortBy: sort,
                         minimumVoteCount: 1,
-                        voteAverageGte: max(6.0, (filters["minimumRating"] as? NSNumber)?.doubleValue ?? (filters["voteAverageGte"] as? NSNumber)?.doubleValue ?? 6.0),
+                        voteAverageGte: minimumVoteAverage,
                         page: page
                     )
                     resultsFromTMDB = response.results
@@ -294,7 +303,7 @@ actor EclipseServerCatalogService {
                     originCountries: (filters["originCountries"] as? [String]) ?? [],
                     sortBy: sort,
                     minimumVoteCount: 1,
-                    voteAverageGte: max(6.0, (filters["minimumRating"] as? NSNumber)?.doubleValue ?? (filters["voteAverageGte"] as? NSNumber)?.doubleValue ?? 6.0),
+                    voteAverageGte: minimumVoteAverage,
                     page: page
                 )
                 resultsFromTMDB = response.results
@@ -446,10 +455,8 @@ actor EclipseServerCatalogService {
                 // skips only those two filters; age, year, country, runtime,
                 // production and genre preferences above still apply.
                 if !isUpcoming {
-                    let minimumStars = max(6.0,
-                        (filters["minimumRating"] as? NSNumber)?.doubleValue
-                            ?? (filters["voteAverageGte"] as? NSNumber)?.doubleValue ?? 6.0)
-                    guard let voteAverage = result.voteAverage, voteAverage >= minimumStars else { return false }
+                    guard let voteAverage = result.voteAverage,
+                          voteAverage >= minimumVoteAverage else { return false }
                     let requestedLanguages = (filters["originalLanguages"] as? [String]
                         ?? filters["languageCodes"] as? [String] ?? ["en", "es"])
                         .map { $0.lowercased().split(separator: "-").first.map(String.init) ?? $0.lowercased() }
@@ -524,7 +531,10 @@ actor EclipseServerCatalogService {
                         async let logo = FanartTVLogoService.shared.logoURL(imdbID: detail.imdbId)
                         async let hero = FanartTVLogoService.shared.backgroundURL(imdbID: detail.imdbId, tvdbID: nil)
                         async let poster = TMDBService.shared.getEnglishFullHDTitlePoster(id: result.id, mediaType: "movie")
-                        _ = await (logo, hero, poster)
+                        async let credits = TMDBService.shared.getMovieCredits(id: result.id)
+                        async let englishImages = TMDBService.shared.getMovieImages(id: result.id, preferredLanguage: "en")
+                        async let spanishImages = TMDBService.shared.getMovieImages(id: result.id, preferredLanguage: "es")
+                        _ = await (logo, hero, poster, credits, englishImages, spanishImages)
                     } else {
                         guard let detail = try? await TMDBService.shared.getTVShowWithSeasons(id: result.id) else { return }
                         async let logo = FanartTVLogoService.shared.logoURL(
