@@ -6019,30 +6019,6 @@ struct MediaDetailContentView: View {
             return nil
         }
 
-        if searchResult.isDatabaseOwnedEpisodicMedia || searchResult.isServerCatalogueVerified || searchResult.catalogueEpisodeSourceOnly == true {
-            let episodes = (activeCatalogueEpisodes)
-                .filter {
-                    $0.seasonNumber == seasonNumber
-                        && (searchResult.catalogueEpisodeSourceOnly != true || $0.dubbed == true)
-                }
-                .compactMap(tmdbEpisode(from:))
-                .sorted { $0.episodeNumber < $1.episodeNumber }
-            let detail = TMDBSeasonDetail(
-                id: season.id,
-                name: season.name,
-                overview: season.overview ?? "",
-                posterPath: season.posterPath,
-                posterURL: season.posterURL,
-                heroURL: season.heroURL,
-                seasonNumber: season.seasonNumber,
-                airDate: season.airDate,
-                episodes: episodes
-            )
-            selectedSeason = season
-            seasonDetail = detail
-            return detail
-        }
-
         if isAnimeShow, anilistEpisodes != nil {
             let episodes = (anilistEpisodes ?? [])
                 .filter { $0.seasonNumber == seasonNumber }
@@ -6161,442 +6137,6 @@ struct MediaDetailContentView: View {
         }
 
         return nil
-    }
-
-    private var activeCatalogueEpisodes: [TMDBCatalogueEpisode] {
-        let databaseRows = (databaseCatalogueDetail?.catalogueEpisodes?.isEmpty == false)
-            ? (databaseCatalogueDetail?.catalogueEpisodes ?? [])
-            : (searchResult.catalogueEpisodes ?? [])
-        func applyAirDateVisibility(_ rows: [TMDBCatalogueEpisode]) -> [TMDBCatalogueEpisode] {
-            guard hideUnairedEpisodes else { return rows }
-            let today = Calendar.current.startOfDay(for: Date())
-            return rows.filter { episode in
-                guard let rawDate = episode.airDate?.trimmingCharacters(in: .whitespacesAndNewlines),
-                      !rawDate.isEmpty else { return true }
-                let parts = rawDate.split(separator: "-").compactMap { Int($0) }
-                guard parts.count == 3,
-                      let airDate = Calendar.current.date(from: DateComponents(
-                        year: parts[0], month: parts[1], day: parts[2]
-                      )) else { return true }
-                return Calendar.current.startOfDay(for: airDate) <= today
-            }
-        }
-        guard !supplementalTMDBCatalogueEpisodes.isEmpty else {
-            return applyAirDateVisibility(databaseRows)
-        }
-        var merged = databaseRows
-        var indexesByTMDBID = Dictionary(
-            databaseRows.compactMap { row -> (Int, Int)? in
-                guard let id = row.id, id > 0 else { return nil }
-                return (id, databaseRows.firstIndex(where: { $0.id == id }) ?? 0)
-            },
-            uniquingKeysWith: { first, _ in first }
-        )
-        var indexesByCoordinate = Dictionary(
-            databaseRows.enumerated().compactMap { index, row -> (String, Int)? in
-                guard let season = row.seasonNumber, let episode = row.episodeNumber else { return nil }
-                return ("\(season):\(episode)", index)
-            },
-            uniquingKeysWith: { first, _ in first }
-        )
-        var indexesByIMDbID = Dictionary(
-            databaseRows.enumerated().compactMap { index, row -> (String, Int)? in
-                guard let imdbId = row.imdbId?.trimmingCharacters(in: .whitespacesAndNewlines),
-                      !imdbId.isEmpty else { return nil }
-                return (imdbId, index)
-            },
-            uniquingKeysWith: { first, _ in first }
-        )
-        for remote in supplementalTMDBCatalogueEpisodes {
-            let match = remote.imdbId.flatMap { indexesByIMDbID[$0] }
-                ?? remote.id.flatMap { indexesByTMDBID[$0] }
-                ?? {
-                    guard let season = remote.seasonNumber, let episode = remote.episodeNumber else { return nil }
-                    return indexesByCoordinate["\(season):\(episode)"]
-                }()
-            if let match {
-                let saved = merged[match]
-                merged[match] = TMDBCatalogueEpisode(
-                    id: remote.id ?? saved.id,
-                    seasonNumber: remote.seasonNumber ?? saved.seasonNumber,
-                    episodeNumber: remote.episodeNumber ?? saved.episodeNumber,
-                    title: saved.title?.isEmpty == false ? saved.title : remote.title,
-                    synopsis: saved.synopsis?.isEmpty == false ? saved.synopsis : remote.synopsis,
-                    airDate: saved.airDate ?? remote.airDate,
-                    runtimeMinutes: saved.runtimeMinutes ?? remote.runtimeMinutes,
-                    dubbed: saved.dubbed,
-                    dubProvider: saved.dubProvider,
-                    language: saved.language,
-                    stillURL: saved.stillURL ?? remote.stillURL,
-                    thumbnailURL: saved.thumbnailURL ?? remote.thumbnailURL,
-                    seasonPosterURL: saved.seasonPosterURL ?? remote.seasonPosterURL,
-                    seasonHeroURL: saved.seasonHeroURL ?? remote.seasonHeroURL,
-                    imdbId: saved.imdbId ?? remote.imdbId
-                )
-                if let id = remote.id { indexesByTMDBID[id] = match }
-                if let imdbId = remote.imdbId { indexesByIMDbID[imdbId] = match }
-                if let season = remote.seasonNumber, let episode = remote.episodeNumber {
-                    indexesByCoordinate["\(season):\(episode)"] = match
-                }
-            } else {
-                merged.append(remote)
-                if let id = remote.id { indexesByTMDBID[id] = merged.count - 1 }
-                if let season = remote.seasonNumber, let episode = remote.episodeNumber {
-                    indexesByCoordinate["\(season):\(episode)"] = merged.count - 1
-                }
-            }
-        }
-        let ordered = merged.sorted {
-            let left = ($0.seasonNumber ?? 0, $0.episodeNumber ?? 0)
-            let right = ($1.seasonNumber ?? 0, $1.episodeNumber ?? 0)
-            return left < right
-        }
-        return applyAirDateVisibility(ordered)
-    }
-
-    /// The catalogue is rendered first; TMDB then supplies missing episode inventory
-    /// and season metadata. Existing database rows keep their dub/source evidence.
-    private func startTMDBCatalogueSupplementLoad(
-        tmdbID: Int?,
-        routeIdentity: String,
-        existingRows: [TMDBCatalogueEpisode],
-        existingSeasons: [TMDBCatalogueSeason]
-    ) {
-        guard let tmdbID, tmdbID > 0 else {
-            Logger.shared.log("TMDB detail supplement skipped: no linked TMDB show ID", type: "Catalogue")
-            return
-        }
-        Task {
-            do {
-                let show = try await tmdbService.getTVShowWithSeasons(id: tmdbID, forEpisodeRecovery: true)
-                // Include TMDB season zero (specials) and every regular season.
-                let regularSeasons = show.seasons
-                    .filter { $0.seasonNumber >= 0 }
-                    .sorted { $0.seasonNumber < $1.seasonNumber }
-                var remoteRows: [TMDBCatalogueEpisode] = []
-                var imdbMappedCount = 0
-                for season in regularSeasons {
-                    try Task.checkCancellation()
-                    let seasonDetail = try await tmdbService.getSeasonDetails(
-                        tvShowId: tmdbID,
-                        seasonNumber: season.seasonNumber,
-                        forEpisodeRecovery: true
-                    )
-                    remoteRows.append(contentsOf: seasonDetail.episodes.compactMap { episode in
-                        guard episode.isValidRemotePayload else { return nil }
-                        return TMDBCatalogueEpisode(
-                            id: episode.id,
-                            seasonNumber: episode.seasonNumber,
-                            episodeNumber: episode.episodeNumber,
-                            title: episode.name,
-                            synopsis: episode.overview,
-                            airDate: episode.airDate,
-                            runtimeMinutes: episode.runtime,
-                            dubbed: nil,
-                            dubProvider: nil,
-                            language: nil,
-                            stillURL: episode.fullStillURL,
-                            thumbnailURL: episode.fullStillURL,
-                            seasonPosterURL: season.posterURL,
-                            seasonHeroURL: season.heroURL
-                        )
-                    })
-                }
-
-                for saved in existingRows {
-                    guard let imdbId = saved.imdbId, !imdbId.isEmpty else { continue }
-                    try Task.checkCancellation()
-                    do {
-                        guard let match = try await tmdbService.findEpisodeByIMDbId(imdbId),
-                              match.showId == tmdbID,
-                              match.isValid else { continue }
-                        remoteRows.append(TMDBCatalogueEpisode(
-                            id: match.id,
-                            seasonNumber: match.seasonNumber,
-                            episodeNumber: match.episodeNumber,
-                            title: saved.title,
-                            synopsis: saved.synopsis,
-                            airDate: saved.airDate,
-                            runtimeMinutes: saved.runtimeMinutes,
-                            dubbed: saved.dubbed,
-                            dubProvider: saved.dubProvider,
-                            language: saved.language,
-                            stillURL: saved.stillURL,
-                            thumbnailURL: saved.thumbnailURL,
-                            seasonPosterURL: saved.seasonPosterURL,
-                            seasonHeroURL: saved.seasonHeroURL,
-                            imdbId: imdbId
-                        ))
-                        imdbMappedCount += 1
-                    } catch {
-                        Logger.shared.log("IMDb episode crosswalk failed for \(imdbId): \(error.localizedDescription)", type: "Catalogue")
-                    }
-                }
-                let tmdbInventoryRows = remoteRows.filter { $0.imdbId == nil }
-                let imdbCrosswalkRows = remoteRows.filter { $0.imdbId != nil }
-                remoteRows = imdbCrosswalkRows + tmdbInventoryRows
-
-                let remoteSeasons = regularSeasons.map { season in
-                    TMDBCatalogueSeason(
-                        id: season.id,
-                        seasonNumber: season.seasonNumber,
-                        name: season.name,
-                        episodeCount: season.episodeCount,
-                        airDate: season.airDate,
-                        runtimeMinutes: nil,
-                        posterURL: season.posterURL,
-                        heroURL: season.heroURL
-                    )
-                }
-                guard !Task.isCancelled else { return }
-                await MainActor.run {
-                    guard self.searchResult.stableIdentity == routeIdentity else { return }
-                    self.supplementalTMDBCatalogueEpisodes = remoteRows
-                    self.supplementalTMDBCatalogueSeasons = remoteSeasons
-                    if let current = self.tvShowDetail {
-                        let mergedSeasons = Dictionary(
-                            (existingSeasons + remoteSeasons).compactMap { season -> (Int, TMDBCatalogueSeason)? in
-                                guard let number = season.seasonNumber else { return nil }
-                                return (number, season)
-                            },
-                            uniquingKeysWith: { database, remote in
-                                TMDBCatalogueSeason(
-                                    id: database.id ?? remote.id,
-                                    seasonNumber: database.seasonNumber,
-                                    name: database.name ?? remote.name,
-                                    episodeCount: max(database.episodeCount ?? 0, remote.episodeCount ?? 0),
-                                    airDate: database.airDate ?? remote.airDate,
-                                    runtimeMinutes: database.runtimeMinutes ?? remote.runtimeMinutes,
-                                    posterURL: database.posterURL ?? remote.posterURL,
-                                    heroURL: database.heroURL ?? remote.heroURL
-                                )
-                            }
-                        ).values.sorted { ($0.seasonNumber ?? 0) < ($1.seasonNumber ?? 0) }
-                        self.tvShowDetail = current.replacingCatalogueSeasons(
-                            mergedSeasons,
-                            catalogueEpisodes: self.activeCatalogueEpisodes
-                        )
-                        if self.selectedSeason == nil {
-                            self.selectedSeason = self.tvShowDetail?.seasons.first(where: {
-                                $0.seasonNumber > 0 && $0.episodeCount > 0
-                            })
-                        }
-                    }
-                    if let selected = self.selectedSeason,
-                       let refreshed = self.tvShowDetail?.seasons.first(where: { $0.seasonNumber == selected.seasonNumber }) {
-                        self.selectedSeason = refreshed
-                        let rows = self.activeCatalogueEpisodes.filter { $0.seasonNumber == refreshed.seasonNumber }
-                        self.seasonDetail = TMDBSeasonDetail(
-                            id: refreshed.id,
-                            name: refreshed.name,
-                            overview: refreshed.overview ?? "",
-                            posterPath: refreshed.posterPath,
-                            posterURL: refreshed.posterURL,
-                            heroURL: refreshed.heroURL,
-                            seasonNumber: refreshed.seasonNumber,
-                            airDate: refreshed.airDate,
-                            episodes: rows.compactMap(self.tmdbEpisode(from:)).sorted { $0.episodeNumber < $1.episodeNumber }
-                        )
-                    }
-                    Logger.shared.log(
-                        "TMDB_DETAIL_SUPPLEMENT_COMPLETE: tmdbId=\(tmdbID) seasons=\(remoteSeasons.count) episodes=\(remoteRows.count) imdbMapped=\(imdbMappedCount) databaseEpisodes=\(existingRows.count)",
-                        type: "Catalogue"
-                    )
-                }
-            } catch {
-                Logger.shared.log("TMDB detail supplement failed for \(tmdbID): \(error.localizedDescription)", type: "Catalogue")
-            }
-        }
-    }
-
-    /// Anime extras are delivered with the database detail payload (AniList
-    /// trailer metadata plus persisted artwork). Decode them here rather than
-    /// trying to treat AniList IDs as TMDB IDs.
-    private func databaseAnimeExtras(
-        from result: TMDBSearchResult,
-        episodes: [TMDBCatalogueEpisode]
-    ) -> (stills: [TMDBImage], trailers: [TMDBVideo]) {
-        guard let raw = result.catalogueMetadataJSON,
-              let data = raw.data(using: .utf8),
-              let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
-            let episodeStills = episodes.compactMap { $0.stillURL ?? $0.thumbnailURL }
-            return (Self.catalogueImages(from: episodeStills), [])
-        }
-        let metadata = root["metadata"] as? [String: Any] ?? [:]
-        let artwork = (root["artwork"] as? [String: Any])
-            ?? (metadata["artwork"] as? [String: Any]) ?? [:]
-        let anilist = (root["anilist"] as? [String: Any])
-            ?? (root["aniList"] as? [String: Any])
-            ?? (metadata["anilist"] as? [String: Any])
-            ?? (metadata["aniList"] as? [String: Any]) ?? [:]
-        let trailer = (root["trailer"] as? [String: Any])
-            ?? (anilist["trailer"] as? [String: Any])
-            ?? (metadata["trailer"] as? [String: Any])
-        var trailerRows = (root["videos"] as? [[String: Any]])
-            ?? (metadata["videos"] as? [[String: Any]]) ?? []
-        if let trailer { trailerRows.insert(trailer, at: 0) }
-        let trailers: [TMDBVideo] = trailerRows.compactMap { item in
-            let site = (item["site"] as? String ?? "YouTube").lowercased()
-            let key = (item["key"] as? String)
-                ?? (item["id"] as? String)
-                ?? (item["youtubeId"] as? String)
-            guard site == "youtube", let key, !key.isEmpty else { return nil }
-            let normalized: [String: Any] = [
-                "id": item["id"] as? String ?? "anilist-\(key)",
-                "name": item["name"] as? String ?? "Official Trailer",
-                "key": key,
-                "site": "YouTube",
-                "type": item["type"] as? String ?? "Trailer",
-                "official": item["official"] as? Bool ?? true
-            ]
-            guard let json = try? JSONSerialization.data(withJSONObject: normalized),
-                  let video = try? JSONDecoder().decode(TMDBVideo.self, from: json) else { return nil }
-            return video
-        }
-        var stillURLs: [String] = []
-        for source in [root, artwork, anilist, metadata] {
-            for key in ["stills", "images", "backdrops", "stillURLs", "still_urls"] {
-                if let values = source[key] as? [String] { stillURLs.append(contentsOf: values) }
-                if let values = source[key] as? [[String: Any]] {
-                    stillURLs.append(contentsOf: values.compactMap {
-                        ($0["url"] as? String) ?? ($0["file_path"] as? String) ?? ($0["stillURL"] as? String)
-                    })
-                }
-            }
-        }
-        stillURLs.append(contentsOf: episodes.compactMap { $0.stillURL ?? $0.thumbnailURL })
-        return (Self.catalogueImages(from: stillURLs), trailers)
-    }
-
-    private func databaseSavedTrailers(from result: TMDBSearchResult) -> [TMDBVideo] {
-        guard let raw = result.catalogueMetadataJSON,
-              let data = raw.data(using: .utf8),
-              let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return [] }
-        let metadata = root["metadata"] as? [String: Any] ?? [:]
-        let trailerURL = (root["trailerURL"] as? String)
-            ?? (root["trailerUrl"] as? String)
-            ?? (metadata["trailerURL"] as? String)
-            ?? (metadata["trailerUrl"] as? String)
-        let trailerKey = (root["trailerKey"] as? String)
-            ?? (metadata["trailerKey"] as? String)
-            ?? trailerURL.flatMap { value -> String? in
-                guard let url = URLComponents(string: value) else { return nil }
-                if let key = url.queryItems?.first(where: { $0.name == "v" })?.value { return key }
-                if url.host?.contains("youtu.be") == true {
-                    return url.path.split(separator: "/").first.map(String.init)
-                }
-                return nil
-            }
-        var rows = (root["videos"] as? [[String: Any]])
-            ?? (metadata["videos"] as? [[String: Any]]) ?? []
-        if let key = trailerKey, !key.isEmpty {
-            rows.insert([
-                "id": "database-trailer-\\(key)",
-                "name": (root["trailerName"] as? String) ?? (metadata["trailerName"] as? String) ?? "Official Trailer",
-                "key": key,
-                "site": (root["trailerSite"] as? String) ?? (metadata["trailerSite"] as? String) ?? "YouTube",
-                "type": "Trailer",
-                "official": true
-            ], at: 0)
-        }
-        var seen = Set<String>()
-        return rows.compactMap { item in
-            let key = item["key"] as? String
-            let site = (item["site"] as? String ?? "YouTube").lowercased()
-            guard site == "youtube", let key, !key.isEmpty, seen.insert(key).inserted,
-                  let encoded = try? JSONSerialization.data(withJSONObject: [
-                    "id": item["id"] as? String ?? "database-\\(key)",
-                    "name": item["name"] as? String ?? "Official Trailer",
-                    "key": key,
-                    "site": "YouTube",
-                    "type": item["type"] as? String ?? "Trailer",
-                    "official": item["official"] as? Bool ?? true
-                  ]),
-                  let video = try? JSONDecoder().decode(TMDBVideo.self, from: encoded) else { return nil }
-            return video
-        }
-    }
-
-    private func databaseSavedStills(
-        from result: TMDBSearchResult,
-        episodes: [TMDBCatalogueEpisode]
-    ) -> [TMDBImage] {
-        var stillURLs: [String] = episodes.compactMap { $0.stillURL ?? $0.thumbnailURL }
-        if let raw = result.catalogueMetadataJSON,
-           let data = raw.data(using: .utf8),
-           let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
-            let metadata = root["metadata"] as? [String: Any] ?? [:]
-            let artwork = (root["artwork"] as? [String: Any])
-                ?? (metadata["artwork"] as? [String: Any]) ?? [:]
-            for source in [root, metadata, artwork] {
-                for key in ["stills", "images", "backdrops", "stillURLs", "still_urls", "episodeStills"] {
-                    if let values = source[key] as? [String] { stillURLs.append(contentsOf: values) }
-                    if let values = source[key] as? [[String: Any]] {
-                        stillURLs.append(contentsOf: values.compactMap {
-                            ($0["url"] as? String) ?? ($0["stillURL"] as? String)
-                                ?? ($0["stillUrl"] as? String) ?? ($0["file_path"] as? String)
-                        })
-                    }
-                }
-            }
-        }
-        return Self.catalogueImages(from: stillURLs)
-    }
-
-    private static func catalogueImages(from values: [String]) -> [TMDBImage] {
-        var seen = Set<String>()
-        return values.compactMap { raw in
-            let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard value.lowercased().hasPrefix("https://"), seen.insert(value).inserted else { return nil }
-            return TMDBImage(
-                aspectRatio: 16.0 / 9.0,
-                height: 1080,
-                width: 1920,
-                filePath: value,
-                iso6391: nil,
-                voteAverage: nil,
-                voteCount: nil
-            )
-        }
-    }
-
-    private func databaseEpisode(seasonNumber: Int, episodeNumber: Int) -> TMDBEpisode? {
-        guard let row = (databaseCatalogueDetail?.catalogueEpisodes ?? searchResult.catalogueEpisodes ?? []).first(where: {
-            $0.seasonNumber == seasonNumber
-                && $0.episodeNumber == episodeNumber
-                && (searchResult.catalogueEpisodeSourceOnly != true || $0.dubbed == true)
-        }) else { return nil }
-        return tmdbEpisode(from: row)
-    }
-
-    private func catalogueEpisode(seasonNumber: Int, episodeNumber: Int) -> TMDBEpisode? {
-        guard let row = (databaseCatalogueDetail?.catalogueEpisodes ?? searchResult.catalogueEpisodes ?? []).first(where: {
-            $0.seasonNumber == seasonNumber && $0.episodeNumber == episodeNumber && $0.dubbed == true
-        }) else { return nil }
-        return tmdbEpisode(from: row)
-    }
-
-    private func tmdbEpisode(from row: TMDBCatalogueEpisode) -> TMDBEpisode? {
-        guard let seasonNumber = row.seasonNumber,
-              let episodeNumber = row.episodeNumber,
-              seasonNumber > 0, episodeNumber > 0 else { return nil }
-        return TMDBEpisode(
-            id: row.id ?? RemoteMediaNumericBoundary.syntheticIdentifier([
-                (searchResult.id, 1_000_000),
-                (seasonNumber, 10_000),
-                (episodeNumber, 1)
-            ]),
-            name: row.title?.isEmpty == false ? row.title! : "Episode \(episodeNumber)",
-            overview: row.synopsis,
-            stillPath: nil,
-            stillURL: row.stillURL ?? row.thumbnailURL,
-            episodeNumber: episodeNumber,
-            seasonNumber: seasonNumber,
-            airDate: row.airDate,
-            runtime: row.runtimeMinutes,
-            voteAverage: 0,
-            voteCount: 0
-        )
     }
 
     private func tmdbEpisode(from aniEpisode: AniListEpisode) -> TMDBEpisode {
@@ -6927,13 +6467,9 @@ struct MediaDetailContentView: View {
 
     private func startExperimentalExtrasLoadIfNeeded() {
         experimentalExtrasLoadTask?.cancel()
-        // Database-owned anime remains exclusively database-backed. TV shows,
-        // however, still use their exact linked TMDB identity for promotional
-        // stills and trailers; their provider/database row ID must never be sent
-        // to TMDB as though it were a TV ID.
+        // TV/movie stills and trailers are fetched from their exact TMDB identity.
         guard !searchResult.isAnime else {
-            // Anime stills and trailers were decoded from the AniList/database
-            // detail payload. Do not clear them when the TV/TMDB extras hook runs.
+            // Anime metadata/artwork is resolved through its canonical anime providers.
             isLoadingExperimentalExtras = false
             experimentalExtrasLoadTask = nil
             return
@@ -6948,10 +6484,7 @@ struct MediaDetailContentView: View {
             return
         }
 
-        // Catalogue-backed TV trailers are part of the server-owned detail
-        // contract, not the experimental TMDB extras path. Keep the existing
-        // feature gate for ordinary TMDB titles, but do not suppress trailers
-        // for a database TV row when the user has enabled the section.
+        // TMDB supplies promotional stills and trailers for TV and movies.
         guard ExperimentalFeatureState.isEnabledAtLaunch else {
             detailStills = []
             detailTrailers = []
@@ -6974,10 +6507,7 @@ struct MediaDetailContentView: View {
             detailStills = []
             detailTrailers = []
             isLoadingExperimentalExtras = false
-            Logger.shared.log(
-                "MediaDetailExtras: skipped TMDB stills/trailers because no exact TMDB identity is attached to database TV row \(searchResult.databaseId ?? "unknown").",
-                type: "Catalog"
-            )
+            Logger.shared.log("MediaDetailExtras: skipped TMDB stills/trailers because no valid TMDB identity is attached.", type: "TMDB")
             return
         }
         isLoadingExperimentalExtras = detailStills.isEmpty && detailTrailers.isEmpty
@@ -7001,12 +6531,8 @@ struct MediaDetailContentView: View {
                         if lhsVotes != rhsVotes { return lhsVotes > rhsVotes }
                         return ($0.voteAverage ?? 0) > ($1.voteAverage ?? 0)
                     }
-                let databaseStills = isMovie ? [] : self.databaseSavedStills(
-                    from: self.databaseCatalogueDetail ?? self.searchResult,
-                    episodes: self.databaseCatalogueDetail?.catalogueEpisodes ?? self.searchResult.catalogueEpisodes ?? []
-                )
                 var seenStillURLs = Set<String>()
-                let stills = (databaseStills + tmdbStills).filter { image in
+                let stills = tmdbStills.filter { image in
                     seenStillURLs.insert(image.fullURL).inserted
                 }
                 guard !Task.isCancelled else { return }
@@ -7026,11 +6552,8 @@ struct MediaDetailContentView: View {
                 } else {
                     videos = try? await tmdbService.getTVShowVideos(id: tmdbId)
                 }
-                let databaseTrailers = isMovie ? [] : self.databaseSavedTrailers(
-                    from: self.databaseCatalogueDetail ?? self.searchResult
-                )
                 var seenTrailerKeys = Set<String>()
-                let trailers = (databaseTrailers + (videos ?? []).filter {
+                let trailers = (videos ?? []).filter {
                     $0.isTrailerLike && $0.playbackURL != nil
                 }).filter { video in
                     seenTrailerKeys.insert(video.key).inserted
@@ -7065,7 +6588,7 @@ struct MediaDetailContentView: View {
 
     private func startSimilarTitlesLoadIfNeeded() {
         similarTitlesLoadTask?.cancel()
-        guard !searchResult.isDatabaseOwnedEpisodicMedia, !searchResult.isProviderOwnedAnime else {
+        guard !searchResult.isProviderOwnedAnime else {
             similarTitles = []
             isLoadingSimilarTitles = false
             similarTitlesLoadFailed = false
@@ -7158,8 +6681,7 @@ struct MediaDetailContentView: View {
     }
 
     private func prefetchExactAnimeSnapshotIfNeeded(knownTMDBShowDetail: TMDBTVShowWithSeasons) async -> Bool {
-        // Verified anime identity, seasons and episodes belong to the Anime and Series database.
-        // Never call AniList GraphQL for database-owned catalogue rows.
+        // Resolve canonical anime identity and warm the live AniList detail snapshot.
         guard !searchResult.isMovie else { return false }
         let catalogSeedID = searchResult.animeIdentitySeed?.anilistId
         let seedID = exactAnimeNavigationSeedAniListId ?? catalogSeedID
