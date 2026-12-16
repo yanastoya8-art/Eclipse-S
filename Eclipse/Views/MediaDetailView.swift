@@ -3323,23 +3323,12 @@ struct MediaDetailContentView: View {
     }
 
     private func startAnimeMALGenreLoad(malId: Int?, routeIdentity: String) {
-        guard let malId = RemoteMediaNumericBoundary.positiveIdentifier(malId),
-              animeGenreLoadID != malId else { return }
-        animeGenreLoadTask?.cancel()
-        animeGenreLoadID = malId
-        animeGenreLoadTask = Task {
-            let labels = await EclipseServerCatalogService.shared.fetchAnimeGenres(malId: malId)
-            guard !Task.isCancelled, !labels.isEmpty else { return }
-            await MainActor.run {
-                guard self.searchResult.stableIdentity == routeIdentity else { return }
-                self.animeMALGenreLabels = labels
-                self.animeGenreLabels = Self.mergedAnimeDetailGenres(
-                    animeGenres: self.animeGenreLabels + labels
-                ).map(\.name)
-                Logger.shared.log("AnimeGenres: appended MAL genre labels malId=\(malId)", type: "AniList")
-            }
-        }
+        // MAL/AniList genres are already included in the live AniList detail
+        // response. The retired SQLite catalogue is no longer a metadata source.
+        _ = malId
+        _ = routeIdentity
     }
+
 
     private var detailVoteAverage: Double? {
         searchResult.isMovie ? (movieDetail?.voteAverage ?? searchResult.voteAverage) : (tvShowDetail?.voteAverage ?? searchResult.voteAverage)
