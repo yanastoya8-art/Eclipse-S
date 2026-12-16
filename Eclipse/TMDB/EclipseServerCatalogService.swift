@@ -51,10 +51,21 @@ actor EclipseServerCatalogService {
                     continue
                 }
                 await MyDubListDubFilter.shared.refresh()
-                guard let response = await browse(mediaType: "anime", page: 1, filters: ["query": query]) else {
-                    throw URLError(.cannotLoadFromNetwork)
+                let candidates = try await TMDBService.shared.searchTVShows(query: query).map { $0.asSearchResult.withAnimeHint(true) }
+                let resolved = await withTaskGroup(of: TMDBSearchResult.self) { group in
+                    for candidate in candidates {
+                        group.addTask {
+                            guard let seed = await AniListService.shared.searchAnimeIdentity(title: candidate.displayTitle) else {
+                                return candidate
+                            }
+                            return candidate.withAnimeIdentitySeed(seed)
+                        }
+                    }
+                    var values: [TMDBSearchResult] = []
+                    for await candidate in group { values.append(candidate) }
+                    return values
                 }
-                results.append(contentsOf: response.results)
+                results.append(contentsOf: resolved.filter { MyDubListDubFilter.shared.shouldInclude($0) })
             } catch {
                 failedMediaTypes.append(mediaType)
                 warnings.append("search_failed:\(mediaType)")
