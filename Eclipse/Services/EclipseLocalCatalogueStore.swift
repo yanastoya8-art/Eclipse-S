@@ -553,6 +553,181 @@ actor EclipseLocalCatalogueDatabase {
         )
     }
 
+    /// Creates a consistent, standalone SQLite snapshot for a paired-device transfer.
+    /// sqlite3_backup includes committed WAL content; copying catalogue.sqlite directly does not.
+    func exportDeviceTransferSnapshot(to destinationURL: URL) throws {
+        try openIfNeeded()
+        guard let handle else { throw Self.databaseError(nil, operation: "transfer_export_not_open") }
+        try execute("PRAGMA wal_checkpoint(FULL)")
+        try FileManager.default.createDirectory(
+            at: destinationURL.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        try? FileManager.default.removeItem(at: destinationURL)
+        var destination: OpaquePointer?
+        guard sqlite3_open_v2(
+            destinationURL.path,
+            &destination,
+            SQLITE_OPEN_CREATE | SQLITE_OPEN_READWRITE | SQLITE_OPEN_FULLMUTEX,
+            nil
+        ) == SQLITE_OK, let destination else {
+            throw Self.databaseError(destination, operation: "transfer_export_open")
+        }
+        defer { sqlite3_close(destination) }
+        guard let backup = sqlite3_backup_init(destination, "main", handle, "main") else {
+            throw Self.databaseError(destination, operation: "transfer_export_prepare")
+        }
+        let stepResult = sqlite3_backup_step(backup, -1)
+        let finishResult = sqlite3_backup_finish(backup)
+        guard stepResult == SQLITE_DONE, finishResult == SQLITE_OK else {
+            throw Self.databaseError(destination, operation: "transfer_export_copy")
+        }
+        guard FileManager.default.fileExists(atPath: destinationURL.path),
+              (try FileManager.default.attributesOfItem(atPath: destinationURL.path)[.size] as? NSNumber)?.intValue ?? 0 > 0 else {
+            throw NSError(
+                domain: "EclipseLocalCatalogueDatabase",
+                code: 30,
+                userInfo: [NSLocalizedDescriptionKey: "The catalogue snapshot was empty."]
+            )
+        }
+    }
+
+    /// Merges a validated peer database without deleting local records.
+    /// Rows are updated only when the incoming row has a newer timestamp.
+    func mergeDeviceTransferSnapshot(from sourceURL: URL) throws -> (titles: Int, seasons: Int, episodes: Int) {
+        try openIfNeeded()
+        guard let handle else { throw Self.databaseError(nil, operation: "transfer_merge_not_open") }
+        guard FileManager.default.fileExists(atPath: sourceURL.path) else {
+            throw NSError(
+                domain: "EclipseLocalCatalogueDatabase",
+                code: 31,
+                userInfo: [NSLocalizedDescriptionKey: "The received catalogue snapshot is missing."]
+            )
+        }
+
+        let escapedPath = sourceURL.path.replacingOccurrences(of: "'", with: "''")
+        try execute("ATTACH DATABASE '\(escapedPath)' AS eclipse_peer")
+        var attached = true
+        defer {
+            if attached { try? execute("DETACH DATABASE eclipse_peer") }
+        }
+
+        func scalarInt(_ sql: String) throws -> Int {
+            var statement: OpaquePointer?
+            guard sqlite3_prepare_v2(handle, sql, -1, &statement, nil) == SQLITE_OK,
+                  let statement else {
+                throw Self.databaseError(handle, operation: "transfer_validate_prepare")
+            }
+            defer { sqlite3_finalize(statement) }
+            guard sqlite3_step(statement) == SQLITE_ROW else {
+                throw Self.databaseError(handle, operation: "transfer_validate")
+            }
+            return Int(sqlite3_column_int64(statement, 0))
+        }
+
+        let expectedTables = try scalarInt("""
+            SELECT COUNT(*) FROM eclipse_peer.sqlite_master
+            WHERE type='table' AND name IN (
+                'catalogue_titles','catalogue_seasons','catalogue_episodes',
+                'catalogue_maintenance_state','catalogue_sync_state'
+            )
+            """)
+        guard expectedTables == 5,
+              let check = try? scalarText("PRAGMA eclipse_peer.quick_check"),
+              check == "ok" else {
+            throw NSError(
+                domain: "EclipseLocalCatalogueDatabase",
+                code: 32,
+                userInfo: [NSLocalizedDescriptionKey: "The received catalogue failed its integrity or schema check."]
+            )
+        }
+
+        try execute("BEGIN IMMEDIATE TRANSACTION")
+        do {
+            try execute("""
+                INSERT INTO catalogue_titles(
+                    media_type,database_id,tmdb_id,title,release_year,rating,payload,updated_at
+                )
+                SELECT media_type,database_id,tmdb_id,title,release_year,rating,payload,updated_at
+                FROM eclipse_peer.catalogue_titles
+                WHERE 1
+                ON CONFLICT(media_type,database_id) DO UPDATE SET
+                    tmdb_id=COALESCE(excluded.tmdb_id,catalogue_titles.tmdb_id),
+                    title=CASE WHEN excluded.title='' THEN catalogue_titles.title ELSE excluded.title END,
+                    release_year=COALESCE(excluded.release_year,catalogue_titles.release_year),
+                    rating=COALESCE(excluded.rating,catalogue_titles.rating),
+                    payload=excluded.payload,
+                    updated_at=excluded.updated_at
+                WHERE excluded.updated_at > catalogue_titles.updated_at;
+
+                INSERT INTO catalogue_seasons(
+                    media_type,title_id,season_number,payload,updated_at
+                )
+                SELECT media_type,title_id,season_number,payload,updated_at
+                FROM eclipse_peer.catalogue_seasons
+                WHERE 1
+                ON CONFLICT(media_type,title_id,season_number) DO UPDATE SET
+                    payload=excluded.payload, updated_at=excluded.updated_at
+                WHERE excluded.updated_at > catalogue_seasons.updated_at;
+
+                INSERT INTO catalogue_episodes(
+                    media_type,title_id,season_number,episode_number,payload,updated_at
+                )
+                SELECT media_type,title_id,season_number,episode_number,payload,updated_at
+                FROM eclipse_peer.catalogue_episodes
+                WHERE 1
+                ON CONFLICT(media_type,title_id,season_number,episode_number) DO UPDATE SET
+                    payload=excluded.payload, updated_at=excluded.updated_at
+                WHERE excluded.updated_at > catalogue_episodes.updated_at;
+
+                INSERT INTO catalogue_maintenance_state(
+                    media_type,title_id,last_checked_at,status,error
+                )
+                SELECT media_type,title_id,last_checked_at,status,error
+                FROM eclipse_peer.catalogue_maintenance_state
+                WHERE 1
+                ON CONFLICT(media_type,title_id) DO UPDATE SET
+                    last_checked_at=excluded.last_checked_at,
+                    status=excluded.status,
+                    error=excluded.error
+                WHERE excluded.last_checked_at > catalogue_maintenance_state.last_checked_at;
+
+                INSERT INTO catalogue_sync_state(key,value,updated_at)
+                SELECT key,value,updated_at FROM eclipse_peer.catalogue_sync_state
+                WHERE 1
+                ON CONFLICT(key) DO UPDATE SET
+                    value=excluded.value, updated_at=excluded.updated_at
+                WHERE excluded.updated_at > catalogue_sync_state.updated_at;
+                """)
+            try execute("COMMIT")
+        } catch {
+            try? execute("ROLLBACK")
+            throw error
+        }
+
+        let result = (
+            try scalarInt("SELECT COUNT(*) FROM catalogue_titles"),
+            try scalarInt("SELECT COUNT(*) FROM catalogue_seasons"),
+            try scalarInt("SELECT COUNT(*) FROM catalogue_episodes")
+        )
+        try execute("DETACH DATABASE eclipse_peer")
+        attached = false
+        return result
+    }
+
+    private func scalarText(_ sql: String) throws -> String? {
+        guard let handle else { throw Self.databaseError(nil, operation: "not_open") }
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(handle, sql, -1, &statement, nil) == SQLITE_OK,
+              let statement else {
+            throw Self.databaseError(handle, operation: "prepare_scalar_text")
+        }
+        defer { sqlite3_finalize(statement) }
+        guard sqlite3_step(statement) == SQLITE_ROW,
+              let value = sqlite3_column_text(statement, 0) else { return nil }
+        return String(cString: value)
+    }
+
     private static func intValue(_ value: Any?) -> Int? {
         if let number = value as? NSNumber { return number.intValue }
         if let string = value as? String { return Int(string) }
