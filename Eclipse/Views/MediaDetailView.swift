@@ -8374,6 +8374,22 @@ struct MediaDetailContentView: View {
                         )
                     }
                     let animeData = animeMetadata.anime
+                    var aniweebDubbedBySeasonID: [Int: Set<Int>] = [:]
+                    if detectedAsAnime, let animeData {
+                        await withTaskGroup(of: (Int, Set<Int>).self) { group in
+                            for season in animeData.seasons where season.anilistId > 0 {
+                                group.addTask {
+                                    let episodes = await AniweebEpisodeDubService.shared.dubbedEpisodeNumbers(
+                                        anilistID: season.anilistId
+                                    )
+                                    return (season.anilistId, episodes)
+                                }
+                            }
+                            for await (id, episodes) in group {
+                                aniweebDubbedBySeasonID[id] = episodes
+                            }
+                        }
+                    }
                     if detectedAsAnime, let malId = animeData?.malId {
                         await MainActor.run {
                             self.startAnimeMALGenreLoad(malId: malId, routeIdentity: routeIdentity)
@@ -8548,7 +8564,13 @@ struct MediaDetailContentView: View {
                                 if let kitsuId = season.kitsuId, kitsuId > 0 {
                                     seasonKitsuIds[season.seasonNumber] = kitsuId
                                 }
-                                allEpisodes.append(contentsOf: season.episodes)
+                                let aniweebDubbedNumbers = aniweebDubbedBySeasonID[season.anilistId] ?? []
+                                let episodesWithDubLabels = season.episodes.map { episode -> AniListEpisode in
+                                    var marked = episode
+                                    marked.isDubbed = aniweebDubbedNumbers.contains(episode.number)
+                                    return marked
+                                }
+                                allEpisodes.append(contentsOf: episodesWithDubLabels)
                                 canonicalEpisodeContexts.append(contentsOf: season.episodes.map { episode in
                                     EpisodePlaybackContext(
                                         localSeasonNumber: season.seasonNumber,
