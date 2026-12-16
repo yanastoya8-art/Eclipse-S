@@ -5120,8 +5120,10 @@ private struct SearchPrivacySettingsView: View {
             Section {
                 Toggle("Continue catalogue maintenance in background", isOn: $catalogueBackgroundSyncEnabled)
                     .accessibilityIdentifier("settings.catalogue.backgroundSync")
-                    .onChange(of: catalogueBackgroundSyncEnabled) { enabled in
-                        if enabled { EclipseCatalogueBackgroundWork.schedule() }
+                    .onChange(of: catalogueBackgroundSyncEnabled) { _ in
+                        // Submit when enabled and explicitly cancel the pending
+                        // request when the user turns background maintenance off.
+                        EclipseCatalogueBackgroundWork.schedule()
                     }
             } footer: {
                 Text("Allows Eclipse to request iOS background processing for on-device catalogue importing, eligibility checks, metadata repair and missing-episode recovery after you leave the app. iOS decides when background time is granted; continuous execution is not guaranteed.")
