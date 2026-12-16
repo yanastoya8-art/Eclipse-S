@@ -526,7 +526,7 @@ actor EclipseServerCatalogService {
                         async let poster = TMDBService.shared.getEnglishFullHDTitlePoster(id: result.id, mediaType: "movie")
                         _ = await (logo, hero, poster)
                     } else {
-                        guard let detail = try? await TMDBService.shared.getTVShowDetails(id: result.id) else { return }
+                        guard let detail = try? await TMDBService.shared.getTVShowWithSeasons(id: result.id) else { return }
                         async let logo = FanartTVLogoService.shared.logoURL(
                             imdbID: detail.externalIds?.imdbId, tvdbID: detail.externalIds?.tvdbId
                         )
@@ -535,6 +535,14 @@ actor EclipseServerCatalogService {
                         )
                         async let poster = TMDBService.shared.getEnglishFullHDTitlePoster(id: result.id, mediaType: "tv")
                         _ = await (logo, hero, poster)
+                        if let firstSeason = detail.seasons
+                            .filter({ $0.seasonNumber > 0 })
+                            .sorted(by: { $0.seasonNumber < $1.seasonNumber })
+                            .first {
+                            _ = try? await TMDBService.shared.getSeasonDetails(
+                                tvShowId: result.id, seasonNumber: firstSeason.seasonNumber
+                            )
+                        }
                     }
                 }
             }
