@@ -3719,7 +3719,7 @@ actor FanartTVLogoService {
            let payload = try? JSONDecoder().decode(TVResponse.self, from: data) {
             backgrounds = payload.showbackground ?? []
         } else if let data, let payload = try? JSONDecoder().decode(MovieResponse.self, from: data) {
-            backgrounds = payload.showbackground ?? []
+            backgrounds = payload.moviebackground ?? []
         } else {
             backgrounds = []
         }
