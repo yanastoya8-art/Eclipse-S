@@ -12,6 +12,7 @@ ECLIPSE_DISTRIBUTION_CHANNEL = GitHub
 // GitHub updater version. Override this for sideload/GitHub releases instead of MARKETING_VERSION.
 ECLIPSE_RELEASE_VERSION = 2.3.0
 // Google Cast receiver ID (CC1AD845 is Google's Default Media Receiver).
+ECLIPSE_CAST_RECEIVER_APPLICATION_ID = CC1AD845
 // Official release workflows stamp immutable Git revisions into the app.
 ECLIPSE_SOURCE_REVISION =
 ECLIPSE_MPVKIT_SOURCE_REVISION =
