@@ -591,9 +591,8 @@ struct ContentView: View {
         Task { @MainActor in
             defer { loadingNotificationDetail = false }
             do {
-                let result = try await EclipseServerCatalogService.shared.fetchCatalogueDetail(
-                    databaseID: String(tmdbID), mediaType: mediaType
-                )
+                let detail = try await TMDBService.shared.getTVShowDetails(id: tmdbID)
+                let result = detail.asSearchResult.withAnimeHint(mediaType == "anime")
                 pendingNotificationDetail = PendingNotificationDetail(
                     result: result,
                     selection: MediaDetailInitialNotificationSelection(target)
@@ -926,9 +925,8 @@ struct ExperimentalContentView: View {
         Task { @MainActor in
             defer { loadingNotificationDetail = false }
             do {
-                let result = try await EclipseServerCatalogService.shared.fetchCatalogueDetail(
-                    databaseID: String(tmdbID), mediaType: mediaType
-                )
+                let detail = try await TMDBService.shared.getTVShowDetails(id: tmdbID)
+                let result = detail.asSearchResult.withAnimeHint(mediaType == "anime")
                 pendingNotificationDetail = PendingNotificationDetail(
                     result: result,
                     selection: MediaDetailInitialNotificationSelection(target)
