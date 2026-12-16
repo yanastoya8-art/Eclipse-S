@@ -1495,7 +1495,7 @@ final class AnimeMetadataService {
         hydrationPolicy: AnimeEpisodeHydrationPolicy = .complete,
         knownTMDBShowDetail: TMDBTVShowWithSeasons? = nil
     ) async throws -> AniListAnimeWithSeasons {
-        let anime = try await aniListService.fetchAnimeDetailsWithEpisodes(
+        try await aniListService.fetchAnimeDetailsWithEpisodes(
             title: title,
             tmdbShowId: tmdbShowId,
             tmdbService: tmdbService,
@@ -1505,23 +1505,6 @@ final class AnimeMetadataService {
             seedMALId: seedMALId,
             hydrationPolicy: hydrationPolicy,
             knownTMDBShowDetail: knownTMDBShowDetail
-        )
-        let dubEpisodes = await AniweebEpisodeDubService.shared.dubbedEpisodeNumbers(anilistID: anime.id)
-        let updatedSeasons = anime.seasons.map { original -> AniListSeasonWithPoster in
-            var season = original
-            season.episodes = original.episodes.map { episode in
-                var updated = episode
-                updated.isDubbed = dubEpisodes.contains(episode.number)
-                return updated
-            }
-            return season
-        }
-        return AniListAnimeWithSeasons(
-            id: anime.id, malId: anime.malId, title: anime.title, genres: anime.genres,
-            seasons: updatedSeasons, totalEpisodes: anime.totalEpisodes, status: anime.status,
-            rating: anime.rating, tags: anime.tags, isAdult: anime.isAdult,
-            seasonYear: anime.seasonYear, season: anime.season, format: anime.format,
-            nextAiringEpisode: anime.nextAiringEpisode
         )
     }
 
