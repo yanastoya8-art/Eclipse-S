@@ -640,23 +640,6 @@ actor EclipseServerCatalogService {
         } catch { return nil }
     }
 
-    /// Loads a paginated browse page for one server-owned catalogue.
-    /// Returns nil only when the server request fails; an empty array is a valid empty page.
-    func discoverBrowsePage(
-        mediaType: String,
-        catalogID: String,
-        page: Int
-    ) async -> [TMDBSearchResult]? {
-        guard let response = await browse(
-            mediaType: mediaType,
-            page: page,
-            filters: ["catalogID": catalogID]
-        ) else {
-            return nil
-        }
-        return response.results
-    }
-
     private static func currentPreferences() async -> [String: Any] {
         await MainActor.run {
             let defaults = ProfileSettingsStore.active
