@@ -54,6 +54,8 @@
 	</dict>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Eclipse shares authenticated streams and downloaded media with TVs and browsers on your local network.</string>
+	<key>EclipseCastReceiverApplicationID</key>
+	<string></string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_googlecast._tcp</string>
