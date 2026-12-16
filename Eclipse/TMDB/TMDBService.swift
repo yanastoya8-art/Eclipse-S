@@ -419,7 +419,7 @@ class TMDBService: ObservableObject {
             .mapValues { $0.compactMap(\.value) }
         guard let parameterData = try? JSONSerialization.data(withJSONObject: parameters, options: [.sortedKeys]),
               let parameterString = String(data: parameterData, encoding: .utf8),
-              var components = URLComponents(string: "https://eclipse-tmdb-proxy.vercel.app/api/catalog/tmdb") else {
+              var components = URLComponents(string: "https://eclipse-tmdb-proxy-lidiadrac4-coders-projects.vercel.app/api/catalog/tmdb") else {
             return nil
         }
         components.queryItems = [
