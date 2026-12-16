@@ -64,7 +64,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const path = first(req.query.path);
   const rawParams = first(req.query.params);
   const apiKeyHeader = req.headers["x-tmdb-api-key"];
-  const apiKey = (Array.isArray(apiKeyHeader) ? apiKeyHeader[0] : apiKeyHeader)?.trim();
+  // Prefer the server-side Vercel secret so the iOS app never needs to ship
+  // or persist a TMDB credential. Keep the header as a compatibility fallback.
+  const apiKey = process.env.TMDB_API_KEY?.trim()
+    || (Array.isArray(apiKeyHeader) ? apiKeyHeader[0] : apiKeyHeader)?.trim();
   if (!path || !isAllowedPath(path)) return fail(res, 400, "invalid_tmdb_path");
   if (!apiKey || apiKey.length > 256 || /[\r\n]/.test(apiKey)) return fail(res, 401, "tmdb_key_required");
 
