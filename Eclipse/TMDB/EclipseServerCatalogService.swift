@@ -1544,6 +1544,28 @@ actor EclipseServerCatalogService {
               let numericID = Int(normalizedID), numericID > 0 else {
             throw URLError(.badURL)
         }
+        // Legacy notification/bookmark routes can still carry a numeric
+        // "database" identifier. Treat it as the TMDB ID now that catalogue
+        // browsing and detail loading are provider-backed; do not query SQLite.
+        if normalizedIDType == "database" || normalizedIDType == "tmdb" {
+            let show = try await TMDBService.shared.getTVShowDetails(id: numericID, forceRefresh: true)
+            var result = show.asSearchResult
+            if normalizedType == "anime" {
+                let mappings = await AniMapMappingService.shared.mappingsResult(forTMDBShowId: numericID)
+                let mapped = mappings.mappings.first { ($0.anilistId ?? 0) > 0 }
+                let seed: AnimeMediaIdentitySeed?
+                if let mapped, let anilistID = mapped.anilistId {
+                    seed = AnimeMediaIdentitySeed(
+                        anilistId: anilistID, malId: mapped.malId, kitsuId: mapped.kitsuId
+                    )
+                } else {
+                    seed = await AniListService.shared.searchAnimeIdentity(title: show.name)
+                }
+                result = result.withAnimeHint(true).withAnimeIdentitySeed(seed)
+            }
+            return result
+        }
+
         let databaseType = normalizedType == "anime" ? "anime" : "tv"
         let localMediaType = databaseType == "anime" ? "anime" : "series"
         let root: [String: Any]?
