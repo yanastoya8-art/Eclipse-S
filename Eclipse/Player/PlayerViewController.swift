@@ -13478,21 +13478,28 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
 
     private func updateCastButtonAvailability() {
         guard isViewLoaded else { return }
-        let headers = playbackLaunchContext?.headers ?? initialHeaders ?? [:]
-        let candidates = [URL(string: playbackLaunchContext?.streamURL ?? ""), initialURL].compactMap { $0 }
+        let candidates = CastMediaPolicy.validCandidates(
+            streamURL: playbackLaunchContext?.streamURL,
+            initialURL: initialURL
+        )
         castButton.isHidden = candidates.isEmpty
         castButton.isEnabled = !candidates.isEmpty
         castButton.accessibilityHint = candidates.isEmpty
-            ? "No stream URL is available to cast."
-            : "Use LG webOS for Nuvio, Mangayomi, MKV, local files, and authenticated streams; use Chromecast for other supported streams."
+            ? "No valid stream URL is available to cast."
+            : (CastMediaPolicy.usesCustomReceiver
+                ? "Cast to Google Cast devices, including streams requiring provider authentication."
+                : "Use LG webOS for authenticated streams, MKV and local files; Chromecast supports directly accessible HLS, DASH, MP4 and WebM streams.")
         let castTint = activePlayerSkinAppearance.primary
         castButton.tintColor = castButton.isEnabled ? castTint : castTint.withAlphaComponent(0.35)
     }
 
     @objc private func castCurrentStreamAutomatically() {
-        let candidates = [URL(string: playbackLaunchContext?.streamURL ?? ""), initialURL].compactMap { $0 }
+        let candidates = CastMediaPolicy.validCandidates(
+            streamURL: playbackLaunchContext?.streamURL,
+            initialURL: initialURL
+        )
         guard let url = candidates.first else {
-            showPlayerNotice("This playback does not have a stream URL that can be cast.")
+            showPlayerNotice("This playback does not have a valid HTTP(S) or local-file stream URL to cast.")
             return
         }
         let headers = playbackLaunchContext?.headers ?? initialHeaders ?? [:]
@@ -13501,13 +13508,12 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
         }
         let providerRequiresLGRoute = playbackLaunchContext?.sourceKind == .nuvio
             || playbackLaunchContext?.usesMangayomiSource == true
-        if providerRequiresLGRoute
-            || url.isFileURL
+        let requiresLGWebOS = url.isFileURL
             || url.pathExtension.lowercased() == "mkv"
-            || requiresHeaderProxy {
-            // Nuvio and Mangayomi streams frequently depend on provider-specific
-            // request headers or short-lived URLs. Route them through the TV
-            // receiver that supports authenticated HTTP playback.
+            || ((providerRequiresLGRoute || requiresHeaderProxy) && !CastMediaPolicy.usesCustomReceiver)
+        if requiresLGWebOS {
+            // Until Eclipse's custom Cast receiver is registered, preserve the
+            // authenticated LG route for streams the Default Media Receiver cannot request.
             prepareLGWebOSCastForCurrentStream()
         } else {
             guard let castableURL = candidates.first(where: {
@@ -13527,7 +13533,10 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
 
     @objc private func prepareCastForCurrentStream() {
         let headers = playbackLaunchContext?.headers ?? initialHeaders ?? [:]
-        let candidates = [URL(string: playbackLaunchContext?.streamURL ?? ""), initialURL].compactMap { $0 }
+        let candidates = CastMediaPolicy.validCandidates(
+            streamURL: playbackLaunchContext?.streamURL,
+            initialURL: initialURL
+        )
         guard let url = candidates.first(where: { CastMediaPolicy.rejectionReason(for: $0, headers: headers) == nil }) else {
             let reason = candidates.first.flatMap { CastMediaPolicy.rejectionReason(for: $0, headers: headers) }
                 ?? "This playback does not have a TV-accessible stream URL."
@@ -13547,7 +13556,10 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
 
     @objc private func prepareLGWebOSCastForCurrentStream() {
         let headers = playbackLaunchContext?.headers ?? initialHeaders ?? [:]
-        let candidates = [URL(string: playbackLaunchContext?.streamURL ?? ""), initialURL].compactMap { $0 }
+        let candidates = CastMediaPolicy.validCandidates(
+            streamURL: playbackLaunchContext?.streamURL,
+            initialURL: initialURL
+        )
         guard let sourceURL = candidates.first(where: { $0.isFileURL }) ?? candidates.first else {
             showPlayerNotice("This playback does not have a stream URL that can be cast.")
             return
