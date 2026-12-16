@@ -104,7 +104,7 @@ actor EclipseServerCatalogService {
             let eligible = pageResult.results.filter { MyDubListDubFilter.shared.shouldInclude($0) }
             // Warm canonical AniList episode/detail snapshots for the first
             // visible titles so opening a card can reuse already-resolved data.
-            for result in eligible.prefix(4) {
+            for result in eligible.filter({ !$0.isMovie }).prefix(4) {
                 Task(priority: .utility) {
                     _ = await AniListService.shared.prefetchAnimeDetailSnapshot(
                         tmdbShowId: result.id,
