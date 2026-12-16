@@ -136,7 +136,7 @@ actor EclipseServerCatalogService {
                         async let hero = FanartTVLogoService.shared.backgroundURL(imdbID: detail.imdbId, tvdbID: nil)
                         _ = await (logo, hero)
                     } else {
-                        guard let detail = try? await TMDBService.shared.getTVShowDetails(id: result.id) else { return }
+                        guard let detail = try? await TMDBService.shared.getTVShowWithSeasons(id: result.id) else { return }
                         async let logo = FanartTVLogoService.shared.logoURL(
                             imdbID: detail.externalIds?.imdbId, tvdbID: detail.externalIds?.tvdbId
                         )
@@ -144,6 +144,14 @@ actor EclipseServerCatalogService {
                             imdbID: detail.externalIds?.imdbId, tvdbID: detail.externalIds?.tvdbId
                         )
                         _ = await (logo, hero)
+                        if let firstSeason = detail.seasons
+                            .filter({ $0.seasonNumber > 0 })
+                            .sorted(by: { $0.seasonNumber < $1.seasonNumber })
+                            .first {
+                            _ = try? await TMDBService.shared.getSeasonDetails(
+                                tvShowId: result.id, seasonNumber: firstSeason.seasonNumber
+                            )
+                        }
                     }
                 }
             }
