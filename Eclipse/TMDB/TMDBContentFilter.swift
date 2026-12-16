@@ -218,6 +218,29 @@ enum MyDubListLanguage: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+enum MyDubListTitleEligibilityPolicy {
+    /// A title qualifies when either the English or Spanish MyDubList dataset
+    /// contains its exact MAL/AniList identity. Missing IDs never qualify.
+    static func includes(
+        anilistID: Int?,
+        malID: Int?,
+        englishAniListIDs: Set<Int>,
+        spanishAniListIDs: Set<Int>,
+        englishMALIDs: Set<Int>,
+        spanishMALIDs: Set<Int>
+    ) -> Bool {
+        if let anilistID, anilistID > 0,
+           englishAniListIDs.contains(anilistID) || spanishAniListIDs.contains(anilistID) {
+            return true
+        }
+        if let malID, malID > 0,
+           englishMALIDs.contains(malID) || spanishMALIDs.contains(malID) {
+            return true
+        }
+        return false
+    }
+}
+
 final class MyDubListDubFilter: @unchecked Sendable {
     static let shared = MyDubListDubFilter()
     static let selectedLanguagesKey = "myDubListSelectedLanguagesV1"
@@ -480,13 +503,14 @@ final class MyDubListDubFilter: @unchecked Sendable {
         guard isLoaded, loadedLanguages == selectedLanguagesIncludingCatalogAudioRequirement else {
             return false
         }
-        if let aniListID, aniListID > 0, allowedAniListIDs.contains(aniListID) {
-            return true
-        }
-        if let malID, malID > 0 {
-            return allowedMALIDs.contains(malID)
-        }
-        return false
+        return MyDubListTitleEligibilityPolicy.includes(
+            anilistID: aniListID,
+            malID: malID,
+            englishAniListIDs: allowedEnglishAniListIDs,
+            spanishAniListIDs: allowedSpanishAniListIDs,
+            englishMALIDs: allowedEnglishMALIDs,
+            spanishMALIDs: allowedSpanishMALIDs
+        )
     }
 
     func shouldIncludeEnglishSchedule(anilistID: Int?, malID: Int?) -> Bool {
