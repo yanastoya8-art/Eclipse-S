@@ -790,29 +790,31 @@ actor EclipseInAppCatalogueImporter {
         }
     }
 
-    private func verifyCuevana(tmdbID: Int, title: String, year: Int) async -> Bool {
+    private func verifyCuevana(tmdbID: Int, title: String, year: Int) async -> Bool? {
         guard var components = URLComponents(
             url: EclipseServerCatalogService.providerBaseURL.appendingPathComponent("/api/v1/catalog/cuevana3"),
             resolvingAgainstBaseURL: false
-        ) else { return false }
+        ) else { return nil }
         components.queryItems = [
             URLQueryItem(name: "seriesSearch", value: "1"),
             URLQueryItem(name: "tmdbId", value: String(tmdbID)),
             URLQueryItem(name: "query", value: title),
             URLQueryItem(name: "year", value: String(year))
         ]
-        guard let url = components.url else { return false }
+        guard let url = components.url else { return nil }
         var request = URLRequest(url: url)
         request.timeoutInterval = 18
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         do {
             let (data, response) = try await URLSession.shared.data(for: request)
             guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-                  let root = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false }
-            return root["provider"] as? String == "Cuevana3" && root["found"] as? Bool == true
+                  let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  root["provider"] as? String == "Cuevana3",
+                  let found = root["found"] as? Bool else { return nil }
+            return found
         } catch {
             Logger.shared.log("Cuevana verification failed for TMDB:\(tmdbID): \(error.localizedDescription)", type: "Catalog")
-            return false
+            return nil
         }
     }
 
@@ -1123,7 +1125,13 @@ actor EclipseInAppCatalogueImporter {
                 }
                 audioEvidenceSource = "TMDB origin-country audio"
             } else {
-                guard await verifyCuevana(tmdbID: tmdbID, title: detail.name, year: year) else {
+                guard let cuevanaVerified = await verifyCuevana(tmdbID: tmdbID, title: detail.name, year: year) else {
+                    try? await EclipseLocalCatalogueDatabase.shared.markTitleMaintained(
+                        mediaType: localType, titleID: tmdbID, status: "incomplete_dub_verification"
+                    )
+                    return
+                }
+                guard cuevanaVerified else {
                     try? await EclipseLocalCatalogueDatabase.shared.deleteTitle(mediaType: localType, databaseID: tmdbID)
                     return
                 }
