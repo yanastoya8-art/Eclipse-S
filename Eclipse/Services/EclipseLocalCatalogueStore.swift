@@ -871,21 +871,63 @@ actor EclipseInAppCatalogueImporter {
         guard !running else { return false }
         running = true
         defer { running = false }
+
+        var failedLanes: [String] = []
         do {
             try Task.checkCancellation()
-            try await purgeIneligibleLocalRows()
-            try await importTVBatch()
+            do {
+                try await purgeIneligibleLocalRows()
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                failedLanes.append("eligibility cleanup")
+                Logger.shared.log("Local catalogue eligibility cleanup failed: \(error.localizedDescription)", type: "Catalog")
+            }
+
+            // Keep each importer independent. A TMDB or Cuevana outage must
+            // not prevent the anime discovery lane from running, and an anime
+            // provider outage must not stop TV discovery from progressing.
             try Task.checkCancellation()
-            try await importGlobalCuevanaBatch()
+            do {
+                try await importTVBatch()
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                failedLanes.append("TV discovery")
+                Logger.shared.log("Local TV catalogue import failed: \(error.localizedDescription)", type: "Catalog")
+            }
+
             try Task.checkCancellation()
-            try await importAnimeBatch()
+            do {
+                try await importGlobalCuevanaBatch()
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                failedLanes.append("global TV discovery")
+                Logger.shared.log("Global Cuevana TV import failed: \(error.localizedDescription)", type: "Catalog")
+            }
+
+            try Task.checkCancellation()
+            do {
+                try await importAnimeBatch()
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                failedLanes.append("anime discovery")
+                Logger.shared.log("Local anime catalogue import failed: \(error.localizedDescription)", type: "Catalog")
+            }
+
             let maintenanceSucceeded = await EclipseInAppCatalogueMaintenance.shared.runBatch()
+            if !maintenanceSucceeded { failedLanes.append("database maintenance") }
             let counts = try await EclipseLocalCatalogueDatabase.shared.counts()
+            let cycleStatus = failedLanes.isEmpty
+                ? "complete"
+                : "partial; failed lanes: \(failedLanes.joined(separator: ", "))"
             Logger.shared.log(
-                "On-device TMDB catalogue: \(counts.titles) titles, \(counts.seasons) seasons, \(counts.episodes) episodes. Maintenance \(maintenanceSucceeded ? "completed" : "will retry").",
+                "On-device catalogue cycle \(cycleStatus): \(counts.titles) titles, \(counts.seasons) seasons, \(counts.episodes) episodes.",
                 type: "Catalog"
             )
-            return true
+            return failedLanes.isEmpty
         } catch is CancellationError {
             Logger.shared.log("On-device catalogue import paused; saved page cursors will resume it later.", type: "Catalog")
             return false
