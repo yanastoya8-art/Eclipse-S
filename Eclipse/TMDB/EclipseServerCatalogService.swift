@@ -50,7 +50,9 @@ actor EclipseServerCatalogService {
                     results.append(contentsOf: shows.map { $0.asSearchResult })
                     continue
                 }
-                await MyDubListDubFilter.shared.refresh()
+                if !MyDubListDubFilter.shared.prepareCachedSnapshot() {
+                    await MyDubListDubFilter.shared.refresh()
+                }
                 let candidates = try await TMDBService.shared.searchTVShows(query: query).map { $0.asSearchResult.withAnimeHint(true) }
                 let resolved = await withTaskGroup(of: TMDBSearchResult.self) { group in
                     for candidate in candidates {
@@ -92,7 +94,9 @@ actor EclipseServerCatalogService {
         let normalizedType = mediaType.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         switch normalizedType {
         case "anime":
-            await MyDubListDubFilter.shared.refresh()
+            if !MyDubListDubFilter.shared.prepareCachedSnapshot() {
+                await MyDubListDubFilter.shared.refresh()
+            }
             let sort = (filters["animeSort"] as? String ?? filters["sortBy"] as? String ?? "").lowercased()
             let kind: AniListService.AniListCatalogKind = sort.contains("rating") ? .topRated : (sort.contains("air") ? .airing : (sort.contains("trend") ? .trending : .popular))
             guard let pageResult = await AnimeMetadataService.shared.fetchAnimeCatalogPageWithMAL(
