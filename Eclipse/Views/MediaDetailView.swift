@@ -7185,9 +7185,9 @@ struct MediaDetailContentView: View {
               !optionalPresentationIsComplete else { return }
 
         if searchResult.isAnime {
-            // Anime uses AniList/MAL metadata and artwork;
-            // querying TMDB credits/logos with its numeric provider ID causes 404s.
-            logoURL = nil
+            // Anime provider artwork is already attached to the canonical result.
+            // Never send an AniList/MAL ID to TMDB's image endpoints.
+            logoURL = searchResult.animeLogoURL ?? searchResult.titleLogoURL
             titleArtworkLookupComplete = true
             optionalPresentationIsComplete = true
             return
