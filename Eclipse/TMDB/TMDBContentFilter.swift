@@ -462,13 +462,24 @@ final class MyDubListDubFilter: @unchecked Sendable {
     }
 
     func shouldInclude(_ result: TMDBSearchResult) -> Bool {
-        // Audio-language eligibility is server-owned for every catalogue type.
-        // Do not reject titles by original language, provider tag, or a local
-        // MyDubList snapshot: the on-device importer has already applied English OR Spanish
-        // audio eligibility and may use Kitsu identities without MAL/AniList
-        // crosswalks. Keep this compatibility method permissive for older
-        // catalogue call sites.
-        true
+        // MyDubList is the anime title-level eligibility gate (English OR Spanish).
+        // A missing crosswalk is unknown, not evidence that the title is undubbed.
+        let seed = result.animeIdentitySeed
+        let aniListID = seed?.anilistId
+        let malID = seed?.malId
+        lock.lock()
+        defer { lock.unlock() }
+        guard isLoaded, loadedLanguages == selectedLanguagesIncludingCatalogAudioRequirement else {
+            return true
+        }
+        if let aniListID, aniListID > 0 {
+            return allowedAniListIDs.isEmpty || allowedAniListIDs.contains(aniListID)
+                || (malID.map(allowedMALIDs.contains) ?? false)
+        }
+        if let malID, malID > 0 {
+            return allowedMALIDs.contains(malID)
+        }
+        return true
     }
 
     func shouldIncludeEnglishSchedule(anilistID: Int?, malID: Int?) -> Bool {
