@@ -1,6 +1,12 @@
 import Foundation
 import SQLite3
 
+#if os(iOS)
+import Combine
+import MultipeerConnectivity
+import UIKit
+#endif
+
 private let SQLITE_TRANSIENT = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
 
 #if os(iOS)
@@ -713,6 +719,35 @@ actor EclipseLocalCatalogueDatabase {
         try execute("DETACH DATABASE eclipse_peer")
         attached = false
         return result
+    }
+
+    func deviceTransferFingerprint() throws -> String {
+        try openIfNeeded()
+        guard let handle else { throw Self.databaseError(nil, operation: "transfer_fingerprint_not_open") }
+        func scalarInt(_ sql: String) throws -> Int {
+            var statement: OpaquePointer?
+            guard sqlite3_prepare_v2(handle, sql, -1, &statement, nil) == SQLITE_OK,
+                  let statement else {
+                throw Self.databaseError(handle, operation: "transfer_fingerprint_prepare")
+            }
+            defer { sqlite3_finalize(statement) }
+            guard sqlite3_step(statement) == SQLITE_ROW else {
+                throw Self.databaseError(handle, operation: "transfer_fingerprint_read")
+            }
+            return Int(sqlite3_column_int64(statement, 0))
+        }
+        let titleCount = try scalarInt("SELECT COUNT(*) FROM catalogue_titles")
+        let seasonCount = try scalarInt("SELECT COUNT(*) FROM catalogue_seasons")
+        let episodeCount = try scalarInt("SELECT COUNT(*) FROM catalogue_episodes")
+        let latestTitle = try scalarText("SELECT COALESCE(MAX(updated_at),'') FROM catalogue_titles") ?? ""
+        let latestSeason = try scalarText("SELECT COALESCE(MAX(updated_at),'') FROM catalogue_seasons") ?? ""
+        let latestEpisode = try scalarText("SELECT COALESCE(MAX(updated_at),'') FROM catalogue_episodes") ?? ""
+        let latestMaintenance = try scalarText("SELECT COALESCE(MAX(last_checked_at),'') FROM catalogue_maintenance_state") ?? ""
+        let latestState = try scalarText("SELECT COALESCE(MAX(updated_at),'') FROM catalogue_sync_state") ?? ""
+        return [
+            String(titleCount), String(seasonCount), String(episodeCount),
+            latestTitle, latestSeason, latestEpisode, latestMaintenance, latestState
+        ].joined(separator: "|")
     }
 
     private func scalarText(_ sql: String) throws -> String? {
@@ -1725,3 +1760,295 @@ actor EclipseInAppCatalogueMaintenance {
     }
 }
 
+
+
+#if os(iOS)
+/// Encrypted, same-app nearby pairing for transferring and merging the local catalogue.
+/// Both devices must exchange their displayed one-time pairing codes before a session is accepted.
+@MainActor
+final class EclipsePairedDeviceSyncManager: NSObject, ObservableObject {
+    static let shared = EclipsePairedDeviceSyncManager()
+    private static let serviceType = "eclipsync"
+
+    @Published private(set) var pairingCode = String(format: "%06d", Int.random(in: 100_000...999_999))
+    @Published var remotePairingCode = ""
+    @Published private(set) var isRunning = false
+    @Published private(set) var status = "Not connected"
+    @Published private(set) var connectedDeviceNames: [String] = []
+
+    private let peerID = MCPeerID(displayName: UIDevice.current.name)
+    private var session: MCSession!
+    private var advertiser: MCNearbyServiceAdvertiser?
+    private var browser: MCNearbyServiceBrowser?
+    private var discoveredPeers: [MCPeerID: String] = [:]
+    private var pollTask: Task<Void, Never>?
+    private var lastSentFingerprint: String?
+
+    private override init() {
+        super.init()
+        session = MCSession(peer: peerID, securityIdentity: nil, encryptionPreference: .required)
+        session.delegate = self
+    }
+
+    func startPairing() {
+        guard !isRunning else { return }
+        discoveredPeers.removeAll()
+        lastSentFingerprint = nil
+        session.disconnect()
+        session = MCSession(peer: peerID, securityIdentity: nil, encryptionPreference: .required)
+        session.delegate = self
+
+        let localAdvertiser = MCNearbyServiceAdvertiser(
+            peer: peerID,
+            discoveryInfo: ["code": pairingCode],
+            serviceType: Self.serviceType
+        )
+        localAdvertiser.delegate = self
+        localAdvertiser.startAdvertisingPeer()
+        advertiser = localAdvertiser
+
+        let localBrowser = MCNearbyServiceBrowser(peer: peerID, serviceType: Self.serviceType)
+        localBrowser.delegate = self
+        localBrowser.startBrowsingForPeers()
+        browser = localBrowser
+
+        isRunning = true
+        status = "Waiting for the other device's pairing code"
+    }
+
+    func stopPairing() {
+        advertiser?.stopAdvertisingPeer()
+        browser?.stopBrowsingForPeers()
+        advertiser = nil
+        browser = nil
+        pollTask?.cancel()
+        pollTask = nil
+        session.disconnect()
+        discoveredPeers.removeAll()
+        connectedDeviceNames = []
+        isRunning = false
+        status = "Not connected"
+    }
+
+    func syncNow() {
+        guard !session.connectedPeers.isEmpty else {
+            status = "Connect another device first"
+            return
+        }
+        for peer in session.connectedPeers {
+            sendCatalogueSnapshot(to: peer, force: true)
+        }
+    }
+
+    private func inviteMatchingPeers() {
+        let entered = remotePairingCode.filter(\.isNumber)
+        guard entered.count == 6 else { return }
+        for (peer, remoteCode) in discoveredPeers where remoteCode == entered {
+            guard !session.connectedPeers.contains(peer) else { continue }
+            browser?.invitePeer(
+                peer,
+                to: session,
+                withContext: pairingCode.data(using: .utf8),
+                timeout: 60
+            )
+            status = "Pairing with \\(peer.displayName)…"
+            return
+        }
+    }
+
+    private func sendCatalogueSnapshot(to peer: MCPeerID, force: Bool) {
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                let fingerprint = try await EclipseLocalCatalogueDatabase.shared.deviceTransferFingerprint()
+                guard force || fingerprint != self.lastSentFingerprint else { return }
+                let url = FileManager.default.temporaryDirectory
+                    .appendingPathComponent("eclipse-catalogue-\\(UUID().uuidString).sqlite")
+                try await EclipseLocalCatalogueDatabase.shared.exportDeviceTransferSnapshot(to: url)
+                guard self.session.connectedPeers.contains(peer) else {
+                    try? FileManager.default.removeItem(at: url)
+                    return
+                }
+                self.lastSentFingerprint = fingerprint
+                self.status = "Sending catalogue to \\(peer.displayName)…"
+                self.session.sendResource(
+                    at: url,
+                    withName: "catalogue.sqlite",
+                    toPeer: peer
+                ) { [weak self] error in
+                    try? FileManager.default.removeItem(at: url)
+                    Task { @MainActor in
+                        guard let self else { return }
+                        if let error {
+                            self.lastSentFingerprint = nil
+                            self.status = "Transfer failed: \\(error.localizedDescription)"
+                        } else {
+                            self.status = "Catalogue sent to \\(peer.displayName)"
+                        }
+                    }
+                }
+            } catch {
+                self.status = "Could not prepare catalogue: \\(error.localizedDescription)"
+            }
+        }
+    }
+
+    private func startChangeMonitor() {
+        guard pollTask == nil else { return }
+        pollTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 20_000_000_000)
+                guard !Task.isCancelled, let self else { return }
+                for peer in self.session.connectedPeers {
+                    self.sendCatalogueSnapshot(to: peer, force: false)
+                }
+            }
+        }
+    }
+}
+
+extension EclipsePairedDeviceSyncManager: MCNearbyServiceAdvertiserDelegate {
+    nonisolated func advertiser(
+        _ advertiser: MCNearbyServiceAdvertiser,
+        didReceiveInvitationFromPeer peerID: MCPeerID,
+        withContext context: Data?,
+        invitationHandler: @escaping (Bool, MCSession?) -> Void
+    ) {
+        let receivedCode = context.flatMap { String(data: $0, encoding: .utf8) }
+        Task { @MainActor in
+            guard self.isRunning, receivedCode == self.pairingCode else {
+                invitationHandler(false, nil)
+                return
+            }
+            invitationHandler(true, self.session)
+            self.status = "Connecting to \\(peerID.displayName)…"
+        }
+    }
+
+    nonisolated func advertiser(
+        _ advertiser: MCNearbyServiceAdvertiser,
+        didNotStartAdvertisingPeer error: Error
+    ) {
+        Task { @MainActor in self.status = "Nearby advertising failed: \\(error.localizedDescription)" }
+    }
+}
+
+extension EclipsePairedDeviceSyncManager: MCNearbyServiceBrowserDelegate {
+    nonisolated func browser(
+        _ browser: MCNearbyServiceBrowser,
+        foundPeer peerID: MCPeerID,
+        withDiscoveryInfo info: [String: String]?
+    ) {
+        let code = info?["code"] ?? ""
+        Task { @MainActor in
+            self.discoveredPeers[peerID] = code
+            self.inviteMatchingPeers()
+        }
+    }
+
+    nonisolated func browser(_ browser: MCNearbyServiceBrowser, lostPeer peerID: MCPeerID) {
+        Task { @MainActor in self.discoveredPeers.removeValue(forKey: peerID) }
+    }
+
+    nonisolated func browser(
+        _ browser: MCNearbyServiceBrowser,
+        didNotStartBrowsingForPeers error: Error
+    ) {
+        Task { @MainActor in self.status = "Nearby discovery failed: \\(error.localizedDescription)" }
+    }
+}
+
+extension EclipsePairedDeviceSyncManager: MCSessionDelegate {
+    nonisolated func session(_ session: MCSession, peer peerID: MCPeerID, didChange state: MCSessionState) {
+        Task { @MainActor in
+            self.connectedDeviceNames = session.connectedPeers.map(\.displayName)
+            switch state {
+            case .connected:
+                self.status = "Connected to \\(peerID.displayName)"
+                self.startChangeMonitor()
+                self.sendCatalogueSnapshot(to: peerID, force: true)
+            case .connecting:
+                self.status = "Connecting to \\(peerID.displayName)…"
+            case .notConnected:
+                self.status = self.connectedDeviceNames.isEmpty ? "Not connected" : "Connected to another device"
+                if self.connectedDeviceNames.isEmpty {
+                    self.pollTask?.cancel()
+                    self.pollTask = nil
+                    self.lastSentFingerprint = nil
+                }
+            @unknown default:
+                self.status = "Connection state changed"
+            }
+        }
+    }
+
+    nonisolated func session(
+        _ session: MCSession,
+        didReceive data: Data,
+        fromPeer peerID: MCPeerID
+    ) {}
+
+    nonisolated func session(
+        _ session: MCSession,
+        didReceive stream: InputStream,
+        withName streamName: String,
+        fromPeer peerID: MCPeerID
+    ) {}
+
+    nonisolated func session(
+        _ session: MCSession,
+        didStartReceivingResourceWithName resourceName: String,
+        fromPeer peerID: MCPeerID,
+        with progress: Progress
+    ) {}
+
+    nonisolated func session(
+        _ session: MCSession,
+        didFinishReceivingResourceWithName resourceName: String,
+        fromPeer peerID: MCPeerID,
+        at localURL: URL?,
+        withError error: Error?
+    ) {
+        guard resourceName == "catalogue.sqlite", let localURL, error == nil else {
+            Task { @MainActor in
+                self.status = error.map { "Receive failed: \\( $0.localizedDescription)" } ?? "Received an unsupported transfer"
+            }
+            return
+        }
+        let receivedURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("eclipse-received-\\(UUID().uuidString).sqlite")
+        do {
+            try FileManager.default.copyItem(at: localURL, to: receivedURL)
+        } catch {
+            Task { @MainActor in self.status = "Could not stage received catalogue: \\(error.localizedDescription)" }
+            return
+        }
+        Task { [weak self] in
+            defer { try? FileManager.default.removeItem(at: receivedURL) }
+            do {
+                let counts = try await EclipseLocalCatalogueDatabase.shared
+                    .mergeDeviceTransferSnapshot(from: receivedURL)
+                let fingerprint = try await EclipseLocalCatalogueDatabase.shared.deviceTransferFingerprint()
+                await MainActor.run {
+                    guard let self else { return }
+                    self.lastSentFingerprint = fingerprint
+                    self.status = "Merged catalogue from \\(peerID.displayName): \\(counts.titles) titles, \\(counts.episodes) episodes"
+                }
+            } catch {
+                await MainActor.run {
+                    self?.status = "Catalogue merge rejected: \\(error.localizedDescription)"
+                }
+            }
+        }
+    }
+
+    nonisolated func session(
+        _ session: MCSession,
+        didReceiveCertificate certificate: [Any]?,
+        fromPeer peerID: MCPeerID,
+        certificateHandler: @escaping (Bool) -> Void
+    ) {
+        certificateHandler(true)
+    }
+}
+#endif
