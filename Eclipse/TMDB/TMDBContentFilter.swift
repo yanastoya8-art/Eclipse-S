@@ -207,9 +207,8 @@ enum MyDubListLanguage: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    /// anidub exposes BCP-47 tags for regional Spanish when available.
-    /// The generic "es" entry remains a fallback for Spanish records without
-    /// a confirmed region.
+    /// Treat Castilian and Latin-American Spanish as one selected language.
+    /// The generic "es" entry remains a fallback when a region is unknown.
     var episodeMetadataLanguageCodes: [String] {
         switch self {
         case .spanish: return ["es-419", "es-es", "es"]
