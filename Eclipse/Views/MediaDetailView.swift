@@ -3400,10 +3400,10 @@ struct MediaDetailContentView: View {
 
         let animeReleaseYear = searchResult.firstAirDate.flatMap { Int(String($0.prefix(4))) }
         let rating: MaturityRating?
-        if let anilistID, anilistID > 0 {
-            rating = try? await TaizenAnimeAgeRatingService.shared.rating(anilistID: anilistID)
-        } else if let resolvedMALID, resolvedMALID > 0 {
+        if let resolvedMALID, resolvedMALID > 0 {
             rating = try? await JikanAnimeAgeRatingService.shared.rating(malID: resolvedMALID)
+        } else if let anilistID, anilistID > 0 {
+            rating = try? await TaizenAnimeAgeRatingService.shared.rating(anilistID: anilistID)
         } else {
             rating = nil
         }
