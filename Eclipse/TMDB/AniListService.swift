@@ -10599,11 +10599,9 @@ final class AniListService {
                     results.append(match)
                 }
             }
-            // Do not apply the MyDubList-only predicate before the search
-            // result reaches TMDBContentFilter. That later stage can also verify
-            // Taizen/Anidub audio metadata for titles absent from the cached
-            // MyDubList index; filtering here discarded those valid anime before
-            // the fallback verifier ever saw them.
+            // Finish AniList identity resolution before the strict MyDubList
+            // eligibility check. The final catalogue gate requires an exact MAL
+            // or AniList identity present in the English OR Spanish dataset.
             return results
         }
     }
@@ -10846,11 +10844,8 @@ final class AniListService {
         var dict: [Int: TMDBSearchResult] = [:]
         var cacheRecords: [AnimeTMDBMatchCacheRecord] = []
         for (anilistId, match, cacheRecord) in matches {
-            // Do not gate Browse's AniList-to-TMDB mapping on the MyDubList
-            // snapshot alone. Titles absent from that index can still have a
-            // verified selected-language dub in the Taizen/Anidub fallback;
-            // TMDBContentFilter performs that full eligibility check before
-            // the result is published.
+            // Resolve the complete AniList/MAL identity before applying the
+            // strict MyDubList English-OR-Spanish gate in the catalogue service.
             if let match {
                 dict[anilistId] = match
             }
@@ -11317,7 +11312,7 @@ struct AniListAnimeScheduleMetadata: Sendable {
         }
     }
 
-    /// Fetch only poster metadata for already-mapped database anime IDs.
+    /// Fetch only poster metadata for already-mapped AniList IDs.
     /// This does not discover titles or synthesize seasons/episodes.
     func fetchAnimePosterArtwork(anilistIDs: [Int]) async -> [Int: (posterURL: String?, englishTitle: String?)] {
         let ids = Array(Set(anilistIDs.filter { (1...1_000_000_000).contains($0) })).sorted()
