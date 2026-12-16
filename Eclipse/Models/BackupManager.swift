@@ -918,15 +918,17 @@ struct BackupData: Codable {
                   profile.collectionsWereCaptured,
                   profile.catalogsWereCaptured,
                   profile.trackerStateWasCaptured,
-                  profile.trackerCredentialsAndRosterWereCaptured,
-                  profile.mangaCollectionsWereCaptured,
-                  profile.mangaReadingProgressWereCaptured,
-                  profile.mangaCatalogsWereCaptured,
-                  profile.customCatalogsWereCaptured else {
+                  profile.trackerCredentialsAndRosterWereCaptured else {
                 return false
             }
 #if !os(tvOS)
             if PlatformCapabilities.current.supportsReader {
+                guard profile.mangaCollectionsWereCaptured,
+                      profile.mangaReadingProgressWereCaptured,
+                      profile.mangaCatalogsWereCaptured,
+                      profile.customCatalogsWereCaptured else {
+                    return false
+                }
                 guard Self.readerExtensionStateWasCapturedCompletely(
                     profile.readerExtensionsState
                 ),
