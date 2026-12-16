@@ -1290,7 +1290,10 @@ enum EclipseCatalogueBackgroundWork {
     }
 
     static func schedule() {
-        guard UserDefaults.standard.bool(forKey: backgroundEnabledKey) else { return }
+        guard UserDefaults.standard.bool(forKey: backgroundEnabledKey) else {
+            BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: identifier)
+            return
+        }
         let request = BGProcessingTaskRequest(identifier: identifier)
         request.requiresNetworkConnectivity = true
         request.requiresExternalPower = false
