@@ -750,14 +750,28 @@ final class LocalFileLANServer {
         upstream.httpMethod = request.method
         upstream.timeoutInterval = 60
         let blocked = Set(["host", "connection", "content-length", "transfer-encoding", "accept-encoding"])
+        let originHost = current.sourceURL.host?.lowercased()
+        let sensitiveHeaders: Set<String> = ["authorization", "cookie", "proxy-authorization", "x-api-key"]
         for (key, value) in current.headers where !blocked.contains(key.lowercased()) {
             guard !value.contains("\r"), !value.contains("\n") else { continue }
+            // Never disclose credentials to a CDN host discovered in a playlist.
+            if sensitiveHeaders.contains(key.lowercased()), url.host?.lowercased() != originHost { continue }
             upstream.setValue(value, forHTTPHeaderField: key)
         }
         if let range = request.headers["range"] { upstream.setValue(range, forHTTPHeaderField: "Range") }
         if let accept = request.headers["accept"] { upstream.setValue(accept, forHTTPHeaderField: "Accept") }
 
         do {
+            if url.pathExtension.lowercased() == "mpd" {
+                let (data, response) = try await URLSession.shared.data(for: upstream)
+                guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+                    sendSimple(502, "DASH Manifest Error", on: connection)
+                    return
+                }
+                let rewritten = rewriteDASH(data, baseURL: url, token: current.token)
+                sendBody(rewritten, status: http.statusCode, contentType: "application/dash+xml", extraHeaders: [:], on: connection)
+                return
+            }
             if url.pathExtension.lowercased() == "m3u8" || url.pathExtension.lowercased() == "m3u" {
                 let (data, response) = try await URLSession.shared.data(for: upstream)
                 guard let http = response as? HTTPURLResponse,
@@ -846,6 +860,39 @@ final class LocalFileLANServer {
             return trimmed.isEmpty ? line : proxy(trimmed)
         }.joined(separator: "\n")
         return Data(playlist.utf8)
+    }
+
+    private func rewriteDASH(_ data: Data, baseURL: URL, token: String) -> Data {
+        guard var manifest = String(data: data, encoding: .utf8) else { return data }
+        func proxy(_ raw: String) -> String {
+            guard let resolved = URL(string: raw, relativeTo: baseURL)?.absoluteURL,
+                  Self.isHTTPURL(resolved) else { return raw }
+            allowDiscoveredHost(resolved, token: token)
+            let encoded = Data(resolved.absoluteString.utf8).base64EncodedString()
+                .replacingOccurrences(of: "+", with: "-")
+                .replacingOccurrences(of: "/", with: "_")
+                .replacingOccurrences(of: "=", with: "")
+            return "/\(token)/resource?u=\(encoded)"
+        }
+        // DASH manifests commonly reference media through BaseURL text and
+        // media/initialization/sourceURL attributes. Rewrite only URL values.
+        if let baseRegex = try? NSRegularExpression(pattern: #"(?<=<BaseURL>)[^<]+(?=</BaseURL>)"#) {
+            let ns = manifest as NSString
+            for match in baseRegex.matches(in: manifest, range: NSRange(location: 0, length: ns.length)).reversed() {
+                let value = ns.substring(with: match.range)
+                manifest = (manifest as NSString).replacingCharacters(in: match.range, with: proxy(value))
+            }
+        }
+        guard let attrRegex = try? NSRegularExpression(pattern: #"\b(media|initialization|sourceURL)="([^"]+)""#) else {
+            return Data(manifest.utf8)
+        }
+        let ns = manifest as NSString
+        for match in attrRegex.matches(in: manifest, range: NSRange(location: 0, length: ns.length)).reversed() where match.numberOfRanges > 2 {
+            let range = match.range(at: 2)
+            let value = ns.substring(with: range)
+            manifest = (manifest as NSString).replacingCharacters(in: range, with: proxy(value))
+        }
+        return Data(manifest.utf8)
     }
 
     private func serveFile(_ url: URL, request: HTTPRequest, on connection: NWConnection) async {
