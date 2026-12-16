@@ -1036,6 +1036,21 @@ actor EclipseInAppCatalogueImporter {
         animeAgeRating: String? = nil
     ) async {
         let localType = mediaType == "anime" ? "anime" : "series"
+        let previousRow = (try? await EclipseLocalCatalogueDatabase.shared.loadAllTitles(mediaType: localType))?
+            .first(where: {
+                let value = $0["database_id"] ?? $0["id"]
+                if let number = value as? NSNumber { return number.intValue == tmdbID }
+                if let string = value as? String { return Int(string) == tmdbID }
+                return false
+            })
+        let previousArtwork = previousRow?["artwork"] as? [String: Any] ?? [:]
+        let previousMetadata: [String: Any] = {
+            if let value = previousRow?["metadata"] as? [String: Any] { return value }
+            if let value = previousRow?["metadata"] as? String,
+               let data = value.data(using: .utf8),
+               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] { return object }
+            return [:]
+        }()
         do {
             let detail = try await TMDBService.shared.getTVShowDetails(id: tmdbID)
             let year = Int(String(detail.firstAirDate?.prefix(4) ?? ""))
@@ -1270,6 +1285,17 @@ actor EclipseInAppCatalogueImporter {
                 ]
             }
 
+            // Keep previously verified artwork when an upstream image API
+            // temporarily omits an asset; a refresh must not erase good artwork.
+            for (key, value) in previousArtwork where artwork[key] == nil {
+                artwork[key] = value
+            }
+            if let oldEnglishArtwork = previousMetadata["englishFullHdArtwork"] as? [String: Any] {
+                for (key, value) in oldEnglishArtwork where englishArtwork[key] == nil {
+                    englishArtwork[key] = value
+                }
+            }
+
             var metadata: [String: Any] = [
                 "tmdbMediaType": "tv",
                 "releaseDate": detail.firstAirDate as Any? ?? NSNull(),
@@ -1301,6 +1327,10 @@ actor EclipseInAppCatalogueImporter {
                     ? ["AniListAndMAL": animeProviderGenres, "Kitsu": kitsuGenreNames]
                     : [:]
             ]
+            for (key, value) in previousMetadata where metadata[key] == nil {
+                metadata[key] = value
+            }
+            metadata["englishFullHdArtwork"] = englishArtwork
             var sourceIDs: [String: Any] = [
                 "tmdb": tmdbID,
                 "audioEvidenceVerified": true,
