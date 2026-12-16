@@ -360,9 +360,12 @@ class TMDBService: ObservableObject {
     static let tmdbBaseURL = "https://api.themoviedb.org/3"
     static let tmdbImageBaseURL = "https://image.tmdb.org/t/p/original"
 
-    // TMDB credentials are server-only. This compatibility value is used
-    // only while constructing legacy URLs; the request proxy strips it.
-    private var apiKey: String { "" }
+    // The TMDB key is injected into the app's generated Info.plist from
+    // Eclipse's build secrets. Never store the secret in source control.
+    private var apiKey: String {
+        (Bundle.main.object(forInfoDictionaryKey: "TMDB_API_KEY") as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    }
     private let baseURL = tmdbBaseURL
 
     private let rateLimiter = TMDBRateLimiter(maxConcurrent: 4, minInterval: 0.05)
@@ -411,23 +414,14 @@ class TMDBService: ObservableObject {
         return ProfileSettingsStore.active.string(forKey: "tmdbLanguage") ?? "en-US"
     }
 
-    private func cachedBackendRequest(for tmdbURL: URL, timeout: TimeInterval, purpose: String? = nil) -> URLRequest? {
+    private func directTMDBRequest(for tmdbURL: URL, timeout: TimeInterval, purpose: String? = nil) -> URLRequest? {
         guard tmdbURL.host?.lowercased() == "api.themoviedb.org",
-              tmdbURL.path.hasPrefix("/3/") else { return nil }
-        let parameters = Dictionary(grouping: (URLComponents(url: tmdbURL, resolvingAgainstBaseURL: false)?.queryItems ?? [])
-            .filter { $0.name != "api_key" }, by: \.name)
-            .mapValues { $0.compactMap(\.value) }
-        guard let parameterData = try? JSONSerialization.data(withJSONObject: parameters, options: [.sortedKeys]),
-              let parameterString = String(data: parameterData, encoding: .utf8),
-              var components = URLComponents(string: "https://eclipse-tmdb-proxy-lidiadrac4-coders-projects.vercel.app/api/catalog/tmdb") else {
-            return nil
-        }
-        components.queryItems = [
-            URLQueryItem(name: "path", value: tmdbURL.path),
-            URLQueryItem(name: "params", value: parameterString)
-        ]
-        guard let proxyURL = components.url else { return nil }
-        var request = URLRequest(url: proxyURL)
+              tmdbURL.path.hasPrefix("/3/"),
+              let components = URLComponents(url: tmdbURL, resolvingAgainstBaseURL: false),
+              let key = components.queryItems?.first(where: { $0.name == "api_key" })?.value,
+              !key.isEmpty else { return nil }
+
+        var request = URLRequest(url: tmdbURL)
         request.httpMethod = "GET"
         request.timeoutInterval = timeout
         request.setValue("application/json", forHTTPHeaderField: "Accept")
@@ -444,7 +438,7 @@ class TMDBService: ObservableObject {
             configuredRequest.cachePolicy = .reloadIgnoringLocalCacheData
         }
 #endif
-        guard let request = cachedBackendRequest(for: url, timeout: configuredRequest.timeoutInterval, purpose: purpose) else {
+        guard let request = directTMDBRequest(for: url, timeout: configuredRequest.timeoutInterval, purpose: purpose) else {
             throw TMDBError.decodingError
         }
         var session = URLSession.shared
