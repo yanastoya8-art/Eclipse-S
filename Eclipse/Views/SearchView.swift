@@ -2634,17 +2634,12 @@ struct BrowseMediaView: View {
                 let newlyFetchedServerResults = serverResults.filter {
                     !existingBrowseKeys.contains("\($0.mediaType):\($0.id)")
                 }
-                // The server decides primary eligibility and explicitly marks
-                // only production/runtime/age/rating fields it could not verify
-                // inside its four-second metadata budget. Resolve just those
-                // markers locally, then fail closed after the two-second device
-                // deadline; never reinterpret unmarked server-approved fields.
-                // Only newly fetched rows are resolved: previously accepted rows
-                // already have their local metadata cached and must not restart
-                // another two-second wait during pagination top-up.
-                let eligibleNewServerResults = await TMDBContentFilter.shared
-                    .filterSearchResultsResolvingRatings(newlyFetchedServerResults)
-                let eligibleServerResults = deduplicatedServerResults(existingRawResults + eligibleNewServerResults)
+                // The live TMDB browse pipeline has already applied the user's
+                // production, runtime, age, rating, year, country and genre rules
+                // before returning this page. Do not pass these non-database rows
+                // through the retired server-catalogue pending-metadata gate:
+                // that gate intentionally rejects unverified database rows.
+                let eligibleServerResults = deduplicatedServerResults(existingRawResults + newlyFetchedServerResults)
 
                 await MainActor.run {
                     guard serial == requestSerial else { return }
@@ -2837,9 +2832,8 @@ struct BrowseMediaView: View {
         )
 
         var serverBrowseFilters: [String: Any] = [
-            // TVmaze distinguishes Fantasy from Science-Fiction. When either
-            // is included, let the server evaluate all selected genres together
-            // against TMDB + TVmaze metadata so OR semantics remain correct.
+            // Preserve selected genre names for TMDB's local metadata pass; the
+            // live browse path no longer depends on a separate catalogue provider.
             "genreIds": includesTVMazeSplitGenre ? [Int]() : effectiveGenreIDs,
             "genreMatch": "any",
             "includedGenreNames": mediaType == "tv" ? genres.map(\.name) : [String](),
@@ -2883,9 +2877,8 @@ struct BrowseMediaView: View {
             filters: serverBrowseFilters
         )
         guard let response else {
-            // TV and Anime Browse are queried directly from the Database API.
-            // Their success must not depend on the Eclipse server's catalogue
-            // ownership manifest; that server is only a metadata supplement.
+            // Browse is resolved live through TMDB and AniList/MyDubList. No
+            // imported database or ownership manifest is involved.
             throw URLError(.badServerResponse)
         }
         return BrowsePageResult(results: response.results, hasMore: response.hasMore)
