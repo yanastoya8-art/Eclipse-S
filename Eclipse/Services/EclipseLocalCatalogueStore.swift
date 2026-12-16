@@ -1143,7 +1143,23 @@ actor EclipseInAppCatalogueImporter {
                   let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                   root["provider"] as? String == "Cuevana3",
                   let found = root["found"] as? Bool else { return nil }
-            return found
+            // A positive response must identify an actual Cuevana series page.
+            // Never treat a generic/partial provider response as proof that the
+            // title exists in Cuevana; false remains a definitive rejection.
+            guard found else { return false }
+            let providerTitle = (root["title"] as? String)?
+                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            guard !providerTitle.isEmpty,
+                  let providerURLString = root["providerURL"] as? String,
+                  let providerURL = URL(string: providerURLString),
+                  providerURL.scheme?.lowercased() == "https",
+                  let host = providerURL.host?.lowercased(),
+                  host == "cuevana3.eu" || host == "www.cuevana3.eu"
+                    || host == "wv3.cuevana3.eu" || host == "cuevana3n.pro"
+                    || host == "www.cuevana3n.pro",
+                  providerURL.path.range(of: #"/(?:ver-)?serie/[^/]+"#, options: .regularExpression) != nil
+            else { return nil }
+            return true
         } catch {
             Logger.shared.log("Cuevana verification failed for TMDB:\(tmdbID): \(error.localizedDescription)", type: "Catalog")
             return nil
