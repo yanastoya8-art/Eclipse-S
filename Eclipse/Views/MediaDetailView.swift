@@ -6555,7 +6555,7 @@ struct MediaDetailContentView: View {
                 var seenTrailerKeys = Set<String>()
                 let trailers = (videos ?? []).filter {
                     $0.isTrailerLike && $0.playbackURL != nil
-                }).filter { video in
+                }.filter { video in
                     seenTrailerKeys.insert(video.key).inserted
                 }
 
