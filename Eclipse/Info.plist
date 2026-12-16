@@ -53,7 +53,7 @@
 		<true/>
 	</dict>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Eclipse shares authenticated streams and downloaded media with TVs and browsers on your local network.</string>
+	<string>Eclipse discovers and securely pairs with other Eclipse devices on your local network to transfer and merge your catalogue.</string>
 	<key>EclipseCastReceiverApplicationID</key>
 	<string>$(ECLIPSE_CAST_RECEIVER_APPLICATION_ID)</string>
 	<key>NSBonjourServices</key>
@@ -61,6 +61,7 @@
 		<string>_googlecast._tcp</string>
 		<string>_CC1AD845._googlecast._tcp</string>
 		<string>_$(ECLIPSE_CAST_RECEIVER_APPLICATION_ID)._googlecast._tcp</string>
+		<string>_eclipsync._tcp</string>
 	</array>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Eclipse can save images you choose, including reader images and media stills, to your photo library.</string>
