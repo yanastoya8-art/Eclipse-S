@@ -168,6 +168,7 @@ final class EclipseCastCoordinator: NSObject, @preconcurrency GCKSessionManagerL
     func sessionManager(_ sessionManager: GCKSessionManager, didEnd session: GCKSession, withError error: Error?) {
         pendingMediaInformation = nil
         activeLoadRequest = nil
+        LocalFileLANServer.shared.stop()
         NotificationCenter.default.post(name: Self.didEndSessionNotification, object: nil)
     }
 
@@ -562,6 +563,11 @@ final class LocalFileLANServer {
     private var localPort: UInt16?
 
     private init() {}
+
+    @discardableResult
+    func start() -> Bool {
+        ensureListener()
+    }
 
     func publish(_ sourceURL: URL) -> URL? {
         publish(sourceURL, headers: [:])
