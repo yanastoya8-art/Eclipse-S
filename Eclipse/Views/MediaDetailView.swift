@@ -5660,7 +5660,7 @@ struct MediaDetailContentView: View {
                 return .notice(missing)
             }
         case .traktEpisode(let season, let number, let tmdbID):
-            if searchResult.isAnime || searchResult.isDatabaseOwnedEpisodicMedia || searchResult.isServerCatalogueVerified {
+            if searchResult.isDatabaseOwnedEpisodicMedia || searchResult.isServerCatalogueVerified {
                 guard let episode = databaseEpisode(seasonNumber: season, episodeNumber: number),
                       !TrackerLibraryPlaybackPolicy.isKnownFutureDate(episode.airDate) else {
                     return .notice(missing)
@@ -6053,7 +6053,7 @@ struct MediaDetailContentView: View {
             return nil
         }
 
-        if searchResult.isAnime || searchResult.isDatabaseOwnedEpisodicMedia || searchResult.isServerCatalogueVerified || searchResult.catalogueEpisodeSourceOnly == true {
+        if searchResult.isDatabaseOwnedEpisodicMedia || searchResult.isServerCatalogueVerified || searchResult.catalogueEpisodeSourceOnly == true {
             let episodes = (activeCatalogueEpisodes)
                 .filter {
                     $0.seasonNumber == seasonNumber
