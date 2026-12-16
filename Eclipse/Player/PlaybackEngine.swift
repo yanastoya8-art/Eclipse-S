@@ -610,12 +610,6 @@ final class LocalFileLANServer {
         return URL(string: "http://\(address):\(port)/\(token)/stream.\(suffix)")
     }
 
-    /// Starts the device-local listener while Eclipse is active. A media
-    /// session is still required before any upstream resource can be accessed.
-    func start() {
-        _ = ensureListener()
-    }
-
     func stop() {
         lock.lock()
         session = nil
