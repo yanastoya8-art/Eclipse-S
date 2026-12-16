@@ -515,7 +515,6 @@ struct MediaDetailContentView: View {
     @State private var animeAgeRatingRequestID = UUID()
     @State private var isLoadingTraktComments = false
     @State private var hasLoadedContent = false
-    @State private var episodeMaintenanceTriggeredIdentity: String?
     @State private var detailViewportSize: CGSize = .zero
     @State private var measuredHeroHeaderContentHeight: CGFloat = 0
     @State private var isDetailVisible = false
@@ -3400,12 +3399,14 @@ struct MediaDetailContentView: View {
         }
 
         let animeReleaseYear = searchResult.firstAirDate.flatMap { Int(String($0.prefix(4))) }
-        let rating = await EclipseServerCatalogService.shared.fetchAnimeAgeRating(
-            anilistID: anilistID,
-            malID: resolvedMALID,
-            title: searchResult.displayTitle,
-            year: animeReleaseYear
-        )
+        let rating: MaturityRating?
+        if let anilistID, anilistID > 0 {
+            rating = try? await TaizenAnimeAgeRatingService.shared.rating(anilistID: anilistID)
+        } else if let resolvedMALID, resolvedMALID > 0 {
+            rating = try? await JikanAnimeAgeRatingService.shared.rating(malID: resolvedMALID)
+        } else {
+            rating = nil
+        }
         guard !Task.isCancelled,
               animeAgeRatingRequestID == requestID,
               searchResult.stableIdentity == requestIdentity,
