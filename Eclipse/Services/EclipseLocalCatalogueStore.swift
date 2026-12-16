@@ -818,7 +818,6 @@ actor EclipseLocalCatalogueDatabase {
         let titleCount = try scalarInt("SELECT COUNT(*) FROM catalogue_titles")
         let seasonCount = try scalarInt("SELECT COUNT(*) FROM catalogue_seasons")
         let episodeCount = try scalarInt("SELECT COUNT(*) FROM catalogue_episodes")
-        let connectionChanges = try scalarInt("SELECT total_changes()")
         let latestTitle = try scalarText("SELECT COALESCE(MAX(updated_at),'') FROM catalogue_titles") ?? ""
         let latestSeason = try scalarText("SELECT COALESCE(MAX(updated_at),'') FROM catalogue_seasons") ?? ""
         let latestEpisode = try scalarText("SELECT COALESCE(MAX(updated_at),'') FROM catalogue_episodes") ?? ""
