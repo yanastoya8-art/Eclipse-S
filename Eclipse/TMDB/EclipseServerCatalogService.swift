@@ -45,9 +45,13 @@ actor EclipseServerCatalogService {
                     results.append(contentsOf: movies.map { $0.asSearchResult })
                     continue
                 }
-                guard let response = await browseLocalCatalogue(
-                    mediaType: mediaType, page: 1, filters: ["query": query]
-                ) else {
+                if mediaType == "series" {
+                    let shows = try await TMDBService.shared.searchTVShows(query: query)
+                    results.append(contentsOf: shows.map { $0.asSearchResult })
+                    continue
+                }
+                await MyDubListDubFilter.shared.refresh()
+                guard let response = await browse(mediaType: "anime", page: 1, filters: ["query": query]) else {
                     throw URLError(.cannotLoadFromNetwork)
                 }
                 results.append(contentsOf: response.results)
