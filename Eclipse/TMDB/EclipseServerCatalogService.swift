@@ -533,8 +533,7 @@ actor EclipseServerCatalogService {
                         async let hero = FanartTVLogoService.shared.backgroundURL(
                             imdbID: detail.externalIds?.imdbId, tvdbID: detail.externalIds?.tvdbId
                         )
-                        async let poster = TMDBService.shared.getEnglishFullHDTitlePoster(id: result.id, mediaType: "tv")
-                        _ = await (logo, hero, poster)
+                        _ = await (logo, hero)
                         if let firstSeason = detail.seasons
                             .filter({ $0.seasonNumber > 0 })
                             .sorted(by: { $0.seasonNumber < $1.seasonNumber })
