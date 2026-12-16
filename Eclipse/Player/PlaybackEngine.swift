@@ -604,9 +604,14 @@ final class LocalFileLANServer {
             newListener.newConnectionHandler = { [weak self] connection in
                 self?.handle(connection)
             }
-            newListener.stateUpdateHandler = { state in
+            newListener.stateUpdateHandler = { [weak self] state in
                 if case .failed(let error) = state {
                     Logger.shared.log("Local media server failed: \(error.localizedDescription)", type: "Player")
+                    self?.lock.lock()
+                    self?.listener = nil
+                    self?.localPort = nil
+                    self?.localAddress = nil
+                    self?.lock.unlock()
                 }
             }
             listener = newListener
@@ -775,8 +780,13 @@ final class LocalFileLANServer {
             let mime = http.value(forHTTPHeaderField: "content-type")
                 ?? CastMediaPolicy.contentType(for: url)
                 ?? "application/octet-stream"
+            if request.method == "HEAD" {
+                responseHeaders["Content-Length"] = http.value(forHTTPHeaderField: "content-length")
+                sendStreamingHeaders(status, contentType: mime, extraHeaders: responseHeaders, chunked: false, on: connection)
+                connection.cancel()
+                return
+            }
             sendStreamingHeaders(status, contentType: mime, extraHeaders: responseHeaders, on: connection)
-            if request.method == "HEAD" { connection.cancel(); return }
             var chunk = Data()
             for try await byte in bytes {
                 chunk.append(byte)
@@ -910,10 +920,10 @@ final class LocalFileLANServer {
     }
 
     private func sendRaw(_ data: Data, on connection: NWConnection) async throws {
-        try await withCheckedThrowingContinuation { continuation in
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             connection.send(content: data, completion: .contentProcessed { error in
                 if let error { continuation.resume(throwing: error) }
-                else { continuation.resume() }
+                else { continuation.resume(returning: ()) }
             })
         }
     }
