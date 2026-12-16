@@ -671,11 +671,11 @@ actor EclipseServerCatalogService {
                         || ["hentai", "yaoi", "yaori", "shounen ai", "shoujo ai", "boys love", "boy love", "girls love", "girl love"]
                             .contains(where: animeTitleText.contains) { return false }
                 }
-                // Standard movie browsing honors the user's rating and
-                // English/Spanish language requirements. Upcoming deliberately
+                // Live movie and TV browsing honors the minimum rating and
+                // English/Spanish spoken-audio metadata. Upcoming deliberately
                 // skips only those two filters; age, year, country, runtime,
                 // production and genre preferences above still apply.
-                if isMovie && !isUpcoming {
+                if !isUpcoming {
                     let minimumStars = max(6.0,
                         (filters["minimumRating"] as? NSNumber)?.doubleValue
                             ?? (filters["voteAverageGte"] as? NSNumber)?.doubleValue ?? 6.0)
