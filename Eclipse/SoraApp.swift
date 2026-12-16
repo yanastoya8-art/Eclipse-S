@@ -30,10 +30,6 @@ extension EnvironmentValues {
 }
 
 class AppDelegate: NSObject, UIApplicationDelegate {
-#if os(iOS)
-    private var catalogueForegroundTask: Task<Void, Never>?
-#endif
-
     func application(
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
@@ -47,8 +43,6 @@ class AppDelegate: NSObject, UIApplicationDelegate {
             _ = HLSBackgroundDownloadCoordinator.shared
         }
         registerTMDBNotificationRefresh()
-        EclipseCatalogueBackgroundWork.register()
-        EclipseCatalogueBackgroundWork.schedule()
 #endif
         return true
     }
@@ -56,25 +50,6 @@ class AppDelegate: NSObject, UIApplicationDelegate {
 #if os(iOS)
     func applicationDidBecomeActive(_ application: UIApplication) {
         LocalFileLANServer.shared.start()
-        EclipseCatalogueBackgroundWork.schedule()
-        guard catalogueForegroundTask == nil else { return }
-        // Keep catalogue import and repair moving while Eclipse is foregrounded.
-        // Each run is serialized by the importer actor and persists its cursors.
-        catalogueForegroundTask = Task(priority: .utility) {
-            while !Task.isCancelled {
-                _ = await EclipseInAppCatalogueImporter.shared.run()
-                do {
-                    try await Task.sleep(nanoseconds: 10 * 60 * 1_000_000_000)
-                } catch {
-                    break
-                }
-            }
-        }
-    }
-
-    func applicationWillResignActive(_ application: UIApplication) {
-        catalogueForegroundTask?.cancel()
-        catalogueForegroundTask = nil
     }
 #endif
 
@@ -438,10 +413,6 @@ struct SoraApp: App {
 #endif
 #if os(iOS)
             .onAppear {
-                Task(priority: .utility) {
-                    await EclipseInAppCatalogueImporter.shared.run()
-                    EclipseCatalogueBackgroundWork.schedule()
-                }
                 MediaStateSyncBootstrap.syncOnActivation()
                 ExperimentalCloudSyncManager.shared.syncOnActivationIfNeeded(reason: "launch")
                 Task {
@@ -451,10 +422,6 @@ struct SoraApp: App {
             .onChange(of: scenePhase) { newPhase in
                 if newPhase == .active {
                     trackerManager.checkForExpiredTrackerSessions()
-                    Task(priority: .utility) {
-                            await EclipseInAppCatalogueImporter.shared.run()
-                        EclipseCatalogueBackgroundWork.schedule()
-                    }
                     MediaStateSyncBootstrap.syncOnActivation()
                     ExperimentalCloudSyncManager.shared.syncOnActivationIfNeeded(reason: "active")
                     Task {
