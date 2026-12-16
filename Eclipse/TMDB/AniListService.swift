@@ -1432,7 +1432,27 @@ final class AnimeMetadataService {
             for _ in 0..<min(4, candidates.count) {
                 guard let (index, result) = iterator.next() else { continue }
                 group.addTask {
-                    (index, await AniListService.shared.searchAnimeIdentity(title: result.displayTitle))
+                    if let existing = result.animeIdentitySeed, existing.anilistId > 0 {
+                        // AniMap is the original Soupy-dev identity bridge. Prefer
+                        // its exact MAL crosswalk before falling back to an exact
+                        // AniList title match for MyDubList's MAL-ID dataset.
+                        let mapping = await AniMapMappingService.shared.mappingsResult(
+                            forAniListId: existing.anilistId
+                        )
+                        let malIDs = Set(mapping.mappings
+                            .filter { $0.anilistId == existing.anilistId }
+                            .compactMap(\.malId))
+                        if malIDs.count == 1, let malID = malIDs.first {
+                            return (index, existing.merging(AnimeMediaIdentitySeed(
+                                anilistId: existing.anilistId,
+                                malId: malID,
+                                kitsuId: existing.kitsuId,
+                                format: existing.format,
+                                animeTags: existing.animeTags
+                            )))
+                        }
+                    }
+                    return (index, await AniListService.shared.searchAnimeIdentity(title: result.displayTitle))
                 }
             }
             while let (index, seed) = await group.next() {
@@ -1442,7 +1462,24 @@ final class AnimeMetadataService {
                 }
                 if let (nextIndex, nextResult) = iterator.next() {
                     group.addTask {
-                        (nextIndex, await AniListService.shared.searchAnimeIdentity(title: nextResult.displayTitle))
+                        if let existing = nextResult.animeIdentitySeed, existing.anilistId > 0 {
+                            let mapping = await AniMapMappingService.shared.mappingsResult(
+                                forAniListId: existing.anilistId
+                            )
+                            let malIDs = Set(mapping.mappings
+                                .filter { $0.anilistId == existing.anilistId }
+                                .compactMap(\.malId))
+                            if malIDs.count == 1, let malID = malIDs.first {
+                                return (nextIndex, existing.merging(AnimeMediaIdentitySeed(
+                                    anilistId: existing.anilistId,
+                                    malId: malID,
+                                    kitsuId: existing.kitsuId,
+                                    format: existing.format,
+                                    animeTags: existing.animeTags
+                                )))
+                            }
+                        }
+                        return (nextIndex, await AniListService.shared.searchAnimeIdentity(title: nextResult.displayTitle))
                     }
                 }
             }
