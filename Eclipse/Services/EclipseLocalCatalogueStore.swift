@@ -867,74 +867,10 @@ actor EclipseInAppCatalogueImporter {
 
     private init() {}
 
+    /// Catalogue importing has been retired. Browsing now queries live providers.
     func run() async -> Bool {
-        guard !running else { return false }
-        running = true
-        defer { running = false }
-
-        var failedLanes: [String] = []
-        do {
-            try Task.checkCancellation()
-            do {
-                try await purgeIneligibleLocalRows()
-            } catch is CancellationError {
-                throw CancellationError()
-            } catch {
-                failedLanes.append("eligibility cleanup")
-                Logger.shared.log("Local catalogue eligibility cleanup failed: \(error.localizedDescription)", type: "Catalog")
-            }
-
-            // Keep each importer independent. A TMDB or Cuevana outage must
-            // not prevent the anime discovery lane from running, and an anime
-            // provider outage must not stop TV discovery from progressing.
-            try Task.checkCancellation()
-            do {
-                try await importTVBatch()
-            } catch is CancellationError {
-                throw CancellationError()
-            } catch {
-                failedLanes.append("TV discovery")
-                Logger.shared.log("Local TV catalogue import failed: \(error.localizedDescription)", type: "Catalog")
-            }
-
-            try Task.checkCancellation()
-            do {
-                try await importGlobalCuevanaBatch()
-            } catch is CancellationError {
-                throw CancellationError()
-            } catch {
-                failedLanes.append("global TV discovery")
-                Logger.shared.log("Global Cuevana TV import failed: \(error.localizedDescription)", type: "Catalog")
-            }
-
-            try Task.checkCancellation()
-            do {
-                try await importAnimeBatch()
-            } catch is CancellationError {
-                throw CancellationError()
-            } catch {
-                failedLanes.append("anime discovery")
-                Logger.shared.log("Local anime catalogue import failed: \(error.localizedDescription)", type: "Catalog")
-            }
-
-            let maintenanceSucceeded = await EclipseInAppCatalogueMaintenance.shared.runBatch()
-            if !maintenanceSucceeded { failedLanes.append("database maintenance") }
-            let counts = try await EclipseLocalCatalogueDatabase.shared.counts()
-            let cycleStatus = failedLanes.isEmpty
-                ? "complete"
-                : "partial; failed lanes: \(failedLanes.joined(separator: ", "))"
-            Logger.shared.log(
-                "On-device catalogue cycle \(cycleStatus): \(counts.titles) titles, \(counts.seasons) seasons, \(counts.episodes) episodes.",
-                type: "Catalog"
-            )
-            return failedLanes.isEmpty
-        } catch is CancellationError {
-            Logger.shared.log("On-device catalogue import paused; saved page cursors will resume it later.", type: "Catalog")
-            return false
-        } catch {
-            Logger.shared.log("On-device catalogue import failed: \(error.localizedDescription)", type: "Catalog")
-            return false
-        }
+        Logger.shared.log("Legacy local catalogue importer is disabled; live provider browsing is active.", type: "Catalog")
+        return true
     }
 
     private func purgeIneligibleLocalRows() async throws {
@@ -1782,52 +1718,18 @@ enum EclipseCatalogueBackgroundWork {
     }
 
     static func schedule() {
-        guard UserDefaults.standard.bool(forKey: backgroundEnabledKey) else {
-            BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: identifier)
-            return
-        }
-        let request = BGProcessingTaskRequest(identifier: identifier)
-        request.requiresNetworkConnectivity = true
-        request.requiresExternalPower = false
-        request.earliestBeginDate = Date(timeIntervalSinceNow: 15 * 60)
-        do {
-            try BGTaskScheduler.shared.submit(request)
-        } catch {
-            Logger.shared.log("Catalogue background processing could not be scheduled: \(error.localizedDescription)", type: "Catalog")
-        }
-    }
-}
+        BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: identifier)
+        UserDefaults.standard.set(false, forKey: backgroundEnabledKey)
+    }}
 #endif
 
 actor EclipseInAppCatalogueMaintenance {
     static let shared = EclipseInAppCatalogueMaintenance()
     private var running = false
 
+    /// Legacy database maintenance is retired with the imported catalogue.
     func runBatch(limitPerMediaType: Int = 5, targetMediaType: String? = nil, targetTitleID: Int? = nil) async -> Bool {
-        guard !running else { return false }
-        running = true
-        defer { running = false }
-        var successful = true
-        for mediaType in ["anime", "series"] {
-            if let targetMediaType, targetMediaType != mediaType { continue }
-            do {
-                let rows = try await EclipseLocalCatalogueDatabase.shared.nextTitlesForMaintenance(
-                    mediaType: mediaType,
-                    limit: limitPerMediaType,
-                    titleID: targetMediaType == mediaType ? targetTitleID : nil
-                )
-                for row in rows {
-                    guard !Task.isCancelled else { return false }
-                    // Full revalidation also repairs title metadata and artwork,
-                    // while importing every season/episode currently exposed by TMDB.
-                    await EclipseInAppCatalogueImporter.shared.refreshStoredTitle(row, mediaType: mediaType)
-                }
-            } catch {
-                successful = false
-                Logger.shared.log("Local \(mediaType) maintenance queue failed: \(error.localizedDescription)", type: "Catalog")
-            }
-        }
-        return successful
+        return true
     }
 
     private static func intValue(_ value: Any?) -> Int? {
