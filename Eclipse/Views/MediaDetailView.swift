@@ -8146,7 +8146,7 @@ struct MediaDetailContentView: View {
 
                 } else {
                     var detail: TMDBTVShowWithSeasons
-                    if searchResult.isAnime, searchResult.animeIdentitySeed?.tmdbID == nil {
+                    if searchResult.isAnime {
                         detail = TMDBTVShowWithSeasons(
                             id: searchResult.id, name: searchResult.displayTitle,
                             overview: searchResult.overview, posterPath: searchResult.posterPath,
