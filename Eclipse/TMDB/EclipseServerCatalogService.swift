@@ -18,6 +18,9 @@ struct EclipseServerBrowseResponse {
 actor EclipseServerCatalogService {
     static let shared = EclipseServerCatalogService()
 
+    // Retained only for non-catalogue metadata proxies (AniList, Fanart and TVMaze).
+    static let providerBaseURL = URL(string: "https://catalogue-api-production-2d437ab5.up.railway.app")!
+    private let baseURL = EclipseServerCatalogService.providerBaseURL
     private var lastSearchSucceeded = false
 
     private init() {}
@@ -603,5 +606,48 @@ actor EclipseServerCatalogService {
         return resolved?.url
     }
 
+    func fetchFanartProvider(mediaType: String, id: String) async -> Data? {
+        guard mediaType == "movie" || mediaType == "tv",
+              !id.isEmpty, id.utf8.count <= 32 else { return nil }
+        do {
+            var request = URLRequest(url: baseURL.appendingPathComponent("/api/v1/provider/fanart"))
+            request.httpMethod = "POST"
+            request.timeoutInterval = 10
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.setValue("application/json", forHTTPHeaderField: "Accept")
+            request.httpBody = try JSONSerialization.data(withJSONObject: ["type": mediaType, "id": id])
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse,
+                  (200..<300).contains(http.statusCode) else { return nil }
+            return data
+        } catch {
+            return nil
+        }
+    }
+
+    func fetchTVMazeProvider(imdbID: String?, tvdbID: Int?) async -> Data? {
+        var body: [String: Any] = [:]
+        if let imdbID, imdbID.range(of: #"^tt[0-9]{7,12}$"#, options: .regularExpression) != nil {
+            body["imdbID"] = imdbID
+        } else if let tvdbID, tvdbID > 0 {
+            body["tvdbID"] = tvdbID
+        } else {
+            return nil
+        }
+        do {
+            var request = URLRequest(url: baseURL.appendingPathComponent("/api/v1/provider/tvmaze"))
+            request.httpMethod = "POST"
+            request.timeoutInterval = 12
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.setValue("application/json", forHTTPHeaderField: "Accept")
+            request.httpBody = try JSONSerialization.data(withJSONObject: body)
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse,
+                  (200..<300).contains(http.statusCode) else { return nil }
+            return data
+        } catch {
+            return nil
+        }
+    }
 
 }
