@@ -8372,7 +8372,9 @@ struct MediaDetailContentView: View {
                         adult: searchResult.adult ?? false,
                         voteCount: searchResult.voteCount ?? 0,
                         releaseDates: nil,
-                        productionCompanies: nil
+                        productionCompanies: nil,
+                        productionCountries: nil,
+                        spokenLanguages: nil
                     )
                     if Task.isCancelled { return }
                     await MainActor.run {
