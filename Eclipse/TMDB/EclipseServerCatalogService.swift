@@ -800,17 +800,6 @@ actor EclipseServerCatalogService {
     /// No database-backed artwork endpoint is used.
     func fetchTitlelessArtwork(mediaType: String, id: Int, title: String? = nil, malId: Int? = nil) async -> String? {
         guard ["movie", "series", "anime"].contains(mediaType), id > 0 else { return nil }
-        if mediaType == "series" || mediaType == "anime" {
-            let localType = mediaType == "anime" ? "anime" : "series"
-            if let row = try? await EclipseLocalCatalogueDatabase.shared.loadTitleDetail(
-                mediaType: localType, databaseID: id
-            ), let artwork = row["artwork"] as? [String: Any],
-               artwork["heroTitlelessVerified"] as? Bool == true,
-               let saved = artwork["heroURL"] as? String,
-               let url = URL(string: saved), url.scheme?.lowercased() == "https" {
-                return url.absoluteString
-            }
-        }
         let resolved = await TMDBService.shared.getTitlelessFullHDBackdrop(
             id: id, mediaType: mediaType == "movie" ? "movie" : "tv"
         )
