@@ -3030,9 +3030,17 @@ private enum AniListAnimeCatalogFilterBuilder {
         let years = (filters["selectedYears"] as? [Int] ?? []).filter { (1800...3000).contains($0) }
         let minimumYear = max(1994, (filters["minimumReleaseYear"] as? Int) ?? 1994)
         let lowerYear = max(minimumYear, years.min() ?? minimumYear)
-        let upperYear = years.max() ?? Calendar.current.component(.year, from: Date())
-        clauses.append("startDate_greater: \((lowerYear - 1) * 10000 + 1231)")
-        clauses.append("startDate_lesser: \((upperYear + 1) * 10000 + 101)")
+        let upcomingOnly = (filters["upcomingOnly"] as? Bool)
+            ?? (filters["showsUpcomingOnly"] as? Bool)
+            ?? false
+        let currentYear = Calendar.current.component(.year, from: Date())
+        let upperYear = years.max() ?? (upcomingOnly ? currentYear + 5 : currentYear)
+        // AniList winter-season entries can begin in December of the previous
+        // calendar year; the exact seasonYear check below resolves the boundary.
+        clauses.append("startDate_greater: \((lowerYear - 1) * 10000 + 1130)")
+        if !upcomingOnly || !years.isEmpty {
+            clauses.append("startDate_lesser: \((upperYear + 1) * 10000 + 101)")
+        }
 
         let minimumRating = max(0.0, min(10.0,
             (filters["minimumRating"] as? NSNumber)?.doubleValue
@@ -3061,9 +3069,9 @@ private enum AniListAnimeCatalogFilterBuilder {
     static func applyExactYearSelection(_ entries: [AniListAnime], filters: [String: Any]) -> [AniListAnime] {
         let selected = Set((filters["selectedYears"] as? [Int]) ?? [])
         let excluded = Set((filters["excludedYears"] as? [Int]) ?? [])
-        guard !selected.isEmpty || !excluded.isEmpty else { return entries }
+        let minimumYear = max(1994, (filters["minimumReleaseYear"] as? Int) ?? 1994)
         return entries.filter { entry in
-            guard let year = entry.seasonYear else { return false }
+            guard let year = entry.seasonYear, year >= minimumYear else { return false }
             if !selected.isEmpty && !selected.contains(year) { return false }
             return !excluded.contains(year)
         }
