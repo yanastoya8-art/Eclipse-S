@@ -681,7 +681,7 @@ struct SearchView: View {
                 if catalogueResponse.succeeded, let randomResult = catalogueResponse.results.randomElement() {
                     self.randomResult = randomResult
                 } else {
-                    self.randomErrorMessage = "The server catalogue could not provide a random title right now."
+                    self.randomErrorMessage = "TMDB could not provide a random title right now."
                 }
                 self.isLoadingRandom = false
             }
@@ -830,9 +830,8 @@ struct SearchView: View {
             )
             await MainActor.run {
                 guard serial == searchRequestSerial else { return }
-                // The server is the sole source of search eligibility and
-                // filtering. Never fall back to local TMDB/AniList filtering
-                // or post-filter the catalogue response in the app.
+                // TMDB and AniList/MyDubList apply the active search eligibility
+                // rules before the result page is presented.
                 self.searchResults = response.results
                 self.cachedCatalogResults = response.results
                 if response.isPartial {
@@ -842,7 +841,7 @@ struct SearchView: View {
                     )
                 }
                 self.errorMessage = response.succeeded ? nil
-                    : "The catalogue server is temporarily unavailable. Try again shortly."
+                    : "TMDB or the anime metadata provider is temporarily unavailable. Try again shortly."
                 self.isLoading = false
                 self.activeSearchTask = nil
                 if response.succeeded && !response.results.isEmpty { self.addToSearchHistory(query) }
@@ -2877,8 +2876,8 @@ struct BrowseMediaView: View {
             filters: serverBrowseFilters
         )
         guard let response else {
-            // Browse is resolved live through TMDB and AniList/MyDubList. No
-            // imported database or ownership manifest is involved.
+            // Browse is resolved live through TMDB and AniList/MyDubList; no
+            // imported catalogue database or ownership manifest is involved.
             throw URLError(.badServerResponse)
         }
         return BrowsePageResult(results: response.results, hasMore: response.hasMore)
