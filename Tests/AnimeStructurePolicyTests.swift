@@ -6584,3 +6584,67 @@ final class AnimeUnofficialProductionFilterTests: XCTestCase {
         ))
     }
 }
+
+
+final class AniMapCatalogueResolutionTests: XCTestCase {
+    private func mapping(
+        anilistID: Int = 100,
+        malID: Int? = 200,
+        kitsuID: Int? = 300,
+        tmdbShowID: Int? = nil,
+        tmdbMovieID: Int? = nil,
+        tmdbSeason: Int? = 1,
+        mediaType: String? = "TV"
+    ) -> AniMapMapping {
+        AniMapMapping(
+            malId: malID,
+            anilistId: anilistID,
+            kitsuId: kitsuID,
+            tmdbShowId: tmdbShowID,
+            tmdbMovieId: tmdbMovieID,
+            tmdbSeason: tmdbSeason,
+            tvdbSeason: nil,
+            tvdbEpisodeOffset: nil,
+            imdbId: nil,
+            mediaType: mediaType,
+            tvdbId: nil
+        )
+    }
+
+    func testAniMapCatalogueUsesOneUnambiguousTMDBShowAcrossSeasonRows() {
+        let rows = [
+            mapping(tmdbShowID: 900, tmdbSeason: 1),
+            mapping(tmdbShowID: 900, tmdbSeason: 2)
+        ]
+        XCTAssertEqual(
+            AniMapStructuralRole.catalogTMDBShowID(forAniListId: 100, format: "TV", mappings: rows),
+            900
+        )
+    }
+
+    func testAniMapCatalogueRejectsConflictingTMDBShowsAndDetachedSpecials() {
+        let conflicting = [
+            mapping(tmdbShowID: 900, tmdbSeason: 1),
+            mapping(tmdbShowID: 901, tmdbSeason: 2)
+        ]
+        XCTAssertNil(
+            AniMapStructuralRole.catalogTMDBShowID(forAniListId: 100, format: "TV", mappings: conflicting)
+        )
+
+        let special = [mapping(tmdbShowID: 900, tmdbSeason: nil, mediaType: "OVA")]
+        XCTAssertNil(
+            AniMapStructuralRole.catalogTMDBShowID(forAniListId: 100, format: "OVA", mappings: special)
+        )
+    }
+
+    func testAniMapCatalogueResolvesMoviesOnlyThroughTMDBMovieIDs() {
+        let rows = [mapping(tmdbMovieID: 700, tmdbShowID: nil, tmdbSeason: nil, mediaType: "MOVIE")]
+        XCTAssertEqual(
+            AniMapStructuralRole.catalogTMDBMovieID(forAniListId: 100, format: "MOVIE", mappings: rows),
+            700
+        )
+        XCTAssertNil(
+            AniMapStructuralRole.catalogTMDBShowID(forAniListId: 100, format: "MOVIE", mappings: rows)
+        )
+    }
+}
