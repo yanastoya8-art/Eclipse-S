@@ -3053,15 +3053,15 @@ private enum AniListAnimeCatalogFilterBuilder {
         }
 
         if defaults.bool(forKey: "catalogHideAnimeSpecialsAndOVAs") {
-            clauses.append("format_not_in: [SPECIAL, OVA, OAD]")
+            clauses.append("format_not_in: [SPECIAL, OVA]")
         }
         if defaults.bool(forKey: "catalogHideUnder20MinuteContent") {
             clauses.append("duration_greater: 19")
         }
         if upcomingOnly {
-            clauses.append("status_in: [NOT_YET_RELEASED, NOT_YET_AIRED]")
+            clauses.append("status_in: [NOT_YET_RELEASED]")
         } else if defaults.bool(forKey: "catalogHideUnreleasedAnime") {
-            clauses.append("status_not_in: [NOT_YET_RELEASED, NOT_YET_AIRED]")
+            clauses.append("status_not_in: [NOT_YET_RELEASED]")
         }
         return clauses.map { ", " + $0 }.joined()
     }
