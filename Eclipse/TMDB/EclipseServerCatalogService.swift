@@ -427,31 +427,6 @@ actor EclipseServerCatalogService {
         }
     }
 
-    func fetchAnimeGenres(malId: Int) async -> [String] {
-        guard malId > 0,
-              let rows = try? await EclipseLocalCatalogueDatabase.shared.loadAllTitles(mediaType: "anime") else {
-            return []
-        }
-        for row in rows {
-            let sourceIDs = row["source_ids"] as? [String: Any]
-                ?? row["sourceIds"] as? [String: Any] ?? [:]
-            let metadata = row["metadata"] as? [String: Any] ?? [:]
-            let identity = metadata["animeIdentitySeed"] as? [String: Any] ?? [:]
-            let storedMALID = (sourceIDs["mal"] as? NSNumber)?.intValue
-                ?? (sourceIDs["malId"] as? NSNumber)?.intValue
-                ?? (identity["malId"] as? NSNumber)?.intValue
-            guard storedMALID == malId else { continue }
-            let sourceGenres = metadata["animeGenresBySource"] as? [String: [String]] ?? [:]
-            let genres = (sourceGenres["AniListAndMAL"] ?? [])
-                + (sourceGenres["Kitsu"] ?? [])
-                + (row["genres"] as? [String] ?? [])
-                + (row["animeTags"] as? [String] ?? [])
-            return Array(Set(genres.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-                .filter { !$0.isEmpty })).sorted()
-        }
-        return []
-    }
-
     /// Resolves anime age certification through the server-owned provider chain.
     func fetchAnimeAgeRating(anilistID: Int?, malID: Int?, title: String? = nil, year: Int? = nil) async -> MaturityRating? {
         let titleQuery = title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -1172,71 +1147,7 @@ actor EclipseServerCatalogService {
         }
     }
 
-    func fetchCatalogueDetail(databaseID: String, mediaType: String) async throws -> TMDBSearchResult {
-        try await fetchCatalogueDetail(identifier: databaseID, idType: "database", mediaType: mediaType)
-    }
-
-    /// Resolve a database row by its primary key or a supported external-ID
-    /// crosswalk (AniList/MAL/Kitsu/TMDB).
-
-    private func fetchCatalogueDetail(identifier: String, idType: String, mediaType: String) async throws -> TMDBSearchResult {
-        let normalizedType = mediaType.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let normalizedID = identifier.trimmingCharacters(in: .whitespacesAndNewlines)
-        let normalizedIDType = idType.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard ["anime", "series"].contains(normalizedType),
-              ["database", "anilist", "mal", "kitsu", "tmdb"].contains(normalizedIDType),
-              let numericID = Int(normalizedID), numericID > 0 else {
-            throw URLError(.badURL)
-        }
-        // Legacy notification/bookmark routes can still carry a numeric
-        // "database" identifier. Treat it as the TMDB ID now that catalogue
-        // browsing and detail loading are provider-backed; do not query SQLite.
-        if normalizedIDType == "database" || normalizedIDType == "tmdb" {
-            let show = try await TMDBService.shared.getTVShowDetails(id: numericID, forceRefresh: true)
-            var result = show.asSearchResult
-            if normalizedType == "anime" {
-                let mappings = await AniMapMappingService.shared.mappingsResult(forTMDBShowId: numericID)
-                let mapped = mappings.mappings.first { ($0.anilistId ?? 0) > 0 }
-                let seed: AnimeMediaIdentitySeed?
-                if let mapped, let anilistID = mapped.anilistId {
-                    seed = AnimeMediaIdentitySeed(
-                        anilistId: anilistID, malId: mapped.malId, kitsuId: mapped.kitsuId
-                    )
-                } else {
-                    seed = await AniListService.shared.searchAnimeIdentity(title: show.name)
-                }
-                result = result.withAnimeHint(true).withAnimeIdentitySeed(seed)
-            }
-            return result
-        }
-
-        let databaseType = normalizedType == "anime" ? "anime" : "tv"
-        let localMediaType = databaseType == "anime" ? "anime" : "series"
-        let root: [String: Any]?
-        if normalizedIDType == "database" {
-            root = try await EclipseLocalCatalogueDatabase.shared.loadTitleDetail(
-                mediaType: localMediaType, databaseID: numericID
-            )
-        } else {
-            root = try await EclipseLocalCatalogueDatabase.shared.loadTitleDetail(
-                mediaType: localMediaType, externalID: numericID, source: normalizedIDType
-            )
-        }
-        guard let root else {
-            Logger.shared.log("Local SQLite detail not found for \(normalizedType)/\(normalizedIDType)/\(numericID).", type: "Catalog")
-            throw URLError(.fileDoesNotExist)
-        }
-        Logger.shared.log("Local SQLite detail loaded for \(normalizedType)/\(normalizedIDType)/\(numericID).", type: "Catalog")
-        // The on-device SQLite store returns the title object directly. Accept
-        // legacy { item: ... } / { result: ... } wrappers too.
-        guard var item = (root["item"] as? [String: Any])
-            ?? (root["result"] as? [String: Any])
-            ?? (root["id"] != nil ? root : nil) else {
-            Logger.shared.log("Local SQLite detail omitted a title for \(normalizedType)/\(idType)/\(normalizedID).", type: "Catalog")
-            throw URLError(.cannotParseResponse)
-        }
-
-        func object(_ value: Any?) -> [String: Any] {
+    func object(_ value: Any?) -> [String: Any] {
             if let value = value as? [String: Any] { return value }
             if let value = value as? String,
                let data = value.data(using: .utf8),
