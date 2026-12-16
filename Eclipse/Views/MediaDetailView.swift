@@ -6502,8 +6502,8 @@ struct MediaDetailContentView: View {
 
         let routeIdentity = searchResult.stableIdentity
         let isMovie = searchResult.isMovie
-        let resolvedTMDBID = searchResult.id
-        guard let tmdbId = resolvedTMDBID, tmdbId > 0, tmdbId <= Int(Int32.max) else {
+        let tmdbId = searchResult.id
+        guard tmdbId > 0, tmdbId <= Int(Int32.max) else {
             detailStills = []
             detailTrailers = []
             isLoadingExperimentalExtras = false
