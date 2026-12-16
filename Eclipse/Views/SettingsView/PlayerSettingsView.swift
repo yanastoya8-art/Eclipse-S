@@ -1422,7 +1422,7 @@ struct PlayerSettingsView: View {
             }
         }
         .eclipsePageTitle("Media Player")
-        .background(SettingsGradientBackground(allowsAnimatedBackground: false).ignoresSafeArea())
+        .background(SettingsGradientBackground().ignoresSafeArea())
         .eclipseDarkToolbar()
     }
 
@@ -2443,7 +2443,7 @@ private struct MPVPlayerSettingsPage: View {
             }
         }
         .eclipsePageTitle("MPV Player")
-        .background(SettingsGradientBackground(allowsAnimatedBackground: false).ignoresSafeArea())
+        .background(SettingsGradientBackground().ignoresSafeArea())
         .eclipseDarkToolbar()
     }
 
