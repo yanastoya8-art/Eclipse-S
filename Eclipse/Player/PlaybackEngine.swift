@@ -623,7 +623,12 @@ final class LocalFileLANServer {
     }
 
     private func ensureListener() -> Bool {
-        if listener != nil, localAddress != nil, localPort != nil { return true }
+        if listener != nil, localAddress != nil, localPort != nil,
+           localAddress == Self.wifiIPv4Address() { return true }
+        listener?.cancel()
+        listener = nil
+        localAddress = nil
+        localPort = nil
         do {
             let chosenPort = NWEndpoint.Port(rawValue: UInt16.random(in: 49_152...65_535))!
             let newListener = try NWListener(using: .tcp, on: chosenPort)
@@ -969,7 +974,9 @@ final class LocalFileLANServer {
 
     private func sendBody(_ body: Data, status: Int, contentType: String, extraHeaders: [String: String], on connection: NWConnection) {
         var headers = extraHeaders
-        headers["Content-Length"] = "\(body.count)"
+        if headers["Content-Length"] == nil {
+            headers["Content-Length"] = "\(body.count)"
+        }
         sendStreamingHeaders(status, contentType: contentType, extraHeaders: headers, chunked: false, on: connection)
         Task {
             try? await sendRaw(body, on: connection)
