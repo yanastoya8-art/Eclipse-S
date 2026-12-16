@@ -297,35 +297,43 @@ actor EclipseServerCatalogService {
             // real production, runtime and country metadata instead of guesses
             // from a discovery card. This is intentionally independent of the
             // imported SQLite catalogue.
-            var detailPolicy: [Int: (runtime: Int?, production: [String], countries: [String], year: Int?, originalLanguage: String?, spokenLanguages: [String])] = [:]
-            await withTaskGroup(of: (Int, (Int?, [String], [String], Int?, String?, [String])?).self) { group in
-                for result in results {
-                    group.addTask {
-                        do {
-                            if isMovie {
-                                let detail = try await TMDBService.shared.getMovieDetails(id: result.id, forceRefresh: true)
-                                let companies = (detail.productionCompanies ?? []).map(\.name)
-                                let countries = (detail.productionCountries ?? []).map(\.iso3166_1)
-                                let year = Int(String((detail.releaseDate ?? "").prefix(4)))
-                                return (result.id, (detail.runtime, companies, countries, year, detail.originalLanguage,
-                                    detail.spokenLanguages?.map(\.iso6391) ?? []))
-                            } else {
-                                let detail = try await TMDBService.shared.getTVShowDetails(id: result.id, forceRefresh: true)
-                                let companies = ((detail.productionCompanies ?? []) + (detail.networks ?? [])).map(\.name)
-                                let countries = detail.originCountry ?? []
-                                let year = Int(String((detail.firstAirDate ?? "").prefix(4)))
-                                let runtime = detail.episodeRunTime?.filter { $0 > 0 }.min()
-                                return (result.id, (runtime, companies, countries, year, detail.originalLanguage,
-                                    detail.languages ?? []))
-                            }
-                        } catch {
-                            return (result.id, nil)
-                        }
+            typealias TMDBDetailPolicy = (runtime: Int?, production: [String], countries: [String], year: Int?, originalLanguage: String?, spokenLanguages: [String])
+            var detailPolicy: [Int: TMDBDetailPolicy] = [:]
+            func fetchDetailPolicy(for result: TMDBSearchResult) async -> (Int, TMDBDetailPolicy?) {
+                do {
+                    if isMovie {
+                        let detail = try await TMDBService.shared.getMovieDetails(id: result.id)
+                        let companies = (detail.productionCompanies ?? []).map(\.name)
+                        let countries = (detail.productionCountries ?? []).map(\.iso3166_1)
+                        let year = Int(String((detail.releaseDate ?? "").prefix(4)))
+                        return (result.id, (detail.runtime, companies, countries, year, detail.originalLanguage,
+                            detail.spokenLanguages?.map(\.iso6391) ?? []))
+                    } else {
+                        let detail = try await TMDBService.shared.getTVShowDetails(id: result.id)
+                        let companies = ((detail.productionCompanies ?? []) + (detail.networks ?? [])).map(\.name)
+                        let countries = detail.originCountry ?? []
+                        let year = Int(String((detail.firstAirDate ?? "").prefix(4)))
+                        let runtime = detail.episodeRunTime?.filter { $0 > 0 }.min()
+                        return (result.id, (runtime, companies, countries, year, detail.originalLanguage,
+                            detail.languages ?? []))
+                    }
+                } catch {
+                    return (result.id, nil)
+                }
+            }
+            // Bound detail hydration to avoid flooding TMDB when a page contains
+            // 50 results. Cached details are reused across subsequent page visits.
+            await withTaskGroup(of: (Int, TMDBDetailPolicy?).self) { group in
+                var iterator = results.makeIterator()
+                for _ in 0..<min(8, results.count) {
+                    if let result = iterator.next() {
+                        group.addTask { await fetchDetailPolicy(for: result) }
                     }
                 }
-                for await (id, value) in group {
-                    if let value {
-                        detailPolicy[id] = (value.0, value.1, value.2, value.3, value.4, value.5)
+                while let (id, value) = await group.next() {
+                    if let value { detailPolicy[id] = value }
+                    if let next = iterator.next() {
+                        group.addTask { await fetchDetailPolicy(for: next) }
                     }
                 }
             }
@@ -361,7 +369,11 @@ actor EclipseServerCatalogService {
             let excludedYears = Set((filters["excludedYears"] as? [Int]) ?? [])
             let minimumYear = max(1994, (filters["minimumReleaseYear"] as? Int) ?? 1994)
             let selectedCountries = Set(((filters["originCountries"] as? [String]) ?? []).map { $0.uppercased() })
-            let minimumRuntime = max(20.0, (filters["minimumRuntimeMinutes"] as? NSNumber)?.doubleValue ?? 20.0)
+            let runtimeFilterEnabled = ProfileSettingsStore.active.bool(forKey: "catalogHideUnder20MinuteContent")
+                || filters["minimumRuntimeMinutes"] != nil
+                || filters["maximumRuntimeMinutes"] != nil
+            let minimumRuntime = max(0.0, (filters["minimumRuntimeMinutes"] as? NSNumber)?.doubleValue
+                ?? (ProfileSettingsStore.active.bool(forKey: "catalogHideUnder20MinuteContent") ? 20.0 : 0.0))
             let maximumRuntime = (filters["maximumRuntimeMinutes"] as? NSNumber)?.doubleValue
 
             results = results.filter { result in
@@ -390,8 +402,10 @@ actor EclipseServerCatalogService {
                 if excludedYears.contains(year) { return false }
                 let countries = Set(detail.countries.map { $0.uppercased() })
                 if !selectedCountries.isEmpty && selectedCountries.isDisjoint(with: countries) { return false }
-                guard let runtime = detail.runtime, Double(runtime) >= minimumRuntime else { return false }
-                if let maximumRuntime, Double(runtime) > maximumRuntime { return false }
+                if runtimeFilterEnabled {
+                    guard let runtime = detail.runtime, Double(runtime) >= minimumRuntime else { return false }
+                    if let maximumRuntime, Double(runtime) > maximumRuntime { return false }
+                }
                 let hideUnofficial = ProfileSettingsStore.active.bool(forKey: "catalogHideUnofficialContent")
                 if detail.production.isEmpty && hideUnofficial { return false }
                 if hideUnofficial && TMDBContentFilter.isUnofficialCreatorContent(
@@ -420,8 +434,10 @@ actor EclipseServerCatalogService {
                         ?? filters["languageCodes"] as? [String] ?? ["en", "es"])
                         .map { $0.lowercased().split(separator: "-").first.map(String.init) ?? $0.lowercased() }
                     let allowedLanguages = Set(requestedLanguages)
-                    let spokenLanguages = Set((detail.spokenLanguages + [detail.originalLanguage].compactMap { $0 })
-                        .map { $0.lowercased() })
+                    // TMDB original_language is not evidence of an English or
+                    // Spanish dub. Only explicit spoken-language metadata is
+                    // considered here; a native-language value cannot satisfy this gate.
+                    let spokenLanguages = Set(detail.spokenLanguages.map { $0.lowercased() })
                     guard !spokenLanguages.isDisjoint(with: allowedLanguages) else { return false }
                 }
                 return true
