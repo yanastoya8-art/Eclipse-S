@@ -499,7 +499,7 @@ final class BrowseHybridEligibilityRegressionTests: XCTestCase {
             resolveMetadataInBackground: false,
             allowUnresolvedOptionalMetadata: false
         )
-        XCTAssertEqual(result.map(\\.id), [9201],
+        XCTAssertEqual(result.map(\.id), [9201],
                        "Native TMDB results have no server verification flag after direct live browsing")
     }
 
