@@ -1045,8 +1045,23 @@ actor EclipseInAppCatalogueImporter {
                 try? await EclipseLocalCatalogueDatabase.shared.deleteTitle(mediaType: localType, databaseID: tmdbID)
                 return
             }
-            guard let year, year >= 1994, detail.voteAverage >= 6,
-                  detail.adult == false else {
+            guard let year else {
+                try? await EclipseLocalCatalogueDatabase.shared.markTitleMaintained(
+                    mediaType: localType, titleID: tmdbID, status: "incomplete_missing_release_year"
+                )
+                return
+            }
+            guard year >= 1994, detail.adult == false else {
+                try? await EclipseLocalCatalogueDatabase.shared.deleteTitle(mediaType: localType, databaseID: tmdbID)
+                return
+            }
+            guard detail.voteAverage > 0 else {
+                try? await EclipseLocalCatalogueDatabase.shared.markTitleMaintained(
+                    mediaType: localType, titleID: tmdbID, status: "incomplete_missing_rating"
+                )
+                return
+            }
+            guard detail.voteAverage >= 6 else {
                 try? await EclipseLocalCatalogueDatabase.shared.deleteTitle(mediaType: localType, databaseID: tmdbID)
                 return
             }
@@ -1066,8 +1081,13 @@ actor EclipseInAppCatalogueImporter {
                 return rating == .unknown ? nil : (animeAgeRating, rating, "US")
             }()
             let availableCertifications = [tmdbCertification, animeProviderCertification].compactMap { $0 }
-            guard !availableCertifications.isEmpty,
-                  availableCertifications.allSatisfy({ $0.1 >= .teen }),
+            guard !availableCertifications.isEmpty else {
+                try? await EclipseLocalCatalogueDatabase.shared.markTitleMaintained(
+                    mediaType: localType, titleID: tmdbID, status: "incomplete_missing_age_rating"
+                )
+                return
+            }
+            guard availableCertifications.allSatisfy({ $0.1 >= .teen }),
                   let certified = availableCertifications.max(by: { $0.1 < $1.1 }) else {
                 try? await EclipseLocalCatalogueDatabase.shared.deleteTitle(mediaType: localType, databaseID: tmdbID)
                 return
@@ -1118,8 +1138,13 @@ actor EclipseInAppCatalogueImporter {
             let studios = isAnime ? animeProductionStudios.filter { !$0.isEmpty } : []
             let companies = Array(Set(tmdbCompanies)).sorted()
             let productionNames = (companies + networks).joined(separator: " ").lowercased()
-            guard !companies.isEmpty || !networks.isEmpty,
-                  !["unofficial", "unoficial", "unknown", "fanmade", "fan-made", "fan made", "unverified"].contains(where: { productionNames.contains($0) }),
+            guard !companies.isEmpty || !networks.isEmpty else {
+                try? await EclipseLocalCatalogueDatabase.shared.markTitleMaintained(
+                    mediaType: localType, titleID: tmdbID, status: "incomplete_missing_production"
+                )
+                return
+            }
+            guard !["unofficial", "unoficial", "unknown", "fanmade", "fan-made", "fan made", "unverified"].contains(where: { productionNames.contains($0) }),
                   !TMDBContentFilter.isUnofficialCreatorContent(
                     title: detail.name,
                     overview: detail.overview,
