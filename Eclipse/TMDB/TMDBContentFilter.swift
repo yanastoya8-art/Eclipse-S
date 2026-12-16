@@ -461,25 +461,32 @@ final class MyDubListDubFilter: @unchecked Sendable {
         )
     }
 
+    func isReadyForCurrentSelection() -> Bool {
+        let languages = selectedLanguagesIncludingCatalogAudioRequirement
+        lock.lock()
+        defer { lock.unlock() }
+        return isLoaded && loadedLanguages == languages
+    }
+
     func shouldInclude(_ result: TMDBSearchResult) -> Bool {
-        // MyDubList is the anime title-level eligibility gate (English OR Spanish).
-        // A missing crosswalk is unknown, not evidence that the title is undubbed.
+        // MyDubList is a strict title-level eligibility gate (English OR Spanish).
+        // Once its snapshot is loaded, missing IDs and absent entries are excluded;
+        // Aniweeb is deliberately not consulted here.
         let seed = result.animeIdentitySeed
         let aniListID = seed?.anilistId
         let malID = seed?.malId
         lock.lock()
         defer { lock.unlock() }
         guard isLoaded, loadedLanguages == selectedLanguagesIncludingCatalogAudioRequirement else {
-            return true
+            return false
         }
-        if let aniListID, aniListID > 0, !allowedAniListIDs.isEmpty {
-            return allowedAniListIDs.contains(aniListID)
-                || (malID.map(allowedMALIDs.contains) ?? false)
+        if let aniListID, aniListID > 0, allowedAniListIDs.contains(aniListID) {
+            return true
         }
         if let malID, malID > 0 {
             return allowedMALIDs.contains(malID)
         }
-        return true
+        return false
     }
 
     func shouldIncludeEnglishSchedule(anilistID: Int?, malID: Int?) -> Bool {
