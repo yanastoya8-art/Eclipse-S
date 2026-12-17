@@ -377,9 +377,6 @@ struct MediaDetailContentView: View {
 
     @AppStorage("catalogHideUnairedEpisodes", store: .standard) private var hideUnairedEpisodes = true
     @AppStorage("animeHideUndubbedEpisodes", store: .standard) private var hideUndubbedEpisodes = false
-    @AppStorage("catalogHideEpisodesNotPresentInCuevana", store: .standard) private var hideEpisodesNotPresentInCuevana = false
-    @State private var cuevanaSpanishEpisodeNumbersBySeason: [Int: Set<Int>] = [:]
-    @State private var cuevanaProviderSucceededBySeason: [Int: Bool] = [:]
     @StateObject private var tmdbService = TMDBService.shared
     @StateObject private var tmdbMaturityRatingStore = TMDBMaturityRatingStore.shared
     @StateObject private var trackerManager = TrackerManager.shared
@@ -1188,8 +1185,8 @@ struct MediaDetailContentView: View {
 #endif
         }
         .onAppear { detailViewportSize = fullBleedViewportSize(for: geometry) }
-        .task(id: exactAnimeNavigationSeedAniListId) {
-            await loadAnimeAgeCertificationIfNeeded()
+        .task(id: animeAgeRatingLookupKey) {
+            await loadAnimeAgeCertificationIfNeeded(preferredAniListID: animeMetadata?.id)
         }
         .task(id: searchResult.stableIdentity) {
             // Resolve the regional TMDB certification independently of the
@@ -1201,9 +1198,6 @@ struct MediaDetailContentView: View {
         }
         .task(id: titlelessHeroLookupKey) {
             await loadTitlelessHeroBackdrop()
-        }
-        .task(id: cuevanaEpisodeLookupKey) {
-            await loadCuevanaEpisodeDubEvidence()
         }
         .onChangeComp(of: isAnimeShow) { _, isAnime in
             guard isAnime else {
@@ -2986,7 +2980,8 @@ struct MediaDetailContentView: View {
         // Hero banners must be landscape artwork. Never stretch a portrait
         // poster/cover into the banner: text can be baked into the image even
         // when the artwork provider reports a null language.
-        return resolvedHeroBackdropURL ?? searchResult.heroArtworkURL
+        let isAnimeArtwork = isAnimeShow || searchResult.isAnimeHint == true || searchResult.animeIdentitySeed != nil
+        return resolvedHeroBackdropURL ?? (isAnimeArtwork ? nil : searchResult.heroArtworkURL)
     }
 
     // Re-run the titleless-artwork lookup when detail metadata supplies IMDb or
@@ -3061,8 +3056,9 @@ struct MediaDetailContentView: View {
             }
         }
 
-        guard let canonicalTMDBID, resolvedHeroBackdropURL == nil else { return }
-        guard !Task.isCancelled, searchResult.stableIdentity == identity else { return }
+        guard canonicalTMDBID != nil || imdbID != nil || tvdbID != nil else { return }
+        guard !Task.isCancelled, searchResult.stableIdentity == identity,
+              resolvedHeroBackdropURL == nil else { return }
 
         // The artwork service caches misses too. Include late-arriving external identifiers
         // so metadata retries do not reuse the initial empty lookup result.
@@ -3353,6 +3349,17 @@ struct MediaDetailContentView: View {
         let language = searchResult.originalLanguage?.lowercased() ?? ""
         return ["ja", "zh", "ko"].contains(where: language.hasPrefix)
             || searchResult.originCountry?.contains(where: { ["JP", "CN", "KR", "TW"].contains($0) }) == true
+    }
+
+    private var animeAgeRatingLookupKey: String {
+        [
+            searchResult.stableIdentity,
+            String(isAnimeShow),
+            String(searchResult.animeIdentitySeed?.anilistId ?? 0),
+            String(exactAnimeNavigationSeedAniListId ?? 0),
+            String(animeMetadata?.id ?? 0),
+            selectedLanguage
+        ].joined(separator: "|")
     }
 
     private var detailAgeRating: String? {
@@ -3920,16 +3927,12 @@ struct MediaDetailContentView: View {
                 .map { ($0.number, $0) },
             uniquingKeysWith: { first, _ in first }
         )
-        let cuevanaNumbers = cuevanaSpanishEpisodeNumbersBySeason[seasonDetail.seasonNumber] ?? []
-        let cuevanaSucceeded = cuevanaProviderSucceededBySeason[seasonDetail.seasonNumber] ?? false
-        let visibleEpisodes = seasonDetail.episodes.compactMap { episode -> TMDBEpisode? in
-            var markedEpisode = episode
-            markedEpisode.isSpanishDubbed = cuevanaNumbers.contains(episode.episodeNumber)
+        let visibleEpisodes = seasonDetail.episodes.filter { episode in
             if hideUnairedEpisodes,
                let airDate = episode.airDate,
                airDate.count >= 10,
                String(airDate.prefix(10)) > today {
-                return nil
+                return false
             }
 
             // Anime episodes are hidden only when the preference is enabled
@@ -3938,19 +3941,10 @@ struct MediaDetailContentView: View {
             if isAnimeShow && hideUndubbedEpisodes {
                 guard let animeEpisode = animeEpisodesByNumber[episode.episodeNumber],
                       animeEpisode.isDubbed == true || animeEpisode.isSpanishDubbed == true else {
-                    return nil
+                    return false
                 }
             }
-            if !isAnimeShow,
-               CuevanaTVOriginCountryPolicy.requiresCuevana(originCountries: tvShowDetail?.originCountry),
-               !CuevanaTVEpisodeDubVisibilityPolicy.shouldShowEpisode(
-                   hideUndubbed: hideEpisodesNotPresentInCuevana,
-                   providerSucceeded: cuevanaSucceeded,
-                   hasSpanishEvidence: cuevanaNumbers.contains(episode.episodeNumber)
-               ) {
-                return nil
-            }
-            return markedEpisode
+            return true
         }
         guard visibleEpisodes.count != seasonDetail.episodes.count else { return seasonDetail }
         return TMDBSeasonDetail(
@@ -3964,43 +3958,6 @@ struct MediaDetailContentView: View {
             airDate: seasonDetail.airDate,
             episodes: visibleEpisodes
         )
-    }
-
-    private var cuevanaEpisodeLookupKey: String {
-        guard !searchResult.isMovie, !isAnimeShow,
-              CuevanaTVOriginCountryPolicy.requiresCuevana(originCountries: tvShowDetail?.originCountry),
-              let seasonDetail else { return "" }
-        return "\(searchResult.id)|\(seasonDetail.seasonNumber)|\(seasonDetail.episodes.map { $0.episodeNumber }.sorted().map(String.init).joined(separator: ","))"
-    }
-
-    @MainActor
-    private func loadCuevanaEpisodeDubEvidence() async {
-        guard !searchResult.isMovie, !isAnimeShow,
-              CuevanaTVOriginCountryPolicy.requiresCuevana(originCountries: tvShowDetail?.originCountry),
-              let seasonDetail else { return }
-        let routeIdentity = searchResult.stableIdentity
-        let seasonNumber = seasonDetail.seasonNumber
-        let episodeNumbers = seasonDetail.episodes.map(\.episodeNumber)
-        let candidates = [
-            searchResult.displayTitle,
-            tvShowDetail?.name ?? "",
-            tvShowDetail?.originalName ?? ""
-        ].filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-        let evidence = await CuevanaTVEpisodeDubService.shared.dubEvidence(
-            titleCandidates: candidates,
-            seasonNumber: seasonNumber,
-            episodeNumbers: episodeNumbers
-        )
-        guard !Task.isCancelled, searchResult.stableIdentity == routeIdentity,
-              self.seasonDetail?.seasonNumber == seasonNumber else { return }
-        cuevanaSpanishEpisodeNumbersBySeason[seasonNumber] = evidence.episodeNumbers
-        cuevanaProviderSucceededBySeason[seasonNumber] = evidence.succeeded
-        if let selected = selectedEpisodeForSearch,
-           selected.seasonNumber == seasonNumber {
-            var marked = selected
-            marked.isSpanishDubbed = evidence.episodeNumbers.contains(selected.episodeNumber)
-            selectedEpisodeForSearch = marked
-        }
     }
 
     private var visibleAnimeEpisodes: [AniListEpisode]? {
@@ -4030,13 +3987,6 @@ struct MediaDetailContentView: View {
     private var episodesSection: some View {
         if !searchResult.isMovie {
             VStack(alignment: .leading, spacing: 10) {
-                if !isAnimeShow,
-                   CuevanaTVOriginCountryPolicy.requiresCuevana(originCountries: tvShowDetail?.originCountry) {
-                    Toggle("Hide episodes not present on Cuevana", isOn: $hideEpisodesNotPresentInCuevana)
-                        .font(.footnote.weight(.medium))
-                        .tint(.orange)
-                        .padding(.horizontal, 16)
-                }
                 TVShowSeasonsSection(
                     tvShow: tvShowDetail,
                     isAnime: isAnimeShow,
