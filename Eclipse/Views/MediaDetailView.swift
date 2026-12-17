@@ -3535,8 +3535,7 @@ struct MediaDetailContentView: View {
                     Link("Data from Taizen", destination: URL(string: "https://taizen.moe")!)
                         .font(.system(size: 9, weight: .medium))
                         .foregroundColor(.white.opacity(0.72))
-                }
-                else if animeAgeRatingUsesTMDB {
+                } else if animeAgeRatingUsesTMDB {
                     Link("Data from TMDB", destination: URL(string: "https://www.themoviedb.org")!)
                         .font(.system(size: 9, weight: .medium))
                         .foregroundColor(.white.opacity(0.72))
