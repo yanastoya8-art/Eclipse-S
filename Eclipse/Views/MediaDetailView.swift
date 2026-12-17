@@ -7555,6 +7555,34 @@ struct MediaDetailContentView: View {
                 self.animeMALGenreLabels = []
                 self.animeGenreLabels = cached.animeGenres
                 self.animeGenreLoadID = nil
+                if cached.isAnimeShow && cached.animeGenres.isEmpty {
+                    // Older detail-cache entries may have been written before
+                    // AniList genre hydration completed. Refresh those entries
+                    // on the first cache hit instead of requiring a second open.
+                    let candidateAniListIDs = Array(Set(
+                        Array(cached.animeSeasonAniListIds.values)
+                            + [
+                                self.searchResult.animeIdentitySeed?.anilistId ?? 0,
+                                self.exactAnimeNavigationSeedAniListId ?? 0
+                            ]
+                    )).filter { $0 > 0 }
+                    let genreRouteLanguage = self.selectedLanguage
+                    Task(priority: .utility) {
+                        let metadata = await AniListService.shared.fetchAnimeScheduleMetadata(
+                            anilistIDs: candidateAniListIDs
+                        )
+                        let genres = Array(Set(metadata.values.flatMap(\\.genreLabels))).sorted()
+                        await MainActor.run {
+                            guard self.searchResult.stableIdentity == routeIdentity,
+                                  self.selectedLanguage == genreRouteLanguage,
+                                  !genres.isEmpty else { return }
+                            self.animeAniListGenreLabels = genres
+                            self.animeGenreLabels = Self.mergedAnimeDetailGenres(
+                                animeGenres: genres
+                            ).map(\\.name)
+                        }
+                    }
+                }
                 self.startAnimeMALGenreLoad(malId: self.searchResult.animeIdentitySeed?.malId, routeIdentity: routeIdentity)
                 self.anilistEpisodes = cached.anilistEpisodes
                 self.animeSeasonTitles = cached.animeSeasonTitles
