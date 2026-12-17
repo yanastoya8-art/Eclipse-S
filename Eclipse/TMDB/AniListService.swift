@@ -17778,17 +17778,22 @@ enum CuevanaTVHTTP {
     /// English TMDB title can reach a redirected series page but then request
     /// a season URL under the wrong slug, losing all episode evidence.
     static func seasonURL(in html: String, seasonNumber: Int) -> URL? {
-        let pattern = #"href\s*=\s*["']([^"']*?/temporada-(\d+)/?(?:[?#][^"']*)?)["']"#
-        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return nil }
+        let patterns = [
+            #"href\s*=\s*["']([^"']*/episodio/[^"']*?temporada-(\d+)-episodio-\d+[^"']*)["']"#,
+            #"href\s*=\s*["']([^"']*?/temporada-(\d+)/?(?:[?#][^"']*)?)["']"#
+        ]
         let baseURL = URL(string: "https://wv3.cuevana3.eu/")!
-        for match in regex.matches(in: html, range: NSRange(html.startIndex..., in: html)) {
-            guard let numberRange = Range(match.range(at: 2), in: html),
-                  Int(html[numberRange]) == seasonNumber,
-                  let hrefRange = Range(match.range(at: 1), in: html),
-                  let url = URL(string: String(html[hrefRange]), relativeTo: baseURL)?.absoluteURL,
-                  ["wv3.cuevana3.eu", "cuevana3.eu", "www.cuevana3.eu"].contains(url.host?.lowercased() ?? ""),
-                  url.scheme?.lowercased() == "https" else { continue }
-            return url
+        for pattern in patterns {
+            guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { continue }
+            for match in regex.matches(in: html, range: NSRange(html.startIndex..., in: html)) {
+                guard let numberRange = Range(match.range(at: 2), in: html),
+                      Int(html[numberRange]) == seasonNumber,
+                      let hrefRange = Range(match.range(at: 1), in: html),
+                      let url = URL(string: String(html[hrefRange]), relativeTo: baseURL)?.absoluteURL,
+                      ["wv3.cuevana3.eu", "cuevana3.eu", "www.cuevana3.eu"].contains(url.host?.lowercased() ?? ""),
+                      url.scheme?.lowercased() == "https" else { continue }
+                return url
+            }
         }
         return nil
     }
