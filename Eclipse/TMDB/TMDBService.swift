@@ -3586,7 +3586,7 @@ actor TitlelessHeroArtworkService {
         // Resolve hero artwork directly from TMDB. The canonical TMDB ID is
         // required for movie/TV image endpoints; AniList/MAL IDs are identity
         // metadata only and must never be sent as TMDB IDs.
-        guard tmdbID > 0 else { return nil }
+        guard RemoteMediaNumericBoundary.positiveIdentifier(tmdbID) != nil else { return nil }
         let mediaType = isMovie ? "movie" : "tv"
         // Hero lookups must outlive SwiftUI's short-lived presentation task.
         // Scrolling/reusing a detail view previously cancelled the TMDB image
@@ -3708,21 +3708,49 @@ actor FanartTVLogoService {
         } else {
             backgrounds = []
         }
-        let best = backgrounds.filter { item in
+        let candidates = backgrounds.filter { item in
             guard let url = URL(string: item.url), url.scheme?.lowercased() == "https",
-                  url.host?.lowercased() == "assets.fanart.tv" else { return false }
+                  url.host?.lowercased() == "assets.fanart.tv",
+                  item.url.utf8.count <= 2_048 else { return false }
             return item.lang == nil || item.lang == "00" || item.lang == "en"
-        }.sorted { lhs, rhs in
-            func resolutionRank(_ value: String) -> Int {
-                let lower = value.lowercased()
-                if lower.contains("4k") || lower.contains("3840") { return 2 }
-                if lower.contains("1920") { return 1 }
-                return 0
+        }.sorted {
+            (Int($0.likes ?? "") ?? 0) > (Int($1.likes ?? "") ?? 0)
+        }
+
+        // Fanart's JSON does not expose pixel dimensions. Inspect candidate
+        // image headers/data instead of guessing resolution from the URL.
+        // Prefer the largest verified image and reject anything below 1080p.
+        var verified: [(url: String, width: Int, height: Int, likes: Int)] = []
+        for candidate in candidates.prefix(16) {
+            guard let imageURL = URL(string: candidate.url) else { continue }
+            var request = URLRequest(url: imageURL)
+            request.timeoutInterval = 10
+            request.setValue("image/avif,image/webp,image/*,*/*;q=0.8", forHTTPHeaderField: "Accept")
+            do {
+                let (imageData, response) = try await URLSession.shared.data(for: request)
+                guard let http = response as? HTTPURLResponse,
+                      (200..<300).contains(http.statusCode),
+                      !imageData.isEmpty, imageData.count <= 30_000_000,
+                      let source = CGImageSourceCreateWithData(imageData as CFData, nil),
+                      let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+                      let width = properties[kCGImagePropertyPixelWidth] as? Int,
+                      let height = properties[kCGImagePropertyPixelHeight] as? Int,
+                      width >= 1_920, height >= 1_080 else { continue }
+                verified.append((
+                    candidate.url,
+                    width,
+                    height,
+                    Int(candidate.likes ?? "") ?? 0
+                ))
+            } catch {
+                continue
             }
-            if resolutionRank(lhs.url) != resolutionRank(rhs.url) {
-                return resolutionRank(lhs.url) > resolutionRank(rhs.url)
-            }
-            return (Int(lhs.likes ?? "") ?? 0) > (Int(rhs.likes ?? "") ?? 0)
+        }
+        let best = verified.sorted { lhs, rhs in
+            let lhsPixels = lhs.width * lhs.height
+            let rhsPixels = rhs.width * rhs.height
+            if lhsPixels != rhsPixels { return lhsPixels > rhsPixels }
+            return lhs.likes > rhs.likes
         }.first?.url
         if let best { cache[cacheKey] = best }
         attempted.insert(cacheKey)
