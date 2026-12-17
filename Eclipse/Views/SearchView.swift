@@ -3027,6 +3027,26 @@ struct BrowseMediaView: View {
                 return collected
             }
 
+            let identifiedAniListIDs = Array(Set(
+                identifiedResults.compactMap { $0.animeIdentitySeed?.anilistId }
+            )).sorted()
+            let tagNamesByAniListID = await AniListService.shared.fetchAnimeTagNames(
+                anilistIDs: identifiedAniListIDs
+            )
+            let taggedResults = identifiedResults.map { result -> TMDBSearchResult in
+                guard let seed = result.animeIdentitySeed,
+                      let tagNames = tagNamesByAniListID[seed.anilistId],
+                      !tagNames.isEmpty else { return result }
+                let tagSeed = seed.merging(AnimeMediaIdentitySeed(
+                    anilistId: seed.anilistId,
+                    malId: seed.malId,
+                    kitsuId: seed.kitsuId,
+                    format: seed.format,
+                    animeTags: tagNames
+                ))
+                return result.withAnimeIdentitySeed(tagSeed)
+            }
+
             let forbiddenAnimeTags: Set<String> = ["hentai", "yuri", "yaoi"]
             let selectedAnimeTags = Set(
                 (genres.map(\.name) + genres.compactMap(\.keyword))
@@ -3038,14 +3058,16 @@ struct BrowseMediaView: View {
                     .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
                     .filter { !$0.isEmpty }
             )
-            pageResults = identifiedResults.filter { result in
+            pageResults = taggedResults.filter { result in
                 let tags = Set((result.animeTags ?? []).map { $0.lowercased() })
-                guard tags.isDisjoint(with: forbiddenAnimeTags) else { return false }
-                if !selectedAnimeTags.isEmpty && tags.isDisjoint(with: selectedAnimeTags) {
+                let hasTagMetadata = !tags.isEmpty
+                if hasTagMetadata && !tags.isDisjoint(with: forbiddenAnimeTags) { return false }
+                if hasTagMetadata && !selectedAnimeTags.isEmpty
+                    && tags.isDisjoint(with: selectedAnimeTags) {
                     return false
                 }
-                return tags.isDisjoint(with: excludedAnimeTags)
-                    && MyDubListDubFilter.shared.shouldInclude(result)
+                if hasTagMetadata && !tags.isDisjoint(with: excludedAnimeTags) { return false }
+                return MyDubListDubFilter.shared.shouldInclude(result)
             }
         }
 
