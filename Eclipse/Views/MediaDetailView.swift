@@ -3941,8 +3941,8 @@ struct MediaDetailContentView: View {
                     hideUndubbed: true,
                     hasEnglishEvidence: animeEpisode.isDubbed == true,
                     hasSpanishEvidence: animeEpisode.isSpanishDubbed == true,
-                    englishProviderSucceeded: animeEpisode.englishDubMarkingCompleted,
-                    spanishProviderSucceeded: animeEpisode.spanishDubMarkingCompleted
+                    englishProviderSucceeded: animeEpisode.englishDubMarkingCompleted == true,
+                    spanishProviderSucceeded: animeEpisode.spanishDubMarkingCompleted == true
                 )
             }
             return true
@@ -3982,8 +3982,8 @@ struct MediaDetailContentView: View {
                     hideUndubbed: true,
                     hasEnglishEvidence: episode.isDubbed == true,
                     hasSpanishEvidence: episode.isSpanishDubbed == true,
-                    englishProviderSucceeded: episode.englishDubMarkingCompleted,
-                    spanishProviderSucceeded: episode.spanishDubMarkingCompleted
+                    englishProviderSucceeded: episode.englishDubMarkingCompleted == true,
+                    spanishProviderSucceeded: episode.spanishDubMarkingCompleted == true
                 )
             }
             return true
