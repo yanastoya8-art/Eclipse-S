@@ -373,17 +373,29 @@ actor EclipseServerCatalogService {
                     .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
                     .lowercased()
             }
+            func resolvedGenreID(_ value: String) -> Int? {
+                let key = normalizedFilterName(value)
+                if let id = genreIDByName[key] { return id }
+                let components = key.split(separator: "-")
+                if components.count >= 2,
+                   ["genre", "tmdb", "id"].contains(String(components[components.count - 2])),
+                   let id = Int(components.last ?? ""),
+                   id > 0 {
+                    return id
+                }
+                return nil
+            }
             let includedGenreNames = (filters["includedGenreNames"] as? [String])
                 ?? (filters["selectedGenreKeys"] as? [String] ?? [])
             let excludedGenreNames = (filters["excludedGenreNames"] as? [String])
                 ?? (filters["excludedGenreKeys"] as? [String] ?? [])
             let tmdbIncludedGenreIDs = Set(
                 ((filters["genreIds"] as? [Int]) ?? (filters["selectedGenreIDs"] as? [Int]) ?? [])
-                    + includedGenreNames.compactMap { genreIDByName[normalizedFilterName($0)] }
+                    + includedGenreNames.compactMap(resolvedGenreID)
             ).sorted()
             let tmdbExcludedGenreIDs = Set(
                 ((filters["excludedGenreIds"] as? [Int]) ?? [])
-                    + excludedGenreNames.compactMap { genreIDByName[normalizedFilterName($0)] }
+                    + excludedGenreNames.compactMap(resolvedGenreID)
             ).sorted()
             let keywordNames = (filters["keywordNames"] as? [String]) ?? []
             let excludedKeywordNames = (filters["excludedKeywordNames"] as? [String]) ?? []
