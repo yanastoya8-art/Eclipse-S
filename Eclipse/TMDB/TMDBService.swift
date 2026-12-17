@@ -3554,78 +3554,20 @@ actor TitlelessHeroArtworkService {
             return cached
         }
 
-        // Anime identity/cache keys use AniList/MAL, but Fanart and TMDB
-        // artwork endpoints require the exact TMDB crosswalk ID.
-        let mediaType = isAnime ? "anime" : (isMovie ? "movie" : "series")
-        let artworkID = isAnime ? (artworkLookupID ?? anilistID ?? malID ?? tmdbID) : tmdbID
-        guard artworkID > 0 else { return nil }
-        if tmdbID > 0,
-           let providerCandidate = await EclipseServerCatalogService.shared.fetchTitlelessArtwork(
-                mediaType: mediaType,
-                id: tmdbID,
-                title: title,
-                malId: malID
-           ) {
-            resolvedURLs[cacheKey] = providerCandidate
-            UserDefaults.standard.set(providerCandidate, forKey: storageKey)
-            return providerCandidate
-        }
-
-        // Fanart 4K is preferred by the provider helper; TMDB's verified
-        // language-neutral Full-HD backdrop is its fallback.
+        // Resolve hero artwork directly from TMDB. The canonical TMDB ID is
+        // required for movie/TV image endpoints; AniList/MAL IDs are identity
+        // metadata only and must never be sent as TMDB IDs.
         guard tmdbID > 0 else { return nil }
-        let images: TMDBImagesResponse?
-        do {
-            images = isMovie
-                ? try await TMDBService.shared.getMovieImages(id: tmdbID, preferredLanguage: "en-US")
-                : try await TMDBService.shared.getTVShowImages(id: tmdbID, preferredLanguage: "en-US")
-        } catch {
-            images = nil
+        let mediaType = isMovie ? "movie" : "tv"
+        guard let candidate = await TMDBService.shared.getTitlelessFullHDBackdrop(
+            id: tmdbID,
+            mediaType: mediaType
+        ) else {
+            return nil
         }
-        let candidates = (images?.backdrops ?? [])
-            .filter { $0.iso6391 == nil && $0.width >= 1920 && $0.height >= 1080 }
-            .sorted {
-                let left = $0.width * $0.height
-                let right = $1.width * $1.height
-                if left != right { return left > right }
-                if ($0.voteCount ?? 0) != ($1.voteCount ?? 0) {
-                    return ($0.voteCount ?? 0) > ($1.voteCount ?? 0)
-                }
-                return ($0.voteAverage ?? 0) > ($1.voteAverage ?? 0)
-            }
-        for image in candidates {
-            guard let url = URL(string: image.fullURL) else { continue }
-            do {
-                let (data, response) = try await URLSession.shared.data(from: url)
-                guard let http = response as? HTTPURLResponse,
-                      (200..<300).contains(http.statusCode),
-                      TMDBService.alternatePosterContainsText(in: data) == false else { continue }
-                resolvedURLs[cacheKey] = image.fullURL
-                UserDefaults.standard.set(image.fullURL, forKey: storageKey)
-                return image.fullURL
-            } catch {
-                continue
-            }
-        }
-
-        // A preloaded TMDB backdrop path is a last-resort candidate, but it
-        // still has to pass the same OCR test.
-        if let backdropPath, !backdropPath.isEmpty {
-            let raw = "https://image.tmdb.org/t/p/original" + backdropPath
-            if let url = URL(string: raw) {
-                do {
-                    let (data, response) = try await URLSession.shared.data(from: url)
-                    if let http = response as? HTTPURLResponse,
-                       (200..<300).contains(http.statusCode),
-                       TMDBService.alternatePosterContainsText(in: data) == false {
-                        resolvedURLs[cacheKey] = raw
-                        UserDefaults.standard.set(raw, forKey: storageKey)
-                        return raw
-                    }
-                } catch { /* No usable title-free fallback. */ }
-            }
-        }
-        return nil
+        resolvedURLs[cacheKey] = candidate.url
+        UserDefaults.standard.set(candidate.url, forKey: storageKey)
+        return candidate.url
     }
 
 }
