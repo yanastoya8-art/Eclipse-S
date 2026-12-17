@@ -17725,6 +17725,28 @@ struct CuevanaTVEpisodeDubResult: Sendable {
 }
 
 enum CuevanaTVHTTP {
+    static func fetch(_ url: URL) async -> (String?, Bool) {
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 4
+        request.setValue("text/html,application/xhtml+xml", forHTTPHeaderField: "Accept")
+        request.setValue("es-ES,es;q=0.9,en;q=0.8", forHTTPHeaderField: "Accept-Language")
+        request.setValue("https://cuevan.net/", forHTTPHeaderField: "Referer")
+        request.setValue(
+            "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
+            forHTTPHeaderField: "User-Agent"
+        )
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse,
+                  (200..<300).contains(http.statusCode),
+                  data.count <= 5 * 1_024 * 1_024,
+                  let html = String(data: data, encoding: .utf8) else { return (nil, false) }
+            return (html, true)
+        } catch {
+            return (nil, false)
+        }
+    }
+
     static func plainText(_ html: String) -> String {
         html.replacingOccurrences(of: #"<script[\s\S]*?</script>|<style[\s\S]*?</style>|<[^>]+>"#, with: " ", options: .regularExpression)
             .replacingOccurrences(of: "&nbsp;", with: " ")
@@ -17897,7 +17919,7 @@ actor CuevanaTVEpisodeDubService {
                         let slug = AnimeGratisHTTP.slug(title)
                         if !slug.isEmpty,
                            let directURL = URL(string: "https://cuevan.net/series/\\(slug)/") {
-                            let (directHTML, directOK) = await AnimeGratisHTTP.fetch(directURL)
+                            let (directHTML, directOK) = await CuevanaTVHTTP.fetch(directURL)
                             if directOK, let directHTML,
                                CuevanaTVHTTP.matchesTitle(in: directHTML, candidates: candidates) {
                                 return (index, directHTML)
@@ -17908,12 +17930,12 @@ actor CuevanaTVEpisodeDubService {
                         }
                         components.queryItems = [URLQueryItem(name: "q", value: title)]
                         guard let searchURL = components.url else { return (index, nil) }
-                        let (searchHTML, searchOK) = await AnimeGratisHTTP.fetch(searchURL)
+                        let (searchHTML, searchOK) = await CuevanaTVHTTP.fetch(searchURL)
                         guard searchOK, let searchHTML,
                               let seriesURL = CuevanaTVHTTP.seriesURL(in: searchHTML, candidates: candidates) else {
                             return (index, nil)
                         }
-                        let (html, ok) = await AnimeGratisHTTP.fetch(seriesURL)
+                        let (html, ok) = await CuevanaTVHTTP.fetch(seriesURL)
                         return (index, ok ? html : nil)
                     }
                 }
@@ -17943,7 +17965,7 @@ actor CuevanaTVEpisodeDubService {
                 guard let episodePageURL = CuevanaTVHTTP.seasonURL(in: seriesHTML, seasonNumber: seasonNumber) else {
                     continue
                 }
-                let (episodeHTML, episodePageOK) = await AnimeGratisHTTP.fetch(episodePageURL)
+                let (episodeHTML, episodePageOK) = await CuevanaTVHTTP.fetch(episodePageURL)
                 guard episodePageOK, let episodeHTML else { continue }
                 let found = CuevanaTVHTTP.episodeNumbers(
                     in: episodeHTML,
