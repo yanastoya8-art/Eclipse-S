@@ -892,13 +892,30 @@ class TMDBContentFilter: ObservableObject {
                     for row in animeRows {
                         group.addTask {
                             guard let identity = row.animeIdentitySeed else { return }
+
+                            // Preserve the anime-native sources as primary. TMDB
+                            // certifications are the final fallback when Jikan and
+                            // Taizen have no usable classification for this title.
                             if let malID = identity.malId, malID > 0,
                                let rating = try? await JikanAnimeAgeRatingService.shared.rating(malID: malID),
                                rating != .unknown {
                                 self.storeAnimeAgeRating(rating, for: identity.anilistId)
-                            } else if identity.anilistId > 0,
-                                      let rating = try? await TaizenAnimeAgeRatingService.shared.rating(anilistID: identity.anilistId),
-                                      rating != .unknown {
+                                return
+                            }
+                            if identity.anilistId > 0,
+                               let rating = try? await TaizenAnimeAgeRatingService.shared.rating(anilistID: identity.anilistId),
+                               rating != .unknown {
+                                self.storeAnimeAgeRating(rating, for: identity.anilistId)
+                                return
+                            }
+
+                            await TMDBMaturityRatingStore.shared.resolve([
+                                (isMovie: row.isMovie, id: row.id)
+                            ])
+                            if let rating = TMDBMaturityRatingStore.shared.rating(
+                                isMovie: row.isMovie,
+                                id: row.id
+                            ), rating != .unknown {
                                 self.storeAnimeAgeRating(rating, for: identity.anilistId)
                             }
                         }
