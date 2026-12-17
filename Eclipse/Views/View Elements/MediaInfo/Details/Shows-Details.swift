@@ -433,7 +433,9 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                     .accessibilityIdentifier("mediaDetail.hideUndubbedEpisodes")
                 Divider()
                 ColorPicker("English dub marker", selection: englishDubMarkerColor, supportsOpacity: false)
+                    .accessibilityIdentifier("mediaDetail.englishDubMarkerColor")
                 ColorPicker("Spanish dub marker", selection: spanishDubMarkerColor, supportsOpacity: false)
+                    .accessibilityIdentifier("mediaDetail.spanishDubMarkerColor")
             }
             .padding(18)
             .frame(width: 290)
