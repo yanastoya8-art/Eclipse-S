@@ -389,7 +389,7 @@ struct ScheduleEntry: Identifiable, Sendable {
         title = animeEntry.title
         airingAt = animeEntry.airingAt
         episode = animeEntry.episode
-        season = nil
+        season = animeEntry.mappedSeasonNumber
         coverImage = animeEntry.coverImage
         englishTitle = animeEntry.englishTitle
         romajiTitle = animeEntry.romajiTitle
