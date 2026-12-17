@@ -17,8 +17,13 @@ enum BrowsePaginationPolicy {
     static let targetPageSize = 50
     static let maximumAutoFillBatches = 10
 
-    static func shouldAutoFill(resultCount: Int, hasMore: Bool, completedBatches: Int) -> Bool {
-        resultCount < targetPageSize
+    static func shouldAutoFill(
+        resultCount: Int,
+        hasMore: Bool,
+        completedBatches: Int,
+        targetCount: Int = targetPageSize
+    ) -> Bool {
+        resultCount < targetCount
             && hasMore
             && completedBatches < maximumAutoFillBatches
     }
