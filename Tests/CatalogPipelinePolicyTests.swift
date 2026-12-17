@@ -249,6 +249,31 @@ final class AniListCatalogPaginationTests: XCTestCase {
     }
 }
 
+
+final class AniListMultiGenrePreferenceTests: XCTestCase {
+    func testSelectedAnimeGenresAreKeptAsSeparateORAlternatives() {
+        let genres = AniListAnimeCatalogFilterBuilder.selectedGenres(filters: [
+            "animeGenres": ["Action", "Fantasy", "Romance"]
+        ])
+        XCTAssertEqual(genres, ["Action", "Fantasy", "Romance"])
+    }
+
+    func testSelectedGenreKeysExcludeKeywordFiltersFromGenreAlternatives() {
+        let genres = AniListAnimeCatalogFilterBuilder.selectedGenres(filters: [
+            "selectedGenreKeys": ["Action", "keyword-Adventure", "Fantasy"]
+        ])
+        XCTAssertEqual(genres, ["Action", "Fantasy"])
+    }
+
+    func testProviderCommonFiltersCanOmitANDGenreClauseForORFanOut() {
+        let arguments = AniListAnimeCatalogFilterBuilder.arguments(
+            filters: ["animeGenres": ["Action", "Fantasy"]],
+            includeSelectedGenres: false
+        )
+        XCTAssertFalse(arguments.contains("genre_in:"))
+    }
+}
+
 final class DiscoverPaginationCursorTests: XCTestCase {
     func testSparseBrowseCanScanBeyondFourEmptyBatches() {
         var cursor = DiscoverPaginationCursor()
