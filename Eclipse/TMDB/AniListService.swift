@@ -17921,12 +17921,38 @@ actor CuevanaTVEpisodeDubService {
                 for await value in group { values.append(value) }
                 return values.sorted { $0.0 < $1.0 }
             }
+
             for (_, seriesHTML) in seriesPages {
                 guard let seriesHTML,
                       CuevanaTVHTTP.matchesTitle(in: seriesHTML, candidates: candidates) else { continue }
                 let listedSeasons = CuevanaTVHTTP.seasonNumbers(in: seriesHTML)
                 guard !listedSeasons.isEmpty else {
                     return CuevanaTVEpisodeDubResult(episodeNumbers: [], succeeded: false)
+                }
+                guard listedSeasons.contains(seasonNumber) else {
+                    return CuevanaTVEpisodeDubResult(episodeNumbers: [], succeeded: true)
+                }
+                let listedEpisodeNumbers = CuevanaTVHTTP.episodeNumbers(
+                    in: seriesHTML,
+                    seasonNumber: seasonNumber,
+                    availableEpisodes: availableEpisodes
+                )
+                if !listedEpisodeNumbers.isEmpty {
+                    return CuevanaTVEpisodeDubResult(episodeNumbers: listedEpisodeNumbers, succeeded: true)
+                }
+                guard let episodePageURL = CuevanaTVHTTP.seasonURL(in: seriesHTML, seasonNumber: seasonNumber) else {
+                    continue
+                }
+                let (episodeHTML, episodePageOK) = await AnimeGratisHTTP.fetch(episodePageURL)
+                guard episodePageOK, let episodeHTML else { continue }
+                let found = CuevanaTVHTTP.episodeNumbers(
+                    in: episodeHTML,
+                    seasonNumber: seasonNumber,
+                    availableEpisodes: availableEpisodes
+                )
+                return CuevanaTVEpisodeDubResult(episodeNumbers: found, succeeded: true)
+            }
+            return CuevanaTVEpisodeDubResult(episodeNumbers: [], succeeded: false)
         }
         inFlight[key] = task
         let result = await task.value
