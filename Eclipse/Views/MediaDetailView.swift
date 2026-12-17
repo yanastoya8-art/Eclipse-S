@@ -7404,12 +7404,11 @@ struct MediaDetailContentView: View {
                 }
                 return (lhs.voteAverage ?? 0) > (rhs.voteAverage ?? 0)
             }
-            // Do not use provider logos without a language tag for anime:
-            // they can be Japanese/native-script artwork. Across every media
-            // type, choose English first, Spanish second, then language-neutral.
-            let selectedTMDBLogo = rankedLogos.first(where: { $0.iso6391?.lowercased() == "en" })?.fullURL
-                ?? rankedLogos.first(where: { $0.iso6391?.lowercased() == "es" })?.fullURL
-                ?? rankedLogos.first(where: { $0.iso6391 == nil || $0.iso6391 == "" })?.fullURL
+            // Only English-language logos are eligible. Spanish, Japanese,
+            // and language-neutral assets are deliberately not substitutes.
+            let selectedTMDBLogo = rankedLogos.first(where: {
+                $0.iso6391?.lowercased() == "en"
+            })?.fullURL
             let resolvedLogoURL = selectedTMDBLogo ?? preloadedLogoURL
 
             guard !Task.isCancelled, isDetailVisible, optionalPresentationGeneration == generation,
