@@ -6269,6 +6269,7 @@ struct MediaDetailContentView: View {
         let episodesBySeason = Dictionary(grouping: anilistEpisodes ?? [], by: \.seasonNumber)
         let showTitle = searchResult.displayTitle
         let seasonTitles = animeSeasonTitles
+        let seasonRomajiTitles = animeSeasonRomajiTitles
         Task(priority: .utility) {
             let evidenceBySeason = await withTaskGroup(
                 of: (Int, Set<Int>, Bool, AnimeGratisEpisodeDubResult).self
@@ -6277,7 +6278,7 @@ struct MediaDetailContentView: View {
                     let availableNumbers = (episodesBySeason[seasonNumber] ?? []).map(\.number)
                     let titleCandidates = [
                         seasonTitles?[seasonNumber] ?? "",
-                        self.animeSeasonRomajiTitles[seasonNumber] ?? "",
+                        seasonRomajiTitles[seasonNumber] ?? "",
                         self.searchResult.originalName ?? "",
                         showTitle
                     ].map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
