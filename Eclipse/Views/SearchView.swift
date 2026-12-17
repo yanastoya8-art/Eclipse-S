@@ -2937,6 +2937,12 @@ struct BrowseMediaView: View {
             originCountries: countriesForTMDB,
             sortBy: tmdbSortValue,
             minimumVoteCount: voteCountFloor,
+            // TMDB owns every Browse filter it can express. The app only
+            // performs the remaining metadata checks (synopsis/production and
+            // provider-specific anime qualification) after this request.
+            minimumRuntimeMinutes: 20,
+            certificationCountry: isAnime ? nil : "US",
+            certificationLte: isAnime ? nil : (mediaType == "tv" ? "TV-14" : "PG-13"),
             voteAverageGte: ratingFloor,
             page: page
         )
