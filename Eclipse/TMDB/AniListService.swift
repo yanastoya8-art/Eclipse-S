@@ -17469,8 +17469,8 @@ actor AniweebEpisodeDubService {
                 for await result in group { collected.append(result) }
                 return collected
             }
-            let succeeded = checks.count == validNumbers.count && checks.allSatisfy(\.1)
-            let dubbed = Set(checks.compactMap { number, _, hasDub in hasDub ? number : nil })
+            let succeeded = checks.count == validNumbers.count && checks.allSatisfy { $0.1 }
+            let dubbed = Set(checks.compactMap { check in check.2 ? check.0 : nil })
             return AnimeEpisodeDubProviderResult(episodeNumbers: dubbed, succeeded: succeeded)
         }
 
