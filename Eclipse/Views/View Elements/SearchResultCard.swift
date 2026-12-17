@@ -101,14 +101,19 @@ enum PosterArtworkURLResolver {
             // If the server's normalized URL is absent but TMDB supplied a poster
             // path, recover that poster rather than showing the generic TV tile.
             if (result.isAnimeHint == true || result.animeIdentitySeed != nil) {
+                // Browse thumbnails intentionally use TMDB's ordinary poster
+                // (which carries the localized title), never the separate
+                // titleless hero/banner asset.
                 if let path = result.posterPath?.trimmingCharacters(in: .whitespacesAndNewlines),
                    !path.isEmpty {
                     return [TMDBImageRequestPolicy.urlString(for: path, kind: .poster)]
                 }
-                // AniList/Kitsu/MAL identity rows do not always have a TMDB
-                // poster path. Use their ordinary catalogue cover as the
-                // thumbnail fallback, but never reuse the separate titleless
-                // detail-page artwork URL here.
+                if let poster = result.posterURL,
+                   let url = URL(string: poster),
+                   url.scheme?.lowercased() == "https", url.host != nil,
+                   poster != result.titlelessPosterURL {
+                    return [url.absoluteString]
+                }
                 if let artwork = result.animeArtworkURL,
                    !artwork.isEmpty,
                    artwork != result.titlelessPosterURL {
