@@ -11576,13 +11576,15 @@ struct AniListAnimeScheduleMetadata: Sendable {
 #endif
         }
         let isDetailReadyPath = AniListRequestContext.isDetailReadyPath
-        let rateLimitDeadline = isDetailReadyPath
-            ? Date().addingTimeInterval(8)
-            : nil
+        // Detail-page metadata is required to preserve the canonical anime
+        // season graph. Do not abandon it merely because the shared two-second
+        // provider gate is busy; the old eight-second deadline caused requests
+        // to be skipped before AniList was contacted, forcing TMDB-only seasons.
+        let rateLimitDeadline: Date? = nil
         var directRequest = URLRequest(url: graphQLEndpoint)
         directRequest.httpMethod = "POST"
         directRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        directRequest.timeoutInterval = isDetailReadyPath ? 8 : 30
+        directRequest.timeoutInterval = 30
         if let token {
             directRequest.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
@@ -11613,7 +11615,7 @@ struct AniListAnimeScheduleMetadata: Sendable {
 #endif
 
         var lastError: Error?
-        let effectiveMaxRetries = isDetailReadyPath ? 1 : maxRetries
+        let effectiveMaxRetries = max(1, maxRetries)
         for attempt in 0..<effectiveMaxRetries {
 #if DEBUG
             let gateStart = ProcessInfo.processInfo.systemUptime
