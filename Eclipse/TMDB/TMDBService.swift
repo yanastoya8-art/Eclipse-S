@@ -3852,7 +3852,7 @@ actor FanartTVLogoService {
             guard let url = URL(string: item.url), url.scheme?.lowercased() == "https",
                   url.host?.lowercased() == "assets.fanart.tv",
                   item.url.utf8.count <= 2_048,
-                  item.lang == nil || item.lang == "00" || item.lang == "en",
+                  item.lang == nil || item.lang == "00",
                   let width = Int(item.width ?? ""),
                   let height = Int(item.height ?? ""),
                   width >= 1_920, height >= 1_080 else { return nil }
