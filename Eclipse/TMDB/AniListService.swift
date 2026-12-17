@@ -17645,6 +17645,25 @@ enum CuevanaTVHTTP {
         })
     }
 
+    /// Prefer the actual season link published by Cuevana. Slugging the
+    /// English TMDB title can reach a redirected series page but then request
+    /// a season URL under the wrong slug, losing all episode evidence.
+    static func seasonURL(in html: String, seasonNumber: Int) -> URL? {
+        let pattern = #"href\s*=\s*["']([^"']*?/temporada-(\d+)/?(?:[?#][^"']*)?)["']"#
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return nil }
+        let baseURL = URL(string: "https://cuevan.net/series/")!
+        for match in regex.matches(in: html, range: NSRange(html.startIndex..., in: html)) {
+            guard let numberRange = Range(match.range(at: 2), in: html),
+                  Int(html[numberRange]) == seasonNumber,
+                  let hrefRange = Range(match.range(at: 1), in: html),
+                  let url = URL(string: String(html[hrefRange]), relativeTo: baseURL)?.absoluteURL,
+                  ["cuevan.net", "www.cuevan.net"].contains(url.host?.lowercased() ?? ""),
+                  url.scheme?.lowercased() == "https" else { continue }
+            return url
+        }
+        return nil
+    }
+
     static func episodeNumbers(in html: String, seasonNumber: Int, availableEpisodes: Set<Int>) -> Set<Int> {
         let pattern = #"href\s*=\s*["'][^"']*/(\d+)x(\d+)/?(?:[?#][^"']*)?["']"#
         guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return [] }
@@ -17682,7 +17701,9 @@ actor CuevanaTVEpisodeDubService {
                 let listedSeasons = CuevanaTVHTTP.seasonNumbers(in: seriesHTML)
                 guard !listedSeasons.isEmpty else { return CuevanaTVEpisodeDubResult(episodeNumbers: [], succeeded: false) }
                 guard listedSeasons.contains(seasonNumber) else { return CuevanaTVEpisodeDubResult(episodeNumbers: [], succeeded: true) }
-                guard let seasonURL = URL(string: "https://cuevan.net/\(slug)/temporada-\(seasonNumber)/") else { continue }
+                let seasonURL = CuevanaTVHTTP.seasonURL(in: seriesHTML, seasonNumber: seasonNumber)
+                    ?? URL(string: "https://cuevan.net/\(slug)/temporada-\(seasonNumber)/")
+                guard let seasonURL else { continue }
                 let (seasonHTML, seasonOK) = await AnimeGratisHTTP.fetch(seasonURL)
                 guard seasonOK, let seasonHTML, CuevanaTVHTTP.matchesTitle(in: seasonHTML, candidates: candidates) else { continue }
                 let found = CuevanaTVHTTP.episodeNumbers(in: seasonHTML, seasonNumber: seasonNumber, availableEpisodes: availableEpisodes)
