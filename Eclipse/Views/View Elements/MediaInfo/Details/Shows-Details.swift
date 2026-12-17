@@ -499,7 +499,7 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
         Self.visibleEpisodes(
             detail.episodes,
             showUnairedEpisodes: showUnairedEpisodes,
-            today: Self.currentAirDateString()
+            today: currentAirDateString()
         )
     }
 
