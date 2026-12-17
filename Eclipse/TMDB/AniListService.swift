@@ -17927,60 +17927,6 @@ actor CuevanaTVEpisodeDubService {
                 let listedSeasons = CuevanaTVHTTP.seasonNumbers(in: seriesHTML)
                 guard !listedSeasons.isEmpty else {
                     return CuevanaTVEpisodeDubResult(episodeNumbers: [], succeeded: false)
-                }
-                guard listedSeasons.contains(seasonNumber) else {
-                    return CuevanaTVEpisodeDubResult(episodeNumbers: [], succeeded: true)
-                }
-                let listedEpisodeNumbers = CuevanaTVHTTP.episodeNumbers(
-                    in: seriesHTML,
-                    seasonNumber: seasonNumber,
-                    availableEpisodes: availableEpisodes
-                )
-                if !listedEpisodeNumbers.isEmpty {
-                    return CuevanaTVEpisodeDubResult(episodeNumbers: listedEpisodeNumbers, succeeded: true)
-                }
-                guard let episodePageURL = CuevanaTVHTTP.seasonURL(in: seriesHTML, seasonNumber: seasonNumber) else {
-                    continue
-                }
-                let (episodeHTML, episodePageOK) = await AnimeGratisHTTP.fetch(episodePageURL)
-                guard episodePageOK, let episodeHTML else { continue }
-                let found = CuevanaTVHTTP.episodeNumbers(
-                    in: episodeHTML,
-                    seasonNumber: seasonNumber,
-                    availableEpisodes: availableEpisodes
-                )
-                return CuevanaTVEpisodeDubResult(episodeNumbers: found, succeeded: true)
-            }
-            return CuevanaTVEpisodeDubResult(episodeNumbers: [], succeeded: false)
-                }
-                guard listedSeasons.contains(seasonNumber) else {
-                    return CuevanaTVEpisodeDubResult(episodeNumbers: [], succeeded: true)
-                }
-                let listedEpisodeNumbers = CuevanaTVHTTP.episodeNumbers(
-                    in: seriesHTML,
-                    seasonNumber: seasonNumber,
-                    availableEpisodes: availableEpisodes
-                )
-                if !listedEpisodeNumbers.isEmpty {
-                    return CuevanaTVEpisodeDubResult(episodeNumbers: listedEpisodeNumbers, succeeded: true)
-                }
-                // Some pages only expose episode links after opening an episode.
-                // The verified episode URL is still part of the series page, so
-                // read its episode list without requiring its episode h1 to
-                // equal the series title.
-                guard let episodePageURL = CuevanaTVHTTP.seasonURL(in: seriesHTML, seasonNumber: seasonNumber) else {
-                    continue
-                }
-                let (episodeHTML, episodePageOK) = await AnimeGratisHTTP.fetch(episodePageURL)
-                guard episodePageOK, let episodeHTML else { continue }
-                let found = CuevanaTVHTTP.episodeNumbers(
-                    in: episodeHTML,
-                    seasonNumber: seasonNumber,
-                    availableEpisodes: availableEpisodes
-                )
-                return CuevanaTVEpisodeDubResult(episodeNumbers: found, succeeded: true)
-            }
-            return CuevanaTVEpisodeDubResult(episodeNumbers: [], succeeded: false)
         }
         inFlight[key] = task
         let result = await task.value
