@@ -376,6 +376,7 @@ struct MediaDetailContentView: View {
     private let trackerPlaybackIntent: TrackerLibraryPlaybackIntent?
 
     @AppStorage("catalogHideUnairedEpisodes", store: .standard) private var hideUnairedEpisodes = true
+    @AppStorage("catalogHideUndubbedEpisodes", store: .standard) private var hideUndubbedEpisodes = false
     @StateObject private var tmdbService = TMDBService.shared
     @StateObject private var tmdbMaturityRatingStore = TMDBMaturityRatingStore.shared
     @StateObject private var trackerManager = TrackerManager.shared
@@ -3896,18 +3897,41 @@ struct MediaDetailContentView: View {
 #endif
 
     private var seasonDetailVisibleInEpisodePicker: TMDBSeasonDetail? {
-        guard hideUnairedEpisodes, !isAnimeShow, let seasonDetail else {
-            return seasonDetail
-        }
+        guard let seasonDetail else { return nil }
+
+        // Apply the same release-date policy to live-action TV and anime.
+        // Unknown dates remain visible; only a known future date is hidden.
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.calendar = Calendar(identifier: .gregorian)
         formatter.timeZone = TimeZone(secondsFromGMT: 0)
         formatter.dateFormat = "yyyy-MM-dd"
         let today = formatter.string(from: Date())
+
+        let animeEpisodesByNumber = Dictionary(
+            (anilistEpisodes ?? [])
+                .filter { $0.seasonNumber == seasonDetail.seasonNumber }
+                .map { ($0.number, $0) },
+            uniquingKeysWith: { first, _ in first }
+        )
         let visibleEpisodes = seasonDetail.episodes.filter { episode in
-            guard let airDate = episode.airDate, airDate.count >= 10 else { return true }
-            return String(airDate.prefix(10)) <= today
+            if hideUnairedEpisodes,
+               let airDate = episode.airDate,
+               airDate.count >= 10,
+               String(airDate.prefix(10)) > today {
+                return false
+            }
+
+            // Anime episodes are hidden only when the preference is enabled
+            // and neither per-episode source has positively marked them.
+            // A missing provider response is not treated as dub evidence.
+            if isAnimeShow && hideUndubbedEpisodes {
+                guard let animeEpisode = animeEpisodesByNumber[episode.episodeNumber],
+                      animeEpisode.isDubbed == true || animeEpisode.isSpanishDubbed == true else {
+                    return false
+                }
+            }
+            return true
         }
         guard visibleEpisodes.count != seasonDetail.episodes.count else { return seasonDetail }
         return TMDBSeasonDetail(
