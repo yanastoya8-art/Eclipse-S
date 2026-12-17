@@ -1550,9 +1550,16 @@ struct BrowseMediaView: View {
         return "\(profileID)|\(catalogValues)|filterHorror=\(filterHorror)|kidsMode=\(kidsMode)|myDubListSelectedLanguages=\(dubLanguages)|browseFilters=\(browseFilterData)"
     }
 
-    private func handleBrowseCatalogSettingsChange() {
+    private func handleBrowseCatalogSettingsChange(metadataOnly: Bool = false) {
         guard !settingsOnly else {
             lastBrowseCatalogSettingsSignature = browseCatalogSettingsSignature
+            return
+        }
+        if metadataOnly {
+            // A provider lookup completed after the initial metadata deadline.
+            // Re-run the current page with warmed caches; this is not a user
+            // preference change and must not be discarded by the signature guard.
+            reloadResults()
             return
         }
         let signature = browseCatalogSettingsSignature
@@ -1973,8 +1980,10 @@ struct BrowseMediaView: View {
         .onReceive(NotificationCenter.default.publisher(for: .activeProfileDidChange)) { _ in
             applyProfileChange()
         }
-        .onReceive(NotificationCenter.default.publisher(for: TMDBContentFilter.catalogFiltersDidChangeNotification)) { _ in
-            handleBrowseCatalogSettingsChange()
+        .onReceive(NotificationCenter.default.publisher(for: TMDBContentFilter.catalogFiltersDidChangeNotification)) { notification in
+            handleBrowseCatalogSettingsChange(
+                metadataOnly: notification.userInfo?["metadataOnly"] as? Bool == true
+            )
         }
         .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)) { _ in
             if !settingsOnly, hideMoviesBrowsingSection, mediaType == .movie {
