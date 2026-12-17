@@ -512,6 +512,7 @@ struct MediaDetailContentView: View {
     @State private var similarTitlesLoadFailed = false
     @State private var traktRating: TraktMediaRating?
     @State private var animeAgeCertification: MaturityRating?
+    @State private var isLoadingAnimeAgeRating = false
     @State private var animeAgeRatingRequestID = UUID()
     @State private var hasLoadedContent = false
     @State private var detailViewportSize: CGSize = .zero
@@ -1200,6 +1201,7 @@ struct MediaDetailContentView: View {
             guard isAnime else {
                 animeAgeRatingRequestID = UUID()
                 animeAgeCertification = nil
+                isLoadingAnimeAgeRating = false
                 return
             }
             Task { @MainActor in
@@ -3366,9 +3368,10 @@ struct MediaDetailContentView: View {
     private var detailAgeRating: String? {
         if usesAnimeSpecificAgeRating {
             guard let animeAgeCertification else {
-                // Keep the age field visible after the detail payload is ready,
-                // even when AniList/MAL rating metadata has no match. The chip
-                // updates automatically if the independent lookup later succeeds.
+                // Distinguish an in-flight provider lookup from a completed
+                // lookup with no published rating. The chip updates when the
+                // independent AniList/MAL request finishes.
+                if isLoadingAnimeAgeRating { return "Loading…" }
                 return hasLoadedContent ? "Not rated" : nil
             }
             return animeAgeCertification.ageBand
@@ -3392,7 +3395,16 @@ struct MediaDetailContentView: View {
         let requestID = UUID()
         animeAgeRatingRequestID = requestID
         animeAgeCertification = nil
-        guard usesAnimeSpecificAgeRating else { return }
+        guard usesAnimeSpecificAgeRating else {
+            isLoadingAnimeAgeRating = false
+            return
+        }
+        isLoadingAnimeAgeRating = true
+        defer {
+            if animeAgeRatingRequestID == requestID {
+                isLoadingAnimeAgeRating = false
+            }
+        }
 
         // A detail view can be reused while its media or language changes.
         // Never let an older metadata request publish into the new detail.
