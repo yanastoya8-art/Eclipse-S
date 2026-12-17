@@ -2008,6 +2008,7 @@ class TMDBService: ObservableObject {
         originCountries: [String] = [],
         excludedOriginCountries: [String] = [],
         originalLanguage: String? = nil,
+        excludedOriginalLanguages: [String] = [],
         withType: String? = nil,
         minimumRuntimeMinutes: Int? = nil,
         maximumRuntimeMinutes: Int? = nil,
@@ -2080,6 +2081,12 @@ class TMDBService: ObservableObject {
 
         if let originalLanguage, !originalLanguage.isEmpty {
             queryItems.append(URLQueryItem(name: "with_original_language", value: originalLanguage))
+        }
+        if !excludedOriginalLanguages.isEmpty {
+            queryItems.append(URLQueryItem(
+                name: "without_original_language",
+                value: excludedOriginalLanguages.map { $0.lowercased() }.joined(separator: "|")
+            ))
         }
 
         if normalizedMediaType == "tv", let withType, !withType.isEmpty {
