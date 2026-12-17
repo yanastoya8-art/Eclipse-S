@@ -415,7 +415,7 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
 #else
         let platformColor = UIColor(color)
 #endif
-        return try? PortableColorArchive.data(for: platformColor, requiringSecureCoding: false)
+        return try? PortableColorArchive.data(for: platformColor)
     }
 
     private var animeDubSettingsButton: some View {
