@@ -2306,6 +2306,7 @@ struct TMDBEpisode: Codable, Identifiable {
     let overview: String?
     let stillPath: String?
     var stillURL: String? = nil
+    var isSpanishDubbed: Bool? = nil
     let episodeNumber: Int
     let seasonNumber: Int
     let airDate: String?
@@ -2316,7 +2317,7 @@ struct TMDBEpisode: Codable, Identifiable {
     enum CodingKeys: String, CodingKey {
         case id, name, overview, runtime
         case stillPath = "still_path"
-        case stillURL
+        case stillURL, isSpanishDubbed
         case episodeNumber = "episode_number"
         case seasonNumber = "season_number"
         case airDate = "air_date"
