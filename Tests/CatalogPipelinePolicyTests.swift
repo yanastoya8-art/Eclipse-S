@@ -341,6 +341,15 @@ final class BrowsePaginationPolicyTests: XCTestCase {
         ))
     }
 
+    func testThirtyAnimeResultsDoNotAutoFillToTheTVMoviePageSize() {
+        XCTAssertFalse(BrowsePaginationPolicy.shouldAutoFill(
+            resultCount: 30, hasMore: true, completedBatches: 0, targetCount: 30
+        ))
+        XCTAssertTrue(BrowsePaginationPolicy.shouldAutoFill(
+            resultCount: 20, hasMore: true, completedBatches: 0, targetCount: 30
+        ))
+    }
+
     func testExhaustedCatalogueDoesNotAutoFill() {
         XCTAssertFalse(BrowsePaginationPolicy.shouldAutoFill(
             resultCount: 20, hasMore: false, completedBatches: 0
