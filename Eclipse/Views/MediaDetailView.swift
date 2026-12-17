@@ -512,6 +512,7 @@ struct MediaDetailContentView: View {
     @State private var similarTitlesLoadFailed = false
     @State private var traktRating: TraktMediaRating?
     @State private var animeAgeCertification: MaturityRating?
+    @State private var isLoadingAnimeAgeRating = false
     @State private var animeAgeRatingRequestID = UUID()
     @State private var hasLoadedContent = false
     @State private var detailViewportSize: CGSize = .zero
@@ -1200,6 +1201,7 @@ struct MediaDetailContentView: View {
             guard isAnime else {
                 animeAgeRatingRequestID = UUID()
                 animeAgeCertification = nil
+                isLoadingAnimeAgeRating = false
                 return
             }
             Task { @MainActor in
@@ -2973,7 +2975,16 @@ struct MediaDetailContentView: View {
         // poster/cover into the banner: text can be baked into the image even
         // when the artwork provider reports a null language.
         let isAnimeArtwork = isAnimeShow || searchResult.isAnimeHint == true || searchResult.animeIdentitySeed != nil
-        return resolvedHeroBackdropURL ?? (isAnimeArtwork ? nil : searchResult.heroArtworkURL)
+        let detailBackdrop = searchResult.isMovie
+            ? movieDetail?.fullBackdropURL
+            : tvShowDetail?.fullBackdropURL
+        // TMDB backdrop paths are landscape/titleless and provide a reliable
+        // fallback while Fanart/provider artwork is still resolving or absent.
+        // Never fall back to a portrait poster for anime.
+        return resolvedHeroBackdropURL
+            ?? detailBackdrop
+            ?? searchResult.fullBackdropURL
+            ?? (isAnimeArtwork ? nil : searchResult.heroArtworkURL)
     }
 
     // Re-run the titleless-artwork lookup when detail metadata supplies IMDb or
@@ -3348,8 +3359,11 @@ struct MediaDetailContentView: View {
             searchResult.stableIdentity,
             String(isAnimeShow),
             String(searchResult.animeIdentitySeed?.anilistId ?? 0),
+            String(searchResult.animeIdentitySeed?.malId ?? 0),
             String(exactAnimeNavigationSeedAniListId ?? 0),
             String(animeMetadata?.id ?? 0),
+            String(ratingAniListID ?? 0),
+            String(ratingMALID ?? 0),
             selectedLanguage
         ].joined(separator: "|")
     }
@@ -3357,9 +3371,10 @@ struct MediaDetailContentView: View {
     private var detailAgeRating: String? {
         if usesAnimeSpecificAgeRating {
             guard let animeAgeCertification else {
-                // Keep the age field visible after the detail payload is ready,
-                // even when AniList/MAL rating metadata has no match. The chip
-                // updates automatically if the independent lookup later succeeds.
+                // Distinguish an in-flight provider lookup from a completed
+                // lookup with no published rating. The chip updates when the
+                // independent AniList/MAL request finishes.
+                if isLoadingAnimeAgeRating { return "Loading…" }
                 return hasLoadedContent ? "Not rated" : nil
             }
             return animeAgeCertification.ageBand
@@ -3383,7 +3398,16 @@ struct MediaDetailContentView: View {
         let requestID = UUID()
         animeAgeRatingRequestID = requestID
         animeAgeCertification = nil
-        guard usesAnimeSpecificAgeRating else { return }
+        guard usesAnimeSpecificAgeRating else {
+            isLoadingAnimeAgeRating = false
+            return
+        }
+        isLoadingAnimeAgeRating = true
+        defer {
+            if animeAgeRatingRequestID == requestID {
+                isLoadingAnimeAgeRating = false
+            }
+        }
 
         // A detail view can be reused while its media or language changes.
         // Never let an older metadata request publish into the new detail.
@@ -3931,10 +3955,19 @@ struct MediaDetailContentView: View {
             // and neither per-episode source has positively marked them.
             // A missing provider response is not treated as dub evidence.
             if isAnimeShow && hideUndubbedEpisodes {
-                guard let animeEpisode = animeEpisodesByNumber[episode.episodeNumber],
-                      animeEpisode.isDubbed == true || animeEpisode.isSpanishDubbed == true else {
-                    return false
+                // Keep episodes visible until both independent providers have
+                // completed. A late English or Spanish marker then reveals the
+                // episode immediately without waiting for the other provider.
+                guard let animeEpisode = animeEpisodesByNumber[episode.episodeNumber] else {
+                    return true
                 }
+                return AnimeEpisodeDubVisibilityPolicy.shouldShowEpisode(
+                    hideUndubbed: true,
+                    hasEnglishEvidence: animeEpisode.isDubbed == true,
+                    hasSpanishEvidence: animeEpisode.isSpanishDubbed == true,
+                    englishProviderSucceeded: animeEpisode.englishDubMarkingCompleted == true,
+                    spanishProviderSucceeded: animeEpisode.spanishDubMarkingCompleted == true
+                )
             }
             return true
         }
@@ -3969,7 +4002,13 @@ struct MediaDetailContentView: View {
                 return false
             }
             if isAnimeShow && hideUndubbedEpisodes {
-                return episode.isDubbed == true || episode.isSpanishDubbed == true
+                return AnimeEpisodeDubVisibilityPolicy.shouldShowEpisode(
+                    hideUndubbed: true,
+                    hasEnglishEvidence: episode.isDubbed == true,
+                    hasSpanishEvidence: episode.isSpanishDubbed == true,
+                    englishProviderSucceeded: episode.englishDubMarkingCompleted == true,
+                    spanishProviderSucceeded: episode.spanishDubMarkingCompleted == true
+                )
             }
             return true
         }
@@ -6199,13 +6238,9 @@ struct MediaDetailContentView: View {
     }
 
     private func tmdbEpisode(from aniEpisode: AniListEpisode) -> TMDBEpisode {
-        let dubLabels = [
-            aniEpisode.isDubbed == true ? "EN Dub" : nil,
-            aniEpisode.isSpanishDubbed == true ? "ES Dub" : nil
-        ].compactMap { $0 }
-        let episodeTitle = dubLabels.isEmpty
-            ? aniEpisode.title
-            : "\(dubLabels.joined(separator: " · ")) · \(aniEpisode.title)"
+        // Dub availability is rendered as independent badges, never appended
+        // to the episode's actual title.
+        let episodeTitle = aniEpisode.title
         return TMDBEpisode(
             id: RemoteMediaNumericBoundary.syntheticIdentifier([
                 (searchResult.id, 1_000_000),
@@ -6237,7 +6272,7 @@ struct MediaDetailContentView: View {
         let seasonTitles = animeSeasonTitles
         Task(priority: .utility) {
             let evidenceBySeason = await withTaskGroup(
-                of: (Int, Set<Int>, AnimeGratisEpisodeDubResult).self
+                of: (Int, Set<Int>, Bool, AnimeGratisEpisodeDubResult).self
             ) { group in
                 for (seasonNumber, anilistID) in validSeasons {
                     let availableNumbers = (episodesBySeason[seasonNumber] ?? []).map(\.number)
@@ -6258,13 +6293,14 @@ struct MediaDetailContentView: View {
                         return (
                             seasonNumber,
                             englishEvidence.episodeNumbers,
+                            englishEvidence.succeeded,
                             spanishEvidence
                         )
                     }
                 }
-                var values: [Int: (english: Set<Int>, spanish: AnimeGratisEpisodeDubResult)] = [:]
-                for await (seasonNumber, englishNumbers, spanishEvidence) in group {
-                    values[seasonNumber] = (englishNumbers, spanishEvidence)
+                var values: [Int: (english: Set<Int>, englishSucceeded: Bool, spanish: AnimeGratisEpisodeDubResult)] = [:]
+                for await (seasonNumber, englishNumbers, englishSucceeded, spanishEvidence) in group {
+                    values[seasonNumber] = (englishNumbers, englishSucceeded, spanishEvidence)
                 }
                 return values
             }
@@ -6279,6 +6315,8 @@ struct MediaDetailContentView: View {
                         dubbedEpisodeNumbers: evidence?.english ?? []
                     )
                     marked.isSpanishDubbed = evidence?.spanish.spanishEpisodeNumbers.contains(episode.number) == true
+                    marked.englishDubMarkingCompleted = evidence?.englishSucceeded == true
+                    marked.spanishDubMarkingCompleted = evidence?.spanish.succeeded == true
                     return marked
                 }
                 self.anilistEpisodes = markedEpisodes

@@ -24,6 +24,79 @@ enum BrowsePaginationPolicy {
     }
 }
 
+
+/// Cached catalogue index for Cuevana's public movie and series listings.
+/// A complete listing crawl is required before a negative match is trusted.
+actor CuevanaCatalogueIndex {
+    static let shared = CuevanaCatalogueIndex()
+
+    private struct CachedAvailability {
+        let isAvailable: Bool
+        let expiresAt: Date
+    }
+
+    private var cache: [String: CachedAvailability] = [:]
+    private let baseURL = URL(string: "https://cuevana3q.pro")!
+    private let cacheLifetime: TimeInterval = 6 * 60 * 60
+    // Keep an individual Cuevana lookup short so it cannot stall a browse page.
+    private let requestTimeout: TimeInterval = 3
+
+    func contains(titleCandidates: [String], mediaType: String) async -> Bool {
+        let route = mediaType == "tv" ? "serie" : "pelicula"
+        let slugs = Array(Set(titleCandidates.map(Self.slug).filter { !$0.isEmpty }))
+        guard !slugs.isEmpty else { return false }
+
+        return await withTaskGroup(of: Bool.self, returning: Bool.self) { group in
+            for slug in slugs {
+                group.addTask { await self.isAvailable(slug: slug, route: route) }
+            }
+            for await available in group where available {
+                group.cancelAll()
+                return true
+            }
+            return false
+        }
+    }
+
+    private func isAvailable(slug: String, route: String) async -> Bool {
+        let key = "\(route)/\(slug)"
+        if let cached = cache[key], cached.expiresAt > Date() {
+            return cached.isAvailable
+        }
+
+        guard let url = URL(string: "\(route)/\(slug)", relativeTo: baseURL)?.absoluteURL else {
+            return false
+        }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = requestTimeout
+        request.setValue("Mozilla/5.0 (compatible; Eclipse/1.0)", forHTTPHeaderField: "User-Agent")
+
+        let available: Bool
+        do {
+            let (_, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse else { return false }
+            available = (200..<300).contains(http.statusCode)
+        } catch {
+            // A timeout/network failure is not proof that the title is absent.
+            // Do not cache failures; a later browse attempt can retry.
+            return false
+        }
+
+        cache[key] = CachedAvailability(
+            isAvailable: available,
+            expiresAt: Date().addingTimeInterval(cacheLifetime)
+        )
+        return available
+    }
+
+    private static func slug(_ value: String) -> String {
+        value.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+            .lowercased()
+            .replacingOccurrences(of: #"[^a-z0-9]+"#, with: "-")
+            .trimmingCharacters(in: CharacterSet(charactersIn: "-"))
+    }
+}
+
 struct SearchView: View {
     @AppStorage("mediaColumnsPortrait") private var mediaColumnsPortrait: Int = 3
     @AppStorage("mediaColumnsLandscape") private var mediaColumnsLandscape: Int = 5
@@ -44,9 +117,6 @@ struct SearchView: View {
     @State private var searchFilter: SearchFilter = .all
     @State private var searchHistory: [String] = []
     @State private var showingBrowse = false
-    @State private var randomResult: TMDBSearchResult?
-    @State private var isLoadingRandom = false
-    @State private var randomErrorMessage: String?
     @State private var pendingSearchTask: Task<Void, Never>?
     @State private var activeSearchTask: Task<Void, Never>?
     @State private var lastSubmittedSearchQuery = ""
@@ -146,11 +216,6 @@ struct SearchView: View {
             }
 #else
             VStack(spacing: 12) {
-                HStack {
-                    Spacer()
-                    randomButton
-                }
-
                 HStack(spacing: 8) {
                     SearchBarEclipse(text: $searchText) {
                         performSearch(force: true)
@@ -343,11 +408,6 @@ struct SearchView: View {
 
 #if os(tvOS)
             VStack(spacing: 24) {
-                HStack {
-                    Spacer()
-                    randomButton
-                }
-
                 browseButton
             }
             .padding()
@@ -391,15 +451,6 @@ struct SearchView: View {
         .eclipseBackground()
         .background {
             browseNavigationLink
-            randomNavigationLink
-        }
-        .alert("Couldn't Find a Random Title", isPresented: Binding(
-            get: { randomErrorMessage != nil },
-            set: { if !$0 { randomErrorMessage = nil } }
-        )) {
-            Button("OK", role: .cancel) { }
-        } message: {
-            Text(randomErrorMessage ?? "Please try again.")
         }
         .onChangeComp(of: searchFilter) { _, _ in
             if !searchText.isEmpty {
@@ -487,38 +538,6 @@ struct SearchView: View {
 #endif
     }
 
-    private var randomButton: some View {
-        Button(action: openRandomTitle) {
-            HStack(spacing: 6) {
-                if isLoadingRandom {
-                    ProgressView()
-                        .controlSize(.small)
-                } else {
-                    Image(systemName: "dice.fill")
-                }
-
-                Text("Random")
-            }
-            .font(.subheadline.weight(.semibold))
-#if !os(tvOS)
-
-            .foregroundColor(.accentColor)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .background(Color.accentColor.opacity(0.12))
-            .clipShape(Capsule())
-#endif
-        }
-#if os(tvOS)
-
-        .buttonStyle(.borderedProminent)
-#else
-        .buttonStyle(PlainButtonStyle())
-#endif
-        .disabled(isLoadingRandom)
-        .accessibilityLabel("Open a random movie or TV show")
-    }
-
     private var searchFilterMenu: some View {
         Menu {
             ForEach(SearchFilter.allCases, id: \.self) { filter in
@@ -557,32 +576,6 @@ struct SearchView: View {
             EmptyView()
         }
         .hidden()
-    }
-
-    private var randomNavigationLink: some View {
-        NavigationLink(
-            destination: randomDestination,
-            isActive: Binding(
-                get: { randomResult != nil },
-                set: { isActive in
-                    if !isActive {
-                        randomResult = nil
-                    }
-                }
-            )
-        ) {
-            EmptyView()
-        }
-        .hidden()
-    }
-
-    @ViewBuilder
-    private var randomDestination: some View {
-        if let randomResult {
-            MediaDetailView(searchResult: randomResult)
-        } else {
-            EmptyView()
-        }
     }
 
     private var browseButtonContent: some View {
@@ -664,28 +657,6 @@ struct SearchView: View {
     private func clearSearchHistory() {
         searchHistory.removeAll()
         saveSearchHistory()
-    }
-
-    private func openRandomTitle() {
-        guard !isLoadingRandom else { return }
-
-        isLoadingRandom = true
-        randomErrorMessage = nil
-
-        Task {
-            let catalogueResponse = await EclipseServerCatalogService.shared.search(
-                query: "",
-                mediaTypes: ["movie", "series"]
-            )
-            await MainActor.run {
-                if catalogueResponse.succeeded, let randomResult = catalogueResponse.results.randomElement() {
-                    self.randomResult = randomResult
-                } else {
-                    self.randomErrorMessage = "TMDB could not provide a random title right now."
-                }
-                self.isLoadingRandom = false
-            }
-        }
     }
 
     private var contentFilterSettingsSignature: String {
@@ -1896,7 +1867,13 @@ struct BrowseMediaView: View {
                 interruptedBrowseLoad = nil
                 loadPage(interrupted.page, replacing: interrupted.replacing)
             } else if results.isEmpty && !isLoading {
-                reloadResults()
+                // A recreated Browse view may have lost its local @State while
+                // the shared category snapshot is still valid. Restore it
+                // before issuing another request; this avoids a blank grid
+                // during tab/detail navigation and preserves the page cursor.
+                if !restoreBrowseSession(for: mediaType) {
+                    reloadResults()
+                }
             }
         }
         .onDisappear {
@@ -2909,12 +2886,23 @@ struct BrowseMediaView: View {
         }
 
         // MyDubList is the title-level English/Spanish qualification gate only.
+        // Refresh its snapshot concurrently with the anime provider request so
+        // a cold launch does not pay for two serial network round trips.
         let hasSnapshot = MyDubListDubFilter.shared.prepareCachedSnapshot()
-        if !hasSnapshot {
-            guard await MyDubListDubFilter.shared.refresh() else {
-                throw URLError(.cannotLoadFromNetwork)
-            }
+        let myDubListRefreshTask: Task<Bool, Never>? = hasSnapshot ? nil : Task {
+            await MyDubListDubFilter.shared.refresh()
         }
+        async let providerPageRequest = AnimeMetadataService.shared.fetchAnimeCatalogPageWithMAL(
+            kind, page: page, limit: 50, tmdbService: tmdbService, filters: filters
+        )
+        guard let providerPage = await providerPageRequest else {
+            myDubListRefreshTask?.cancel()
+            throw URLError(.cannotLoadFromNetwork)
+        }
+        if let myDubListRefreshTask, !(await myDubListRefreshTask.value) {
+            throw URLError(.cannotLoadFromNetwork)
+        }
+
         let qualified = providerPage.results
             .filter { MyDubListDubFilter.shared.shouldInclude($0) }
             .map { $0.withAnimeHint(true) }
@@ -2961,7 +2949,10 @@ struct BrowseMediaView: View {
                 minimumRating: minimumRating
             )
         let ratingFloor: Double? = upcomingOnly || minimumRating <= 0 ? nil : minimumRating
-        func discoverFromTMDB(originalLanguage: String?) async throws -> (results: [TMDBSearchResult], hasMore: Bool) {
+        func discoverFromTMDB(
+            originalLanguage: String?,
+            excludedOriginalLanguages: [String] = []
+        ) async throws -> (results: [TMDBSearchResult], hasMore: Bool) {
             try await tmdbService.discoverMedia(
                 mediaType: mediaType,
                 genreIds: Array(Set(directGenreIDs)).sorted(),
@@ -2971,6 +2962,7 @@ struct BrowseMediaView: View {
                 dateGte: upcomingOnly ? Self.todayDateString() : "1994-01-01",
                 originCountries: countriesForTMDB,
                 originalLanguage: originalLanguage,
+                excludedOriginalLanguages: excludedOriginalLanguages,
                 withType: mediaType == "tv" ? "2|4" : nil,
                 // TMDB owns all supported filters, including runtime and one
                 // original language per request. English and Spanish are
@@ -2988,15 +2980,60 @@ struct BrowseMediaView: View {
 
         let discovered: (results: [TMDBSearchResult], hasMore: Bool)
         if !isAnime && !upcomingOnly {
+            // Keep the native English/Spanish discovery requests and the
+            // non-English/non-Spanish Cuevana-qualified request concurrent.
             async let english = discoverFromTMDB(originalLanguage: "en")
             async let spanish = discoverFromTMDB(originalLanguage: "es")
-            let (englishPage, spanishPage) = try await (english, spanish)
+            async let otherLanguages = discoverFromTMDB(
+                originalLanguage: nil,
+                excludedOriginalLanguages: ["en", "es"]
+            )
+            let (englishPage, spanishPage, otherLanguagePage) = try await (english, spanish, otherLanguages)
+
+            // Cuevana is an additional title-level availability requirement
+            // only for foreign-language TV/movies. If its catalogue cannot be
+            // fetched, fail this page rather than silently showing unverified
+            // foreign titles or treating a site outage as "not available".
+            // Probe each foreign title's direct Cuevana detail URL in parallel.
+            // The individual requests time out quickly; the whole Cuevana stage
+            // therefore does not serialize dozens of catalogue-page downloads.
+            let candidateSets = otherLanguagePage.results.map { result in
+                [
+                    result.title ?? "",
+                    result.name ?? "",
+                    result.originalName ?? "",
+                    result.displayTitle
+                ]
+            }
+            let matchedIndices = await withTaskGroup(of: Int.self, returning: Set<Int>.self) { group in
+                for (index, candidates) in candidateSets.enumerated() {
+                    group.addTask {
+                        let found = await CuevanaCatalogueIndex.shared.contains(
+                            titleCandidates: candidates,
+                            mediaType: mediaType
+                        )
+                        return found ? index : -1
+                    }
+                }
+                var matches = Set<Int>()
+                for await index in group where index >= 0 {
+                    matches.insert(index)
+                }
+                return matches
+            }
+            let cuevanaMatches = otherLanguagePage.results.enumerated().compactMap {
+                matchedIndices.contains($0.offset) ? $0.element : nil
+            }
+
             let combined = Self.sortTMDBBrowseResults(
-                englishPage.results + spanishPage.results,
+                englishPage.results + spanishPage.results + cuevanaMatches,
                 mediaType: mediaType,
                 sortBy: tmdbSortValue
             )
-            discovered = (combined, englishPage.hasMore || spanishPage.hasMore)
+            discovered = (
+                combined,
+                englishPage.hasMore || spanishPage.hasMore || otherLanguagePage.hasMore
+            )
         } else {
             discovered = try await discoverFromTMDB(originalLanguage: nil)
         }
@@ -3222,7 +3259,20 @@ struct BrowseMediaView: View {
 
     private func deduplicatedServerResults(_ fetched: [TMDBSearchResult]) -> [TMDBSearchResult] {
         var seen = Set<String>()
-        return fetched.filter { seen.insert($0.stableIdentity).inserted }
+        return fetched.filter { result in
+            // AniList is the canonical identity for anime. Several provider
+            // entries can map to the same TMDB show (or alternate season
+            // records can point at one show); stableIdentity alone would let
+            // those duplicate cards through as separate TMDB rows.
+            let canonicalAnimeID = result.animeIdentitySeed?.anilistId
+            let key: String
+            if let canonicalAnimeID, canonicalAnimeID > 0 {
+                key = "anime:\(canonicalAnimeID)"
+            } else {
+                key = result.stableIdentity
+            }
+            return seen.insert(key).inserted
+        }
     }
 
 }

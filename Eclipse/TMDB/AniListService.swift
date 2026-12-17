@@ -1425,7 +1425,7 @@ final class AnimeMetadataService {
 
         return await withTaskGroup(of: (Int, AnimeMediaIdentitySeed?).self) { group in
             var iterator = candidates.makeIterator()
-            for _ in 0..<min(4, candidates.count) {
+            for _ in 0..<min(12, candidates.count) {
                 guard let (index, result) = iterator.next() else { continue }
                 group.addTask {
                     if let existing = result.animeIdentitySeed, existing.anilistId > 0 {
@@ -13302,6 +13302,10 @@ struct AniListEpisode: AniListEpisodeProtocol, Codable {
     var isDubbed: Bool? = nil
     /// True only when AnimeGratis explicitly reports Latino or Castellano audio.
     var isSpanishDubbed: Bool? = nil
+    /// Provider completion is tracked separately so a failed/slow source never
+    /// makes Hide Undubbed Episodes discard episodes before evidence arrives.
+    var englishDubMarkingCompleted: Bool? = nil
+    var spanishDubMarkingCompleted: Bool? = nil
 }
 
 struct AniListAiringScheduleEntry: Identifiable, Codable, Sendable {
