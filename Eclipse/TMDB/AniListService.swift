@@ -17758,11 +17758,63 @@ enum CuevanaTVHTTP {
         return plainText(String(html[range]))
     }
 
+    private static func titleTokens(_ title: String) -> Set<String> {
+        Set(plainText(title)
+            .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+            .lowercased()
+            .components(separatedBy: CharacterSet.alphanumerics.inverted)
+            .filter { $0.count > 1 })
+    }
+
     static func matchesTitle(in html: String, candidates: [String]) -> Bool {
         guard let pageTitle = heading(in: html) else { return false }
-        let normalizedPageTitle = normalizedTitle(pageTitle)
-        guard !normalizedPageTitle.isEmpty else { return false }
-        return candidates.contains { let value = normalizedTitle($0); return !value.isEmpty && value == normalizedPageTitle }
+        let pageKey = normalizedTitle(pageTitle)
+        guard !pageKey.isEmpty else { return false }
+        return candidates.contains { candidate in
+            let candidateKey = normalizedTitle(candidate)
+            if !candidateKey.isEmpty && (candidateKey == pageKey || candidateKey.contains(pageKey) || pageKey.contains(candidateKey)) {
+                return true
+            }
+            let candidateTokens = titleTokens(candidate)
+            let overlap = candidateTokens.intersection(titleTokens(pageTitle)).count
+            return !candidateTokens.isEmpty && overlap >= min(2, candidateTokens.count)
+        }
+    }
+
+    static func seriesURL(in searchHTML: String, candidates: [String]) -> URL? {
+        let pattern = #"<a\\b[^>]*href=["'](?:https?://cuevan\\.net)?(/series/[^"']+)["'][^>]*>([\\s\\S]*?)</a>"#
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return nil }
+        let baseURL = URL(string: "https://cuevan.net/")!
+        for match in regex.matches(in: searchHTML, range: NSRange(searchHTML.startIndex..., in: searchHTML)) {
+            guard let hrefRange = Range(match.range(at: 1), in: searchHTML),
+                  let bodyRange = Range(match.range(at: 2), in: searchHTML),
+                  let url = URL(string: String(searchHTML[hrefRange]), relativeTo: baseURL)?.absoluteURL else { continue }
+            let body = String(searchHTML[bodyRange])
+            let titlePattern = #"<h3\\b[^>]*>([\\s\\S]*?)</h3>"#
+            let titleRegex = try? NSRegularExpression(pattern: titlePattern, options: [.caseInsensitive])
+            let bodyRange = NSRange(body.startIndex..., in: body)
+            let title: String
+            if let titleMatch = titleRegex?.firstMatch(in: body, range: bodyRange),
+               let titleRange = Range(titleMatch.range(at: 1), in: body) {
+                title = plainText(String(body[titleRange]))
+            } else {
+                title = plainText(body)
+            }
+            let titleKey = normalizedTitle(title)
+            let matches = candidates.contains { candidate in
+                let candidateKey = normalizedTitle(candidate)
+                if !candidateKey.isEmpty && (candidateKey == titleKey || candidateKey.contains(titleKey) || titleKey.contains(candidateKey)) {
+                    return true
+                }
+                let candidateTokens = titleTokens(candidate)
+                return !candidateTokens.isEmpty
+                    && candidateTokens.intersection(titleTokens(title)).count >= min(2, candidateTokens.count)
+            }
+            if matches, url.host?.lowercased() == "cuevan.net" {
+                return url
+            }
+        }
+        return nil
     }
 
     static func seasonNumbers(in html: String) -> Set<Int> {
@@ -17782,7 +17834,7 @@ enum CuevanaTVHTTP {
             #"href\s*=\s*["']([^"']*/episodio/[^"']*?temporada-(\d+)-episodio-\d+[^"']*)["']"#,
             #"href\s*=\s*["']([^"']*?/temporada-(\d+)/?(?:[?#][^"']*)?)["']"#
         ]
-        let baseURL = URL(string: "https://wv3.cuevana3.eu/")!
+        let baseURL = URL(string: "https://cuevan.net/")!
         for pattern in patterns {
             guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { continue }
             for match in regex.matches(in: html, range: NSRange(html.startIndex..., in: html)) {
@@ -17790,7 +17842,7 @@ enum CuevanaTVHTTP {
                       Int(html[numberRange]) == seasonNumber,
                       let hrefRange = Range(match.range(at: 1), in: html),
                       let url = URL(string: String(html[hrefRange]), relativeTo: baseURL)?.absoluteURL,
-                      ["wv3.cuevana3.eu", "cuevana3.eu", "www.cuevana3.eu"].contains(url.host?.lowercased() ?? ""),
+                      ["cuevan.net", "www.cuevan.net"].contains(url.host?.lowercased() ?? ""),
                       url.scheme?.lowercased() == "https" else { continue }
                 return url
             }
@@ -17837,37 +17889,60 @@ actor CuevanaTVEpisodeDubService {
         if let task = inFlight[key] { return await task.value }
 
         let task = Task<CuevanaTVEpisodeDubResult, Never> {
-            var slugs: [String] = []
-            var seenSlugs = Set<String>()
-            for candidate in candidates {
-                let slug = AnimeGratisHTTP.slug(candidate)
-                if !slug.isEmpty, seenSlugs.insert(slug).inserted {
-                    slugs.append(slug)
-                }
-            }
-            // Candidate names are independent. Probe them concurrently so
-            // localized aliases cannot multiply the 4s timeout into a long
-            // serial wait before the season page is even requested.
-            let seriesPages = await withTaskGroup(of: (Int, String, String?).self) { group in
-                for (index, slug) in slugs.enumerated() {
+            // Search Cuevana's localized catalogue instead of guessing the old
+            // /ver-serie/ slug. Current detail pages use /series/<spanish-slug>/.
+            let seriesPages = await withTaskGroup(of: (Int, String?).self) { group in
+                for (index, title) in candidates.enumerated() {
                     group.addTask {
-                        guard let url = URL(string: "https://wv3.cuevana3.eu/ver-serie/\(slug)/") else {
-                            return (index, slug, nil)
+                        guard var components = URLComponents(string: "https://cuevan.net/search") else {
+                            return (index, nil)
                         }
-                        let (html, ok) = await AnimeGratisHTTP.fetch(url)
-                        return (index, slug, ok ? html : nil)
+                        components.queryItems = [URLQueryItem(name: "q", value: title)]
+                        guard let searchURL = components.url else { return (index, nil) }
+                        let (searchHTML, searchOK) = await AnimeGratisHTTP.fetch(searchURL)
+                        guard searchOK, let searchHTML,
+                              let seriesURL = CuevanaTVHTTP.seriesURL(in: searchHTML, candidates: candidates) else {
+                            return (index, nil)
+                        }
+                        let (html, ok) = await AnimeGratisHTTP.fetch(seriesURL)
+                        return (index, ok ? html : nil)
                     }
                 }
-                var values: [(Int, String, String?)] = []
+                var values: [(Int, String?)] = []
                 for await value in group { values.append(value) }
                 return values.sorted { $0.0 < $1.0 }
             }
-            for (_, slug, seriesHTML) in seriesPages {
+            for (_, seriesHTML) in seriesPages {
                 guard let seriesHTML,
                       CuevanaTVHTTP.matchesTitle(in: seriesHTML, candidates: candidates) else { continue }
                 let listedSeasons = CuevanaTVHTTP.seasonNumbers(in: seriesHTML)
                 guard !listedSeasons.isEmpty else {
                     return CuevanaTVEpisodeDubResult(episodeNumbers: [], succeeded: false)
+                }
+                guard listedSeasons.contains(seasonNumber) else {
+                    return CuevanaTVEpisodeDubResult(episodeNumbers: [], succeeded: true)
+                }
+                let listedEpisodeNumbers = CuevanaTVHTTP.episodeNumbers(
+                    in: seriesHTML,
+                    seasonNumber: seasonNumber,
+                    availableEpisodes: availableEpisodes
+                )
+                if !listedEpisodeNumbers.isEmpty {
+                    return CuevanaTVEpisodeDubResult(episodeNumbers: listedEpisodeNumbers, succeeded: true)
+                }
+                guard let episodePageURL = CuevanaTVHTTP.seasonURL(in: seriesHTML, seasonNumber: seasonNumber) else {
+                    continue
+                }
+                let (episodeHTML, episodePageOK) = await AnimeGratisHTTP.fetch(episodePageURL)
+                guard episodePageOK, let episodeHTML else { continue }
+                let found = CuevanaTVHTTP.episodeNumbers(
+                    in: episodeHTML,
+                    seasonNumber: seasonNumber,
+                    availableEpisodes: availableEpisodes
+                )
+                return CuevanaTVEpisodeDubResult(episodeNumbers: found, succeeded: true)
+            }
+            return CuevanaTVEpisodeDubResult(episodeNumbers: [], succeeded: false)
                 }
                 guard listedSeasons.contains(seasonNumber) else {
                     return CuevanaTVEpisodeDubResult(episodeNumbers: [], succeeded: true)
