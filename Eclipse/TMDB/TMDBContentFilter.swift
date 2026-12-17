@@ -2407,9 +2407,9 @@ actor TaizenAnimeAgeRatingService {
         // implementation only tried AniMap -> Jikan and never used the
         // Taizen parser above, so titles without a MAL crosswalk stayed unrated.
         let selections = missing.enumerated().map { index, id in
-            "a\\(index): anime(id: \\(id)) { id ageRating { rating certifications { region rating system descriptors } } }"
+            "a\(index): anime(id: \(id)) { id ageRating { rating certifications { region rating system descriptors } } }"
         }.joined(separator: "\n")
-        let query = "query {\\n\\(selections)\\n}"
+        let query = "query {\n\(selections)\n}"
         var components = URLComponents(string: "https://taizen.moe/api/graphql")
         components?.queryItems = [URLQueryItem(name: "query", value: query)]
         guard let url = components?.url else {
