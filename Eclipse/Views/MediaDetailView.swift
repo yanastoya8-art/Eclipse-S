@@ -3014,37 +3014,51 @@ struct MediaDetailContentView: View {
     @MainActor
     private func loadTitlelessHeroBackdrop() async {
         let identity = searchResult.stableIdentity
-        // Anime artwork providers receive the canonical AniList ID; TMDB IDs are
-        // used only for TMDB movie/TV artwork lookups.
-        let id = searchResult.isAnime
-            ? (searchResult.animeIdentitySeed?.anilistId ?? searchResult.id)
-            : searchResult.id
         let isMovie = searchResult.isMovie
-        // Anime catalogue results are AniMap-crosswalked to TMDB IDs before
-        // they reach Browse, so the same TMDB artwork pipeline applies.
-        let canonicalTMDBID = searchResult.id
-        guard id > 0, resolvedHeroBackdropURL == nil else { return }
+        let animeIdentity = searchResult.animeIdentitySeed
+        let isAnimeArtwork = searchResult.isAnimeHint == true
+            || animeIdentity != nil || isAnimeShow
+        let resolvedAniListID = animeIdentity?.anilistId ?? animeMetadata?.id
+        var canonicalTMDBID = RemoteMediaNumericBoundary.positiveIdentifier(searchResult.id)
+        var imdbID = isMovie ? movieDetail?.imdbId : tvShowDetail?.externalIds?.imdbId
+        var tvdbID = isMovie ? nil : tvShowDetail?.externalIds?.tvdbId
 
-        // Resolve the landscape hero directly through TMDB. A titleless
-        // poster from Browse is only a fallback and must not prevent a real
-        // backdrop/banner lookup.
-        let imdbID = isMovie ? movieDetail?.imdbId : tvShowDetail?.externalIds?.imdbId
-        let tvdbID = isMovie ? nil : tvShowDetail?.externalIds?.tvdbId
+        // Older anime subscriptions/cards can carry a composite identity in
+        // the TMDB slot. Re-resolve the real show ID and Fanart external IDs
+        // from the same AniMap crosswalk used to assemble the anime seasons.
+        if isAnimeArtwork, let aniListID = resolvedAniListID, aniListID > 0 {
+            let lookup = await AniMapMappingService.shared.mappingsResult(forAniListId: aniListID)
+            let candidates = lookup.mappings.filter {
+                $0.mediaType?.uppercased() != "MOVIE"
+                    && RemoteMediaNumericBoundary.positiveIdentifier($0.tmdbShowId) != nil
+            }
+            if canonicalTMDBID == nil {
+                let counts = Dictionary(grouping: candidates.compactMap {
+                    RemoteMediaNumericBoundary.positiveIdentifier($0.tmdbShowId)
+                }, by: { $0 })
+                canonicalTMDBID = counts.sorted {
+                    if $0.value.count != $1.value.count { return $0.value.count > $1.value.count }
+                    return $0.key < $1.key
+                }.first?.key
+            }
+            if let mapping = candidates.first(where: {
+                RemoteMediaNumericBoundary.positiveIdentifier($0.tmdbShowId) == canonicalTMDBID
+            }) ?? candidates.first {
+                if imdbID == nil { imdbID = mapping.imdbId }
+                if tvdbID == nil { tvdbID = mapping.tvdbId }
+            }
+        }
+
+        guard let canonicalTMDBID, resolvedHeroBackdropURL == nil else { return }
         guard !Task.isCancelled, searchResult.stableIdentity == identity else { return }
 
         // The artwork service caches misses too. Include late-arriving external identifiers
         // so metadata retries do not reuse the initial empty lookup result.
-        let animeIdentity = searchResult.animeIdentitySeed
-        let resolvedAniListID = animeIdentity?.anilistId ?? animeMetadata?.id
+        let id = resolvedAniListID ?? canonicalTMDBID
         let anilistID = resolvedAniListID.map { String($0) } ?? ""
         let malID = animeIdentity?.malId.map { String($0) } ?? ""
         let resolvedIMDbID = imdbID ?? ""
-        let resolvedTVDBID: String
-        if let value = tvdbID {
-            resolvedTVDBID = String(value)
-        } else {
-            resolvedTVDBID = ""
-        }
+        let resolvedTVDBID = tvdbID.map(String.init) ?? ""
 
         var artworkCacheComponents: [String] = []
         // Bump the local artwork cache namespace with the landscape-only
@@ -3063,7 +3077,7 @@ struct MediaDetailContentView: View {
             artworkLookupID: id,
             backdropPath: searchResult.backdropPath,
             isMovie: isMovie,
-            isAnime: searchResult.isAnimeHint == true || searchResult.animeIdentitySeed != nil || isAnimeShow,
+            isAnime: isAnimeArtwork,
             title: searchResult.displayTitle,
             anilistID: resolvedAniListID,
             malID: animeIdentity?.malId,
