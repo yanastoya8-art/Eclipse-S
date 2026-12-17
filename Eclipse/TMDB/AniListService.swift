@@ -1353,7 +1353,7 @@ final class AnimeMetadataService {
     private init() {}
 
     func fetchAllAnimeCatalogs(
-        limit: Int = 20,
+        limit: Int = 30,
         tmdbService: TMDBService
     ) async throws -> [AniListService.AniListCatalogKind: [TMDBSearchResult]] {
         try await aniListService.fetchAllAnimeCatalogs(limit: limit, tmdbService: tmdbService)
@@ -1362,7 +1362,7 @@ final class AnimeMetadataService {
     func fetchAnimeCatalogPageWithMAL(
         _ kind: AniListService.AniListCatalogKind,
         page: Int = 1,
-        limit: Int = 20,
+        limit: Int = 30,
         tmdbService: TMDBService,
         filters: [String: Any] = [:]
     ) async -> AniListCatalogPageResult? {
@@ -1396,7 +1396,7 @@ final class AnimeMetadataService {
     func fetchAnimeCatalogWithMAL(
         _ kind: AniListService.AniListCatalogKind,
         page: Int = 1,
-        limit: Int = 20,
+        limit: Int = 30,
         tmdbService: TMDBService,
         filters: [String: Any] = [:]
     ) async -> [TMDBSearchResult] {
@@ -3110,7 +3110,7 @@ enum AniListAnimeCatalogFilterBuilder {
 }
 
 struct AniListCatalogPageRequest: Equatable {
-    static let maximumPageSize = 50
+    static let maximumPageSize = 30
 
     let page: Int
     let perPage: Int
@@ -5763,7 +5763,7 @@ final class AniListService {
     }
 
     func fetchAllAnimeCatalogs(
-        limit: Int = 20,
+        limit: Int = 30,
         tmdbService: TMDBService
     ) async throws -> [AniListCatalogKind: [TMDBSearchResult]] {
         try await fetchAnimeCatalogs(
@@ -5775,7 +5775,7 @@ final class AniListService {
 
     func fetchAnimeCatalogs(
         kinds: Set<AniListCatalogKind>,
-        limit: Int = 20,
+        limit: Int = 30,
         tmdbService: TMDBService
     ) async throws -> [AniListCatalogKind: [TMDBSearchResult]] {
         guard !kinds.isEmpty else { return [:] }
@@ -5816,7 +5816,7 @@ final class AniListService {
 
     private func fetchAnimeCatalogsFromAniList(
         kinds: Set<AniListCatalogKind>,
-        limit: Int = 20,
+        limit: Int = 30,
         tmdbService: TMDBService
     ) async throws -> [AniListCatalogKind: [TMDBSearchResult]] {
         let plan = CatalogQueryPlan(kinds: kinds, requestedLimit: limit)
@@ -5866,7 +5866,7 @@ final class AniListService {
     func fetchAnimeCatalogPage(
         _ kind: AniListCatalogKind,
         page: Int = 1,
-        limit: Int = 20,
+        limit: Int = 30,
         tmdbService: TMDBService,
         filters: [String: Any] = [:]
     ) async throws -> AniListCatalogPageResult {
@@ -5976,7 +5976,7 @@ final class AniListService {
     func fetchAnimeCatalog(
         _ kind: AniListCatalogKind,
         page: Int = 1,
-        limit: Int = 20,
+        limit: Int = 30,
         tmdbService: TMDBService
     ) async throws -> [TMDBSearchResult] {
         try await fetchAnimeCatalogPage(
