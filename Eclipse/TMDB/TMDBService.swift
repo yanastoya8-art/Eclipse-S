@@ -3668,13 +3668,13 @@ enum FanartTVAPIKeyStore {
             ])
         }
         let attributes: [String: Any] = [
-            kSecValueData as String: Data(value.utf8),
-            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+            kSecValueData as String: Data(value.utf8)
         ]
         let status = SecItemUpdate(lookup as CFDictionary, attributes as CFDictionary)
         if status == errSecItemNotFound {
             var insert = lookup
-            attributes.forEach { insert[$0.key] = $0.value }
+            insert[kSecValueData as String] = Data(value.utf8)
+            insert[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
             let addStatus = SecItemAdd(insert as CFDictionary, nil)
             guard addStatus == errSecSuccess else {
                 throw NSError(domain: NSOSStatusErrorDomain, code: Int(addStatus))
