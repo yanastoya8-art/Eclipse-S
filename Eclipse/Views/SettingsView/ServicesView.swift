@@ -1027,6 +1027,17 @@ struct ServicesView: View {
             .eclipseExperimentalSettingsRows()
 
             Section {
+                NavigationLink {
+                    FanartTVAPIKeySettingsView()
+                } label: {
+                    Label("Fanart.tv Artwork", systemImage: "photo")
+                }
+            } footer: {
+                Text("Configure direct Fanart.tv access for high-resolution titleless hero artwork. The key is stored only in this device’s Keychain.")
+            }
+            .eclipseExperimentalSettingsRows()
+
+            Section {
                 NavigationLink(isActive: $showExtraServiceSettings) {
                     ExtraServiceSettingsView(
                         initialSearchTarget: initialSearchTarget,
@@ -3223,5 +3234,57 @@ private struct ExtraServiceSettingsView: View {
         guard canEditLanguageRules else { return }
         StreamLanguageFilter.setHiddenLanguages([], defaults: ProfileSettingsStore.services)
         reloadHiddenStreamLanguagesFromDefaults()
+    }
+}
+
+
+struct FanartTVAPIKeySettingsView: View {
+    @State private var apiKey = FanartTVAPIKeyStore.load() ?? ""
+    @State private var statusMessage: String?
+
+    var body: some View {
+        Form {
+            Section {
+                SecureField("Fanart.tv project API key", text: $apiKey)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+
+                Button("Save API Key") {
+                    do {
+                        try FanartTVAPIKeyStore.save(apiKey)
+                        statusMessage = apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            ? "Fanart.tv API key removed."
+                            : "Fanart.tv API key saved securely on this device."
+                    } catch {
+                        statusMessage = error.localizedDescription
+                    }
+                }
+                .disabled(apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+                Button("Remove API Key") {
+                    do {
+                        try FanartTVAPIKeyStore.save("")
+                        apiKey = ""
+                        statusMessage = "Fanart.tv API key removed."
+                    } catch {
+                        statusMessage = error.localizedDescription
+                    }
+                }
+                .foregroundStyle(.red)
+                .disabled(FanartTVAPIKeyStore.load() == nil)
+            } footer: {
+                Text("Get a project API key from fanart.tv. It is stored in this device’s Keychain and is never embedded in the app, uploaded to Eclipse, or synced to another device.")
+            }
+
+            if let statusMessage {
+                Section {
+                    Text(statusMessage)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .eclipsePageTitle("Fanart.tv Artwork")
+        .eclipseSettingsStyle()
     }
 }
