@@ -1804,7 +1804,7 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
         let generation = (cuevanaDubLoadGenerationBySeason[seasonNumber] ?? 0) + 1
         cuevanaDubLoadGenerationBySeason[seasonNumber] = generation
         let showID = tvShow.id
-        var titleCandidates = [tvShow.name, tvShow.originalName]
+        let titleCandidates = [tvShow.name, tvShow.originalName]
             .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
         let episodeNumbers = detail.episodes.map(\.episodeNumber).filter { $0 > 0 }
@@ -1813,15 +1813,19 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
             // Cuevana commonly uses Spanish-localized series names. Add TMDB's
             // Spanish-region alternate titles so the provider can find the right
             // series even when the app is displaying the English/original title.
+            var providerTitleCandidates = titleCandidates
             if let alternatives = try? await tmdbService.getTVShowAlternativeTitles(id: showID) {
                 let spanishTitles = alternatives.results
                     .filter { ["ES", "MX", "AR", "CU"].contains($0.iso31661.uppercased()) }
                     .map(\.title)
-                titleCandidates.append(contentsOf: spanishTitles)
+                providerTitleCandidates.append(contentsOf: spanishTitles)
             }
-            titleCandidates = Array(NSOrderedSet(array: titleCandidates).array as? [String] ?? titleCandidates).prefix(8).map { $0 }
+            var seenTitleKeys = Set<String>()
+            providerTitleCandidates = Array(providerTitleCandidates.filter {
+                seenTitleKeys.insert($0.lowercased()).inserted
+            }.prefix(8))
             let result = await CuevanaTVEpisodeDubService.shared.dubEvidence(
-                titleCandidates: titleCandidates,
+                titleCandidates: providerTitleCandidates,
                 seasonNumber: seasonNumber,
                 episodeNumbers: episodeNumbers
             )
