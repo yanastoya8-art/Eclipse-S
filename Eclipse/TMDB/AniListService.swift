@@ -11443,21 +11443,26 @@ struct AniListAnimeScheduleMetadata: Sendable {
     let isAdult: Bool?
 }
 
-    /// Fetch the exact AniList genre/tag inventory for already-resolved IDs.
-    /// Browse uses this to apply selected/excluded anime tags without relying
-    /// on localized TMDB titles or dropping results when AniMap supplied identity only.
-    func fetchAnimeTagNames(anilistIDs: [Int]) async -> [Int: [String]] {
+    /// Fetch complete Browse identity and tag metadata for already-resolved
+    /// AniList IDs. This fills missing MAL crosswalks as well as genre/tag data.
+    func fetchAnimeBrowseIdentitySeeds(anilistIDs: [Int]) async -> [Int: AnimeMediaIdentitySeed] {
         let ids = Array(Set(anilistIDs.filter { (1...1_000_000_000).contains($0) })).sorted()
         guard !ids.isEmpty else { return [:] }
         let nodes = await batchFetchAniListNodes(ids: ids)
-        return nodes.reduce(into: [Int: [String]]()) { result, pair in
+        return nodes.reduce(into: [Int: AnimeMediaIdentitySeed]()) { result, pair in
             let anime = pair.value
             let genres = anime.genres ?? []
             let tags = (anime.tags ?? [])
                 .filter { $0.isMediaSpoiler != true }
                 .map(\.name)
-            let names = Array(Set(genres + tags)).sorted()
-            if !names.isEmpty { result[pair.key] = names }
+            let tagNames = Array(Set(genres + tags)).sorted()
+            result[pair.key] = AnimeMediaIdentitySeed(
+                anilistId: anime.id,
+                malId: anime.idMal,
+                kitsuId: anime.kitsuId,
+                format: anime.format,
+                animeTags: tagNames
+            )
         }
     }
 
