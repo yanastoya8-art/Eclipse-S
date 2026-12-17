@@ -2976,9 +2976,9 @@ struct BrowseMediaView: View {
                 // original language per request. English and Spanish are
                 // unioned from two TMDB requests rather than filtered locally.
                 minimumRuntimeMinutes: 20,
+                certificationCountry: isAnime ? nil : "US",
                 sortBy: tmdbSortValue,
                 minimumVoteCount: voteCountFloor,
-                certificationCountry: isAnime ? nil : "US",
                 certificationGte: isAnime ? nil : Self.minimumTMDBCertification(mediaType: mediaType),
                 certificationLte: isAnime ? nil : (mediaType == "tv" ? "TV-MA" : "NC-17"),
                 voteAverageGte: ratingFloor,
