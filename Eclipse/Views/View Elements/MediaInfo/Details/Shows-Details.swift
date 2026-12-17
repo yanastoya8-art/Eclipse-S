@@ -1909,28 +1909,34 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
         let seasonNumber = season.seasonNumber
         let generation = (animeDubLoadGenerationBySeason[seasonNumber] ?? 0) + 1
         animeDubLoadGenerationBySeason[seasonNumber] = generation
-        let mappedAniListID = animeSeasonAniListIds[seasonNumber] ?? 0
+        let storedProviderID = animeSeasonAniListIds[seasonNumber] ?? 0
+        let mappedAniListID = animeProviderAliases[storedProviderID] ?? storedProviderID
         let titleCandidates = [
             animeSeasonTitles?[seasonNumber] ?? "",
             animeSeasonRomajiTitles[seasonNumber] ?? "",
             romajiTitle ?? "",
-            tvShow?.name ?? season.name
+            tvShow?.name ?? season.name,
+            tvShow?.originalName ?? ""
         ].filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         let episodeNumbers = detail.episodes.map(\.episodeNumber).filter { $0 > 0 }
         let profileID = ProfileManager.shared.activeProfileID
         let scopeGeneration = ServiceStoreScope.generation
 
         Task {
-            let aniListID: Int
-            if mappedAniListID > 0 {
-                aniListID = mappedAniListID
-            } else if let title = titleCandidates.first,
-                      let identity = await AniListService.shared.searchAnimeIdentity(title: title),
-                      identity.anilistId > 0 {
-                aniListID = identity.anilistId
-            } else {
-                aniListID = 0
+            var resolvedAniListID = mappedAniListID > 0 ? mappedAniListID : nil
+            // MAL-backed season entries may store a negative provider key.
+            // Resolve every available title alias instead of trying only the
+            // English display title, which often has no AniList crosswalk.
+            if resolvedAniListID == nil {
+                for title in titleCandidates {
+                    if let identity = await AniListService.shared.searchAnimeIdentity(title: title),
+                       identity.anilistId > 0 {
+                        resolvedAniListID = identity.anilistId
+                        break
+                    }
+                }
             }
+
             var spanishTitleCandidates = titleCandidates
             if let tvShow,
                let alternatives = try? await tmdbService.getTVShowAlternativeTitles(id: tvShow.id) {
@@ -1943,33 +1949,68 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                 seenSpanishTitles.insert($0.lowercased()).inserted
             }.prefix(12))
 
-            async let englishResult = AniweebEpisodeDubService.shared.dubEvidence(
-                anilistID: aniListID,
-                episodeNumbers: episodeNumbers
-            )
-            async let spanishResult = AnimeGratisEpisodeDubService.shared.dubEvidence(
-                titleCandidates: spanishTitleCandidates,
-                episodeNumbers: episodeNumbers
-            )
-            let (english, spanish) = await (englishResult, spanishResult)
-            var evidence: [Int: Set<String>] = [:]
-            for number in english.episodeNumbers { evidence[number, default: []].insert("english") }
-            for number in spanish.spanishEpisodeNumbers { evidence[number, default: []].insert("spanish") }
+            // Publish each provider as soon as it finishes. Waiting for the
+            // slower Spanish site before showing a completed AniWeeb result
+            // made English badges appear to be missing on first open.
+            let retryDelays: [UInt64] = [4, 6, 10]
+            for attempt in 0...retryDelays.count {
+                await withTaskGroup(of: (String, Set<Int>, Bool).self) { group in
+                    group.addTask {
+                        let result = await AniweebEpisodeDubService.shared.dubEvidence(
+                            anilistID: resolvedAniListID ?? 0,
+                            episodeNumbers: episodeNumbers
+                        )
+                        return ("english", result.episodeNumbers, result.succeeded)
+                    }
+                    group.addTask {
+                        let result = await AnimeGratisEpisodeDubService.shared.dubEvidence(
+                            titleCandidates: spanishTitleCandidates,
+                            episodeNumbers: episodeNumbers
+                        )
+                        return ("spanish", result.spanishEpisodeNumbers, result.succeeded)
+                    }
 
-            await MainActor.run {
-                guard generation == self.animeDubLoadGenerationBySeason[seasonNumber],
-                      profileID == ProfileManager.shared.activeProfileID,
-                      scopeGeneration == ServiceStoreScope.generation,
-                      self.selectedSeason?.seasonNumber == seasonNumber else { return }
-                var mergedEvidence = self.animeDubLanguagesBySeason[seasonNumber] ?? [:]
-                for (episodeNumber, languages) in evidence {
-                    mergedEvidence[episodeNumber, default: []].formUnion(languages)
+                    for await (language, episodeSet, succeeded) in group {
+                        await MainActor.run {
+                            guard generation == self.animeDubLoadGenerationBySeason[seasonNumber],
+                                  profileID == ProfileManager.shared.activeProfileID,
+                                  scopeGeneration == ServiceStoreScope.generation,
+                                  self.selectedSeason?.seasonNumber == seasonNumber else { return }
+
+                            var mergedEvidence = self.animeDubLanguagesBySeason[seasonNumber] ?? [:]
+                            for number in episodeSet {
+                                mergedEvidence[number, default: []].insert(language)
+                            }
+                            self.animeDubLanguagesBySeason[seasonNumber] = mergedEvidence
+
+                            var status = self.animeDubProviderStatusBySeason[seasonNumber]
+                                ?? (englishSucceeded: false, spanishSucceeded: false)
+                            if language == "english" {
+                                status.englishSucceeded = succeeded
+                            } else {
+                                status.spanishSucceeded = succeeded
+                            }
+                            self.animeDubProviderStatusBySeason[seasonNumber] = status
+                        }
+                    }
                 }
-                self.animeDubLanguagesBySeason[seasonNumber] = mergedEvidence
-                self.animeDubProviderStatusBySeason[seasonNumber] = (
-                    englishSucceeded: english.succeeded,
-                    spanishSucceeded: spanish.succeeded
-                )
+
+                let status = await MainActor.run {
+                    guard generation == self.animeDubLoadGenerationBySeason[seasonNumber],
+                          profileID == ProfileManager.shared.activeProfileID,
+                          scopeGeneration == ServiceStoreScope.generation,
+                          self.selectedSeason?.seasonNumber == seasonNumber else {
+                        return (englishSucceeded: true, spanishSucceeded: true)
+                    }
+                    return self.animeDubProviderStatusBySeason[seasonNumber]
+                        ?? (englishSucceeded: false, spanishSucceeded: false)
+                }
+                if status.englishSucceeded && status.spanishSucceeded {
+                    break
+                }
+                if attempt < retryDelays.count {
+                    try? await Task.sleep(nanoseconds: retryDelays[attempt] * 1_000_000_000)
+                }
             }
         }
     }
