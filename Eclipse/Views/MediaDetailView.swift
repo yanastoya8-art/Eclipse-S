@@ -8065,9 +8065,10 @@ struct MediaDetailContentView: View {
                                 malId: animeData.malId,
                                 routeIdentity: routeIdentity
                             )
-                            self.animeAniListGenreLabels = animeData.genres
+                            let resolvedAniListGenres = animeData.genres ?? []
+                            self.animeAniListGenreLabels = resolvedAniListGenres
                             self.animeGenreLabels = Self.mergedAnimeDetailGenres(
-                                animeGenres: self.animeGenreLabels + animeData.genres
+                                animeGenres: self.animeGenreLabels + resolvedAniListGenres
                             ).map(\.name)
                         }
                     }
