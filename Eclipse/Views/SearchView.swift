@@ -91,13 +91,13 @@ actor CuevanaCatalogueIndex {
     }
 
     private static func extractTitles(from html: String, section: String) -> Set<String> {
-        let pattern = #"<a\\b[^>]*href=[\"']([^\"']*/(?:pelicula|serie)/[^\"']+)[\"'][^>]*>(.*?)</a>"#
+        let pattern = #"<a\b[^>]*href=["']([^"']*/(?:pelicula|serie)/[^"']+)["'][^>]*>(.*?)</a>"#
         guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive, .dotMatchesLineSeparators]) else { return [] }
         let source = html as NSString
-        return Set(regex.matches(in: html, range: NSRange(location: 0, length: source.length)).compactMap { match in
-            guard match.numberOfRanges > 2 else { return nil }
+        return Set(regex.matches(in: html, range: NSRange(location: 0, length: source.length)).flatMap { match -> [String] in
+            guard match.numberOfRanges > 2 else { return [] }
             let href = source.substring(with: match.range(at: 1))
-            guard href.contains("/\\(section == "series" ? "serie" : "pelicula")/") else { return nil }
+            guard href.contains("/\(section == "series" ? "serie" : "pelicula")/") else { return [] }
             let rawTitle = source.substring(with: match.range(at: 2))
             let withoutTags = rawTitle.replacingOccurrences(of: #"<[^>]+>"#, with: " ", options: .regularExpression)
             let decoded = withoutTags
@@ -105,13 +105,14 @@ actor CuevanaCatalogueIndex {
                 .replacingOccurrences(of: "&quot;", with: "\"")
                 .replacingOccurrences(of: "&#0*39;", with: "'")
                 .replacingOccurrences(of: "&nbsp;", with: " ")
-            let title = normalize(decoded)
-            return title.isEmpty ? nil : title
+            let visibleTitle = normalize(decoded)
+            let slugTitle = normalize(URL(string: href, relativeTo: URL(string: "https://cuevana3q.pro"))?.lastPathComponent.replacingOccurrences(of: "-", with: " ") ?? "")
+            return [visibleTitle, slugTitle].filter { !$0.isEmpty }
         })
     }
 
     private static func extractPageNumbers(from html: String) -> Set<Int> {
-        guard let regex = try? NSRegularExpression(pattern: #"[?&]page=(\\d+)"#, options: []) else { return [] }
+        guard let regex = try? NSRegularExpression(pattern: #"[?&]page=(\d+)"#, options: []) else { return [] }
         let source = html as NSString
         return Set(regex.matches(in: html, range: NSRange(location: 0, length: source.length)).compactMap {
             guard $0.numberOfRanges > 1 else { return nil }
@@ -124,7 +125,7 @@ actor CuevanaCatalogueIndex {
             .lowercased()
             .replacingOccurrences(of: #"[^a-z0-9]+"#, with: " ", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
-            .replacingOccurrences(of: #"\\s+"#, with: " ", options: .regularExpression)
+            .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
     }
 }
 
