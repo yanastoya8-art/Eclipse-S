@@ -17319,8 +17319,23 @@ actor AniweebEpisodeDubService {
                 let numbers = Set(episodes.compactMap { row -> Int? in
                     let number = (row["number"] as? NSNumber)?.intValue
                         ?? (row["number"] as? String).flatMap(Int.init)
-                    guard let number, number > 0, (row["dub"] as? Bool) == true else { return nil }
-                    return number
+                        ?? (row["episode"] as? NSNumber)?.intValue
+                        ?? (row["episode"] as? String).flatMap(Int.init)
+                    guard let number, number > 0 else { return nil }
+
+                    // API deployments have used both dub and dubbed/isDubbed
+                    // flags. Accept explicit positive evidence only; missing
+                    // or unknown fields must never create a false badge.
+                    let explicitDub = (row["dub"] as? Bool) == true
+                        || (row["dubbed"] as? Bool) == true
+                        || (row["isDubbed"] as? Bool) == true
+                        || ["true", "1", "yes"].contains(
+                            (row["dub"] as? String)?.lowercased() ?? ""
+                        )
+                        || ["true", "1", "yes"].contains(
+                            (row["dubbed"] as? String)?.lowercased() ?? ""
+                        )
+                    return explicitDub ? number : nil
                 })
                 return AnimeEpisodeDubProviderResult(episodeNumbers: numbers, succeeded: true)
             } catch {
