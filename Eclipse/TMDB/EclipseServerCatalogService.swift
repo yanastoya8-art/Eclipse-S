@@ -355,9 +355,35 @@ actor EclipseServerCatalogService {
                 return defaultCertification
             }()
             let resultsFromTMDB: [TMDBSearchResult]
+            var tmdbDateFormatter = DateFormatter()
+            tmdbDateFormatter.locale = Locale(identifier: "en_US_POSIX")
+            tmdbDateFormatter.calendar = Calendar(identifier: .gregorian)
+            tmdbDateFormatter.timeZone = TimeZone(secondsFromGMT: 0)
+            tmdbDateFormatter.dateFormat = "yyyy-MM-dd"
+            let tmdbToday = tmdbDateFormatter.string(from: Date())
             if isMovie {
                 if filters["upcomingOnly"] as? Bool == true {
-                    resultsFromTMDB = try await TMDBService.shared.getUpcomingMovies(page: page).map(\.asSearchResult)
+                    let response = try await TMDBService.shared.discoverMedia(
+                        mediaType: "movie",
+                        genreIds: (filters["genreIds"] as? [Int]) ?? (filters["selectedGenreIDs"] as? [Int]) ?? [],
+                        requiredGenreIds: (filters["requiredGenreIds"] as? [Int]) ?? [],
+                        excludedGenreIds: (filters["excludedGenreIds"] as? [Int]) ?? [],
+                        keywordIds: (filters["keywordIds"] as? [Int]) ?? [],
+                        excludedKeywordIds: (filters["excludedKeywordIds"] as? [Int]) ?? [],
+                        year: (filters["selectedYears"] as? [Int])?.count == 1 ? (filters["selectedYears"] as? [Int])?.first : nil,
+                        dateGte: tmdbToday,
+                        originCountries: (filters["originCountries"] as? [String]) ?? [],
+                        excludedOriginCountries: excludedCountries,
+                        minimumRuntimeMinutes: max(1, minimumRuntime),
+                        maximumRuntimeMinutes: maximumRuntime,
+                        certificationCountry: "US",
+                        certificationLte: certificationLimit,
+                        sortBy: filters["sortBy"] as? String ?? "primary_release_date.asc",
+                        minimumVoteCount: nil,
+                        voteAverageGte: nil,
+                        page: page
+                    )
+                    resultsFromTMDB = response.results
                 } else {
                     let sort = filters["sortBy"] as? String ?? "popularity.desc"
                     let response = try await TMDBService.shared.discoverMedia(
@@ -383,9 +409,27 @@ actor EclipseServerCatalogService {
                     resultsFromTMDB = response.results
                 }
             } else if isUpcoming {
-                resultsFromTMDB = try await TMDBService.shared.getUpcomingTVShows(
-                    page: page, animeOnly: isAnime
-                ).map { $0.asSearchResult }
+                let response = try await TMDBService.shared.discoverMedia(
+                    mediaType: "tv",
+                    genreIds: (filters["genreIds"] as? [Int]) ?? (filters["selectedGenreIDs"] as? [Int]) ?? [],
+                    requiredGenreIds: (filters["requiredGenreIds"] as? [Int]) ?? [],
+                    excludedGenreIds: (filters["excludedGenreIds"] as? [Int]) ?? [],
+                    keywordIds: (filters["keywordIds"] as? [Int]) ?? [],
+                    excludedKeywordIds: (filters["excludedKeywordIds"] as? [Int]) ?? [],
+                    year: (filters["selectedYears"] as? [Int])?.count == 1 ? (filters["selectedYears"] as? [Int])?.first : nil,
+                    dateGte: tmdbToday,
+                    originCountries: (filters["originCountries"] as? [String]) ?? [],
+                    excludedOriginCountries: excludedCountries,
+                    minimumRuntimeMinutes: max(1, minimumRuntime),
+                    maximumRuntimeMinutes: maximumRuntime,
+                    certificationCountry: "US",
+                    certificationLte: certificationLimit,
+                    sortBy: filters["sortBy"] as? String ?? "first_air_date.asc",
+                    minimumVoteCount: nil,
+                    voteAverageGte: nil,
+                    page: page
+                )
+                resultsFromTMDB = response.results
             } else {
                 let sort = filters["sortBy"] as? String ?? "popularity.desc"
                 let response = try await TMDBService.shared.discoverMedia(
@@ -399,9 +443,9 @@ actor EclipseServerCatalogService {
                     dateGte: "1994-01-01",
                     originCountries: (filters["originCountries"] as? [String]) ?? [],
                     excludedOriginCountries: excludedCountries,
-                    minimumRuntimeMinutes: minimumRuntime > 0 ? minimumRuntime : nil,
+                    minimumRuntimeMinutes: max(1, minimumRuntime),
                     maximumRuntimeMinutes: maximumRuntime,
-                    certificationCountry: certificationLimit == nil ? nil : "US",
+                    certificationCountry: "US",
                     certificationLte: certificationLimit,
                     sortBy: sort,
                     minimumVoteCount: minimumVoteCount,
