@@ -989,12 +989,11 @@ class TMDBContentFilter: ObservableObject {
             guard !shouldExcludeAnimeSpecialOrOVA(result, defaults: defaults),
                   shouldIncludeAnimeCategoryFilters(result) else { return false }
 
-            let resolvedAgeRating: MaturityRating?
-            if let rawRating = result.ageRating {
-                resolvedAgeRating = MaturityRating.ratingForFiltering(certification: rawRating)
-            } else {
-                resolvedAgeRating = cachedAnimeAgeRating(for: result)
+            let suppliedAgeRating = result.ageRating.map {
+                MaturityRating.ratingForFiltering(certification: $0)
             }
+            let resolvedAgeRating = suppliedAgeRating.flatMap { $0 == .unknown ? nil : $0 }
+                ?? cachedAnimeAgeRating(for: result)
             // Anime with an unknown age rating or an All-Ages/child rating is
             // not eligible for this catalogue. Resolve the rating first; do
             // not silently treat missing metadata as an acceptable rating.
