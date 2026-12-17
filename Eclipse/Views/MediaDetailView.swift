@@ -6316,7 +6316,7 @@ struct MediaDetailContentView: View {
                     let availableNumbers = (episodesBySeason[seasonNumber] ?? []).map(\.number)
                     let titleCandidates = [
                         showTitle,
-                        seasonTitles[seasonNumber] ?? ""
+                        seasonTitles?[seasonNumber] ?? ""
                     ].filter { !$0.isEmpty }
                     group.addTask {
                         async let english = AniweebEpisodeDubService.shared.dubEvidence(
