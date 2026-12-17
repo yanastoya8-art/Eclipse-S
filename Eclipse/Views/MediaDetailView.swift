@@ -510,11 +510,9 @@ struct MediaDetailContentView: View {
     @State private var isLoadingExperimentalExtras = false
     @State private var isLoadingSimilarTitles = false
     @State private var similarTitlesLoadFailed = false
-    @State private var traktComments: [TraktCommentReview] = []
     @State private var traktRating: TraktMediaRating?
     @State private var animeAgeCertification: MaturityRating?
     @State private var animeAgeRatingRequestID = UUID()
-    @State private var isLoadingTraktComments = false
     @State private var hasLoadedContent = false
     @State private var detailViewportSize: CGSize = .zero
     @State private var measuredHeroHeaderContentHeight: CGFloat = 0
@@ -554,7 +552,6 @@ struct MediaDetailContentView: View {
     @Namespace private var tvEpisodeChooserFocusScope
     @FocusState private var tvFocusedCastIndex: Int?
     @FocusState private var tvFocusedStillIndex: Int?
-    @FocusState private var tvFocusedTraktCommentID: Int?
 #endif
 
     @StateObject private var serviceManager = ServiceManager.shared
@@ -1351,11 +1348,6 @@ struct MediaDetailContentView: View {
         .onChangeComp(of: shouldAnalyzeAlternatePoster) { _, _ in
             cancelOptionalPresentation()
             if hasLoadedContent { resumeOptionalPresentationIfNeeded() }
-        }
-        .onChangeComp(of: trackerManager.trackerState.traktCommentsEnabled) { _, _ in
-            if hasLoadedContent {
-                startTraktFeatureLoad()
-            }
         }
         .onChangeComp(of: mediaDetailElementOrder) { _, _ in
             handleMediaDetailLayoutPreferenceChange()
@@ -4101,8 +4093,6 @@ struct MediaDetailContentView: View {
                 allowsTMDBSeasonScope: !isLoading && anilistEpisodes == nil && selectedSpecialEpisodeContext == nil
             )
             .offset(y: CGFloat(usesLandscapeDetailComposition ? landscapeRatingNotesOffset : portraitRatingNotesOffset))
-        case .traktComments:
-            traktCommentsSection
         case .episodes:
             episodesSection
                 .id(Self.notificationEpisodesAnchor)
@@ -4685,84 +4675,6 @@ struct MediaDetailContentView: View {
                     .font(isTvOS ? .largeTitle : .title2)
                     .foregroundColor(.white.opacity(0.3))
             )
-    }
-
-    @ViewBuilder
-    private var traktCommentsSection: some View {
-        if trackerManager.trackerState.traktCommentsEnabled && (isLoadingTraktComments || !traktComments.isEmpty) {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 10) {
-                    Text("Trakt Reviews")
-                        .font(.title2)
-                        .fontWeight(.bold)
-                        .foregroundColor(.white)
-
-                    if isLoadingTraktComments {
-                        EclipseLoadingIndicator()
-                            .scaleEffect(0.75)
-                    }
-
-                    Spacer()
-                }
-                .padding(.horizontal)
-
-                if !traktComments.isEmpty {
-                    VStack(spacing: 10) {
-                        ForEach(traktComments.prefix(5)) { item in
-                            VStack(alignment: .leading, spacing: 8) {
-                                HStack(alignment: .firstTextBaseline) {
-                                    Text(item.authorName)
-                                        .font(.subheadline)
-                                        .fontWeight(.semibold)
-                                        .foregroundColor(.white)
-                                        .lineLimit(1)
-
-                                    if item.isReview {
-                                        Text("Review")
-                                            .font(.caption2)
-                                            .fontWeight(.medium)
-                                            .foregroundColor(.white.opacity(0.75))
-                                            .padding(.horizontal, 7)
-                                            .padding(.vertical, 3)
-                                            .background(Color.white.opacity(0.12))
-                                            .clipShape(Capsule())
-                                    }
-
-                                    Spacer()
-
-                                    Label("\(item.likes)", systemImage: "heart.fill")
-                                        .font(.caption2)
-                                        .foregroundColor(.white.opacity(0.55))
-                                }
-
-                                Text(item.comment)
-                                    .font(.subheadline)
-                                    .foregroundColor(.white.opacity(0.82))
-                                    .lineLimit(6)
-                                    .fixedSize(horizontal: false, vertical: true)
-
-                                if let createdAt = formattedTraktDate(item.createdAt) {
-                                    Text(createdAt)
-                                        .font(.caption2)
-                                        .foregroundColor(.white.opacity(0.45))
-                                }
-                            }
-                            .padding(14)
-                            .background(Color.white.opacity(0.08))
-                            .cornerRadius(10)
-#if os(tvOS)
-                            .focusable()
-                            .focused($tvFocusedTraktCommentID, equals: item.id)
-                            .scaleEffect(tvFocusedTraktCommentID == item.id ? 1.02 : 1.0)
-                            .animation(.easeOut(duration: 0.16), value: tvFocusedTraktCommentID)
-#endif
-                        }
-                    }
-                    .padding(.horizontal)
-                }
-            }
-            .padding(.top, 8)
-        }
     }
 
     @ViewBuilder
@@ -6663,44 +6575,21 @@ struct MediaDetailContentView: View {
     private func startTraktFeatureLoad() {
         traktFeatureLoadTask?.cancel()
         guard !searchResult.isAnime else {
-            traktComments = []
             traktRating = nil
-            isLoadingTraktComments = false
             traktFeatureLoadTask = nil
             return
         }
 
-        let shouldLoadComments = trackerManager.trackerState.traktCommentsEnabled
-            && MediaDetailElement.isVisible(
-                .traktComments,
-                hiddenRawValue: mediaDetailHiddenElements,
-                legacyShowCastSection: legacyShowCastSection
-            )
-
-        guard shouldLoadComments || traktRating == nil else {
-            traktComments = []
-            isLoadingTraktComments = false
-            return
-        }
-
-        isLoadingTraktComments = shouldLoadComments && traktComments.isEmpty
+        guard traktRating == nil else { return }
 
         let tmdbId = searchResult.id
         let isMovie = searchResult.isMovie
         traktFeatureLoadTask = Task {
-            async let loadedComments: [TraktCommentReview] = shouldLoadComments
-                ? TrackerManager.shared.fetchTraktComments(tmdbId: tmdbId, isMovie: isMovie)
-                : []
-            async let loadedRating: TraktMediaRating? = TrackerManager.shared.fetchTraktRating(tmdbId: tmdbId, isMovie: isMovie)
-
+            let rating = await TrackerManager.shared.fetchTraktRating(tmdbId: tmdbId, isMovie: isMovie)
             guard !Task.isCancelled else { return }
-            let comments = await loadedComments
-            let rating = await loadedRating
             await MainActor.run {
-                self.traktComments = comments
                 self.traktRating = rating
-                self.isLoadingTraktComments = false
-                self.refreshDetailContentLayout(reason: "trakt-features")
+                self.refreshDetailContentLayout(reason: "trakt-rating")
             }
         }
     }
