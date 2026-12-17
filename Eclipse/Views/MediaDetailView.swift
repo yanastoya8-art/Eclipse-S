@@ -7571,7 +7571,7 @@ struct MediaDetailContentView: View {
                         let metadata = await AniListService.shared.fetchAnimeScheduleMetadata(
                             anilistIDs: candidateAniListIDs
                         )
-                        let genres = Array(Set(metadata.values.flatMap(\\.genreLabels))).sorted()
+                        let genres = Array(Set(metadata.values.flatMap(\.genreLabels))).sorted()
                         await MainActor.run {
                             guard self.searchResult.stableIdentity == routeIdentity,
                                   self.selectedLanguage == genreRouteLanguage,
@@ -7579,7 +7579,7 @@ struct MediaDetailContentView: View {
                             self.animeAniListGenreLabels = genres
                             self.animeGenreLabels = Self.mergedAnimeDetailGenres(
                                 animeGenres: genres
-                            ).map(\\.name)
+                            ).map(\.name)
                         }
                     }
                 }
