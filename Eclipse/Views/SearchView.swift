@@ -3030,21 +3030,13 @@ struct BrowseMediaView: View {
             let identifiedAniListIDs = Array(Set(
                 identifiedResults.compactMap { $0.animeIdentitySeed?.anilistId }
             )).sorted()
-            let tagNamesByAniListID = await AniListService.shared.fetchAnimeTagNames(
+            let browseSeedsByAniListID = await AniListService.shared.fetchAnimeBrowseIdentitySeeds(
                 anilistIDs: identifiedAniListIDs
             )
             let taggedResults = identifiedResults.map { result -> TMDBSearchResult in
                 guard let seed = result.animeIdentitySeed,
-                      let tagNames = tagNamesByAniListID[seed.anilistId],
-                      !tagNames.isEmpty else { return result }
-                let tagSeed = seed.merging(AnimeMediaIdentitySeed(
-                    anilistId: seed.anilistId,
-                    malId: seed.malId,
-                    kitsuId: seed.kitsuId,
-                    format: seed.format,
-                    animeTags: tagNames
-                ))
-                return result.withAnimeIdentitySeed(tagSeed)
+                      let browseSeed = browseSeedsByAniListID[seed.anilistId] else { return result }
+                return result.withAnimeIdentitySeed(seed.merging(browseSeed))
             }
 
             let forbiddenAnimeTags: Set<String> = ["hentai", "yuri", "yaoi"]
