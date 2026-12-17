@@ -1495,6 +1495,10 @@ class TMDBContentFilter: ObservableObject {
         animeAgeRetryAfterByID.removeValue(forKey: id)
         animeAgeCheckedIDs.insert(id)
         animeEligibilityLock.unlock()
+        // Browse re-filters its retained raw page when late age evidence lands;
+        // otherwise the initial two-second metadata window leaves valid anime
+        // permanently absent after their rating resolves in the background.
+        Self.postCatalogMetadataDidResolve()
     }
 
     private func catalogAudioAvailabilityKey(for result: TMDBSearchResult) -> String {
