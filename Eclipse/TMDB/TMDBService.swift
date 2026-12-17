@@ -3626,68 +3626,6 @@ actor TitlelessHeroArtworkService {
 
 }
 
-/// Stores the Fanart.tv project key locally. It is never written into the
-/// app bundle, sent to Eclipse services, or included in cloud sync.
-enum FanartTVAPIKeyStore {
-    private static let service = "app.eclipse.fanart"
-    private static let account = "project-api-key"
-
-    static func load() -> String? {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
-            kSecReturnData as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne
-        ]
-        var result: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
-              let data = result as? Data,
-              let value = String(data: data, encoding: .utf8) else { return nil }
-        return value
-    }
-
-    static func save(_ rawValue: String) throws {
-        let value = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        let lookup: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account
-        ]
-        guard !value.isEmpty else {
-            let status = SecItemDelete(lookup as CFDictionary)
-            guard status == errSecSuccess || status == errSecItemNotFound else {
-                throw NSError(domain: NSOSStatusErrorDomain, code: Int(status))
-            }
-            return
-        }
-        guard value.utf8.count <= 512,
-              !value.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) else {
-            throw NSError(domain: "FanartTVAPIKeyStore", code: 1, userInfo: [
-                NSLocalizedDescriptionKey: "The Fanart.tv API key is invalid."
-            ])
-        }
-        let attributes: [String: Any] = [
-            kSecValueData as String: Data(value.utf8)
-        ]
-        let status = SecItemUpdate(lookup as CFDictionary, attributes as CFDictionary)
-        if status == errSecItemNotFound {
-            var insert = lookup
-            insert[kSecValueData as String] = Data(value.utf8)
-            insert[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-            let addStatus = SecItemAdd(insert as CFDictionary, nil)
-            guard addStatus == errSecSuccess else {
-                throw NSError(domain: NSOSStatusErrorDomain, code: Int(addStatus))
-            }
-        } else if status != errSecSuccess {
-            throw NSError(domain: NSOSStatusErrorDomain, code: Int(status))
-        }
-    }
-}
-
-/// Fanart.tv artwork is fetched directly by the app. No Eclipse catalogue or
-/// maintenance-server proxy is required; the optional project key is stored
-/// locally in Keychain.
 actor FanartTVLogoService {
     static let shared = FanartTVLogoService()
 
@@ -3746,7 +3684,8 @@ actor FanartTVLogoService {
     private var attempted = Set<String>()
 
     private var apiKey: String {
-        FanartTVAPIKeyStore.load()?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        (Bundle.main.object(forInfoDictionaryKey: "FANART_TV_API_KEY") as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     }
 
     private func fetchProviderData(

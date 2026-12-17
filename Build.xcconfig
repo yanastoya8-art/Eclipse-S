@@ -33,6 +33,7 @@ SIMKL_CLIENT_ID =
 // Do not define an empty value before the optional include: xcconfig's first
 // definition wins and would shadow the secret injected by CI.
 INFOPLIST_KEY_TMDB_API_KEY = $(TMDB_API_KEY)
+INFOPLIST_KEY_FANART_TV_API_KEY = $(FANART_TV_API_KEY)
 
 // Optional local overrides (ignored in Git)
 #include? "Build.local.xcconfig"
