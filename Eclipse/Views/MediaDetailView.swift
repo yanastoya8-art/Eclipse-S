@@ -375,7 +375,10 @@ struct MediaDetailContentView: View {
     private let initialNotificationSelection: MediaDetailInitialNotificationSelection?
     private let trackerPlaybackIntent: TrackerLibraryPlaybackIntent?
 
-    @AppStorage("catalogHideUnairedEpisodes", store: .standard) private var hideUnairedEpisodes = true
+    @AppStorage(MediaDetailEpisodeVisibilitySettings.showUnairedEpisodesKey, store: .standard)
+    private var showUnairedEpisodes = MediaDetailEpisodeVisibilitySettings.defaultShowUnairedEpisodes
+
+    private var hideUnairedEpisodes: Bool { !showUnairedEpisodes }
     @AppStorage("animeHideUndubbedEpisodes", store: .standard) private var hideUndubbedEpisodes = false
     @StateObject private var tmdbService = TMDBService.shared
     @StateObject private var tmdbMaturityRatingStore = TMDBMaturityRatingStore.shared
@@ -3458,15 +3461,15 @@ struct MediaDetailContentView: View {
         let rating: MaturityRating?
         if let resolvedMALID, resolvedMALID > 0 {
             let jikanRating = try? await JikanAnimeAgeRatingService.shared.rating(malID: resolvedMALID)
-            if let jikanRating {
+            if let jikanRating, jikanRating != .unknown {
                 rating = jikanRating
             } else if let anilistID, anilistID > 0 {
-                // Jikan is occasionally slow or unavailable. A failed MAL
-                // request must not suppress the independent AniList rating
-                // fallback when the canonical AniList identity is known.
+                // Jikan can return HTTP 200 with a missing/unrecognized rating.
+                // Treat .unknown like a failed lookup so the independent
+                // AniMap/Taizen fallback still gets a chance to resolve it.
                 rating = try? await TaizenAnimeAgeRatingService.shared.rating(anilistID: anilistID)
             } else {
-                rating = nil
+                rating = jikanRating
             }
         } else if let anilistID, anilistID > 0 {
             rating = try? await TaizenAnimeAgeRatingService.shared.rating(anilistID: anilistID)
