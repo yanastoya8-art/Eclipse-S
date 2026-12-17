@@ -17622,28 +17622,41 @@ actor AnimeGratisEpisodeDubService {
                     expandedCandidates.append(String(prefix))
                 }
             }
+            var candidateURLs: [URL] = []
             var seenSlugs = Set<String>()
             for title in expandedCandidates {
                 let slug = AnimeGratisHTTP.slug(title)
                 guard !slug.isEmpty, seenSlugs.insert(slug).inserted else { continue }
-                let urls = [
+                candidateURLs.append(contentsOf: [
                     URL(string: "https://animegratis.net/anime/\(slug)-anime"),
                     URL(string: "https://animegratis.net/anime/\(slug)")
-                ].compactMap { $0 }
-                for url in urls {
-                    let (html, ok) = await AnimeGratisHTTP.fetch(url)
-                    guard ok, let html else { continue }
-                    let episodeRanges = AnimeGratisHTTP.spanishEpisodeNumbers(
-                        in: html,
-                        availableEpisodes: validNumbers
-                    )
-                    let discoveredEpisodeBase = AnimeGratisHTTP.episodeBasePath(in: html)
-                    guard episodeRanges != nil || discoveredEpisodeBase != nil else { continue }
-                    resolvedPage = html
-                    episodeBase = discoveredEpisodeBase
-                    break
+                ].compactMap { $0 })
+            }
+            // Try all known title aliases concurrently. Sequential slug probing
+            // multiplied the 4s request timeout and delayed Spanish badges by
+            // tens of seconds for localized titles.
+            let candidatePages = await withTaskGroup(of: (Int, String?).self) { group in
+                for (index, url) in candidateURLs.enumerated() {
+                    group.addTask {
+                        let (html, ok) = await AnimeGratisHTTP.fetch(url)
+                        return (index, ok ? html : nil)
+                    }
                 }
-                if resolvedPage != nil { break }
+                var values: [(Int, String?)] = []
+                for await value in group { values.append(value) }
+                return values.sorted { $0.0 < $1.0 }
+            }
+            for (_, html) in candidatePages {
+                guard let html else { continue }
+                let episodeRanges = AnimeGratisHTTP.spanishEpisodeNumbers(
+                    in: html,
+                    availableEpisodes: validNumbers
+                )
+                let discoveredEpisodeBase = AnimeGratisHTTP.episodeBasePath(in: html)
+                guard episodeRanges != nil || discoveredEpisodeBase != nil else { continue }
+                resolvedPage = html
+                episodeBase = discoveredEpisodeBase
+                break
             }
 
             guard let resolvedPage else {
