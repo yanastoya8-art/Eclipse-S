@@ -1453,6 +1453,9 @@ private struct BrowseGenre: Identifiable, Hashable {
         BrowseGenre(animeGenre: "Gourmet"),
         BrowseGenre(animeGenre: "Horror"),
         BrowseGenre(animeGenre: "Historical"),
+        // AniList classifies Isekai as a tag rather than a genre. The keyword
+        // initializer routes include/exclude selections to tag_in/tag_not_in.
+        BrowseGenre(keyword: "Isekai", name: "Isekai"),
         BrowseGenre(animeGenre: "Josei"),
         BrowseGenre(animeGenre: "Mahou Shoujo"),
         BrowseGenre(animeGenre: "Mythology"),
