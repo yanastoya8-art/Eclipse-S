@@ -1720,12 +1720,17 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
         } else {
             pagedItems = items
         }
-        guard isAnime, specialEpisodeContext == nil, hideUndubbedEpisodes else { return pagedItems }
+        guard isAnime, specialEpisodeContext == nil, hideUndubbedEpisodes,
+              let status = animeDubProviderStatusBySeason[detail.seasonNumber] else { return pagedItems }
         return pagedItems.filter { item in
             let languages = animeDubLanguagesBySeason[detail.seasonNumber]?[item.episode.episodeNumber] ?? []
-            // Either provider is sufficient. A timeout or empty response from
-            // the other provider must never erase a confirmed dub marker.
-            return languages.contains("english") || languages.contains("spanish")
+            return AnimeEpisodeDubVisibilityPolicy.shouldShowEpisode(
+                hideUndubbed: true,
+                hasEnglishEvidence: languages.contains("english"),
+                hasSpanishEvidence: languages.contains("spanish"),
+                englishProviderSucceeded: status.englishSucceeded,
+                spanishProviderSucceeded: status.spanishSucceeded
+            )
         }
     }
 

@@ -7358,10 +7358,6 @@ struct MediaDetailContentView: View {
             async let creditsResult: TMDBCreditsResponse? = try? loadOptionalPresentationCredits(id: id, isMovie: isMovie)
             async let titleImagesResult: TMDBImagesResponse? = try? loadOptionalTitleArtworkImages(id: id, isMovie: isMovie, language: "en")
             async let spanishTitleImagesResult: TMDBImagesResponse? = try? loadOptionalTitleArtworkImages(id: id, isMovie: isMovie, language: "es")
-            async let fanartLogoResult: String? = FanartTVLogoService.shared.logoURL(
-                imdbID: isMovie ? movieDetail?.imdbId : nil,
-                tvdbID: isMovie ? nil : tvShowDetail?.externalIds?.tvdbId
-            )
             async let preloadedLogoResult: String? = SearchResultTitleLogoCache.shared.logoURL(
                 mediaType: isMovie ? "movie" : "tv",
                 id: id
@@ -7381,7 +7377,6 @@ struct MediaDetailContentView: View {
             let credits = await creditsResult
             let titleImages = await titleImagesResult
             let spanishTitleImages = await spanishTitleImagesResult
-            let fanartLogoURL = await fanartLogoResult
             let rankedLogos = ((titleImages?.logos ?? []) + (spanishTitleImages?.logos ?? [])).sorted { lhs, rhs in
                 func languageRank(_ value: String?) -> Int {
                     switch value?.lowercased() {
@@ -7405,7 +7400,7 @@ struct MediaDetailContentView: View {
             let selectedTMDBLogo = rankedLogos.first(where: { $0.iso6391?.lowercased() == "en" })?.fullURL
                 ?? rankedLogos.first(where: { $0.iso6391?.lowercased() == "es" })?.fullURL
                 ?? rankedLogos.first(where: { $0.iso6391 == nil || $0.iso6391 == "" })?.fullURL
-            let resolvedLogoURL = selectedTMDBLogo ?? fanartLogoURL ?? preloadedLogoURL
+            let resolvedLogoURL = selectedTMDBLogo ?? preloadedLogoURL
 
             guard !Task.isCancelled, isDetailVisible, optionalPresentationGeneration == generation,
                   searchResult.stableIdentity == identity, selectedLanguage == language else { return }

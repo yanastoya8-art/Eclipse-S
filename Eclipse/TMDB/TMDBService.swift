@@ -2233,7 +2233,11 @@ class TMDBService: ObservableObject {
                 ? try await getMovieImages(id: id, preferredLanguage: "en")
                 : try await getTVShowImages(id: id, preferredLanguage: "en")
             let candidates = (images.backdrops ?? [])
-                .filter { $0.iso6391 == nil && $0.width >= 1920 && $0.height >= 1080 && $0.filePath.hasPrefix("/") }
+                .filter {
+                    ($0.iso6391 == nil || $0.iso6391?.lowercased() == "en")
+                        && $0.width >= 1920 && $0.height >= 1080
+                        && $0.filePath.hasPrefix("/")
+                }
                 .sorted { lhs, rhs in
                     let leftPixels = lhs.width * lhs.height
                     let rightPixels = rhs.width * rhs.height
