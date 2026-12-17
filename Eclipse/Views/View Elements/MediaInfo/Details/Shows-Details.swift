@@ -282,6 +282,14 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
     @State private var animeDubEpisodeMetadataFailuresBySeason: [Int: String] = [:]
     @State private var animeDubPremiereDatesBySeason: [Int: Date] = [:]
     @State private var animeDubFilterRevision = 0
+    @State private var animeDubLanguagesBySeason: [Int: [Int: Set<String>]] = [:]
+    @State private var animeDubProviderStatusBySeason: [Int: (englishSucceeded: Bool, spanishSucceeded: Bool)] = [:]
+    @State private var animeDubLoadGenerationBySeason: [Int: Int] = [:]
+    @State private var showingAnimeDubSettings = false
+
+    @AppStorage("animeHideUndubbedEpisodes") private var hideUndubbedEpisodes = false
+    @AppStorage("animeEnglishDubMarkerColorData") private var englishDubMarkerColorData = Data()
+    @AppStorage("animeSpanishDubMarkerColorData") private var spanishDubMarkerColorData = Data()
 
     @StateObject private var serviceManager = ServiceManager.shared
     @StateObject private var stremioManager = StremioAddonManager.shared
@@ -372,6 +380,60 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
     }
 
     private let episodePageSize = 100
+
+    private var englishDubMarkerColor: Binding<Color> {
+        Binding(
+            get: { Self.color(from: englishDubMarkerColorData) ?? .blue },
+            set: { englishDubMarkerColorData = Self.archivedColorData($0) ?? englishDubMarkerColorData }
+        )
+    }
+
+    private var spanishDubMarkerColor: Binding<Color> {
+        Binding(
+            get: { Self.color(from: spanishDubMarkerColorData) ?? .orange },
+            set: { spanishDubMarkerColorData = Self.archivedColorData($0) ?? spanishDubMarkerColorData }
+        )
+    }
+
+    private static func color(from data: Data) -> Color? {
+        guard !data.isEmpty, let color = try? PortableColorArchive.color(from: data) else { return nil }
+#if os(macOS)
+        return Color(nsColor: color)
+#else
+        return Color(uiColor: color)
+#endif
+    }
+
+    private static func archivedColorData(_ color: Color) -> Data? {
+#if os(macOS)
+        let platformColor = NSColor(color)
+#else
+        let platformColor = UIColor(color)
+#endif
+        return try? PortableColorArchive.data(for: platformColor, requiringSecureCoding: false)
+    }
+
+    private var animeDubSettingsButton: some View {
+        Button {
+            showingAnimeDubSettings = true
+        } label: {
+            Image(systemName: "slider.horizontal.3")
+                .font(.title3)
+                .foregroundColor(.white)
+        }
+        .accessibilityLabel("Episode dub settings")
+        .popover(isPresented: $showingAnimeDubSettings) {
+            VStack(alignment: .leading, spacing: 16) {
+                Toggle("Hide undubbed episodes", isOn: $hideUndubbedEpisodes)
+                    .accessibilityIdentifier("mediaDetail.hideUndubbedEpisodes")
+                Divider()
+                ColorPicker("English dub marker", selection: englishDubMarkerColor, supportsOpacity: false)
+                ColorPicker("Spanish dub marker", selection: spanishDubMarkerColor, supportsOpacity: false)
+            }
+            .padding(18)
+            .frame(width: 290)
+        }
+    }
 
     // The active TMDB or AniList season payload is the canonical episode list.
     private func visibleEpisodes(for detail: TMDBSeasonDetail) -> [TMDBEpisode] {
@@ -570,6 +632,9 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
 
                             Spacer()
 
+                            if isAnime {
+                                animeDubSettingsButton
+                            }
                             if let activeSeasonDetail {
                                 episodePageMenu(for: activeSeasonDetail)
                             }
@@ -894,6 +959,9 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
 
             Spacer()
 
+            if isAnime {
+                animeDubSettingsButton
+            }
             if let activeSeasonDetail {
                 episodePageMenu(for: activeSeasonDetail)
             }
@@ -1276,7 +1344,10 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                 playbackContext: playbackContext,
                 isAnimeContent: isAnime,
                 episodeClassification: classification(for: episode),
-                showsWatchProgress: false
+                showsWatchProgress: false,
+                dubLanguages: dubLanguages(for: episode),
+                englishDubColor: Self.color(from: englishDubMarkerColorData) ?? .blue,
+                spanishDubColor: Self.color(from: spanishDubMarkerColorData) ?? .orange
             )
             .accessibilityIdentifier("mediaDetail.episode.s\(episode.seasonNumber).e\(episode.episodeNumber)")
         } else {
@@ -1627,13 +1698,73 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
 
     private func visibleEpisodeRenderItems(for detail: TMDBSeasonDetail) -> [EpisodeRenderItem] {
         let items = episodeRenderItems(for: detail)
-        guard let page = selectedEpisodePage(for: detail), page.startIndex < page.endIndex else {
-            return items
+        let pagedItems: [EpisodeRenderItem]
+        if let page = selectedEpisodePage(for: detail), page.startIndex < page.endIndex {
+            let source = pageSourceEpisodes(for: detail)
+            guard page.endIndex <= source.count else { return [] }
+            let identifiers = Set(source[page.startIndex..<page.endIndex].map { "\($0.seasonNumber):\($0.episodeNumber):\($0.id)" })
+            pagedItems = items.filter { identifiers.contains("\($0.episode.seasonNumber):\($0.episode.episodeNumber):\($0.episode.id)") }
+        } else {
+            pagedItems = items
         }
-        let source = pageSourceEpisodes(for: detail)
-        guard page.endIndex <= source.count else { return [] }
-        let identifiers = Set(source[page.startIndex..<page.endIndex].map { "\($0.seasonNumber):\($0.episodeNumber):\($0.id)" })
-        return items.filter { identifiers.contains("\($0.episode.seasonNumber):\($0.episode.episodeNumber):\($0.episode.id)") }
+        guard isAnime, specialEpisodeContext == nil, hideUndubbedEpisodes,
+              let status = animeDubProviderStatusBySeason[detail.seasonNumber] else { return pagedItems }
+        return pagedItems.filter { item in
+            let languages = animeDubLanguagesBySeason[detail.seasonNumber]?[item.episode.episodeNumber] ?? []
+            return AnimeEpisodeDubVisibilityPolicy.shouldShowEpisode(
+                hideUndubbed: true,
+                hasEnglishEvidence: languages.contains("english"),
+                hasSpanishEvidence: languages.contains("spanish"),
+                englishProviderSucceeded: status.englishSucceeded,
+                spanishProviderSucceeded: status.spanishSucceeded
+            )
+        }
+    }
+
+    private func dubLanguages(for episode: TMDBEpisode) -> Set<String> {
+        guard isAnime, specialEpisodeContext == nil else { return [] }
+        return animeDubLanguagesBySeason[episode.seasonNumber]?[episode.episodeNumber] ?? []
+    }
+
+    private func loadAnimeDubEvidence(for detail: TMDBSeasonDetail, season: TMDBSeason) {
+        guard isAnime, specialEpisodeContext == nil else { return }
+        let seasonNumber = season.seasonNumber
+        let generation = (animeDubLoadGenerationBySeason[seasonNumber] ?? 0) + 1
+        animeDubLoadGenerationBySeason[seasonNumber] = generation
+        let aniListID = animeSeasonAniListIds[seasonNumber] ?? 0
+        let titleCandidates = [
+            animeSeasonTitles?[seasonNumber] ?? "",
+            animeSeasonRomajiTitles[seasonNumber] ?? "",
+            romajiTitle ?? "",
+            tvShow?.name ?? season.name
+        ].filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        let episodeNumbers = detail.episodes.map(\.episodeNumber).filter { $0 > 0 }
+        let profileID = ProfileManager.shared.activeProfileID
+        let scopeGeneration = ServiceStoreScope.generation
+
+        Task {
+            async let englishResult = AniweebEpisodeDubService.shared.dubEvidence(anilistID: aniListID)
+            async let spanishResult = AnimeGratisEpisodeDubService.shared.dubEvidence(
+                titleCandidates: titleCandidates,
+                episodeNumbers: episodeNumbers
+            )
+            let (english, spanish) = await (englishResult, spanishResult)
+            var evidence: [Int: Set<String>] = [:]
+            for number in english.episodeNumbers { evidence[number, default: []].insert("english") }
+            for number in spanish.spanishEpisodeNumbers { evidence[number, default: []].insert("spanish") }
+
+            await MainActor.run {
+                guard generation == self.animeDubLoadGenerationBySeason[seasonNumber],
+                      profileID == ProfileManager.shared.activeProfileID,
+                      scopeGeneration == ServiceStoreScope.generation,
+                      self.selectedSeason?.seasonNumber == seasonNumber else { return }
+                self.animeDubLanguagesBySeason[seasonNumber] = evidence
+                self.animeDubProviderStatusBySeason[seasonNumber] = (
+                    englishSucceeded: english.succeeded,
+                    spanishSucceeded: spanish.succeeded
+                )
+            }
+        }
     }
 
     private func revealSelectedEpisodePageIfNeeded() {
@@ -1895,6 +2026,7 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                         self.seasonLoadTask = nil
                         if self.specialEpisodeContext == nil {
                             self.selectedEpisodeForSearch = self.preferredEpisodeAfterSeasonLoad(detail)
+                            self.loadAnimeDubEvidence(for: detail, season: season)
                         }
                     }
                 } else {
@@ -1909,6 +2041,7 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                         self.seasonLoadTask = nil
                         if self.specialEpisodeContext == nil {
                             self.selectedEpisodeForSearch = self.preferredEpisodeAfterSeasonLoad(detail)
+                            self.loadAnimeDubEvidence(for: detail, season: season)
                         }
                     }
                 }

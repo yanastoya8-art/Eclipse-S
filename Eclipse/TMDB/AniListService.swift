@@ -17281,17 +17281,30 @@ enum AniweebEpisodeDubMarkingPolicy {
 /// Aniweeb is used strictly for per-episode detail-page labels. It is never a
 /// catalogue eligibility provider; an empty or failed response leaves every
 /// episode unmarked rather than removing the anime.
+struct AnimeEpisodeDubProviderResult: Sendable {
+    let episodeNumbers: Set<Int>
+    let succeeded: Bool
+}
+
+/// Aniweeb is strictly an English per-episode marker. Its missing data never
+/// affects whether an anime qualifies for the catalogue.
 actor AniweebEpisodeDubService {
     static let shared = AniweebEpisodeDubService()
-    private var cache: [Int: (expiresAt: Date, episodes: Set<Int>)] = [:]
-    private var inFlight: [Int: Task<Set<Int>, Never>] = [:]
+    private var cache: [Int: (expiresAt: Date, result: AnimeEpisodeDubProviderResult)] = [:]
+    private var inFlight: [Int: Task<AnimeEpisodeDubProviderResult, Never>] = [:]
 
     func dubbedEpisodeNumbers(anilistID: Int) async -> Set<Int> {
-        guard anilistID > 0 else { return [] }
-        if let cached = cache[anilistID], cached.expiresAt > Date() { return cached.episodes }
+        await dubEvidence(anilistID: anilistID).episodeNumbers
+    }
+
+    func dubEvidence(anilistID: Int) async -> AnimeEpisodeDubProviderResult {
+        guard anilistID > 0 else { return AnimeEpisodeDubProviderResult(episodeNumbers: [], succeeded: false) }
+        if let cached = cache[anilistID], cached.expiresAt > Date() { return cached.result }
         if let task = inFlight[anilistID] { return await task.value }
-        let task = Task<Set<Int>, Never> {
-            guard let url = URL(string: "https://api.aniweeb.net/episodes/\(anilistID)") else { return [] }
+        let task = Task<AnimeEpisodeDubProviderResult, Never> {
+            guard let url = URL(string: "https://api.aniweeb.net/episodes/\(anilistID)") else {
+                return AnimeEpisodeDubProviderResult(episodeNumbers: [], succeeded: false)
+            }
             var request = URLRequest(url: url)
             request.timeoutInterval = 12
             request.setValue("application/json", forHTTPHeaderField: "Accept")
@@ -17300,16 +17313,19 @@ actor AniweebEpisodeDubService {
                 guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
                       data.count <= 4 * 1_024 * 1_024,
                       let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                      let episodes = root["episodes"] as? [[String: Any]] else { return [] }
-                return Set(episodes.compactMap { row -> Int? in
+                      let episodes = root["episodes"] as? [[String: Any]] else {
+                    return AnimeEpisodeDubProviderResult(episodeNumbers: [], succeeded: false)
+                }
+                let numbers = Set(episodes.compactMap { row -> Int? in
                     let number = (row["number"] as? NSNumber)?.intValue
                         ?? (row["number"] as? String).flatMap(Int.init)
                     guard let number, number > 0, (row["dub"] as? Bool) == true else { return nil }
                     return number
                 })
+                return AnimeEpisodeDubProviderResult(episodeNumbers: numbers, succeeded: true)
             } catch {
                 Logger.shared.log("Aniweeb episode labels unavailable for AniList \(anilistID): \(error.localizedDescription)", type: "Anime")
-                return []
+                return AnimeEpisodeDubProviderResult(episodeNumbers: [], succeeded: false)
             }
         }
         inFlight[anilistID] = task
@@ -17317,5 +17333,142 @@ actor AniweebEpisodeDubService {
         inFlight[anilistID] = nil
         cache[anilistID] = (Date().addingTimeInterval(6 * 60 * 60), result)
         return result
+    }
+}
+
+struct AnimeGratisEpisodeDubResult: Sendable {
+    let spanishEpisodeNumbers: Set<Int>
+    let succeeded: Bool
+}
+
+private enum AnimeGratisHTTP {
+    static func fetch(_ url: URL) async -> (String?, Bool) {
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 10
+        request.setValue("text/html,application/xhtml+xml", forHTTPHeaderField: "Accept")
+        request.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Version/17.0 Mobile/15E148 Safari/604.1", forHTTPHeaderField: "User-Agent")
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse,
+                  (200..<300).contains(http.statusCode),
+                  data.count <= 5 * 1_024 * 1_024,
+                  let html = String(data: data, encoding: .utf8) else { return (nil, false) }
+            return (html, true)
+        } catch {
+            return (nil, false)
+        }
+    }
+
+    static func slug(_ title: String) -> String {
+        let folded = title.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+        let pieces = folded.lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }
+        return pieces.joined(separator: "-")
+    }
+
+    static func episodeBasePath(in html: String) -> String? {
+        let pattern = #"href\s*=\s*["'](/anime/[^"'?#]+/episodio-\d+)["']"#
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]),
+              let match = regex.firstMatch(in: html, range: NSRange(html.startIndex..., in: html)),
+              let range = Range(match.range(at: 1), in: html) else { return nil }
+        return String(html[range]).replacingOccurrences(of: #"/episodio-\d+$"#, with: "", options: .regularExpression)
+    }
+
+    static func episodeLanguages(in html: String) -> Set<String> {
+        let plain = html.replacingOccurrences(of: #"<script[\s\S]*?</script>|<style[\s\S]*?</style>|<[^>]+>"#, with: " ", options: .regularExpression)
+            .replacingOccurrences(of: "&nbsp;", with: " ")
+            .replacingOccurrences(of: "&amp;", with: "&")
+            .lowercased()
+        guard let start = plain.range(of: "idioma") else { return [] }
+        let tail = String(plain[start.upperBound...].prefix(500))
+        let section = tail.components(separatedBy: "hls").first ?? tail
+        var languages = Set<String>()
+        if section.contains("latino") && (section.contains("(lat)") || section.contains("audio latino") || section.contains("latino")) {
+            languages.insert("spanish")
+        }
+        if section.contains("castellano") && (section.contains("(es)") || section.contains("audio castellano") || section.contains("castellano")) {
+            languages.insert("spanish")
+        }
+        return languages
+    }
+}
+
+actor AnimeGratisEpisodeDubService {
+    static let shared = AnimeGratisEpisodeDubService()
+    private var cache: [String: (expiresAt: Date, result: AnimeGratisEpisodeDubResult)] = [:]
+    private var inFlight: [String: Task<AnimeGratisEpisodeDubResult, Never>] = [:]
+
+    func dubEvidence(titleCandidates: [String], episodeNumbers: [Int]) async -> AnimeGratisEpisodeDubResult {
+        let validNumbers = Array(Set(episodeNumbers.filter { $0 > 0 })).sorted()
+        let candidates = titleCandidates.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        guard !validNumbers.isEmpty, !candidates.isEmpty else {
+            return AnimeGratisEpisodeDubResult(spanishEpisodeNumbers: [], succeeded: false)
+        }
+        let key = candidates.map(AnimeGratisHTTP.slug).joined(separator: "|") + ":" + validNumbers.map(String.init).joined(separator: ",")
+        if let cached = cache[key], cached.expiresAt > Date() { return cached.result }
+        if let task = inFlight[key] { return await task.value }
+        let task = Task<AnimeGratisEpisodeDubResult, Never> {
+            var episodeBase: String?
+            for title in candidates {
+                let slug = AnimeGratisHTTP.slug(title)
+                guard !slug.isEmpty,
+                      let url = URL(string: "https://animegratis.net/anime/\(slug)-anime") else { continue }
+                let (html, ok) = await AnimeGratisHTTP.fetch(url)
+                guard ok, let html, let base = AnimeGratisHTTP.episodeBasePath(in: html) else { continue }
+                episodeBase = base
+                break
+            }
+            guard let episodeBase else {
+                return AnimeGratisEpisodeDubResult(spanishEpisodeNumbers: [], succeeded: false)
+            }
+            var dubbed = Set<Int>()
+            var allRequestsSucceeded = true
+            for offset in stride(from: 0, to: validNumbers.count, by: 4) {
+                let batch = Array(validNumbers[offset..<min(offset + 4, validNumbers.count)])
+                let results = await withTaskGroup(of: (Int, Bool, Set<String>).self) { group in
+                    for number in batch {
+                        group.addTask {
+                            guard let url = URL(string: "https://animegratis.net\(episodeBase!)/episodio-\(number)") else {
+                                return (number, false, Set<String>())
+                            }
+                            let (html, ok) = await AnimeGratisHTTP.fetch(url)
+                            return (number, ok, html.map(AnimeGratisHTTP.episodeLanguages(in:)) ?? [])
+                        }
+                    }
+                    var collected: [(Int, Bool, Set<String>)] = []
+                    for await result in group { collected.append(result) }
+                    return collected
+                }
+                for (number, succeeded, languages) in results {
+                    if !succeeded { allRequestsSucceeded = false }
+                    if languages.contains("spanish") { dubbed.insert(number) }
+                }
+            }
+            return AnimeGratisEpisodeDubResult(
+                spanishEpisodeNumbers: dubbed,
+                succeeded: allRequestsSucceeded
+            )
+        }
+        inFlight[key] = task
+        let result = await task.value
+        inFlight[key] = nil
+        cache[key] = (Date().addingTimeInterval(6 * 60 * 60), result)
+        return result
+    }
+}
+
+enum AnimeEpisodeDubVisibilityPolicy {
+    /// Positive evidence from either provider is sufficient. When a provider
+    /// is unavailable, unknown episodes stay visible rather than being hidden.
+    static func shouldShowEpisode(
+        hideUndubbed: Bool,
+        hasEnglishEvidence: Bool,
+        hasSpanishEvidence: Bool,
+        englishProviderSucceeded: Bool,
+        spanishProviderSucceeded: Bool
+    ) -> Bool {
+        guard hideUndubbed else { return true }
+        if hasEnglishEvidence || hasSpanishEvidence { return true }
+        return !(englishProviderSucceeded && spanishProviderSucceeded)
     }
 }

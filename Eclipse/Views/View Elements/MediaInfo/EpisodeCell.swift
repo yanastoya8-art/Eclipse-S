@@ -23,6 +23,33 @@ struct EpisodeCell: View {
     var isAnimeContent: Bool = false
     var episodeClassification: AnimeEpisodeClassification = .unknown
     var showsWatchProgress: Bool = true
+    var dubLanguages: Set<String> = []
+    var englishDubColor: Color = .blue
+    var spanishDubColor: Color = .orange
+
+    @ViewBuilder
+    private var dubLanguageBadges: some View {
+        if isAnimeContent && !dubLanguages.isEmpty {
+            HStack(spacing: 4) {
+                if dubLanguages.contains("english") {
+                    Text("EN")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 3)
+                        .background(englishDubColor, in: Capsule())
+                }
+                if dubLanguages.contains("spanish") {
+                    Text("ES")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 3)
+                        .background(spanishDubColor, in: Capsule())
+                }
+            }
+        }
+    }
 
     private var showsClassificationBadge: Bool {
         playbackContext?.unitProjection == nil && (episodeClassification == .filler || episodeClassification == .mixed)
@@ -172,6 +199,8 @@ struct EpisodeCell: View {
                             .font(.caption.weight(.medium))
                             .foregroundColor(.white.opacity(0.62))
 
+                        dubLanguageBadges
+
                         if showsClassificationBadge {
                             fillerBadge
                         }
@@ -308,6 +337,8 @@ struct EpisodeCell: View {
                         Text("Episode \(episode.episodeNumber)")
                             .font(.caption)
                             .foregroundColor(.secondary)
+
+                        dubLanguageBadges
 
                         if showsClassificationBadge {
                             fillerBadge
@@ -478,6 +509,8 @@ struct EpisodeCell: View {
                             .font(isTvOS ? .system(size: 24) : .caption)
                             .foregroundColor(.secondary)
                             .fontWeight(.medium)
+
+                        dubLanguageBadges
 
                         if showsClassificationBadge {
                             fillerBadge
