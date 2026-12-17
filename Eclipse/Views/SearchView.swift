@@ -24,6 +24,110 @@ enum BrowsePaginationPolicy {
     }
 }
 
+
+/// Cached catalogue index for Cuevana's public movie and series listings.
+/// A complete listing crawl is required before a negative match is trusted.
+actor CuevanaCatalogueIndex {
+    static let shared = CuevanaCatalogueIndex()
+    private struct Snapshot {
+        let titles: Set<String>
+        let expiresAt: Date
+    }
+    private var snapshots: [String: Snapshot] = [:]
+    private var inFlight: [String: Task<Set<String>, Error>] = [:]
+    private let baseURL = URL(string: "https://cuevana3q.pro")!
+    private let cacheLifetime: TimeInterval = 6 * 60 * 60
+    private let maximumPages = 500
+
+    func contains(titleCandidates: [String], mediaType: String) async throws -> Bool {
+        let key = mediaType == "tv" ? "series" : "peliculas"
+        let normalizedCandidates = Set(titleCandidates.map(Self.normalize).filter { !$0.isEmpty })
+        guard !normalizedCandidates.isEmpty else { return false }
+        let index = try await catalogue(for: key)
+        return !normalizedCandidates.isDisjoint(with: index)
+    }
+
+    private func catalogue(for section: String) async throws -> Set<String> {
+        if let snapshot = snapshots[section], snapshot.expiresAt > Date() {
+            return snapshot.titles
+        }
+        if let task = inFlight[section] { return try await task.value }
+        let task = Task<Set<String>, Error> { try await self.downloadCatalogue(section: section) }
+        inFlight[section] = task
+        do {
+            let titles = try await task.value
+            snapshots[section] = Snapshot(titles: titles, expiresAt: Date().addingTimeInterval(cacheLifetime))
+            inFlight[section] = nil
+            return titles
+        } catch {
+            inFlight[section] = nil
+            throw error
+        }
+    }
+
+    private func downloadCatalogue(section: String) async throws -> Set<String> {
+        var titles = Set<String>()
+        var page = 1
+        var pagesVisited = Set<Int>()
+        while pagesVisited.insert(page).inserted {
+            guard page <= maximumPages else { throw URLError(.dataLengthExceedsMaximum) }
+            var components = URLComponents(url: baseURL.appendingPathComponent(section), resolvingAgainstBaseURL: false)!
+            if page > 1 { components.queryItems = [URLQueryItem(name: "page", value: String(page))] }
+            var request = URLRequest(url: components.url!)
+            request.timeoutInterval = 20
+            request.setValue("Mozilla/5.0 (compatible; Eclipse/1.0)", forHTTPHeaderField: "User-Agent")
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+                  let html = String(data: data, encoding: .utf8) else {
+                throw URLError(.badServerResponse)
+            }
+            titles.formUnion(Self.extractTitles(from: html, section: section))
+            let nextPages = Self.extractPageNumbers(from: html).filter { $0 > page }
+            guard let nextPage = nextPages.min() else { break }
+            page = nextPage
+        }
+        guard !titles.isEmpty else { throw URLError(.cannotParseResponse) }
+        return titles
+    }
+
+    private static func extractTitles(from html: String, section: String) -> Set<String> {
+        let pattern = #"<a\\b[^>]*href=[\"']([^\"']*/(?:pelicula|serie)/[^\"']+)[\"'][^>]*>(.*?)</a>"#
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive, .dotMatchesLineSeparators]) else { return [] }
+        let source = html as NSString
+        return Set(regex.matches(in: html, range: NSRange(location: 0, length: source.length)).compactMap { match in
+            guard match.numberOfRanges > 2 else { return nil }
+            let href = source.substring(with: match.range(at: 1))
+            guard href.contains("/\\(section == "series" ? "serie" : "pelicula")/") else { return nil }
+            let rawTitle = source.substring(with: match.range(at: 2))
+            let withoutTags = rawTitle.replacingOccurrences(of: #"<[^>]+>"#, with: " ", options: .regularExpression)
+            let decoded = withoutTags
+                .replacingOccurrences(of: "&amp;", with: "&")
+                .replacingOccurrences(of: "&quot;", with: "\"")
+                .replacingOccurrences(of: "&#0*39;", with: "'")
+                .replacingOccurrences(of: "&nbsp;", with: " ")
+            let title = normalize(decoded)
+            return title.isEmpty ? nil : title
+        })
+    }
+
+    private static func extractPageNumbers(from html: String) -> Set<Int> {
+        guard let regex = try? NSRegularExpression(pattern: #"[?&]page=(\\d+)"#, options: []) else { return [] }
+        let source = html as NSString
+        return Set(regex.matches(in: html, range: NSRange(location: 0, length: source.length)).compactMap {
+            guard $0.numberOfRanges > 1 else { return nil }
+            return Int(source.substring(with: $0.range(at: 1)))
+        })
+    }
+
+    private static func normalize(_ value: String) -> String {
+        value.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+            .lowercased()
+            .replacingOccurrences(of: #"[^a-z0-9]+"#, with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: #"\\s+"#, with: " ", options: .regularExpression)
+    }
+}
+
 struct SearchView: View {
     @AppStorage("mediaColumnsPortrait") private var mediaColumnsPortrait: Int = 3
     @AppStorage("mediaColumnsLandscape") private var mediaColumnsLandscape: Int = 5
@@ -2859,7 +2963,10 @@ struct BrowseMediaView: View {
                 minimumRating: minimumRating
             )
         let ratingFloor: Double? = upcomingOnly || minimumRating <= 0 ? nil : minimumRating
-        func discoverFromTMDB(originalLanguage: String?) async throws -> (results: [TMDBSearchResult], hasMore: Bool) {
+        func discoverFromTMDB(
+            originalLanguage: String?,
+            excludedOriginalLanguages: [String] = []
+        ) async throws -> (results: [TMDBSearchResult], hasMore: Bool) {
             try await tmdbService.discoverMedia(
                 mediaType: mediaType,
                 genreIds: Array(Set(directGenreIDs)).sorted(),
@@ -2869,6 +2976,7 @@ struct BrowseMediaView: View {
                 dateGte: upcomingOnly ? Self.todayDateString() : "1994-01-01",
                 originCountries: countriesForTMDB,
                 originalLanguage: originalLanguage,
+                excludedOriginalLanguages: excludedOriginalLanguages,
                 withType: mediaType == "tv" ? "2|4" : nil,
                 // TMDB owns all supported filters, including runtime and one
                 // original language per request. English and Spanish are
@@ -2886,15 +2994,52 @@ struct BrowseMediaView: View {
 
         let discovered: (results: [TMDBSearchResult], hasMore: Bool)
         if !isAnime && !upcomingOnly {
+            // Keep the native English/Spanish discovery requests and the
+            // non-English/non-Spanish Cuevana-qualified request concurrent.
             async let english = discoverFromTMDB(originalLanguage: "en")
             async let spanish = discoverFromTMDB(originalLanguage: "es")
-            let (englishPage, spanishPage) = try await (english, spanish)
+            async let otherLanguages = discoverFromTMDB(
+                originalLanguage: nil,
+                excludedOriginalLanguages: ["en", "es"]
+            )
+            let (englishPage, spanishPage, otherLanguagePage) = try await (english, spanish, otherLanguages)
+
+            // Cuevana is an additional title-level availability requirement
+            // only for foreign-language TV/movies. If its catalogue cannot be
+            // fetched, fail this page rather than silently showing unverified
+            // foreign titles or treating a site outage as "not available".
+            let cuevanaMatches = try await withThrowingTaskGroup(of: TMDBSearchResult?.self) { group in
+                for result in otherLanguagePage.results {
+                    group.addTask {
+                        let candidates = [
+                            result.title ?? "",
+                            result.name ?? "",
+                            result.originalName ?? "",
+                            result.displayTitle
+                        ]
+                        let isAvailable = try await CuevanaCatalogueIndex.shared.contains(
+                            titleCandidates: candidates,
+                            mediaType: mediaType
+                        )
+                        return isAvailable ? result : nil
+                    }
+                }
+                var matches: [TMDBSearchResult] = []
+                for try await match in group {
+                    if let match { matches.append(match) }
+                }
+                return matches
+            }
+
             let combined = Self.sortTMDBBrowseResults(
-                englishPage.results + spanishPage.results,
+                englishPage.results + spanishPage.results + cuevanaMatches,
                 mediaType: mediaType,
                 sortBy: tmdbSortValue
             )
-            discovered = (combined, englishPage.hasMore || spanishPage.hasMore)
+            discovered = (
+                combined,
+                englishPage.hasMore || spanishPage.hasMore || otherLanguagePage.hasMore
+            )
         } else {
             discovered = try await discoverFromTMDB(originalLanguage: nil)
         }
