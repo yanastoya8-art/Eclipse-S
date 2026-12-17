@@ -17404,7 +17404,7 @@ actor AniweebEpisodeDubService {
                 return AnimeEpisodeDubProviderResult(episodeNumbers: [], succeeded: false)
             }
             var request = URLRequest(url: url)
-            request.timeoutInterval = 12
+            request.timeoutInterval = 6
             request.setValue("application/json", forHTTPHeaderField: "Accept")
             do {
                 let (data, response) = try await URLSession.shared.data(for: request)
@@ -17448,7 +17448,7 @@ actor AniweebEpisodeDubService {
         inFlight[anilistID] = task
         let result = await task.value
         inFlight[anilistID] = nil
-        cache[anilistID] = (Date().addingTimeInterval(result.succeeded ? 6 * 60 * 60 : 2 * 60), result)
+        cache[anilistID] = (Date().addingTimeInterval(result.succeeded ? 6 * 60 * 60 : 4), result)
         return result
     }
 }
@@ -17461,7 +17461,7 @@ struct AnimeGratisEpisodeDubResult: Sendable {
 enum AnimeGratisHTTP {
     static func fetch(_ url: URL) async -> (String?, Bool) {
         var request = URLRequest(url: url)
-        request.timeoutInterval = 10
+        request.timeoutInterval = 4
         request.setValue("text/html,application/xhtml+xml", forHTTPHeaderField: "Accept")
         request.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Version/17.0 Mobile/15E148 Safari/604.1", forHTTPHeaderField: "User-Agent")
         do {
@@ -17545,18 +17545,18 @@ enum AnimeGratisHTTP {
             .replacingOccurrences(of: "&nbsp;", with: " ")
             .replacingOccurrences(of: "&amp;", with: "&")
             .lowercased()
-        let section: String
-        if let start = plain.range(of: "este es el episodio") {
-            let tail = String(plain[start.lowerBound...])
-            section = tail.components(separatedBy: "datos del episodio").first ?? String(tail.prefix(600))
-        } else {
-            section = plain
-        }
+        // AnimeGratis has used different page templates. The language
+        // labels can appear before or after the episode metadata section, so
+        // inspect the normalized page text instead of truncating at a heading.
         var languages = Set<String>()
-        if section.contains("audio latino") || section.contains("latino (lat)") {
-            languages.insert("spanish")
-        }
-        if section.contains("audio castellano") || section.contains("castellano (es)") {
+        if plain.contains("audio latino")
+            || plain.contains("latino (lat)")
+            || plain.contains("audio castellano")
+            || plain.contains("castellano (es)")
+            || plain.contains("idioma: latino")
+            || plain.contains("idioma latino")
+            || plain.contains("idioma: castellano")
+            || plain.contains("idioma castellano") {
             languages.insert("spanish")
         }
         return languages
@@ -17635,26 +17635,26 @@ actor AnimeGratisEpisodeDubService {
             var dubbed = Set<Int>()
             var allRequestsSucceeded = true
             let orderedNumbers = validNumbers.sorted()
-            for offset in stride(from: 0, to: orderedNumbers.count, by: 4) {
-                let batch = Array(orderedNumbers[offset..<min(offset + 4, orderedNumbers.count)])
-                let results = await withTaskGroup(of: (Int, Bool, Set<String>).self) { group in
-                    for number in batch {
-                        group.addTask {
-                            guard let url = URL(string: "https://animegratis.net\(episodeBase)/episodio-\(number)") else {
-                                return (number, false, Set<String>())
-                            }
-                            let (html, ok) = await AnimeGratisHTTP.fetch(url)
-                            return (number, ok, html.map(AnimeGratisHTTP.episodeLanguages(in:)) ?? [])
+            // Episode pages are independent. Fetch the complete season in one
+            // concurrent pass instead of serial batches that could take a
+            // multiple of the provider timeout for a full cour.
+            let results = await withTaskGroup(of: (Int, Bool, Set<String>).self) { group in
+                for number in orderedNumbers {
+                    group.addTask {
+                        guard let url = URL(string: "https://animegratis.net\\(episodeBase)/episodio-\\(number)") else {
+                            return (number, false, Set<String>())
                         }
+                        let (html, ok) = await AnimeGratisHTTP.fetch(url)
+                        return (number, ok, html.map(AnimeGratisHTTP.episodeLanguages(in:)) ?? [])
                     }
-                    var collected: [(Int, Bool, Set<String>)] = []
-                    for await result in group { collected.append(result) }
-                    return collected
                 }
-                for (number, succeeded, languages) in results {
-                    if !succeeded { allRequestsSucceeded = false }
-                    if languages.contains("spanish") { dubbed.insert(number) }
-                }
+                var collected: [(Int, Bool, Set<String>)] = []
+                for await result in group { collected.append(result) }
+                return collected
+            }
+            for (number, succeeded, languages) in results {
+                if !succeeded { allRequestsSucceeded = false }
+                if languages.contains("spanish") { dubbed.insert(number) }
             }
             return AnimeGratisEpisodeDubResult(
                 spanishEpisodeNumbers: dubbed,
@@ -17664,7 +17664,7 @@ actor AnimeGratisEpisodeDubService {
         inFlight[key] = task
         let result = await task.value
         inFlight[key] = nil
-        cache[key] = (Date().addingTimeInterval(result.succeeded ? 6 * 60 * 60 : 2 * 60), result)
+        cache[key] = (Date().addingTimeInterval(result.succeeded ? 6 * 60 * 60 : 4), result)
         return result
     }
 }
