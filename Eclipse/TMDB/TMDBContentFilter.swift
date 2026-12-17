@@ -905,6 +905,11 @@ class TMDBContentFilter: ObservableObject {
                 }
                 for await _ in group {}
             }
+            if !animeRows.isEmpty {
+                // Publish one metadata-only refresh after all anime age
+                // lookups have settled, rather than one reload per title.
+                Self.postCatalogMetadataDidResolve()
+            }
         }
 
         try? await Task.sleep(nanoseconds: 2_000_000_000)
@@ -1495,10 +1500,6 @@ class TMDBContentFilter: ObservableObject {
         animeAgeRetryAfterByID.removeValue(forKey: id)
         animeAgeCheckedIDs.insert(id)
         animeEligibilityLock.unlock()
-        // Browse re-filters its retained raw page when late age evidence lands;
-        // otherwise the initial two-second metadata window leaves valid anime
-        // permanently absent after their rating resolves in the background.
-        Self.postCatalogMetadataDidResolve()
     }
 
     private func catalogAudioAvailabilityKey(for result: TMDBSearchResult) -> String {
