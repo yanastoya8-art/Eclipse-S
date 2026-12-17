@@ -2123,7 +2123,7 @@ final class LocalNotificationManager: NSObject, ObservableObject {
 
     private func refreshAnimeFutureSeasonMetadata(
         for snapshot: LocalMediaNotificationSubscription,
-        generation: UInt,
+        generation: UUID,
         announceNew: Bool
     ) async -> Bool {
         guard selectionIsCurrent(generation),
