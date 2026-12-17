@@ -347,14 +347,12 @@ actor EclipseServerCatalogService {
                 ?? filters["ageRatingRawValue"] as? String
             let normalizedCertification = requestedCertification?.uppercased()
             let defaultCertification = isMovie ? "PG-13" : "TV-14"
-            let certificationLimit: String? = {
-                guard let value = normalizedCertification,
-                      ["G", "PG", "PG-13", "R", "NC-17", "TV-Y", "TV-Y7", "TV-G", "TV-PG", "TV-14", "TV-MA"].contains(value)
-                else {
-                    return (isMovie ? defaults.bool(forKey: "catalogHideBelowPG13Movies")
-                        : defaults.bool(forKey: "catalogHideBelowTV14Shows")) ? defaultCertification : nil
+            let certificationLimit: String = {
+                if let value = normalizedCertification,
+                   ["G", "PG", "PG-13", "R", "NC-17", "TV-Y", "TV-Y7", "TV-G", "TV-PG", "TV-14", "TV-MA"].contains(value) {
+                    return value
                 }
-                return value
+                return defaultCertification
             }()
             let resultsFromTMDB: [TMDBSearchResult]
             if isMovie {
@@ -373,9 +371,9 @@ actor EclipseServerCatalogService {
                         dateGte: "1994-01-01",
                         originCountries: (filters["originCountries"] as? [String]) ?? [],
                         excludedOriginCountries: excludedCountries,
-                        minimumRuntimeMinutes: minimumRuntime > 0 ? minimumRuntime : nil,
+                        minimumRuntimeMinutes: max(1, minimumRuntime),
                         maximumRuntimeMinutes: maximumRuntime,
-                        certificationCountry: certificationLimit == nil ? nil : "US",
+                        certificationCountry: "US",
                         certificationLte: certificationLimit,
                         sortBy: sort,
                         minimumVoteCount: minimumVoteCount,
@@ -609,11 +607,12 @@ actor EclipseServerCatalogService {
             let requestedAgeRaw = filters["browseAgeRating"] as? String ?? selectedAgeRaw
             let selectedAge = BrowseAgeRating(rawValue: requestedAgeRaw ?? "") ?? .all
             results = results.filter { result in
+                // A missing TMDB certification is not a safe rating: the
+                // discover request asks TMDB for a certified title and the
+                // detail-rating cache must independently confirm it.
                 guard let rating = TMDBMaturityRatingStore.shared.rating(
                     isMovie: isMovie, id: result.id
-                ), rating != .unknown else {
-                    return minimum == nil && !hideAllAges && selectedAge == .all
-                }
+                ), rating != .unknown else { return false }
                 if hideAllAges && rating == .general { return false }
                 if let minimum, rating < minimum { return false }
                 return BrowsePendingAgeRatingPolicy.shouldInclude(
