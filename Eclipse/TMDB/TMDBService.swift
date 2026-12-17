@@ -3704,14 +3704,14 @@ actor FanartTVLogoService {
         } else {
             data = nil
         }
+        guard let data else { return nil }
         let backgrounds: [Background]
-        if let data, let tvdbID, tvdbID > 0,
-           let payload = try? JSONDecoder().decode(TVResponse.self, from: data) {
+        if let tvdbID, tvdbID > 0 {
+            guard let payload = try? JSONDecoder().decode(TVResponse.self, from: data) else { return nil }
             backgrounds = payload.showbackground ?? []
-        } else if let data, let payload = try? JSONDecoder().decode(MovieResponse.self, from: data) {
-            backgrounds = payload.moviebackground ?? []
         } else {
-            backgrounds = []
+            guard let payload = try? JSONDecoder().decode(MovieResponse.self, from: data) else { return nil }
+            backgrounds = payload.moviebackground ?? []
         }
         let candidates = backgrounds.filter { item in
             guard let url = URL(string: item.url), url.scheme?.lowercased() == "https",
@@ -3726,6 +3726,7 @@ actor FanartTVLogoService {
         // image headers/data instead of guessing resolution from the URL.
         // Prefer the largest verified image and reject anything below 1080p.
         var verified: [(url: String, width: Int, height: Int, likes: Int)] = []
+        var didInspectCandidateImage = false
         for candidate in candidates.prefix(16) {
             guard let imageURL = URL(string: candidate.url) else { continue }
             var request = URLRequest(url: imageURL)
@@ -3735,8 +3736,9 @@ actor FanartTVLogoService {
                 let (imageData, response) = try await URLSession.shared.data(for: request)
                 guard let http = response as? HTTPURLResponse,
                       (200..<300).contains(http.statusCode),
-                      !imageData.isEmpty, imageData.count <= 30_000_000,
-                      let source = CGImageSourceCreateWithData(imageData as CFData, nil),
+                      !imageData.isEmpty, imageData.count <= 30_000_000 else { continue }
+                didInspectCandidateImage = true
+                guard let source = CGImageSourceCreateWithData(imageData as CFData, nil),
                       let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
                       let width = properties[kCGImagePropertyPixelWidth] as? Int,
                       let height = properties[kCGImagePropertyPixelHeight] as? Int,
@@ -3757,8 +3759,14 @@ actor FanartTVLogoService {
             if lhsPixels != rhsPixels { return lhsPixels > rhsPixels }
             return lhs.likes > rhs.likes
         }.first?.url
-        if let best { cache[cacheKey] = best }
-        attempted.insert(cacheKey)
+        if let best {
+            cache[cacheKey] = best
+            attempted.insert(cacheKey)
+        } else if candidates.isEmpty || didInspectCandidateImage {
+            // Cache a completed no-artwork result, but never turn a transient
+            // provider/image transport failure into a permanent negative hit.
+            attempted.insert(cacheKey)
+        }
         return best
     }
 
