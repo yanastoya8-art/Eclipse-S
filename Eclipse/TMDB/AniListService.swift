@@ -17487,8 +17487,14 @@ actor AnimeGratisEpisodeDubService {
                 for url in urls {
                     let (html, ok) = await AnimeGratisHTTP.fetch(url)
                     guard ok, let html else { continue }
+                    let episodeRanges = AnimeGratisHTTP.spanishEpisodeNumbers(
+                        in: html,
+                        availableEpisodes: validNumbers
+                    )
+                    let discoveredEpisodeBase = AnimeGratisHTTP.episodeBasePath(in: html)
+                    guard episodeRanges != nil || discoveredEpisodeBase != nil else { continue }
                     resolvedPage = html
-                    episodeBase = AnimeGratisHTTP.episodeBasePath(in: html)
+                    episodeBase = discoveredEpisodeBase
                     break
                 }
                 if resolvedPage != nil { break }
