@@ -3962,7 +3962,37 @@ struct MediaDetailContentView: View {
                     selectedSeason: $selectedSeason,
                     seasonDetail: Binding(
                         get: { seasonDetailVisibleInEpisodePicker },
-                        set: { seasonDetail = $0 }
+                        set: { updated in
+                            guard let updated else {
+                                seasonDetail = nil
+                                return
+                            }
+                            guard let previous = seasonDetail,
+                                  previous.seasonNumber == updated.seasonNumber else {
+                                seasonDetail = updated
+                                return
+                            }
+                            // The child view receives a filtered projection. Merge
+                            // hidden rows back into the stored source so toggling
+                            // either preference off restores them immediately.
+                            let updatedNumbers = Set(updated.episodes.map(\\.episodeNumber))
+                            let preservedHidden = previous.episodes.filter {
+                                !updatedNumbers.contains($0.episodeNumber)
+                            }
+                            seasonDetail = TMDBSeasonDetail(
+                                id: updated.id,
+                                name: updated.name,
+                                overview: updated.overview,
+                                posterPath: updated.posterPath,
+                                posterURL: updated.posterURL,
+                                heroURL: updated.heroURL,
+                                seasonNumber: updated.seasonNumber,
+                                airDate: updated.airDate,
+                                episodes: (updated.episodes + preservedHidden).sorted {
+                                    $0.episodeNumber < $1.episodeNumber
+                                }
+                            )
+                        }
                     ),
                     selectedEpisodeForSearch: Binding(get: { selectedEpisodeForSearch }, set: {
                         trackerPlaybackPresentationGeneration = UUID()
