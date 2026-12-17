@@ -340,7 +340,6 @@ enum MediaDetailElement: String, CaseIterable, Identifiable {
     case cast
     case similarTitles
     case ratingNotes
-    case traktComments
     case episodes
     case stills
     case trailers
@@ -357,14 +356,13 @@ enum MediaDetailElement: String, CaseIterable, Identifiable {
         .details,
         .cast,
         .ratingNotes,
-        .traktComments,
         .episodes,
         .stills,
         .trailers,
         .similarTitles
     ]
 
-    static let defaultHiddenElements: Set<MediaDetailElement> = [.cast, .traktComments]
+    static let defaultHiddenElements: Set<MediaDetailElement> = [.cast]
 
     var displayName: String {
         switch self {
@@ -380,8 +378,6 @@ enum MediaDetailElement: String, CaseIterable, Identifiable {
             return "Similar Titles"
         case .ratingNotes:
             return "Rating & Notes"
-        case .traktComments:
-            return "Trakt Reviews"
         case .episodes:
             return "Episodes"
         case .stills:
@@ -405,8 +401,6 @@ enum MediaDetailElement: String, CaseIterable, Identifiable {
             return "TMDB recommendations related to the current title."
         case .ratingNotes:
             return "Your star rating, notes, and tracker sync shortcuts."
-        case .traktComments:
-            return "Community reviews and comments from Trakt."
         case .episodes:
             return "Seasons, specials, and episode list for series."
         case .stills:
