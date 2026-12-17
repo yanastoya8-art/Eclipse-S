@@ -2389,28 +2389,67 @@ actor TaizenAnimeAgeRatingService {
     func ratings(anilistIDs: [Int]) async throws -> [Int: MaturityRating] {
         let identifiers = Array(Set(anilistIDs.filter { (1...1_000_000_000).contains($0) })).sorted()
         guard !identifiers.isEmpty else { return [:] }
+
         let now = Date()
         var resolved: [Int: MaturityRating] = [:]
         let missing = identifiers.filter { id in
             guard let cached = cache[id] else { return true }
+            let lifetime = cached.rating == .unknown ? 15 * 60 : cacheLifetime
             return now.timeIntervalSince(cached.fetchedAt) < 0
-                || now.timeIntervalSince(cached.fetchedAt) >= cacheLifetime
+                || now.timeIntervalSince(cached.fetchedAt) >= lifetime
         }
         for id in identifiers where !missing.contains(id) {
             resolved[id] = cache[id]?.rating
         }
-        let fetched = await withTaskGroup(of: (Int, MaturityRating?).self) { group in
-            for id in missing {
+        guard !missing.isEmpty else { return resolved }
+
+        // Query Taizen directly by canonical AniList IDs. The previous
+        // implementation parsed Taizen's ageRating response shape but never
+        // called Taizen; it only tried AniMap -> Jikan, which silently failed
+        // whenever an anime had no unique MAL crosswalk.
+        let selections = missing.enumerated().map { index, id in
+            "a\\(index): anime(id: \\(id)) { id ageRating { rating certifications { region rating } } }"
+        }.joined(separator: "\\n")
+        let query = "query {\\n\\(selections)\\n}"
+        var components = URLComponents(string: "https://taizen.moe/api/graphql")
+        components?.queryItems = [URLQueryItem(name: "query", value: query)]
+        guard let url = components?.url else { throw URLError(.badURL) }
+
+        var request = URLRequest(url: url, timeoutInterval: 12)
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard data.count <= maximumResponseBytes,
+              let http = response as? HTTPURLResponse,
+              http.statusCode == 200 else {
+            throw URLError(.badServerResponse)
+        }
+
+        let taizenRatings = try Self.parseRatings(from: data, identifiers: missing)
+        var unresolved: [Int] = []
+        for id in missing {
+            let rating = taizenRatings[id] ?? .unknown
+            if rating != .unknown {
+                cache[id] = CachedRating(fetchedAt: now, rating: rating)
+                resolved[id] = rating
+            } else {
+                unresolved.append(id)
+            }
+        }
+
+        // Jikan remains a secondary fallback for records that Taizen has not
+        // imported an age rating for. It must not replace a valid Taizen value.
+        let fallbackRatings = await withTaskGroup(of: (Int, MaturityRating?).self) { group in
+            for id in unresolved {
                 group.addTask {
                     let mapping = await AniMapMappingService.shared.mappingsResult(forAniListId: id)
                     let malIDs = Set(mapping.mappings
                         .filter { $0.anilistId == id }
-                        .compactMap(\.malId))
+                        .compactMap(\\.malId))
                     guard malIDs.count == 1, let malID = malIDs.first else {
                         return (id, nil)
                     }
                     let rating = try? await JikanAnimeAgeRatingService.shared.rating(malID: malID)
-                    return (id, rating)
+                    return (id, rating == .unknown ? nil : rating)
                 }
             }
             var values: [Int: MaturityRating] = [:]
@@ -2419,7 +2458,9 @@ actor TaizenAnimeAgeRatingService {
             }
             return values
         }
-        for (id, rating) in fetched {
+
+        for id in unresolved {
+            let rating = fallbackRatings[id] ?? .unknown
             cache[id] = CachedRating(fetchedAt: now, rating: rating)
             resolved[id] = rating
         }
