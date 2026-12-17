@@ -2934,7 +2934,7 @@ actor AnimeSeasonIdentityRequestCoordinator {
     }
 }
 
-private enum AniListAnimeCatalogFilterBuilder {
+enum AniListAnimeCatalogFilterBuilder {
     private static func strings(_ value: Any?) -> [String] {
         guard let values = value as? [String] else { return [] }
         var seen = Set<String>()
@@ -2946,7 +2946,7 @@ private enum AniListAnimeCatalogFilterBuilder {
         }
     }
 
-    private static func quotedArray(_ values: [String]) -> String? {
+    static func quotedArray(_ values: [String]) -> String? {
         guard !values.isEmpty,
               let data = try? JSONSerialization.data(withJSONObject: values),
               let encoded = String(data: data, encoding: .utf8) else { return nil }
@@ -2973,7 +2973,19 @@ private enum AniListAnimeCatalogFilterBuilder {
         }
     }
 
-    static func arguments(filters: [String: Any], defaults suppliedDefaults: UserDefaults? = nil) -> String {
+    static func selectedGenres(filters: [String: Any]) -> [String] {
+        let selectedKeys = strings(filters["selectedGenreKeys"])
+        let explicitGenres = strings(filters["animeGenres"])
+        return explicitGenres.isEmpty
+            ? selectedKeys.filter { !$0.lowercased().hasPrefix("keyword-") }
+            : explicitGenres
+    }
+
+    static func arguments(
+        filters: [String: Any],
+        defaults suppliedDefaults: UserDefaults? = nil,
+        includeSelectedGenres: Bool = true
+    ) -> String {
         let defaults = suppliedDefaults ?? ProfileSettingsStore.active
         let ageRating = (filters["browseAgeRating"] as? String
             ?? filters["ageRatingRawValue"] as? String ?? "all").lowercased()
@@ -2988,9 +3000,7 @@ private enum AniListAnimeCatalogFilterBuilder {
         }
         let selectedKeys = strings(filters["selectedGenreKeys"])
         let excludedKeys = strings(filters["excludedGenreKeys"])
-        let selectedGenres = strings(filters["animeGenres"]).isEmpty
-            ? selectedKeys.filter { !$0.lowercased().hasPrefix("keyword-") }
-            : strings(filters["animeGenres"])
+        let selectedGenres = selectedGenres(filters: filters)
         var excludedGenres = strings(filters["excludedAnimeGenres"]).isEmpty
             ? excludedKeys.filter { !$0.lowercased().hasPrefix("keyword-") }
             : strings(filters["excludedAnimeGenres"])
@@ -3006,7 +3016,9 @@ private enum AniListAnimeCatalogFilterBuilder {
         let excludedTags = strings(filters["excludedAnimeKeywords"]).isEmpty
             ? excludedTagsFromKeys : strings(filters["excludedAnimeKeywords"])
 
-        if let value = quotedArray(selectedGenres) { clauses.append("genre_in: \(value)") }
+        if includeSelectedGenres, let value = quotedArray(selectedGenres) {
+            clauses.append("genre_in: \(value)")
+        }
         if let value = quotedArray(excludedGenres) { clauses.append("genre_not_in: \(value)") }
         if let value = quotedArray(selectedTags) { clauses.append("tag_in: \(value)") }
 
@@ -5884,31 +5896,56 @@ final class AniListService {
         let statusClause = (status == "RELEASING" && wantsUpcoming)
             ? ""
             : (status.map { ", status: \($0)" } ?? "")
-        let filterArguments = AniListAnimeCatalogFilterBuilder.arguments(filters: filters)
+        // AniList's genre_in is an AND filter. To give selected genre
+        // preferences their expected OR meaning, issue one provider-side
+        // Page query per selected genre and merge the independently paged
+        // result sets. All other filters remain on every provider request.
+        let selectedGenres = AniListAnimeCatalogFilterBuilder.selectedGenres(filters: filters)
+        let filterArguments = AniListAnimeCatalogFilterBuilder.arguments(
+            filters: filters,
+            includeSelectedGenres: false
+        )
+        let genreSelections: [(alias: String, genre: String?)] = selectedGenres.isEmpty
+            ? [("catalog", nil)]
+            : selectedGenres.enumerated().map { ("genre\($0.offset)", $0.element) }
+        let mediaFields = """
+            id
+            idMal
+            externalLinks { site siteId url }
+            title { romaji english native }
+            episodes
+            status
+            seasonYear
+            season
+            averageScore isAdult countryOfOrigin duration genres tags { name rank isMediaSpoiler } studios { nodes { name isAnimationStudio } } nextAiringEpisode { episode airingAt } coverImage { large medium }
+            format
+        """
+        let pageSelections = genreSelections.map { selection -> String in
+            let genreClause: String
+            if let genre = selection.genre,
+               let encoded = AniListAnimeCatalogFilterBuilder.quotedArray([genre]) {
+                genreClause = ", genre_in: \(encoded)"
+            } else {
+                genreClause = ""
+            }
+            return """
+                \(selection.alias): Page(\(pageRequest.graphQLArguments)) {
+                    pageInfo { hasNextPage }
+                    media(type: ANIME, sort: [\(sort)]\(statusClause)\(filterArguments)\(genreClause)) {
+                        \(mediaFields)
+                    }
+                }
+            """
+        }.joined(separator: "\n")
 
         let query = """
         query {
-            Page(\(pageRequest.graphQLArguments)) {
-                pageInfo { hasNextPage }
-                media(type: ANIME, sort: [\(sort)]\(statusClause)\(filterArguments)) {
-                    id
-                    idMal
-                    externalLinks { site siteId url }
-                    title { romaji english native }
-                    episodes
-                    status
-                    seasonYear
-                    season
-                    averageScore isAdult countryOfOrigin duration genres tags { name rank isMediaSpoiler } studios { nodes { name isAnimationStudio } } nextAiringEpisode { episode airingAt } coverImage { large medium }
-                    format
-                }
-            }
+        \(pageSelections)
         }
         """
 
         struct CatalogResponse: Codable {
-            let data: DataWrapper
-            struct DataWrapper: Codable { let Page: PageData }
+            let data: [String: PageData]
             struct PageData: Codable {
                 let pageInfo: PageInfo
                 let media: [AniListAnime]
@@ -5918,15 +5955,21 @@ final class AniListService {
 
         let data = try await executeGraphQLQuery(query, token: nil)
         let decoded = try JSONDecoder().decode(CatalogResponse.self, from: data)
+        var seenIDs = Set<Int>()
+        let combinedAnime = genreSelections.flatMap { selection in
+            decoded.data[selection.alias]?.media ?? []
+        }.filter { seenIDs.insert($0.id).inserted }
         // Exact year inclusion/exclusion is applied to AniList season entries
         // before AniMap folds separate seasons into their shared TMDB series.
         let animeList = AniListAnimeCatalogFilterBuilder.applyExactYearSelection(
-            decoded.data.Page.media, filters: filters
+            combinedAnime, filters: filters
         )
         let tmdbMap = await batchMapAniListToTMDB(animeList, tmdbService: tmdbService)
         return AniListCatalogPageResult(
             results: animeList.compactMap { tmdbMap[$0.id] },
-            hasMore: decoded.data.Page.pageInfo.hasNextPage
+            hasMore: genreSelections.contains {
+                decoded.data[$0.alias]?.pageInfo.hasNextPage == true
+            }
         )
     }
 
