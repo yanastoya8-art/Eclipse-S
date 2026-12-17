@@ -963,6 +963,19 @@ class TMDBContentFilter: ObservableObject {
         }
     }
 
+    func filterAnimeBrowseResultsResolvingRatings(
+        _ results: [TMDBSearchResult],
+        allowUpcomingContent: Bool = false,
+        ageRatingRawValue: String? = nil
+    ) async -> [TMDBSearchResult] {
+        await resolveBrowseFilterMetadata(for: results, requiresAnimeAgeRating: true)
+        return filterAnimeBrowseResults(
+            results,
+            allowUpcomingContent: allowUpcomingContent,
+            ageRatingRawValue: ageRatingRawValue
+        )
+    }
+
     func filterAnimeBrowseResults(
         _ results: [TMDBSearchResult],
         allowUpcomingContent: Bool = false,
@@ -976,20 +989,21 @@ class TMDBContentFilter: ObservableObject {
             guard !shouldExcludeAnimeSpecialOrOVA(result, defaults: defaults),
                   shouldIncludeAnimeCategoryFilters(result) else { return false }
 
+            let resolvedAgeRating: MaturityRating?
             if let rawRating = result.ageRating {
-                let rating = MaturityRating.ratingForFiltering(certification: rawRating)
-                if rating != .unknown {
-                    if defaults.bool(forKey: "catalogHideAllAgesAnime") && rating == .general { return false }
-                    if defaults.bool(forKey: "catalogHideBelowPG13Anime") && rating < .teen { return false }
-                    if !selectedAge.includes(rating, hasExplicitContent: result.adult == true) { return false }
-                }
-            } else if let rating = cachedAnimeAgeRating(for: result), rating != .unknown {
-                if defaults.bool(forKey: "catalogHideAllAgesAnime") && rating == .general { return false }
-                if defaults.bool(forKey: "catalogHideBelowPG13Anime") && rating < .teen { return false }
-                if !selectedAge.includes(rating, hasExplicitContent: result.adult == true) { return false }
-            } else if result.adult == true && selectedAge != .all && selectedAge != .adult {
-                return false
+                resolvedAgeRating = MaturityRating.ratingForFiltering(certification: rawRating)
+            } else {
+                resolvedAgeRating = cachedAnimeAgeRating(for: result)
             }
+            // Anime with an unknown age rating or an All-Ages/child rating is
+            // not eligible for this catalogue. Resolve the rating first; do
+            // not silently treat missing metadata as an acceptable rating.
+            guard let rating = resolvedAgeRating,
+                  rating != .unknown,
+                  rating >= .teen else { return false }
+            if defaults.bool(forKey: "catalogHideAllAgesAnime") && rating == .general { return false }
+            if defaults.bool(forKey: "catalogHideBelowPG13Anime") && rating < .teen { return false }
+            if !selectedAge.includes(rating, hasExplicitContent: result.adult == true) { return false }
 
             if defaults.bool(forKey: "catalogHideUnder20MinuteContent"),
                let runtime = result.runtimeMinMinutes ?? result.runtimeMinutes,
