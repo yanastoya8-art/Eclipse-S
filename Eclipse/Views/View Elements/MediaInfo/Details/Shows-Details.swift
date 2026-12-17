@@ -1935,7 +1935,10 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                 seenSpanishTitles.insert($0.lowercased()).inserted
             }.prefix(12))
 
-            async let englishResult = AniweebEpisodeDubService.shared.dubEvidence(anilistID: aniListID)
+            async let englishResult = AniweebEpisodeDubService.shared.dubEvidence(
+                anilistID: aniListID,
+                episodeNumbers: episodeNumbers
+            )
             async let spanishResult = AnimeGratisEpisodeDubService.shared.dubEvidence(
                 titleCandidates: spanishTitleCandidates,
                 episodeNumbers: episodeNumbers
