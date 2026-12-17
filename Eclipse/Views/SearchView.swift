@@ -2898,10 +2898,8 @@ struct BrowseMediaView: View {
                     ? (result.firstAirDate ?? result.releaseDate)
                     : (result.releaseDate ?? result.firstAirDate)
                 let releaseYear = rawDate.flatMap { Int($0.prefix(4)) }
-                if !selectedYearSet.isEmpty,
-                   selectedYearSet.count > 1,
-                   !releaseYear.map(selectedYearSet.contains, default: false) {
-                    return false
+                if !selectedYearSet.isEmpty, selectedYearSet.count > 1 {
+                    guard let releaseYear, selectedYearSet.contains(releaseYear) else { return false }
                 }
                 if let releaseYear, excludedYears.contains(releaseYear) { return false }
                 if mediaType == "tv", !BrowseAnimeClassifier.shouldIncludeInTV(result) { return false }
