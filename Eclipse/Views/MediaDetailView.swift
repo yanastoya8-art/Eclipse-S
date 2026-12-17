@@ -3458,12 +3458,11 @@ struct MediaDetailContentView: View {
         let rating: MaturityRating?
         if let resolvedMALID, resolvedMALID > 0 {
             let jikanRating = try? await JikanAnimeAgeRatingService.shared.rating(malID: resolvedMALID)
-            if let jikanRating {
+            if let jikanRating, jikanRating != .unknown {
                 rating = jikanRating
             } else if let anilistID, anilistID > 0 {
-                // Jikan is occasionally slow or unavailable. A failed MAL
-                // request must not suppress the independent AniList rating
-                // fallback when the canonical AniList identity is known.
+                // A missing/unrated Jikan record must not suppress Taizen's
+                // canonical AniList-ID rating and regional certification data.
                 rating = try? await TaizenAnimeAgeRatingService.shared.rating(anilistID: anilistID)
             } else {
                 rating = nil
