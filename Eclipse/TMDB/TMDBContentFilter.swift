@@ -1004,11 +1004,11 @@ class TMDBContentFilter: ObservableObject {
             if defaults.bool(forKey: "catalogHideBelowPG13Anime") && rating < .teen { return false }
             if !selectedAge.includes(rating, hasExplicitContent: result.adult == true) { return false }
 
-            if defaults.bool(forKey: "catalogHideUnder20MinuteContent"),
-               let runtime = result.runtimeMinMinutes ?? result.runtimeMinutes,
-               runtime > 0, runtime < 20 {
-                return false
-            }
+            // Anime runtime comes from the main AniList season record,
+            // not TMDB's series average or special/OVA episode totals.
+            let runtimeKey = Self.runtimeCacheKey(for: result)
+            guard let mainSeasonEpisodeRuntime = cachedRuntimeMinutes(for: runtimeKey),
+                  mainSeasonEpisodeRuntime >= 20 else { return false }
             if !shouldIncludeUnofficialProduction(
                 title: result.displayTitle,
                 overview: result.overview,
