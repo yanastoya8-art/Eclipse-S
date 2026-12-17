@@ -11443,6 +11443,24 @@ struct AniListAnimeScheduleMetadata: Sendable {
     let isAdult: Bool?
 }
 
+    /// Fetch the exact AniList genre/tag inventory for already-resolved IDs.
+    /// Browse uses this to apply selected/excluded anime tags without relying
+    /// on localized TMDB titles or dropping results when AniMap supplied identity only.
+    func fetchAnimeTagNames(anilistIDs: [Int]) async -> [Int: [String]] {
+        let ids = Array(Set(anilistIDs.filter { (1...1_000_000_000).contains($0) })).sorted()
+        guard !ids.isEmpty else { return [:] }
+        let nodes = await batchFetchAniListNodes(ids: ids)
+        return nodes.reduce(into: [Int: [String]]()) { result, pair in
+            let anime = pair.value
+            let genres = anime.genres ?? []
+            let tags = (anime.tags ?? [])
+                .filter { $0.isMediaSpoiler != true }
+                .map(\.name)
+            let names = Array(Set(genres + tags)).sorted()
+            if !names.isEmpty { result[pair.key] = names }
+        }
+    }
+
     /// Fetch AniList genres, studios, country, rating and Kitsu crosswalk for
     /// schedule candidates without inventing any catalogue or episode records.
     func fetchAnimeScheduleMetadata(anilistIDs: [Int]) async -> [Int: AniListAnimeScheduleMetadata] {
