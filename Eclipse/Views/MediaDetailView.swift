@@ -1287,6 +1287,13 @@ struct MediaDetailContentView: View {
                 Task { await applyInitialNotificationSelectionIfNeeded() }
             }
         }
+        .onChangeComp(of: hasLoadedContent) { _, loaded in
+            // First visits load the core detail payload asynchronously. Start
+            // optional TMDB stills/trailers as soon as that payload is ready,
+            // rather than only when the view is reopened from a warm cache.
+            guard loaded, isDetailVisible else { return }
+            startExperimentalExtrasLoadIfNeeded()
+        }
         .onDisappear {
             isDetailVisible = false
             trackerPlaybackGeneration = UUID()
@@ -3016,9 +3023,9 @@ struct MediaDetailContentView: View {
         // Anime catalogue results are AniMap-crosswalked to TMDB IDs before
         // they reach Browse, so the same TMDB artwork pipeline applies.
         let canonicalTMDBID = searchResult.id
-        guard id > 0, resolvedHeroBackdropURL == nil, searchResult.heroArtworkURL == nil else { return }
+        guard id > 0, resolvedHeroBackdropURL == nil else { return }
 
-        // Always resolve the landscape hero through the server. A titleless
+        // Resolve the landscape hero directly through TMDB. A titleless
         // poster from Browse is only a fallback and must not prevent a real
         // backdrop/banner lookup.
         let imdbID = isMovie ? movieDetail?.imdbId : tvShowDetail?.externalIds?.imdbId
@@ -3043,7 +3050,7 @@ struct MediaDetailContentView: View {
         // Bump the local artwork cache namespace with the landscape-only
         // contract so an older cached portrait/title-bearing poster cannot
         // reappear after this update.
-        artworkCacheComponents.append("landscape-v3")
+        artworkCacheComponents.append("landscape-v4")
         artworkCacheComponents.append(identity)
         artworkCacheComponents.append(resolvedIMDbID)
         artworkCacheComponents.append(resolvedTVDBID)
@@ -3401,7 +3408,17 @@ struct MediaDetailContentView: View {
         let animeReleaseYear = searchResult.firstAirDate.flatMap { Int(String($0.prefix(4))) }
         let rating: MaturityRating?
         if let resolvedMALID, resolvedMALID > 0 {
-            rating = try? await JikanAnimeAgeRatingService.shared.rating(malID: resolvedMALID)
+            let jikanRating = try? await JikanAnimeAgeRatingService.shared.rating(malID: resolvedMALID)
+            if let jikanRating {
+                rating = jikanRating
+            } else if let anilistID, anilistID > 0 {
+                // Jikan is occasionally slow or unavailable. A failed MAL
+                // request must not suppress the independent AniList rating
+                // fallback when the canonical AniList identity is known.
+                rating = try? await TaizenAnimeAgeRatingService.shared.rating(anilistID: anilistID)
+            } else {
+                rating = nil
+            }
         } else if let anilistID, anilistID > 0 {
             rating = try? await TaizenAnimeAgeRatingService.shared.rating(anilistID: anilistID)
         } else {
@@ -6520,30 +6537,9 @@ struct MediaDetailContentView: View {
 
     private func startExperimentalExtrasLoadIfNeeded() {
         experimentalExtrasLoadTask?.cancel()
-        // TV/movie stills and trailers are fetched from their exact TMDB identity.
-        guard !searchResult.isAnime else {
-            // Anime metadata/artwork is resolved through its canonical anime providers.
-            isLoadingExperimentalExtras = false
-            experimentalExtrasLoadTask = nil
-            return
-        }
-        let isAnimeRoute = searchResult.isProviderOwnedAnime
-            || searchResult.isAnimeHint == true
-            || searchResult.animeIdentitySeed != nil
-            || isAnimeShow
-        guard !isAnimeRoute else {
-            isLoadingExperimentalExtras = false
-            experimentalExtrasLoadTask = nil
-            return
-        }
-
-        // TMDB supplies promotional stills and trailers for TV and movies.
-        guard ExperimentalFeatureState.isEnabledAtLaunch else {
-            detailStills = []
-            detailTrailers = []
-            isLoadingExperimentalExtras = false
-            return
-        }
+        // TMDB supplies stills and trailers for movies, live-action TV, and
+        // anime series that have a canonical TMDB TV identity. Anime provider
+        // metadata remains independent; it must not suppress TMDB promotional media.
 
         let shouldLoadExtras = visibleMediaDetailElements.contains(.stills) || visibleMediaDetailElements.contains(.trailers)
         guard shouldLoadExtras else {
@@ -7372,10 +7368,6 @@ struct MediaDetailContentView: View {
             async let creditsResult: TMDBCreditsResponse? = try? loadOptionalPresentationCredits(id: id, isMovie: isMovie)
             async let titleImagesResult: TMDBImagesResponse? = try? loadOptionalTitleArtworkImages(id: id, isMovie: isMovie, language: "en")
             async let spanishTitleImagesResult: TMDBImagesResponse? = try? loadOptionalTitleArtworkImages(id: id, isMovie: isMovie, language: "es")
-            async let fanartLogoResult: String? = FanartTVLogoService.shared.logoURL(
-                imdbID: isMovie ? movieDetail?.imdbId : nil,
-                tvdbID: isMovie ? nil : tvShowDetail?.externalIds?.tvdbId
-            )
             async let preloadedLogoResult: String? = SearchResultTitleLogoCache.shared.logoURL(
                 mediaType: isMovie ? "movie" : "tv",
                 id: id
@@ -7395,7 +7387,6 @@ struct MediaDetailContentView: View {
             let credits = await creditsResult
             let titleImages = await titleImagesResult
             let spanishTitleImages = await spanishTitleImagesResult
-            let fanartLogoURL = await fanartLogoResult
             let rankedLogos = ((titleImages?.logos ?? []) + (spanishTitleImages?.logos ?? [])).sorted { lhs, rhs in
                 func languageRank(_ value: String?) -> Int {
                     switch value?.lowercased() {
@@ -7413,13 +7404,12 @@ struct MediaDetailContentView: View {
                 }
                 return (lhs.voteAverage ?? 0) > (rhs.voteAverage ?? 0)
             }
-            // Do not use provider logos without a language tag for anime:
-            // they can be Japanese/native-script artwork. Across every media
-            // type, choose English first, Spanish second, then language-neutral.
-            let selectedTMDBLogo = rankedLogos.first(where: { $0.iso6391?.lowercased() == "en" })?.fullURL
-                ?? rankedLogos.first(where: { $0.iso6391?.lowercased() == "es" })?.fullURL
-                ?? rankedLogos.first(where: { $0.iso6391 == nil || $0.iso6391 == "" })?.fullURL
-            let resolvedLogoURL = selectedTMDBLogo ?? fanartLogoURL ?? preloadedLogoURL
+            // Only English-language logos are eligible. Spanish, Japanese,
+            // and language-neutral assets are deliberately not substitutes.
+            let selectedTMDBLogo = rankedLogos.first(where: {
+                $0.iso6391?.lowercased() == "en"
+            })?.fullURL
+            let resolvedLogoURL = selectedTMDBLogo ?? preloadedLogoURL
 
             guard !Task.isCancelled, isDetailVisible, optionalPresentationGeneration == generation,
                   searchResult.stableIdentity == identity, selectedLanguage == language else { return }

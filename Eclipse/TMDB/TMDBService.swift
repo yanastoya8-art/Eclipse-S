@@ -3558,40 +3558,20 @@ actor TitlelessHeroArtworkService {
             return cached
         }
 
-        // The hero image must come from the canonical TMDB movie/TV identity.
-        // Do not call the retired Eclipse catalogue/proxy for artwork. Anime has
-        // already been crosswalked to its TMDB show ID before reaching this view.
+        // Resolve hero artwork directly from TMDB. The canonical TMDB ID is
+        // required for movie/TV image endpoints; AniList/MAL IDs are identity
+        // metadata only and must never be sent as TMDB IDs.
         guard tmdbID > 0 else { return nil }
         let mediaType = isMovie ? "movie" : "tv"
-        if let backdrop = await TMDBService.shared.getTitlelessFullHDBackdrop(
+        guard let candidate = await TMDBService.shared.getTitlelessFullHDBackdrop(
             id: tmdbID,
             mediaType: mediaType
-        ) {
-            resolvedURLs[cacheKey] = backdrop.url
-            UserDefaults.standard.set(backdrop.url, forKey: storageKey)
-            return backdrop.url
+        ) else {
+            return nil
         }
-
-        // Last-resort preloaded TMDB backdrop path. It still has to pass OCR.
-        if let backdropPath, !backdropPath.isEmpty {
-            let raw = "https://image.tmdb.org/t/p/original" + backdropPath
-            if let url = URL(string: raw) {
-                do {
-                    let (data, response) = try await URLSession.shared.data(from: url)
-                    guard let http = response as? HTTPURLResponse,
-                          (200..<300).contains(http.statusCode),
-                          TMDBService.alternatePosterContainsText(in: data) == false else {
-                        return nil
-                    }
-                    resolvedURLs[cacheKey] = raw
-                    UserDefaults.standard.set(raw, forKey: storageKey)
-                    return raw
-                } catch {
-                    return nil
-                }
-            }
-        }
-        return nil
+        resolvedURLs[cacheKey] = candidate.url
+        UserDefaults.standard.set(candidate.url, forKey: storageKey)
+        return candidate.url
     }
 
 }
