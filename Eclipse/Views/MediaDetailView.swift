@@ -7688,15 +7688,18 @@ struct MediaDetailContentView: View {
                 self.animeGenreLoadID = nil
                 self.startAnimeMALGenreLoad(malId: self.searchResult.animeIdentitySeed?.malId, routeIdentity: routeIdentity)
                 self.anilistEpisodes = cached.anilistEpisodes
-                self.startAniweebEpisodeDubLoad(
-                    seasonIDsByNumber: cached.animeSeasonAniListIds,
-                    routeIdentity: routeIdentity
-                )
                 self.animeSeasonTitles = cached.animeSeasonTitles
                 self.animeSeasonRomajiTitles = cached.animeSeasonRomajiTitles
                 self.animeSeasonAniListIds = cached.animeSeasonAniListIds
                 self.animeSeasonKitsuIds = cached.animeSeasonKitsuIds
                 self.animeProviderAliases = cached.animeProviderAliases
+                // Start provider marking only after the cached season title
+                // aliases have been restored; otherwise AnimeGratis receives
+                // an empty/stale title set and misses Spanish episode badges.
+                self.startAniweebEpisodeDubLoad(
+                    seasonIDsByNumber: cached.animeSeasonAniListIds,
+                    routeIdentity: routeIdentity
+                )
                 self.animeSpecialEntries = cached.animeSpecialEntries
                 self.castMembers = cached.castMembers
                 if let requestedSpecialID = catalogRouteProviderIDs.first(where: { id in
