@@ -6304,6 +6304,9 @@ struct MediaDetailContentView: View {
                 }
                 return values
             }
+            let needsProviderRetry = evidenceBySeason.values.contains {
+                !$0.englishSucceeded || !$0.spanish.succeeded
+            }
             await MainActor.run {
                 guard self.searchResult.stableIdentity == routeIdentity,
                       let currentEpisodes = self.anilistEpisodes else { return }
@@ -6344,6 +6347,27 @@ struct MediaDetailContentView: View {
                     self.selectedEpisodeForSearch = self.tmdbEpisode(from: updated)
                 }
                 self.refreshDetailContentLayout(reason: "aniweeb-dub-labels")
+            }
+
+            // Providers can publish their episode inventory a little later
+            // than the initial detail response. Retry transient/partial
+            // failures at 4s, 6s and 10s; successful provider results are
+            // cached, while failed results have a short retry cache lifetime.
+            guard needsProviderRetry else { return }
+            for delay in [4, 6, 10] {
+                try? await Task.sleep(nanoseconds: UInt64(delay) * 1_000_000_000)
+                guard !Task.isCancelled else { return }
+                let shouldContinue = await MainActor.run {
+                    self.searchResult.stableIdentity == routeIdentity
+                        && self.anilistEpisodes != nil
+                }
+                guard shouldContinue else { return }
+                await MainActor.run {
+                    self.startAniweebEpisodeDubLoad(
+                        seasonIDsByNumber: validSeasons,
+                        routeIdentity: routeIdentity
+                    )
+                }
             }
         }
     }
