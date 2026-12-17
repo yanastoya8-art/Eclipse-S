@@ -2877,7 +2877,7 @@ struct BrowseMediaView: View {
                 dateGte: upcomingOnly ? Self.todayDateString() : "1994-01-01",
                 originCountries: countriesForTMDB,
                 originalLanguage: originalLanguage,
-                withType: mediaType == "tv" && !isAnime ? "2|4" : nil,
+                withType: mediaType == "tv" ? "2|4" : nil,
                 sortBy: tmdbSortValue,
                 minimumVoteCount: upcomingOnly ? nil : voteCountFloor,
                 // TMDB owns all supported filters, including one original
