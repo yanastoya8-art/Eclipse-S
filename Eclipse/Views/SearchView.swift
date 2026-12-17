@@ -2977,10 +2977,10 @@ struct BrowseMediaView: View {
                 // unioned from two TMDB requests rather than filtered locally.
                 minimumRuntimeMinutes: 20,
                 certificationCountry: isAnime ? nil : "US",
-                sortBy: tmdbSortValue,
-                minimumVoteCount: voteCountFloor,
                 certificationGte: isAnime ? nil : Self.minimumTMDBCertification(mediaType: mediaType),
                 certificationLte: isAnime ? nil : (mediaType == "tv" ? "TV-MA" : "NC-17"),
+                sortBy: tmdbSortValue,
+                minimumVoteCount: voteCountFloor,
                 voteAverageGte: ratingFloor,
                 page: page
             )
