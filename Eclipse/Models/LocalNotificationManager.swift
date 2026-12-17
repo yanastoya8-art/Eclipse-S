@@ -1423,9 +1423,14 @@ final class LocalNotificationManager: NSObject, ObservableObject {
             return storedID
         }
 
-        let providerIDs = subscription.animeMediaIDs
+        var providerIDs = subscription.animeMediaIDs
             .filter { $0 > 0 && $0 <= 1_000_000_000 }
             .sorted()
+        if providerIDs.isEmpty,
+           let identity = await AniListService.shared.searchAnimeIdentity(title: subscription.title),
+           identity.anilistId > 0 {
+            providerIDs = [identity.anilistId]
+        }
         guard !providerIDs.isEmpty else { return nil }
 
         let mappings = await withTaskGroup(of: [AniMapMapping].self) { group in
@@ -1464,7 +1469,12 @@ final class LocalNotificationManager: NSObject, ObservableObject {
         end: Date,
         dayCount: Int
     ) async throws -> [ScheduleEntry] {
-        let providerIDs = subscription.animeMediaIDs
+        var providerIDs = subscription.animeMediaIDs
+        if !providerIDs.contains(where: { $0 > 0 && $0 <= 1_000_000_000 }),
+           let identity = await AniListService.shared.searchAnimeIdentity(title: subscription.title),
+           identity.anilistId > 0 {
+            providerIDs.insert(identity.anilistId)
+        }
         let seedAniListID = providerIDs
             .filter { $0 > 0 && $0 <= 1_000_000_000 }
             .sorted()
