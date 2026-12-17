@@ -2865,7 +2865,13 @@ struct BrowseMediaView: View {
         let excludesTVMazeSplitGenre = mediaType == "tv" && excludedGenres.contains { ["Fantasy", "Sci-Fi"].contains($0.name) }
         let effectiveGenreIDs = Array(Set(genres.compactMap(\.tmdbGenreID))).sorted()
         let requiredGenreIDs = isAnime ? [16] : []
-        let excludedGenreIDs = Array(Set(excludedGenres.compactMap(\.tmdbGenreID)))
+        // These categories are excluded by TMDB itself, not by a later
+        // client-side pass. The TV type filter below also removes video/podcast
+        // and other non-scripted formats that do not have a stable genre ID.
+        let policyExcludedGenreIDs = mediaType == "tv"
+            ? [99, 10763, 10764, 10767] // Documentary, News, Reality, Talk Show
+            : [99, 10402] // Documentary, Music/Musical
+        let excludedGenreIDs = Array(Set(excludedGenres.compactMap(\.tmdbGenreID) + policyExcludedGenreIDs))
             .filter { !(excludesTVMazeSplitGenre && $0 == 10765) }.sorted()
         let effectiveCountries = Array(Set(originCountries)).sorted()
         let requestedYears = years.filter { !excludedYears.contains($0) }
@@ -2935,9 +2941,10 @@ struct BrowseMediaView: View {
                 requiredGenreIds: requiredGenreIDs,
                 excludedGenreIds: Array(Set(directExcludedGenreIDs)).sorted(),
                 year: requestedYears.count == 1 ? requestedYears.first : nil,
-                dateGte: upcomingOnly ? Self.todayDateString() : nil,
+                dateGte: upcomingOnly ? Self.todayDateString() : "1994-01-01",
                 originCountries: countriesForTMDB,
                 originalLanguage: originalLanguage,
+                withType: mediaType == "tv" && !isAnime ? "2|4" : nil,
                 sortBy: tmdbSortValue,
                 minimumVoteCount: voteCountFloor,
                 // TMDB owns all supported filters, including one original
