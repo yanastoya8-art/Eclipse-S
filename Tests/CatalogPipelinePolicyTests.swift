@@ -272,6 +272,26 @@ final class AniListMultiGenrePreferenceTests: XCTestCase {
         )
         XCTAssertFalse(arguments.contains("genre_in:"))
     }
+
+    func testAniListAppliesTwentyMinuteMinimumOnlyWhenContentFilterIsEnabled() {
+        let suiteName = "AniListRuntimeFilterTests"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        defaults.set(false, forKey: "catalogHideUnder20MinuteContent")
+        let disabledArguments = AniListAnimeCatalogFilterBuilder.arguments(
+            filters: ["minimumRuntimeMinutes": 20],
+            defaults: defaults
+        )
+        XCTAssertFalse(disabledArguments.contains("duration_greater:"))
+
+        defaults.set(true, forKey: "catalogHideUnder20MinuteContent")
+        let enabledArguments = AniListAnimeCatalogFilterBuilder.arguments(
+            filters: [:],
+            defaults: defaults
+        )
+        XCTAssertTrue(enabledArguments.contains("duration_greater: 19"))
+    }
 }
 
 final class DiscoverPaginationCursorTests: XCTestCase {
