@@ -750,7 +750,10 @@ actor EclipseServerCatalogService {
                             imdbID: detail.externalIds?.imdbId, tvdbID: detail.externalIds?.tvdbId
                         )
                         async let hero = FanartTVLogoService.shared.backgroundURL(
-                            imdbID: detail.externalIds?.imdbId, tvdbID: detail.externalIds?.tvdbId
+                            imdbID: detail.externalIds?.imdbId,
+                            tvdbID: detail.externalIds?.tvdbId,
+                            tmdbID: result.id,
+                            isMovie: false
                         )
                         async let credits = TMDBService.shared.getTVCredits(id: result.id)
                         async let englishImages = TMDBService.shared.getTVShowImages(id: result.id, preferredLanguage: "en")
