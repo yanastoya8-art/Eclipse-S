@@ -17816,9 +17816,9 @@ enum CuevanaTVHTTP {
             let body = String(searchHTML[bodyRange])
             let titlePattern = #"<h3\\b[^>]*>([\\s\\S]*?)</h3>"#
             let titleRegex = try? NSRegularExpression(pattern: titlePattern, options: [.caseInsensitive])
-            let bodyRange = NSRange(body.startIndex..., in: body)
+            let titleBodyRange = NSRange(body.startIndex..., in: body)
             let title: String
-            if let titleMatch = titleRegex?.firstMatch(in: body, range: bodyRange),
+            if let titleMatch = titleRegex?.firstMatch(in: body, range: titleBodyRange),
                let titleRange = Range(titleMatch.range(at: 1), in: body) {
                 title = plainText(String(body[titleRange]))
             } else {
