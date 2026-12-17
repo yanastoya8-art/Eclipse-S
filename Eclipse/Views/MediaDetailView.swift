@@ -7696,8 +7696,11 @@ struct MediaDetailContentView: View {
                 // Start provider marking only after the cached season title
                 // aliases have been restored; otherwise AnimeGratis receives
                 // an empty/stale title set and misses Spanish episode badges.
+                let aniweebSeasonIDs = cached.animeSeasonAniListIds.mapValues {
+                    cached.animeProviderAliases[$0] ?? $0
+                }
                 self.startAniweebEpisodeDubLoad(
-                    seasonIDsByNumber: cached.animeSeasonAniListIds,
+                    seasonIDsByNumber: aniweebSeasonIDs,
                     routeIdentity: routeIdentity
                 )
                 self.animeSpecialEntries = cached.animeSpecialEntries
@@ -8265,15 +8268,21 @@ struct MediaDetailContentView: View {
                             self.animeSeasonAniListIds = seasonAniListIds
                             self.animeSeasonKitsuIds = seasonKitsuIds
                             self.anilistEpisodes = allEpisodes
-                            self.startAniweebEpisodeDubLoad(
-                                seasonIDsByNumber: seasonAniListIds,
-                                routeIdentity: routeIdentity
-                            )
                             let canonicalProviderIDByStoredID = Self.animeProviderAliasMap(
                                 seasons: animeData.seasons,
                                 specials: resolvedAnimeSpecials
                             )
                             self.animeProviderAliases = canonicalProviderIDByStoredID
+                            // AniWeeb requires canonical positive AniList IDs.
+                            // The stored season IDs can be negative MAL fallback
+                            // identifiers, so resolve aliases before querying it.
+                            let aniweebSeasonIDs = seasonAniListIds.mapValues {
+                                canonicalProviderIDByStoredID[$0] ?? $0
+                            }
+                            self.startAniweebEpisodeDubLoad(
+                                seasonIDsByNumber: aniweebSeasonIDs,
+                                routeIdentity: routeIdentity
+                            )
                             let regularSeasonByAniListID = animeData.seasons.reduce(
                                 into: [Int: Int]()
                             ) { result, season in
