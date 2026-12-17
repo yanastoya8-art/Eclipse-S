@@ -455,8 +455,11 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                     ColorPicker("Spanish dub marker", selection: spanishDubMarkerColor, supportsOpacity: false)
                         .accessibilityIdentifier("mediaDetail.spanishDubMarkerColor")
                 } else {
-                    Toggle("Hide undubbed episodes", isOn: $hideUndubbedTVEpisodes)
-                        .accessibilityIdentifier("mediaDetail.hideUndubbedTVEpisodes")
+                    Toggle(
+                        requiresCuevanaTVDubMarking ? "Hide episodes not present on Cuevana" : "Hide undubbed episodes",
+                        isOn: $hideUndubbedTVEpisodes
+                    )
+                    .accessibilityIdentifier("mediaDetail.hideUndubbedTVEpisodes")
                     Divider()
                     ColorPicker("Spanish dub marker", selection: tvSpanishDubMarkerColor, supportsOpacity: false)
                         .accessibilityIdentifier("mediaDetail.tvSpanishDubMarkerColor")
@@ -2159,7 +2162,7 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                         self.seasonLoadTask = nil
                         if self.specialEpisodeContext == nil {
                             self.selectedEpisodeForSearch = self.preferredEpisodeAfterSeasonLoad(detail)
-                            self.loadAnimeDubEvidence(for: detail, season: season)
+                            self.loadEpisodeDubEvidence(for: detail, season: season)
                         }
                     }
                 }
@@ -2191,10 +2194,12 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
     }
 
     private func ensureSeasonDetailsLoaded(tvShowId: Int, season: TMDBSeason, reason: String) {
-        if seasonDetail?.seasonNumber == season.seasonNumber,
-           seasonDetail?.id == season.id {
+        if let cachedDetail = seasonDetail,
+           cachedDetail.seasonNumber == season.seasonNumber,
+           cachedDetail.id == season.id {
             currentSeasonTitle = isAnime ? (animeSeasonTitles?[season.seasonNumber] ?? season.name) : nil
             isLoadingSeason = false
+            loadEpisodeDubEvidence(for: cachedDetail, season: season)
             return
         }
 
