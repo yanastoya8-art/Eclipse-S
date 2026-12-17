@@ -1394,7 +1394,9 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                 showsWatchProgress: false,
                 dubLanguages: dubLanguages(for: episode),
                 englishDubColor: Self.color(from: englishDubMarkerColorData) ?? .blue,
-                spanishDubColor: Self.color(from: spanishDubMarkerColorData) ?? .orange
+                spanishDubColor: isAnime
+                    ? (Self.color(from: spanishDubMarkerColorData) ?? .orange)
+                    : (Self.color(from: tvSpanishDubMarkerColorData) ?? .orange)
             )
             .accessibilityIdentifier("mediaDetail.episode.s\(episode.seasonNumber).e\(episode.episodeNumber)")
         } else {
