@@ -515,6 +515,7 @@ struct MediaDetailContentView: View {
     @State private var traktRating: TraktMediaRating?
     @State private var animeAgeCertification: MaturityRating?
     @State private var animeAgeRatingUsesTaizen = false
+    @State private var animeAgeRatingUsesTMDB = false
     @State private var isLoadingAnimeAgeRating = false
     @State private var animeAgeRatingRequestID = UUID()
     @State private var hasLoadedContent = false
@@ -3402,6 +3403,7 @@ struct MediaDetailContentView: View {
         animeAgeRatingRequestID = requestID
         animeAgeCertification = nil
         animeAgeRatingUsesTaizen = false
+        animeAgeRatingUsesTMDB = false
         guard usesAnimeSpecificAgeRating else {
             isLoadingAnimeAgeRating = false
             return
@@ -3458,8 +3460,9 @@ struct MediaDetailContentView: View {
             }
         }
 
-        let rating: MaturityRating?
+        var rating: MaturityRating?
         var usesTaizenRating = false
+        var usesTMDBRating = false
         if let resolvedMALID, resolvedMALID > 0 {
             let jikanRating = try? await JikanAnimeAgeRatingService.shared.rating(malID: resolvedMALID)
             if let jikanRating, jikanRating != .unknown {
@@ -3478,8 +3481,20 @@ struct MediaDetailContentView: View {
             let taizenRating = try? await TaizenAnimeAgeRatingService.shared.rating(anilistID: anilistID)
             rating = taizenRating
             usesTaizenRating = taizenRating.map { $0 != .unknown } ?? false
-        } else {
-            rating = nil
+        }
+
+        // TMDB's official TV/movie content certification is the final
+        // fallback. The detail task already resolves this store independently;
+        // awaiting it here ensures the anime age chip can use it immediately.
+        if rating == nil || rating == .unknown {
+            await tmdbMaturityRatingStore.resolve([
+                (isMovie: searchResult.isMovie, id: searchResult.id)
+            ])
+            rating = tmdbMaturityRatingStore.rating(
+                isMovie: searchResult.isMovie,
+                id: searchResult.id
+            )
+            usesTMDBRating = rating.map { $0 != .unknown } ?? false
         }
         guard !Task.isCancelled,
               animeAgeRatingRequestID == requestID,
@@ -3487,6 +3502,7 @@ struct MediaDetailContentView: View {
               selectedLanguage == requestLanguage else { return }
         animeAgeCertification = rating
         animeAgeRatingUsesTaizen = usesTaizenRating
+        animeAgeRatingUsesTMDB = usesTMDBRating
     }
 
     @ViewBuilder
@@ -3517,6 +3533,11 @@ struct MediaDetailContentView: View {
 
                 if animeAgeRatingUsesTaizen {
                     Link("Data from Taizen", destination: URL(string: "https://taizen.moe")!)
+                        .font(.system(size: 9, weight: .medium))
+                        .foregroundColor(.white.opacity(0.72))
+                }
+                else if animeAgeRatingUsesTMDB {
+                    Link("Data from TMDB", destination: URL(string: "https://www.themoviedb.org")!)
                         .font(.system(size: 9, weight: .medium))
                         .foregroundColor(.white.opacity(0.72))
                 }
