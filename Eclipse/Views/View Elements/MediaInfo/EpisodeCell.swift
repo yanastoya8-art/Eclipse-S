@@ -33,7 +33,7 @@ struct EpisodeCell: View {
     private var displayEpisodeTitle: String {
         let title = episode.name.trimmingCharacters(in: .whitespacesAndNewlines)
         let prefixes = ["EN Dub ·", "ES Dub ·", "English Dub ·", "Spanish Dub ·"]
-        for prefix in prefixes where title.localizedCaseInsensitiveHasPrefix(prefix) {
+        for prefix in prefixes where title.range(of: prefix, options: [.anchored, .caseInsensitive]) != nil {
             return String(title.dropFirst(prefix.count))
                 .trimmingCharacters(in: .whitespacesAndNewlines)
         }
