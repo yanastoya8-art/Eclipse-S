@@ -375,7 +375,8 @@ struct MediaDetailContentView: View {
     private let initialNotificationSelection: MediaDetailInitialNotificationSelection?
     private let trackerPlaybackIntent: TrackerLibraryPlaybackIntent?
 
-    @AppStorage("catalogHideUnairedEpisodes", store: .standard) private var hideUnairedEpisodes = true
+    @AppStorage(MediaDetailEpisodeVisibilitySettings.showUnairedEpisodesKey, store: .standard)
+    private var hideUnairedEpisodes = MediaDetailEpisodeVisibilitySettings.defaultShowUnairedEpisodes
     @AppStorage("animeHideUndubbedEpisodes", store: .standard) private var hideUndubbedEpisodes = false
     @StateObject private var tmdbService = TMDBService.shared
     @StateObject private var tmdbMaturityRatingStore = TMDBMaturityRatingStore.shared
