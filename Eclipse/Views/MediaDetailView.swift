@@ -3944,8 +3944,13 @@ struct MediaDetailContentView: View {
             uniquingKeysWith: { first, _ in first }
         )
         let visibleEpisodes = seasonDetail.episodes.filter { episode in
+            let animeEpisode = animeEpisodesByNumber[episode.episodeNumber]
+            // TMDB often omits anime episode air dates even when the AniList
+            // season graph has them. Use the canonical anime episode date as
+            // the fallback so Hide Unreleased Episodes applies to anime too.
+            let effectiveAirDate = episode.airDate ?? animeEpisode?.airDate
             if hideUnairedEpisodes,
-               let airDate = episode.airDate,
+               let airDate = effectiveAirDate,
                airDate.count >= 10,
                String(airDate.prefix(10)) > today {
                 return false
@@ -3958,7 +3963,7 @@ struct MediaDetailContentView: View {
                 // Keep episodes visible until both independent providers have
                 // completed. A late English or Spanish marker then reveals the
                 // episode immediately without waiting for the other provider.
-                guard let animeEpisode = animeEpisodesByNumber[episode.episodeNumber] else {
+                guard let animeEpisode else {
                     return true
                 }
                 return AnimeEpisodeDubVisibilityPolicy.shouldShowEpisode(
