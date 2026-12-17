@@ -8,6 +8,11 @@
 import SwiftUI
 import Kingfisher
 import AVKit
+#if os(macOS)
+import AppKit
+#else
+import UIKit
+#endif
 
 struct TVShowDetailsSection: View {
     let tvShow: TMDBTVShowWithSeasons?
@@ -680,6 +685,9 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
 #endif
         .onAppear {
             if let tvShow = tvShow, let selectedSeason = selectedSeason {
+                if let seasonDetail, seasonDetail.seasonNumber == selectedSeason.seasonNumber {
+                    loadAnimeDubEvidence(for: seasonDetail, season: selectedSeason)
+                }
                 if !defersInitialSeasonLoad {
                     ensureSeasonDetailsLoaded(tvShowId: tvShow.id, season: selectedSeason, reason: "appear")
                 }
@@ -730,6 +738,9 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
             animeDubEvidenceLanguagesBySeason.removeAll()
             animeDubEpisodeMetadataFailuresBySeason.removeAll()
             animeDubPremiereDatesBySeason.removeAll()
+            animeDubLanguagesBySeason.removeAll()
+            animeDubProviderStatusBySeason.removeAll()
+            animeDubLoadGenerationBySeason.removeAll()
             animeDubFilterRevision += 1
             seasonLoadGeneration += 1
             seasonLoadTask?.cancel()
