@@ -3256,20 +3256,24 @@ struct BrowseMediaView: View {
 
 
     private func deduplicatedServerResults(_ fetched: [TMDBSearchResult]) -> [TMDBSearchResult] {
-        var seen = Set<String>()
+        var seenStableIdentities = Set<String>()
+        var seenAnimeTMDBIDs = Set<Int>()
+        var seenAnimeAniListIDs = Set<Int>()
         return fetched.filter { result in
-            // AniList is the canonical identity for anime. Several provider
-            // entries can map to the same TMDB show (or alternate season
-            // records can point at one show); stableIdentity alone would let
-            // those duplicate cards through as separate TMDB rows.
-            let canonicalAnimeID = result.animeIdentitySeed?.anilistId
-            let key: String
-            if let canonicalAnimeID, canonicalAnimeID > 0 {
-                key = "anime:\(canonicalAnimeID)"
-            } else {
-                key = result.stableIdentity
+            // A row can arrive once as a TMDB TV result and again as an anime
+            // result after identity enrichment. Deduplicate across both
+            // representations, even when only one copy has an AniList seed.
+            let language = result.originalLanguage?.lowercased() ?? ""
+            let isAnime = result.mediaType.lowercased() == "anime"
+                || result.isAnimeHint == true
+                || (result.genreIds?.contains(16) == true && ["ja", "zh", "ko"].contains(language))
+            if isAnime {
+                let duplicateTMDB = !seenAnimeTMDBIDs.insert(result.id).inserted
+                let canonicalID = result.animeIdentitySeed?.anilistId
+                let duplicateAniList = canonicalID.map { $0 > 0 && !seenAnimeAniListIDs.insert($0).inserted } ?? false
+                return !duplicateTMDB && !duplicateAniList
             }
-            return seen.insert(key).inserted
+            return seenStableIdentities.insert(result.stableIdentity).inserted
         }
     }
 
