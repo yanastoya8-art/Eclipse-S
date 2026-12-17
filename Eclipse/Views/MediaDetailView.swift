@@ -6216,7 +6216,8 @@ struct MediaDetailContentView: View {
     private func tmdbEpisode(from aniEpisode: AniListEpisode) -> TMDBEpisode {
         // Dub availability is rendered as independent badges, never appended
         // to the episode's actual title.
-        let episodeTitle = aniEpisode.title        return TMDBEpisode(
+        let episodeTitle = aniEpisode.title
+        return TMDBEpisode(
             id: RemoteMediaNumericBoundary.syntheticIdentifier([
                 (searchResult.id, 1_000_000),
                 (aniEpisode.seasonNumber, 10_000),
