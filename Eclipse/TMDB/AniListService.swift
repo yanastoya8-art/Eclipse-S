@@ -12637,7 +12637,16 @@ actor AnimeFillerService {
         } catch {
             inFlightRequests[normalizedId] = nil
             if let stale { return stale }
-            throw error
+
+            // Filler metadata is optional enrichment, never a prerequisite for
+            // opening an anime or rendering its episode list. If both public
+            // sources are unavailable, treat every episode as unclassified and
+            // allow the detail page to continue; a later visit can retry.
+            Logger.shared.log(
+                "AnimeFiller: providers unavailable malId=\(normalizedId); continuing without filler labels: \(error.localizedDescription)",
+                type: "AniList"
+            )
+            return AnimeEpisodeClassifications()
         }
     }
 
