@@ -3876,6 +3876,34 @@ struct MediaDetailContentView: View {
 
 #endif
 
+    private var seasonDetailVisibleInEpisodePicker: TMDBSeasonDetail? {
+        guard hideUnairedEpisodes, !isAnimeShow, let seasonDetail else {
+            return seasonDetail
+        }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "yyyy-MM-dd"
+        let today = formatter.string(from: Date())
+        let visibleEpisodes = seasonDetail.episodes.filter { episode in
+            guard let airDate = episode.airDate, airDate.count >= 10 else { return true }
+            return String(airDate.prefix(10)) <= today
+        }
+        guard visibleEpisodes.count != seasonDetail.episodes.count else { return seasonDetail }
+        return TMDBSeasonDetail(
+            id: seasonDetail.id,
+            name: seasonDetail.name,
+            overview: seasonDetail.overview,
+            posterPath: seasonDetail.posterPath,
+            posterURL: seasonDetail.posterURL,
+            heroURL: seasonDetail.heroURL,
+            seasonNumber: seasonDetail.seasonNumber,
+            airDate: seasonDetail.airDate,
+            episodes: visibleEpisodes
+        )
+    }
+
     @ViewBuilder
     private var episodesSection: some View {
         if !searchResult.isMovie {
@@ -3883,7 +3911,10 @@ struct MediaDetailContentView: View {
                 tvShow: tvShowDetail,
                 isAnime: isAnimeShow,
                 selectedSeason: $selectedSeason,
-                seasonDetail: $seasonDetail,
+                seasonDetail: Binding(
+                    get: { seasonDetailVisibleInEpisodePicker },
+                    set: { seasonDetail = $0 }
+                ),
                 selectedEpisodeForSearch: Binding(get: { selectedEpisodeForSearch }, set: {
                     trackerPlaybackPresentationGeneration = UUID()
                     selectedEpisodeForSearch = $0
