@@ -13302,6 +13302,10 @@ struct AniListEpisode: AniListEpisodeProtocol, Codable {
     var isDubbed: Bool? = nil
     /// True only when AnimeGratis explicitly reports Latino or Castellano audio.
     var isSpanishDubbed: Bool? = nil
+    /// Provider completion is tracked separately so a failed/slow source never
+    /// makes Hide Undubbed Episodes discard episodes before evidence arrives.
+    var englishDubMarkingCompleted: Bool = false
+    var spanishDubMarkingCompleted: Bool = false
 }
 
 struct AniListAiringScheduleEntry: Identifiable, Codable, Sendable {
