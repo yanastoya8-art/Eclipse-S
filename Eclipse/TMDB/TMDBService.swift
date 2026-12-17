@@ -3762,12 +3762,13 @@ actor FanartTVLogoService {
               var components = URLComponents(string: "https://webservice.fanart.tv/v3.2/\(resource)/\(id)") else {
             return nil
         }
-        var queryItems = [URLQueryItem(name: "api_key", value: key)]
+        var queryItems: [URLQueryItem] = []
         if let source { queryItems.append(URLQueryItem(name: "source", value: source)) }
-        components.queryItems = queryItems
+        components.queryItems = queryItems.isEmpty ? nil : queryItems
         guard let url = components.url else { return nil }
         var request = URLRequest(url: url)
         request.timeoutInterval = 12
+        request.setValue(key, forHTTPHeaderField: "api-key")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         do {
             let (data, response) = try await URLSession.shared.data(for: request)
