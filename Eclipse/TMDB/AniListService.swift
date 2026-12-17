@@ -17328,7 +17328,11 @@ actor AniweebEpisodeDubService {
                 guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
                       data.count <= 4 * 1_024 * 1_024,
                       let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                      let episodes = root["episodes"] as? [[String: Any]] else {
+                      let episodes = root["episodes"] as? [[String: Any]],
+                      !episodes.isEmpty else {
+                    // A valid API envelope with no episode inventory is not a
+                    // completed "undubbed" audit. Keep episodes visible unless
+                    // another provider supplies a complete per-episode result.
                     return AnimeEpisodeDubProviderResult(episodeNumbers: [], succeeded: false)
                 }
                 let numbers = Set(episodes.compactMap { row -> Int? in
