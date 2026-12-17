@@ -1804,12 +1804,22 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
         let generation = (cuevanaDubLoadGenerationBySeason[seasonNumber] ?? 0) + 1
         cuevanaDubLoadGenerationBySeason[seasonNumber] = generation
         let showID = tvShow.id
-        let titleCandidates = [tvShow.name, tvShow.originalName]
+        var titleCandidates = [tvShow.name, tvShow.originalName]
             .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
         let episodeNumbers = detail.episodes.map(\.episodeNumber).filter { $0 > 0 }
 
         Task(priority: .utility) {
+            // Cuevana commonly uses Spanish-localized series names. Add TMDB's
+            // Spanish-region alternate titles so the provider can find the right
+            // series even when the app is displaying the English/original title.
+            if let alternatives = try? await tmdbService.getTVShowAlternativeTitles(id: showID) {
+                let spanishTitles = alternatives.results
+                    .filter { ["ES", "MX", "AR", "CU"].contains($0.iso31661.uppercased()) }
+                    .map(\.title)
+                titleCandidates.append(contentsOf: spanishTitles)
+            }
+            titleCandidates = Array(NSOrderedSet(array: titleCandidates).array as? [String] ?? titleCandidates).prefix(8).map { $0 }
             let result = await CuevanaTVEpisodeDubService.shared.dubEvidence(
                 titleCandidates: titleCandidates,
                 seasonNumber: seasonNumber,
