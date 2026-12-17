@@ -2871,7 +2871,7 @@ struct BrowseMediaView: View {
         let requestedYears = years.filter { !excludedYears.contains($0) }
         let tmdbSortValue = sort.tmdbValue(for: mediaType == "tv" ? .tv : .movie)
         // Upcoming TMDB results intentionally ignore the user's star-rating floor.
-        let ratingFloor = !upcomingOnly && minimumRating > 0 ? minimumRating : nil
+        let ratingFloor = upcomingOnly ? nil : max(minimumRating, 6)
         let voteCountFloor = BrowseDiscoverRatingPolicy.minimumVoteCount(
             isRankSort: sort == .rank,
             minimumRating: minimumRating
@@ -2936,6 +2936,7 @@ struct BrowseMediaView: View {
             year: requestedYears.count == 1 ? requestedYears.first : nil,
             dateGte: upcomingOnly ? Self.todayDateString() : nil,
             originCountries: countriesForTMDB,
+            originalLanguage: isAnime || upcomingOnly ? nil : "en|es",
             sortBy: tmdbSortValue,
             minimumVoteCount: voteCountFloor,
             // TMDB owns every Browse filter it can express. The app only
@@ -2943,10 +2944,7 @@ struct BrowseMediaView: View {
             // provider-specific anime qualification) after this request.
             minimumRuntimeMinutes: 20,
             certificationCountry: isAnime ? nil : "US",
-            certificationGte: isAnime ? nil : Self.minimumTMDBCertification(
-                mediaType: mediaType,
-                defaults: ProfileSettingsStore.active
-            ),
+            certificationGte: isAnime ? nil : Self.minimumTMDBCertification(mediaType: mediaType),
             certificationLte: isAnime ? nil : (mediaType == "tv" ? "TV-MA" : "NC-17"),
             voteAverageGte: ratingFloor,
             page: page
@@ -3081,14 +3079,8 @@ struct BrowseMediaView: View {
         return BrowsePageResult(results: pageResults, hasMore: discovered.hasMore)
     }
 
-    private static func minimumTMDBCertification(
-        mediaType: String,
-        defaults: UserDefaults
-    ) -> String {
-        if mediaType == "tv" {
-            return defaults.bool(forKey: "catalogHideBelowTV14Shows") ? "TV-14" : "TV-Y"
-        }
-        return defaults.bool(forKey: "catalogHideBelowPG13Movies") ? "PG-13" : "G"
+    private static func minimumTMDBCertification(mediaType: String) -> String {
+        mediaType == "tv" ? "TV-14" : "PG-13"
     }
 
     private static func todayDateString() -> String {
