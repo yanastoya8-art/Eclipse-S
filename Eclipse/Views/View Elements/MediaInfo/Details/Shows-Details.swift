@@ -762,7 +762,7 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
             // Dub indexes can be populated gradually after the first response.
             // Recheck this season while its detail page remains active so late
             // episode markers appear without requiring the user to reopen it.
-            for delay in [20, 45, 90] {
+            for delay in [4, 6, 10] {
                 do {
                     try await Task.sleep(nanoseconds: UInt64(delay) * 1_000_000_000)
                 } catch {
