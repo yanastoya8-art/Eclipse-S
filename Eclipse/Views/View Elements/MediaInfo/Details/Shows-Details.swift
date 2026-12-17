@@ -412,6 +412,25 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
         )
     }
 
+    private var episodeDubEvidenceLookupKey: String {
+        guard let selectedSeason,
+              let seasonDetail,
+              selectedSeason.seasonNumber == seasonDetail.seasonNumber else { return "" }
+        let episodeKey = seasonDetail.episodes
+            .map(\.episodeNumber)
+            .sorted()
+            .map(String.init)
+            .joined(separator: ",")
+        return [
+            String(tvShow?.id ?? 0),
+            String(isAnime),
+            String(selectedSeason.id),
+            String(selectedSeason.seasonNumber),
+            String(animeSeasonAniListIds[selectedSeason.seasonNumber] ?? 0),
+            episodeKey
+        ].joined(separator: "|")
+    }
+
     private var requiresCuevanaTVDubMarking: Bool {
         guard !isAnime else { return false }
         return CuevanaTVOriginCountryPolicy.requiresCuevana(originCountries: tvShow?.originCountry)
@@ -728,6 +747,12 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                     }
                 }
             }
+        }
+        .task(id: episodeDubEvidenceLookupKey) {
+            guard let selectedSeason,
+                  let seasonDetail,
+                  seasonDetail.seasonNumber == selectedSeason.seasonNumber else { return }
+            loadEpisodeDubEvidence(for: seasonDetail, season: selectedSeason)
         }
         .onChangeComp(of: defersInitialSeasonLoad) { _, isDeferred in
             guard !isDeferred,
@@ -1852,7 +1877,7 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
         let seasonNumber = season.seasonNumber
         let generation = (animeDubLoadGenerationBySeason[seasonNumber] ?? 0) + 1
         animeDubLoadGenerationBySeason[seasonNumber] = generation
-        let aniListID = animeSeasonAniListIds[seasonNumber] ?? 0
+        let mappedAniListID = animeSeasonAniListIds[seasonNumber] ?? 0
         let titleCandidates = [
             animeSeasonTitles?[seasonNumber] ?? "",
             animeSeasonRomajiTitles[seasonNumber] ?? "",
@@ -1864,6 +1889,16 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
         let scopeGeneration = ServiceStoreScope.generation
 
         Task {
+            let aniListID: Int
+            if mappedAniListID > 0 {
+                aniListID = mappedAniListID
+            } else if let title = titleCandidates.first,
+                      let identity = await AniListService.shared.searchAnimeIdentity(title: title),
+                      identity.anilistId > 0 {
+                aniListID = identity.anilistId
+            } else {
+                aniListID = 0
+            }
             async let englishResult = AniweebEpisodeDubService.shared.dubEvidence(anilistID: aniListID)
             async let spanishResult = AnimeGratisEpisodeDubService.shared.dubEvidence(
                 titleCandidates: titleCandidates,
