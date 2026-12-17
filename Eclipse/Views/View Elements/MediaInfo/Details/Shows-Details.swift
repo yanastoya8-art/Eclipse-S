@@ -427,6 +427,10 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
             String(selectedSeason.id),
             String(selectedSeason.seasonNumber),
             String(animeSeasonAniListIds[selectedSeason.seasonNumber] ?? 0),
+            animeSeasonTitles?[selectedSeason.seasonNumber] ?? "",
+            animeSeasonRomajiTitles[selectedSeason.seasonNumber] ?? "",
+            romajiTitle ?? "",
+            tvShow?.name ?? "",
             episodeKey
         ].joined(separator: "|")
     }
@@ -1899,9 +1903,21 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
             } else {
                 aniListID = 0
             }
+            var spanishTitleCandidates = titleCandidates
+            if let tvShow,
+               let alternatives = try? await tmdbService.getTVShowAlternativeTitles(id: tvShow.id) {
+                spanishTitleCandidates.append(contentsOf: alternatives.results
+                    .filter { ["ES", "MX", "AR", "CU"].contains($0.iso31661.uppercased()) }
+                    .map(\.title))
+            }
+            var seenSpanishTitles = Set<String>()
+            spanishTitleCandidates = Array(spanishTitleCandidates.filter {
+                seenSpanishTitles.insert($0.lowercased()).inserted
+            }.prefix(12))
+
             async let englishResult = AniweebEpisodeDubService.shared.dubEvidence(anilistID: aniListID)
             async let spanishResult = AnimeGratisEpisodeDubService.shared.dubEvidence(
-                titleCandidates: titleCandidates,
+                titleCandidates: spanishTitleCandidates,
                 episodeNumbers: episodeNumbers
             )
             let (english, spanish) = await (englishResult, spanishResult)
