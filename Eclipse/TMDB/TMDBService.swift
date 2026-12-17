@@ -3611,7 +3611,9 @@ actor TitlelessHeroArtworkService {
             resolvedURL = await Task.detached(priority: .utility) {
                 await FanartTVLogoService.shared.backgroundURL(
                     imdbID: imdbID,
-                    tvdbID: tvdbID
+                    tvdbID: tvdbID,
+                    tmdbID: tmdbID,
+                    isMovie: isMovie
                 )
             }.value
         }
@@ -3623,8 +3625,9 @@ actor TitlelessHeroArtworkService {
 
 }
 
-/// Fanart.tv provides dedicated transparent movie-logo artwork. All provider
-/// requests and credentials are handled by Eclipse Server Catalogue.
+/// Fanart.tv artwork is fetched directly by the app. No Eclipse catalogue or
+/// maintenance-server proxy is required; the optional project key is supplied
+/// through the build configuration.
 actor FanartTVLogoService {
     static let shared = FanartTVLogoService()
 
@@ -3678,12 +3681,52 @@ actor FanartTVLogoService {
     private var cache: [String: String] = [:]
     private var attempted = Set<String>()
 
+    private var apiKey: String {
+        (Bundle.main.object(forInfoDictionaryKey: "FanartTVAPIKey") as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    }
+
+    private func fetchProviderData(
+        resource: String,
+        id: String,
+        source: String? = nil
+    ) async -> Data? {
+        let key = apiKey
+        guard !key.isEmpty, key.utf8.count <= 512,
+              id.utf8.count <= 64,
+              id.range(of: #"^[A-Za-z0-9_-]+$"#, options: .regularExpression) != nil,
+              ["tv", "movies"].contains(resource),
+              var components = URLComponents(string: "https://webservice.fanart.tv/v3.2/\\(resource)/\\(id)") else {
+            return nil
+        }
+        var queryItems = [URLQueryItem(name: "api_key", value: key)]
+        if let source { queryItems.append(URLQueryItem(name: "source", value: source)) }
+        components.queryItems = queryItems
+        guard let url = components.url else { return nil }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 12
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse,
+                  (200..<300).contains(http.statusCode),
+                  !data.isEmpty, data.count <= 8_000_000 else { return nil }
+            return data
+        } catch {
+            Logger.shared.log(
+                "Fanart.tv direct request failed resource=\\(resource) id=\\(id): \\(error.localizedDescription)",
+                type: "Artwork"
+            )
+            return nil
+        }
+    }
+
     func logoURL(imdbID: String?, tvdbID: Int?) async -> String? {
         if let imdbID, let movieLogo = await logoURL(imdbID: imdbID) { return movieLogo }
         guard let tvdbID, tvdbID > 0 else { return nil }
         let cacheKey = "tvdb:\(tvdbID)"
         if attempted.contains(cacheKey) { return cache[cacheKey] }
-        guard let data = await EclipseServerCatalogService.shared.fetchFanartProvider(mediaType: "tv", id: String(tvdbID)),
+        guard let data = await fetchProviderData(resource: "tv", id: String(tvdbID)),
               let payload = try? JSONDecoder().decode(TVResponse.self, from: data) else { return nil }
         let best = Self.bestLogoURL((payload.hdtvlogo ?? []) + (payload.clearlogo ?? []))
         if let best { cache[cacheKey] = best }
@@ -3691,22 +3734,51 @@ actor FanartTVLogoService {
         return cache[cacheKey]
     }
 
-    func backgroundURL(imdbID: String?, tvdbID: Int?) async -> String? {
-        let key = tvdbID.map { "tvdb:\($0)" } ?? (imdbID ?? "")
-        guard !key.isEmpty else { return nil }
-        let cacheKey = "background:\(key)"
-        if attempted.contains(cacheKey) { return cache[cacheKey] }
-        let data: Data?
-        if let tvdbID, tvdbID > 0 {
-            data = await EclipseServerCatalogService.shared.fetchFanartProvider(mediaType: "tv", id: String(tvdbID))
-        } else if let imdbID, imdbID.range(of: #"^tt[0-9]{7,12}$"#, options: .regularExpression) != nil {
-            data = await EclipseServerCatalogService.shared.fetchFanartProvider(mediaType: "movie", id: imdbID)
-        } else {
-            data = nil
+    func backgroundURL(
+        imdbID: String?,
+        tvdbID: Int?,
+        tmdbID: Int,
+        isMovie: Bool
+    ) async -> String? {
+        let validIMDbID = imdbID.flatMap {
+            $0.range(of: #"^tt[0-9]{7,12}$"#, options: .regularExpression) == nil ? nil : $0
         }
+        let validTVDBID = tvdbID.flatMap { $0 > 0 ? $0 : nil }
+        let validTMDBID = RemoteMediaNumericBoundary.positiveIdentifier(tmdbID)
+        let key: String
+        let data: Data?
+        let isTVLookup: Bool
+        if isMovie {
+            if let validTMDBID {
+                key = "movie-tmdb:\\(validTMDBID)"
+                data = await fetchProviderData(resource: "movies", id: String(validTMDBID), source: "tmdb")
+            } else if let validIMDbID {
+                key = "movie-imdb:\\(validIMDbID)"
+                data = await fetchProviderData(resource: "movies", id: validIMDbID, source: "imdb")
+            } else {
+                return nil
+            }
+            isTVLookup = false
+        } else {
+            if let validTVDBID {
+                key = "tv-tvdb:\\(validTVDBID)"
+                data = await fetchProviderData(resource: "tv", id: String(validTVDBID))
+            } else if let validTMDBID {
+                key = "tv-tmdb:\\(validTMDBID)"
+                data = await fetchProviderData(resource: "tv", id: String(validTMDBID), source: "tmdb")
+            } else if let validIMDbID {
+                key = "tv-imdb:\\(validIMDbID)"
+                data = await fetchProviderData(resource: "tv", id: validIMDbID, source: "imdb")
+            } else {
+                return nil
+            }
+            isTVLookup = true
+        }
+        let cacheKey = "background:\\(key)"
+        if attempted.contains(cacheKey) { return cache[cacheKey] }
         guard let data else { return nil }
         let backgrounds: [Background]
-        if let tvdbID, tvdbID > 0 {
+        if isTVLookup {
             guard let payload = try? JSONDecoder().decode(TVResponse.self, from: data) else { return nil }
             backgrounds = payload.showbackground ?? []
         } else {
@@ -3773,7 +3845,7 @@ actor FanartTVLogoService {
     func logoURL(imdbID: String?) async -> String? {
         guard let imdbID, imdbID.range(of: #"^tt[0-9]{7,12}$"#, options: .regularExpression) != nil else { return nil }
         if attempted.contains(imdbID) { return cache[imdbID] }
-        guard let data = await EclipseServerCatalogService.shared.fetchFanartProvider(mediaType: "movie", id: imdbID),
+        guard let data = await fetchProviderData(resource: "movies", id: imdbID, source: "imdb"),
               let payload = try? JSONDecoder().decode(MovieResponse.self, from: data) else { return nil }
         let best = Self.bestLogoURL((payload.hdmovielogo ?? []) + (payload.movielogo ?? []))
         if let best { cache[imdbID] = best }
