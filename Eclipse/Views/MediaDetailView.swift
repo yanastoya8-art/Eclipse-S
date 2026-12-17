@@ -6202,19 +6202,39 @@ struct MediaDetailContentView: View {
     ) {
         let validSeasons = seasonIDsByNumber.filter { $0.key > 0 && $0.value > 0 }
         guard !validSeasons.isEmpty else { return }
+        let episodesBySeason = Dictionary(grouping: anilistEpisodes ?? [], by: \.seasonNumber)
+        let showTitle = searchResult.displayTitle
+        let seasonTitles = animeSeasonTitles
         Task(priority: .utility) {
-            let dubbedBySeason = await withTaskGroup(of: (Int, Set<Int>).self) { group in
+            let evidenceBySeason = await withTaskGroup(
+                of: (Int, Set<Int>, AnimeGratisEpisodeDubResult).self
+            ) { group in
                 for (seasonNumber, anilistID) in validSeasons {
+                    let availableNumbers = (episodesBySeason[seasonNumber] ?? []).map(\.number)
+                    let titleCandidates = [
+                        showTitle,
+                        seasonTitles[seasonNumber] ?? ""
+                    ].filter { !$0.isEmpty }
                     group.addTask {
-                        let numbers = await AniweebEpisodeDubService.shared.dubbedEpisodeNumbers(
+                        async let english = AniweebEpisodeDubService.shared.dubEvidence(
                             anilistID: anilistID
                         )
-                        return (seasonNumber, numbers)
+                        async let spanish = AnimeGratisEpisodeDubService.shared.dubEvidence(
+                            titleCandidates: titleCandidates,
+                            episodeNumbers: availableNumbers
+                        )
+                        let englishEvidence = await english
+                        let spanishEvidence = await spanish
+                        return (
+                            seasonNumber,
+                            englishEvidence.episodeNumbers,
+                            spanishEvidence
+                        )
                     }
                 }
-                var values: [Int: Set<Int>] = [:]
-                for await (seasonNumber, numbers) in group {
-                    values[seasonNumber] = numbers
+                var values: [Int: (english: Set<Int>, spanish: AnimeGratisEpisodeDubResult)] = [:]
+                for await (seasonNumber, englishNumbers, spanishEvidence) in group {
+                    values[seasonNumber] = (englishNumbers, spanishEvidence)
                 }
                 return values
             }
@@ -6223,11 +6243,12 @@ struct MediaDetailContentView: View {
                       let currentEpisodes = self.anilistEpisodes else { return }
                 let markedEpisodes = currentEpisodes.map { episode -> AniListEpisode in
                     var marked = episode
-                    let numbers = dubbedBySeason[episode.seasonNumber] ?? []
+                    let evidence = evidenceBySeason[episode.seasonNumber]
                     marked.isDubbed = AniweebEpisodeDubMarkingPolicy.markedStatus(
                         episodeNumber: episode.number,
-                        dubbedEpisodeNumbers: numbers
+                        dubbedEpisodeNumbers: evidence?.english ?? []
                     )
+                    marked.isSpanishDubbed = evidence?.spanish.spanishEpisodeNumbers.contains(episode.number) == true
                     return marked
                 }
                 self.anilistEpisodes = markedEpisodes
