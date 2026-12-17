@@ -813,6 +813,10 @@ struct SearchView: View {
 
         return results.filter { result in
             if result.isAnime {
+                // An anime may also arrive through the generic TMDB TV lane.
+                // Its TMDB show ID is still canonical across both search lanes.
+                guard seenMediaIDs.insert("tv-\\(result.id)").inserted else { return false }
+
                 let identityKey: String
                 if let aniListID = result.animeIdentitySeed?.anilistId, aniListID > 0 {
                     identityKey = "anime-anilist-\\(aniListID)"
