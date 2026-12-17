@@ -17738,13 +17738,13 @@ enum CuevanaTVHTTP {
     static func seasonURL(in html: String, seasonNumber: Int) -> URL? {
         let pattern = #"href\s*=\s*["']([^"']*?/temporada-(\d+)/?(?:[?#][^"']*)?)["']"#
         guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return nil }
-        let baseURL = URL(string: "https://cuevan.net/")!
+        let baseURL = URL(string: "https://wv3.cuevana3.eu/")!
         for match in regex.matches(in: html, range: NSRange(html.startIndex..., in: html)) {
             guard let numberRange = Range(match.range(at: 2), in: html),
                   Int(html[numberRange]) == seasonNumber,
                   let hrefRange = Range(match.range(at: 1), in: html),
                   let url = URL(string: String(html[hrefRange]), relativeTo: baseURL)?.absoluteURL,
-                  ["cuevan.net", "www.cuevan.net"].contains(url.host?.lowercased() ?? ""),
+                  ["wv3.cuevana3.eu", "cuevana3.eu", "www.cuevana3.eu"].contains(url.host?.lowercased() ?? ""),
                   url.scheme?.lowercased() == "https" else { continue }
             return url
         }
@@ -17782,14 +17782,14 @@ actor CuevanaTVEpisodeDubService {
         let task = Task<CuevanaTVEpisodeDubResult, Never> {
             for candidate in candidates {
                 let slug = AnimeGratisHTTP.slug(candidate)
-                guard !slug.isEmpty, let seriesURL = URL(string: "https://cuevan.net/series/\(slug)/") else { continue }
+                guard !slug.isEmpty, let seriesURL = URL(string: "https://wv3.cuevana3.eu/serie/\(slug)/") else { continue }
                 let (seriesHTML, seriesOK) = await AnimeGratisHTTP.fetch(seriesURL)
                 guard seriesOK, let seriesHTML, CuevanaTVHTTP.matchesTitle(in: seriesHTML, candidates: candidates) else { continue }
                 let listedSeasons = CuevanaTVHTTP.seasonNumbers(in: seriesHTML)
                 guard !listedSeasons.isEmpty else { return CuevanaTVEpisodeDubResult(episodeNumbers: [], succeeded: false) }
                 guard listedSeasons.contains(seasonNumber) else { return CuevanaTVEpisodeDubResult(episodeNumbers: [], succeeded: true) }
                 let seasonURL = CuevanaTVHTTP.seasonURL(in: seriesHTML, seasonNumber: seasonNumber)
-                    ?? URL(string: "https://cuevan.net/\(slug)/temporada-\(seasonNumber)/")
+                    ?? URL(string: "https://wv3.cuevana3.eu/serie/\(slug)/temporada-\(seasonNumber)/")
                 guard let seasonURL else { continue }
                 let (seasonHTML, seasonOK) = await AnimeGratisHTTP.fetch(seasonURL)
                 guard seasonOK, let seasonHTML, CuevanaTVHTTP.matchesTitle(in: seasonHTML, candidates: candidates) else { continue }
@@ -17801,7 +17801,7 @@ actor CuevanaTVEpisodeDubService {
         inFlight[key] = task
         let result = await task.value
         inFlight[key] = nil
-        cache[key] = (Date().addingTimeInterval(result.succeeded ? 6 * 60 * 60 : 2 * 60), result)
+        cache[key] = (Date().addingTimeInterval(result.succeeded ? 6 * 60 * 60 : 4), result)
         return result
     }
 }
