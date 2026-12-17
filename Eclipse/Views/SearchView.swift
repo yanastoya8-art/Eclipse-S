@@ -2869,16 +2869,56 @@ struct BrowseMediaView: View {
         if let ratingFloor { serverBrowseFilters["voteAverageGte"] = ratingFloor }
         if requestedYears.count == 1 { serverBrowseFilters["year"] = requestedYears[0] }
 
+        // Movie and live-action TV discovery must be a direct TMDB request.
+        // Keep anime on its dedicated AniList/MyDubList qualification path until
+        // its exact AniList/MAL crosswalk has been attached to each TMDB row.
+        if !isAnime {
+            var directGenreIDs = effectiveGenreIDs
+            var directExcludedGenreIDs = excludedGenreIDs
+            if includesTVMazeSplitGenre { directGenreIDs.append(10765) }
+            if excludesTVMazeSplitGenre { directExcludedGenreIDs.append(10765) }
+
+            let discovered = try await tmdbService.discoverMedia(
+                mediaType: mediaType,
+                genreIds: Array(Set(directGenreIDs)).sorted(),
+                requiredGenreIds: requiredGenreIDs,
+                excludedGenreIds: Array(Set(directExcludedGenreIDs)).sorted(),
+                year: requestedYears.count == 1 ? requestedYears.first : nil,
+                dateGte: upcomingOnly ? Self.todayDateString() : nil,
+                originCountries: effectiveCountries,
+                sortBy: tmdbSortValue,
+                minimumVoteCount: voteCountFloor,
+                voteAverageGte: ratingFloor,
+                page: page
+            )
+
+            let selectedYearSet = Set(requestedYears)
+            let directResults = discovered.results.filter { result in
+                let rawDate = mediaType == "tv"
+                    ? (result.firstAirDate ?? result.releaseDate)
+                    : (result.releaseDate ?? result.firstAirDate)
+                let releaseYear = rawDate.flatMap { Int($0.prefix(4)) }
+                if !selectedYearSet.isEmpty,
+                   selectedYearSet.count > 1,
+                   !releaseYear.map(selectedYearSet.contains, default: false) {
+                    return false
+                }
+                if let releaseYear, excludedYears.contains(releaseYear) { return false }
+                if mediaType == "tv", !BrowseAnimeClassifier.shouldIncludeInTV(result) { return false }
+                return true
+            }
+            return BrowsePageResult(results: directResults, hasMore: discovered.hasMore)
+        }
+
+        // Anime discovery still requires the dedicated title-level MyDubList
+        // identity qualification flow; do not treat episode-level Aniweeb or
+        // AnimeGratis markers as a catalogue gate.
         let response = await EclipseServerCatalogService.shared.browse(
-            mediaType: isAnime ? "anime" : (mediaType == "movie" ? "movie" : "series"),
+            mediaType: "anime",
             page: page,
             filters: serverBrowseFilters
         )
-        guard let response else {
-            // Browse is resolved live through TMDB and AniList/MyDubList; no
-            // imported catalogue database or ownership manifest is involved.
-            throw URLError(.badServerResponse)
-        }
+        guard let response else { throw URLError(.badServerResponse) }
         return BrowsePageResult(results: response.results, hasMore: response.hasMore)
     }
 
