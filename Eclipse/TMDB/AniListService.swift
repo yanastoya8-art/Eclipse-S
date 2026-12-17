@@ -13288,6 +13288,8 @@ struct AniListAiringScheduleEntry: Identifiable, Codable, Sendable {
     var runtimeMinutes: Int? = nil
     var sourceURL: String? = nil
     var originalLanguage: String? = nil
+    /// The local season number assigned by the AniMap-backed combined anime graph.
+    var mappedSeasonNumber: Int? = nil
 }
 
 struct AnimeAiringScheduleResult: Sendable {
