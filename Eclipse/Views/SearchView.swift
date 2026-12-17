@@ -2928,27 +2928,44 @@ struct BrowseMediaView: View {
         let countriesForTMDB = isAnime && effectiveCountries.isEmpty
             ? ["JP", "CN", "KR", "TW"]
             : effectiveCountries
-        let discovered = try await tmdbService.discoverMedia(
-            mediaType: mediaType,
-            genreIds: Array(Set(directGenreIDs)).sorted(),
-            requiredGenreIds: requiredGenreIDs,
-            excludedGenreIds: Array(Set(directExcludedGenreIDs)).sorted(),
-            year: requestedYears.count == 1 ? requestedYears.first : nil,
-            dateGte: upcomingOnly ? Self.todayDateString() : nil,
-            originCountries: countriesForTMDB,
-            originalLanguage: isAnime || upcomingOnly ? nil : "en|es",
-            sortBy: tmdbSortValue,
-            minimumVoteCount: voteCountFloor,
-            // TMDB owns every Browse filter it can express. The app only
-            // performs the remaining metadata checks (synopsis/production and
-            // provider-specific anime qualification) after this request.
-            minimumRuntimeMinutes: 20,
-            certificationCountry: isAnime ? nil : "US",
-            certificationGte: isAnime ? nil : Self.minimumTMDBCertification(mediaType: mediaType),
-            certificationLte: isAnime ? nil : (mediaType == "tv" ? "TV-MA" : "NC-17"),
-            voteAverageGte: ratingFloor,
-            page: page
-        )
+        func discoverFromTMDB(originalLanguage: String?) async throws -> (results: [TMDBSearchResult], hasMore: Bool) {
+            try await tmdbService.discoverMedia(
+                mediaType: mediaType,
+                genreIds: Array(Set(directGenreIDs)).sorted(),
+                requiredGenreIds: requiredGenreIDs,
+                excludedGenreIds: Array(Set(directExcludedGenreIDs)).sorted(),
+                year: requestedYears.count == 1 ? requestedYears.first : nil,
+                dateGte: upcomingOnly ? Self.todayDateString() : nil,
+                originCountries: countriesForTMDB,
+                originalLanguage: originalLanguage,
+                sortBy: tmdbSortValue,
+                minimumVoteCount: voteCountFloor,
+                // TMDB owns all supported filters, including one original
+                // language per request. English and Spanish are unioned from
+                // two TMDB requests rather than filtered in the app.
+                minimumRuntimeMinutes: 20,
+                certificationCountry: isAnime ? nil : "US",
+                certificationGte: isAnime ? nil : Self.minimumTMDBCertification(mediaType: mediaType),
+                certificationLte: isAnime ? nil : (mediaType == "tv" ? "TV-MA" : "NC-17"),
+                voteAverageGte: ratingFloor,
+                page: page
+            )
+        }
+
+        let discovered: (results: [TMDBSearchResult], hasMore: Bool)
+        if !isAnime && !upcomingOnly {
+            async let english = discoverFromTMDB(originalLanguage: "en")
+            async let spanish = discoverFromTMDB(originalLanguage: "es")
+            let (englishPage, spanishPage) = try await (english, spanish)
+            let combined = Self.sortTMDBBrowseResults(
+                englishPage.results + spanishPage.results,
+                mediaType: mediaType,
+                sortBy: tmdbSortValue
+            )
+            discovered = (combined, englishPage.hasMore || spanishPage.hasMore)
+        } else {
+            discovered = try await discoverFromTMDB(originalLanguage: nil)
+        }
 
         let selectedYearSet = Set(requestedYears)
         var pageResults = discovered.results.filter { result in
@@ -3077,6 +3094,45 @@ struct BrowseMediaView: View {
         // filter at discovery time: synopsis and verified production records.
         pageResults = await TMDBContentFilter.shared.filterBrowseUnsupportedMetadata(pageResults)
         return BrowsePageResult(results: pageResults, hasMore: discovered.hasMore)
+    }
+
+    private static func sortTMDBBrowseResults(
+        _ results: [TMDBSearchResult],
+        mediaType: String,
+        sortBy: String
+    ) -> [TMDBSearchResult] {
+        var seen = Set<String>()
+        let unique = results.filter { result in
+            seen.insert("\(result.mediaType.lowercased()):\(result.id)").inserted
+        }
+        let components = sortBy.split(separator: ".", maxSplits: 1).map(String.init)
+        let field = components.first ?? "popularity"
+        let ascending = components.last?.lowercased() == "asc"
+        return unique.sorted { lhs, rhs in
+            let comparison: ComparisonResult
+            switch field {
+            case "vote_average":
+                let left = lhs.voteAverage ?? -1
+                let right = rhs.voteAverage ?? -1
+                comparison = left == right ? .orderedSame : (left < right ? .orderedAscending : .orderedDescending)
+            case "vote_count":
+                let left = lhs.voteCount ?? -1
+                let right = rhs.voteCount ?? -1
+                comparison = left == right ? .orderedSame : (left < right ? .orderedAscending : .orderedDescending)
+            case "primary_release_date", "first_air_date":
+                let left = mediaType == "tv" ? (lhs.firstAirDate ?? "") : (lhs.releaseDate ?? "")
+                let right = mediaType == "tv" ? (rhs.firstAirDate ?? "") : (rhs.releaseDate ?? "")
+                comparison = left.compare(right, options: .numeric)
+            case "title", "original_title", "name", "original_name":
+                comparison = lhs.displayTitle.localizedStandardCompare(rhs.displayTitle)
+            default:
+                comparison = lhs.popularity == rhs.popularity
+                    ? .orderedSame
+                    : (lhs.popularity < rhs.popularity ? .orderedAscending : .orderedDescending)
+            }
+            if comparison == .orderedSame { return lhs.id < rhs.id }
+            return ascending ? comparison == .orderedAscending : comparison == .orderedDescending
+        }
     }
 
     private static func minimumTMDBCertification(mediaType: String) -> String {
