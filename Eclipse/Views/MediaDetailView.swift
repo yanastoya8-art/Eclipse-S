@@ -376,7 +376,7 @@ struct MediaDetailContentView: View {
     private let trackerPlaybackIntent: TrackerLibraryPlaybackIntent?
 
     @AppStorage("catalogHideUnairedEpisodes", store: .standard) private var hideUnairedEpisodes = true
-    @AppStorage("catalogHideUndubbedEpisodes", store: .standard) private var hideUndubbedEpisodes = false
+    @AppStorage("animeHideUndubbedEpisodes", store: .standard) private var hideUndubbedEpisodes = false
     @StateObject private var tmdbService = TMDBService.shared
     @StateObject private var tmdbMaturityRatingStore = TMDBMaturityRatingStore.shared
     @StateObject private var trackerManager = TrackerManager.shared
@@ -3973,13 +3973,7 @@ struct MediaDetailContentView: View {
     @ViewBuilder
     private var episodesSection: some View {
         if !searchResult.isMovie {
-            VStack(alignment: .leading, spacing: 10) {
-                if isAnimeShow {
-                    Toggle("Hide Undubbed Episodes", isOn: $hideUndubbedEpisodes)
-                        .font(.subheadline)
-                        .accessibilityIdentifier("mediaDetail.hideUndubbedEpisodes")
-                }
-                TVShowSeasonsSection(
+            TVShowSeasonsSection(
                     tvShow: tvShowDetail,
                     isAnime: isAnimeShow,
                     selectedSeason: $selectedSeason,
@@ -4038,16 +4032,15 @@ struct MediaDetailContentView: View {
                         handledNotificationSelectionID != $0.id
                     } ?? false,
                     tmdbService: tmdbService
-                ) {
-                    EmptyView()
-                }
-                .accessibilityElement(children: .contain)
-                .accessibilityIdentifier("mediaDetail.episodeChooser")
-#if os(tvOS)
-                .focusScope(tvEpisodeChooserFocusScope)
-                .focusSection()
-#endif
+            ) {
+                EmptyView()
             }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("mediaDetail.episodeChooser")
+#if os(tvOS)
+            .focusScope(tvEpisodeChooserFocusScope)
+            .focusSection()
+#endif
         }
     }
 
