@@ -26,6 +26,8 @@
 	<string>$(DUBSONLY_API_KEY)</string>
 	<key>TMDB_API_KEY</key>
 	<string>$(TMDB_API_KEY)</string>
+	<key>FanartTVAPIKey</key>
+	<string>$(FANART_TV_API_KEY)</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
