@@ -334,6 +334,28 @@ actor EclipseServerCatalogService {
                 0,
                 (filters["minimumVoteCount"] as? NSNumber)?.intValue ?? 1
             )
+            let defaults = ProfileSettingsStore.active
+            let minimumRuntime = max(
+                0,
+                (filters["minimumRuntimeMinutes"] as? NSNumber)?.intValue
+                    ?? (defaults.bool(forKey: "catalogHideUnder20MinuteContent") ? 20 : 0)
+            )
+            let maximumRuntime = (filters["maximumRuntimeMinutes"] as? NSNumber)?.intValue
+            let excludedCountries = (filters["excludedCountries"] as? [String])
+                ?? (filters["excludedCountryCodes"] as? [String]) ?? []
+            let requestedCertification = filters["browseAgeRating"] as? String
+                ?? filters["ageRatingRawValue"] as? String
+            let normalizedCertification = requestedCertification?.uppercased()
+            let defaultCertification = isMovie ? "PG-13" : "TV-14"
+            let certificationLimit: String? = {
+                guard let value = normalizedCertification,
+                      ["G", "PG", "PG-13", "R", "NC-17", "TV-Y", "TV-Y7", "TV-G", "TV-PG", "TV-14", "TV-MA"].contains(value)
+                else {
+                    return (isMovie ? defaults.bool(forKey: "catalogHideBelowPG13Movies")
+                        : defaults.bool(forKey: "catalogHideBelowTV14Shows")) ? defaultCertification : nil
+                }
+                return value
+            }()
             let resultsFromTMDB: [TMDBSearchResult]
             if isMovie {
                 if filters["upcomingOnly"] as? Bool == true {
@@ -350,6 +372,11 @@ actor EclipseServerCatalogService {
                         year: (filters["selectedYears"] as? [Int])?.count == 1 ? (filters["selectedYears"] as? [Int])?.first : nil,
                         dateGte: "1994-01-01",
                         originCountries: (filters["originCountries"] as? [String]) ?? [],
+                        excludedOriginCountries: excludedCountries,
+                        minimumRuntimeMinutes: minimumRuntime > 0 ? minimumRuntime : nil,
+                        maximumRuntimeMinutes: maximumRuntime,
+                        certificationCountry: certificationLimit == nil ? nil : "US",
+                        certificationLte: certificationLimit,
                         sortBy: sort,
                         minimumVoteCount: minimumVoteCount,
                         voteAverageGte: minimumVoteAverage,
@@ -373,6 +400,11 @@ actor EclipseServerCatalogService {
                     year: (filters["selectedYears"] as? [Int])?.count == 1 ? (filters["selectedYears"] as? [Int])?.first : nil,
                     dateGte: "1994-01-01",
                     originCountries: (filters["originCountries"] as? [String]) ?? [],
+                    excludedOriginCountries: excludedCountries,
+                    minimumRuntimeMinutes: minimumRuntime > 0 ? minimumRuntime : nil,
+                    maximumRuntimeMinutes: maximumRuntime,
+                    certificationCountry: certificationLimit == nil ? nil : "US",
+                    certificationLte: certificationLimit,
                     sortBy: sort,
                     minimumVoteCount: minimumVoteCount,
                     voteAverageGte: minimumVoteAverage,
@@ -506,12 +538,19 @@ actor EclipseServerCatalogService {
                 if excludedYears.contains(year) { return false }
                 let countries = Set(detail.countries.map { $0.uppercased() })
                 if !selectedCountries.isEmpty && selectedCountries.isDisjoint(with: countries) { return false }
+                // TMDB detail metadata is mandatory: never return a title whose
+                // runtime is absent, even when the user's minimum-runtime toggle
+                // is off. Apply configured bounds at TMDB discover and recheck
+                // the hydrated detail to reject incomplete or inconsistent rows.
+                guard let runtime = detail.runtime, runtime > 0 else { return false }
                 if runtimeFilterEnabled {
-                    guard let runtime = detail.runtime, Double(runtime) >= minimumRuntime else { return false }
+                    if Double(runtime) < minimumRuntime { return false }
                     if let maximumRuntime, Double(runtime) > maximumRuntime { return false }
                 }
                 let hideUnofficial = ProfileSettingsStore.active.bool(forKey: "catalogHideUnofficialContent")
-                if detail.production.isEmpty && hideUnofficial { return false }
+                // Missing production metadata is never eligible, independently
+                // of the optional unofficial-producer exclusion preference.
+                guard !detail.production.isEmpty else { return false }
                 if hideUnofficial && TMDBContentFilter.isUnofficialCreatorContent(
                     title: result.displayTitle,
                     overview: result.overview ?? "",
@@ -551,7 +590,6 @@ actor EclipseServerCatalogService {
             await TMDBMaturityRatingStore.shared.resolve(
                 results.map { (isMovie: isMovie, id: $0.id) }
             )
-            let defaults = ProfileSettingsStore.active
             let mediaTypeKey = isMovie ? "movie" : (isAnime ? "anime" : "series")
             let hideAllAges = defaults.bool(forKey: isMovie ? "catalogHideAllAgesMovies" :
                 (isAnime ? "catalogHideAllAgesAnime" : "catalogHideAllAgesSeries"))
