@@ -49,7 +49,7 @@ actor CuevanaCatalogueIndex {
     private let requestTimeout: TimeInterval = 6
 
     func contains(titleCandidates: [String], mediaType: String) async -> Bool {
-        let route = mediaType == "tv" ? "serie" : "pelicula"
+        let route = mediaType == "tv" ? "ver-serie" : "ver-pelicula"
         let slugs = Array(Set(titleCandidates.map(Self.slug).filter { !$0.isEmpty }))
         guard !slugs.isEmpty else { return false }
 
