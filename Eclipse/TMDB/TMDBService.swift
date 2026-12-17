@@ -3577,7 +3577,7 @@ enum RatingTitleLookupPolicy {
 actor TitlelessHeroArtworkService {
     static let shared = TitlelessHeroArtworkService()
     private var resolvedURLs: [String: String] = [:]
-    private let persistedCachePrefix = "Eclipse.TitlelessHeroBackdrop.v3."
+    private let persistedCachePrefix = "Eclipse.TitlelessHeroBackdrop.v4."
 
     func firstTitlelessURL(
         cacheKey: String,
