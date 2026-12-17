@@ -514,6 +514,7 @@ struct MediaDetailContentView: View {
     @State private var similarTitlesLoadFailed = false
     @State private var traktRating: TraktMediaRating?
     @State private var animeAgeCertification: MaturityRating?
+    @State private var animeAgeRatingUsesTaizen = false
     @State private var isLoadingAnimeAgeRating = false
     @State private var animeAgeRatingRequestID = UUID()
     @State private var hasLoadedContent = false
@@ -3400,6 +3401,7 @@ struct MediaDetailContentView: View {
         let requestID = UUID()
         animeAgeRatingRequestID = requestID
         animeAgeCertification = nil
+        animeAgeRatingUsesTaizen = false
         guard usesAnimeSpecificAgeRating else {
             isLoadingAnimeAgeRating = false
             return
@@ -3456,22 +3458,26 @@ struct MediaDetailContentView: View {
             }
         }
 
-        let animeReleaseYear = searchResult.firstAirDate.flatMap { Int(String($0.prefix(4))) }
         let rating: MaturityRating?
+        var usesTaizenRating = false
         if let resolvedMALID, resolvedMALID > 0 {
             let jikanRating = try? await JikanAnimeAgeRatingService.shared.rating(malID: resolvedMALID)
             if let jikanRating, jikanRating != .unknown {
                 rating = jikanRating
             } else if let anilistID, anilistID > 0 {
                 // Jikan can return HTTP 200 with a missing/unrecognized rating.
-                // Treat .unknown like a failed lookup so the independent
-                // AniMap/Taizen fallback still gets a chance to resolve it.
-                rating = try? await TaizenAnimeAgeRatingService.shared.rating(anilistID: anilistID)
+                // Treat .unknown like a failed lookup so Taizen's independent
+                // native ageRating field can resolve the classification.
+                let taizenRating = try? await TaizenAnimeAgeRatingService.shared.rating(anilistID: anilistID)
+                rating = taizenRating
+                usesTaizenRating = taizenRating.map { $0 != .unknown } ?? false
             } else {
                 rating = jikanRating
             }
         } else if let anilistID, anilistID > 0 {
-            rating = try? await TaizenAnimeAgeRatingService.shared.rating(anilistID: anilistID)
+            let taizenRating = try? await TaizenAnimeAgeRatingService.shared.rating(anilistID: anilistID)
+            rating = taizenRating
+            usesTaizenRating = taizenRating.map { $0 != .unknown } ?? false
         } else {
             rating = nil
         }
@@ -3480,6 +3486,7 @@ struct MediaDetailContentView: View {
               searchResult.stableIdentity == requestIdentity,
               selectedLanguage == requestLanguage else { return }
         animeAgeCertification = rating
+        animeAgeRatingUsesTaizen = usesTaizenRating
     }
 
     @ViewBuilder
@@ -3487,25 +3494,33 @@ struct MediaDetailContentView: View {
         let tmdbRating = detailVoteAverage
         let ageRating = mediaDetailAgeRatingEnabled ? detailAgeRating : nil
         if (tmdbRating ?? 0) > 0 || traktRating != nil || (isAnimeShow && animeRating?.source == .myAnimeList) || ageRating != nil {
-            HStack(spacing: isTvOS ? 24 : (usesWideDetailLayout ? 15 : 11)) {
-                if let tmdbRating, tmdbRating > 0 {
-                    ratingChip(label: "TMDB", value: String(format: "%.1f", tmdbRating), tint: .cyan)
-                }
+            VStack(spacing: 3) {
+                HStack(spacing: isTvOS ? 24 : (usesWideDetailLayout ? 15 : 11)) {
+                    if let tmdbRating, tmdbRating > 0 {
+                        ratingChip(label: "TMDB", value: String(format: "%.1f", tmdbRating), tint: .cyan)
+                    }
 
-                if let traktRating {
-                    ratingChip(label: "Trakt", value: traktRating.displayText, tint: .red)
-                }
+                    if let traktRating {
+                        ratingChip(label: "Trakt", value: traktRating.displayText, tint: .red)
+                    }
 
-                if isAnimeShow, let animeRating, animeRating.source == .myAnimeList {
-                    ratingChip(label: "MAL", value: String(format: "%.1f", animeRating.value), tint: .blue)
-                }
+                    if isAnimeShow, let animeRating, animeRating.source == .myAnimeList {
+                        ratingChip(label: "MAL", value: String(format: "%.1f", animeRating.value), tint: .blue)
+                    }
 
-                if let ageRating {
-                    ratingChip(label: "Age", value: ageRating, tint: .orange)
+                    if let ageRating {
+                        ratingChip(label: "Age", value: ageRating, tint: .orange)
+                    }
+                }
+                .lineLimit(1)
+                .minimumScaleFactor(0.74)
+
+                if animeAgeRatingUsesTaizen {
+                    Link("Data from Taizen", destination: URL(string: "https://taizen.moe")!)
+                        .font(.system(size: 9, weight: .medium))
+                        .foregroundColor(.white.opacity(0.72))
                 }
             }
-            .lineLimit(1)
-            .minimumScaleFactor(0.74)
             .padding(.horizontal, isTvOS ? 60 : (usesWideDetailLayout ? 36 : 24))
         }
     }
