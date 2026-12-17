@@ -1024,6 +1024,48 @@ class TMDBContentFilter: ObservableObject {
         results
     }
 
+    /// Apply only the eligibility checks that TMDB's discover endpoint cannot
+    /// express. Genre, year, origin country, rating, runtime and certification
+    /// are sent to TMDB in the Browse request and must not be reimplemented here.
+    /// Synopsis and a verified production record require detail metadata, so
+    /// those are resolved locally and unknown values fail closed.
+    func filterBrowseUnsupportedMetadata(_ results: [TMDBSearchResult]) async -> [TMDBSearchResult] {
+        let tmdbRows = results.filter { $0.id > 0 && ($0.isMovie || $0.isTVShow) }
+        await resolveProductionMetadata(for: tmdbRows)
+
+        return results.filter { result in
+            guard result.isMovie || result.isTVShow else { return true }
+            guard let overview = result.overview?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !overview.isEmpty else { return false }
+
+            let key = Self.runtimeCacheKey(for: result)
+            runtimeMetadataLock.lock()
+            let checked = productionMetadataCheckedKeys.contains(key)
+                || result.productionMetadataChecked == true
+            let cachedNames = productionCompaniesByKey[key] ?? []
+            runtimeMetadataLock.unlock()
+
+            let suppliedNames = [
+                result.productionCompanies ?? [],
+                result.productionNetworks ?? [],
+                result.productionCreators ?? [],
+                result.productionStudios ?? []
+            ].flatMap { $0 }
+            let names = suppliedNames.isEmpty ? cachedNames : suppliedNames
+            guard checked, !names.isEmpty else { return false }
+
+            if ProfileSettingsStore.active.bool(forKey: "catalogHideUnofficialContent"),
+               Self.isUnofficialCreatorContent(
+                   title: result.displayTitle,
+                   overview: overview,
+                   productionCompanies: names
+               ) {
+                return false
+            }
+            return true
+        }
+    }
+
     func filterMovies(_ movies: [TMDBMovie]) -> [TMDBMovie] {
         // All movie eligibility is decided by Eclipse Server Catalogue.
         movies
