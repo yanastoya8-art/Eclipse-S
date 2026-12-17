@@ -3018,7 +3018,12 @@ struct MediaDetailContentView: View {
         let animeIdentity = searchResult.animeIdentitySeed
         let isAnimeArtwork = searchResult.isAnimeHint == true
             || animeIdentity != nil || isAnimeShow
-        let resolvedAniListID = animeIdentity?.anilistId ?? animeMetadata?.id
+        var resolvedAniListID = animeIdentity?.anilistId ?? animeMetadata?.id
+        if isAnimeArtwork, resolvedAniListID == nil {
+            resolvedAniListID = await AniListService.shared.searchAnimeIdentity(
+                title: searchResult.displayTitle
+            )?.anilistId
+        }
         var canonicalTMDBID = RemoteMediaNumericBoundary.positiveIdentifier(searchResult.id)
         var imdbID = isMovie ? movieDetail?.imdbId : tvShowDetail?.externalIds?.imdbId
         var tvdbID = isMovie ? nil : tvShowDetail?.externalIds?.tvdbId
