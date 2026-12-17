@@ -3009,27 +3009,20 @@ struct BrowseMediaView: View {
             // only for foreign-language TV/movies. If its catalogue cannot be
             // fetched, fail this page rather than silently showing unverified
             // foreign titles or treating a site outage as "not available".
-            let cuevanaMatches = try await withThrowingTaskGroup(of: TMDBSearchResult?.self) { group in
-                for result in otherLanguagePage.results {
-                    group.addTask {
-                        let candidates = [
-                            result.title ?? "",
-                            result.name ?? "",
-                            result.originalName ?? "",
-                            result.displayTitle
-                        ]
-                        let isAvailable = try await CuevanaCatalogueIndex.shared.contains(
-                            titleCandidates: candidates,
-                            mediaType: mediaType
-                        )
-                        return isAvailable ? result : nil
-                    }
+            var cuevanaMatches: [TMDBSearchResult] = []
+            for result in otherLanguagePage.results {
+                let candidates = [
+                    result.title ?? "",
+                    result.name ?? "",
+                    result.originalName ?? "",
+                    result.displayTitle
+                ]
+                if try await CuevanaCatalogueIndex.shared.contains(
+                    titleCandidates: candidates,
+                    mediaType: mediaType
+                ) {
+                    cuevanaMatches.append(result)
                 }
-                var matches: [TMDBSearchResult] = []
-                for try await match in group {
-                    if let match { matches.append(match) }
-                }
-                return matches
             }
 
             let combined = Self.sortTMDBBrowseResults(
