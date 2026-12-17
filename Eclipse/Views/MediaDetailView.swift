@@ -2973,7 +2973,16 @@ struct MediaDetailContentView: View {
         // poster/cover into the banner: text can be baked into the image even
         // when the artwork provider reports a null language.
         let isAnimeArtwork = isAnimeShow || searchResult.isAnimeHint == true || searchResult.animeIdentitySeed != nil
-        return resolvedHeroBackdropURL ?? (isAnimeArtwork ? nil : searchResult.heroArtworkURL)
+        let detailBackdrop = searchResult.isMovie
+            ? movieDetail?.fullBackdropURL
+            : tvShowDetail?.fullBackdropURL
+        // TMDB backdrop paths are landscape/titleless and provide a reliable
+        // fallback while Fanart/provider artwork is still resolving or absent.
+        // Never fall back to a portrait poster for anime.
+        return resolvedHeroBackdropURL
+            ?? detailBackdrop
+            ?? searchResult.fullBackdropURL
+            ?? (isAnimeArtwork ? nil : searchResult.heroArtworkURL)
     }
 
     // Re-run the titleless-artwork lookup when detail metadata supplies IMDb or
