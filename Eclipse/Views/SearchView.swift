@@ -15,10 +15,16 @@ enum SearchGridLayoutPolicy {
 
 enum BrowsePaginationPolicy {
     static let targetPageSize = 50
+    static let animeTargetPageSize = 30
     static let maximumAutoFillBatches = 10
 
-    static func shouldAutoFill(resultCount: Int, hasMore: Bool, completedBatches: Int) -> Bool {
-        resultCount < targetPageSize
+    static func shouldAutoFill(
+        resultCount: Int,
+        hasMore: Bool,
+        completedBatches: Int,
+        isAnime: Bool = false
+    ) -> Bool {
+        resultCount < (isAnime ? animeTargetPageSize : targetPageSize)
             && hasMore
             && completedBatches < maximumAutoFillBatches
     }
@@ -36,7 +42,7 @@ actor CuevanaCatalogueIndex {
     }
 
     private var cache: [String: CachedAvailability] = [:]
-    private let baseURL = URL(string: "https://cuevana3q.pro")!
+    private let baseURL = URL(string: "https://wv3.cuevana3.eu")!
     private let cacheLifetime: TimeInterval = 6 * 60 * 60
     // Keep an individual Cuevana lookup short so it cannot stall a browse page.
     private let requestTimeout: TimeInterval = 3
@@ -2654,7 +2660,7 @@ struct BrowseMediaView: View {
                     // bounded three-page window so strict MyDubList title
                     // qualification does not make a Browse batch look empty
                     // or leave only one matching anime visible at a time.
-                    if !hasMoreAfterBatch || accumulatedPageResults.count >= 60 {
+                    if !hasMoreAfterBatch || accumulatedPageResults.count >= (isAnime ? 30 : 60) {
                         break
                     }
                     nextPage += 1
@@ -2700,10 +2706,11 @@ struct BrowseMediaView: View {
 
                     if failedPage == nil,
                        BrowsePaginationPolicy.shouldAutoFill(
-                        resultCount: results.count,
-                        hasMore: hasMorePages,
-                        completedBatches: emptyAutoFillBatches
-                       ) {
+                         resultCount: results.count,
+                         hasMore: hasMorePages,
+                         completedBatches: emptyAutoFillBatches,
+                         isAnime: browseMediaType.isAnime
+                        ) {
                         // Fill the server's 50-card Browse page progressively.
                         // Publish every successful batch immediately, then fetch
                         // the next one in the background while results remain
@@ -2879,12 +2886,6 @@ struct BrowseMediaView: View {
         case .popularity: kind = .trending
         }
 
-        guard let providerPage = await AnimeMetadataService.shared.fetchAnimeCatalogPageWithMAL(
-            kind, page: page, limit: 50, tmdbService: tmdbService, filters: filters
-        ) else {
-            throw URLError(.cannotLoadFromNetwork)
-        }
-
         // MyDubList is the title-level English/Spanish qualification gate only.
         // Refresh its snapshot concurrently with the anime provider request so
         // a cold launch does not pay for two serial network round trips.
@@ -2893,7 +2894,7 @@ struct BrowseMediaView: View {
             await MyDubListDubFilter.shared.refresh()
         }
         async let providerPageRequest = AnimeMetadataService.shared.fetchAnimeCatalogPageWithMAL(
-            kind, page: page, limit: 50, tmdbService: tmdbService, filters: filters
+            kind, page: page, limit: 30, tmdbService: tmdbService, filters: filters
         )
         guard let providerPage = await providerPageRequest else {
             myDubListRefreshTask?.cancel()
