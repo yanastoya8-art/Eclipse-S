@@ -3029,9 +3029,15 @@ private enum AniListAnimeCatalogFilterBuilder {
         if defaults.bool(forKey: "catalogHideUnofficialContent") {
             blockedTags += ["Fan Animation", "Fan Made", "Independent Animation", "YouTube Animation"]
         }
-        // Keep non-story formats out of Anime Browse at the provider query,
-        // rather than downloading them and discarding them in the view.
-        blockedTags += ["Reality", "Talk Show", "Podcast", "News", "Variety Show", "Music Video"]
+        // The user's standing anime policy is part of the provider request:
+        // PG-13+, no hentai/yuri/yaoi, and no non-story formats.
+        blockedTags += [
+            "Hentai", "Ecchi", "Erotic", "Pornographic", "Explicit Sex",
+            "Yuri", "Girls' Love", "Girls Love", "GL",
+            "Yaoi", "Boys' Love", "Boys Love", "BL",
+            "Kids", "Children", "All Ages", "For Kids",
+            "Reality", "Talk Show", "Podcast", "News", "Variety Show", "Music Video"
+        ]
         if let value = quotedArray(Array(Set(blockedTags)).sorted()) {
             clauses.append("tag_not_in: \(value)")
         }
