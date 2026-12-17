@@ -3975,7 +3975,7 @@ struct MediaDetailContentView: View {
                             // The child view receives a filtered projection. Merge
                             // hidden rows back into the stored source so toggling
                             // either preference off restores them immediately.
-                            let updatedNumbers = Set(updated.episodes.map(\\.episodeNumber))
+                            let updatedNumbers = Set(updated.episodes.map(\.episodeNumber))
                             let preservedHidden = previous.episodes.filter {
                                 !updatedNumbers.contains($0.episodeNumber)
                             }
