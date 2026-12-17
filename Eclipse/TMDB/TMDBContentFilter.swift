@@ -839,36 +839,30 @@ class TMDBContentFilter: ObservableObject {
     private var kidsModeEnabled: Bool { ProfileManager.shared.isKidsModeActive }
 
     func prepareMaturityRatings(for results: [TMDBSearchResult]) async {
-        // Metadata resolution and catalogue eligibility are server-owned.
-        // The client only decodes, caches and presents returned metadata.
+        await resolveBrowseFilterMetadata(for: results, requiresAnimeAgeRating: true)
     }
 
     func resolveBrowseFilterMetadata(
         for results: [TMDBSearchResult],
         requiresAnimeAgeRating: Bool = false
     ) async {
-        // Only the server may request a local metadata check. Do not infer
-        // missing fields from old/incomplete rows or launch speculative lookups.
-        let pendingRows = results.filter {
-            CatalogServerPendingMetadataPolicy.shouldResolve($0.metadataPending)
-        }
+        // Browse now uses TMDB/AniList directly. Missing metadata is therefore
+        // resolved from the owning provider instead of waiting for server-side
+        // metadata_pending markers (which direct provider results never carry).
+        let pendingRows = results.filter { $0.id > 0 && ($0.isMovie || $0.isTVShow || Self.isAnimeResult($0)) }
         guard !pendingRows.isEmpty else { return }
         // Once a result misses its local deadline, repeated rendering or
         // duplicate filter calls must not restart its two-second allowance.
         // A later server response with no pending marker will be trusted.
-        let productionRows = pendingRows.filter {
-            $0.metadataPending?.contains("production") == true && !$0.bypassesUnofficialProducerFilter
-        }
-        let runtimeRows = pendingRows.filter {
-            $0.metadataPending?.contains("runtime") == true && !Self.isAnimeResult($0)
-        }
+        let productionRows = pendingRows.filter { !$0.bypassesUnofficialProducerFilter }
+        let runtimeRows = pendingRows.filter { !Self.isAnimeResult($0) }
         let animeRuntimeRows = pendingRows.filter {
-            $0.metadataPending?.contains("runtime") == true
-                && Self.isAnimeResult($0)
-                && ($0.animeIdentitySeed?.anilistId ?? 0) > 0
+            Self.isAnimeResult($0) && ($0.animeIdentitySeed?.anilistId ?? 0) > 0
         }
-        let ageRows = pendingRows.filter { $0.metadataPending?.contains("ageRating") == true }
-        let ratingRows = pendingRows.filter { $0.metadataPending?.contains("rating") == true && !Self.isAnimeResult($0) }
+        let ageRows = pendingRows
+        let hasAnimeAgeRows = ageRows.contains(where: { Self.isAnimeResult($0) })
+        let hasAnimeRuntimeRows = !animeRuntimeRows.isEmpty
+        let ratingRows = pendingRows.filter { !Self.isAnimeResult($0) }
 
         // Start each independent metadata family immediately. The UI waits no
         // longer than two seconds; any lookup still unresolved continues in
@@ -913,6 +907,11 @@ class TMDBContentFilter: ObservableObject {
                 }
                 for await _ in group {}
             }
+            if hasAnimeAgeRows || hasAnimeRuntimeRows {
+                // Publish one metadata-only refresh after all anime age/runtime
+                // lookups have settled, rather than one reload per title/provider.
+                Self.postCatalogMetadataDidResolve()
+            }
         }
 
         try? await Task.sleep(nanoseconds: 2_000_000_000)
@@ -931,8 +930,8 @@ class TMDBContentFilter: ObservableObject {
         _ results: [TMDBSearchResult],
         allowUpcomingContent: Bool = false
     ) async -> [TMDBSearchResult] {
-        await resolveBrowseFilterMetadata(for: results)
-        return results.filter { shouldIncludeServerPendingMetadata($0, allowUnresolved: false) }
+        await resolveBrowseFilterMetadata(for: results, requiresAnimeAgeRating: true)
+        return results.filter { shouldIncludeCatalogResult($0, allowUpcomingContent: allowUpcomingContent) }
     }
 
     func filterFastAnimeSearchResultsResolvingRatings(_ results: [TMDBSearchResult]) async -> [TMDBSearchResult] {
@@ -963,8 +962,25 @@ class TMDBContentFilter: ObservableObject {
             }
         }
         return results.filter {
-            shouldIncludeServerPendingMetadata($0, allowUnresolved: allowUnresolvedOptionalMetadata)
+            shouldIncludeCatalogResult(
+                $0,
+                allowUpcomingContent: allowUpcomingContent,
+                allowUnresolvedOptionalMetadata: allowUnresolvedOptionalMetadata
+            )
         }
+    }
+
+    func filterAnimeBrowseResultsResolvingRatings(
+        _ results: [TMDBSearchResult],
+        allowUpcomingContent: Bool = false,
+        ageRatingRawValue: String? = nil
+    ) async -> [TMDBSearchResult] {
+        await resolveBrowseFilterMetadata(for: results, requiresAnimeAgeRating: true)
+        return filterAnimeBrowseResults(
+            results,
+            allowUpcomingContent: allowUpcomingContent,
+            ageRatingRawValue: ageRatingRawValue
+        )
     }
 
     func filterAnimeBrowseResults(
@@ -980,26 +996,26 @@ class TMDBContentFilter: ObservableObject {
             guard !shouldExcludeAnimeSpecialOrOVA(result, defaults: defaults),
                   shouldIncludeAnimeCategoryFilters(result) else { return false }
 
-            if let rawRating = result.ageRating {
-                let rating = MaturityRating.ratingForFiltering(certification: rawRating)
-                if rating != .unknown {
-                    if defaults.bool(forKey: "catalogHideAllAgesAnime") && rating == .general { return false }
-                    if defaults.bool(forKey: "catalogHideBelowPG13Anime") && rating < .teen { return false }
-                    if !selectedAge.includes(rating, hasExplicitContent: result.adult == true) { return false }
-                }
-            } else if let rating = cachedAnimeAgeRating(for: result), rating != .unknown {
-                if defaults.bool(forKey: "catalogHideAllAgesAnime") && rating == .general { return false }
-                if defaults.bool(forKey: "catalogHideBelowPG13Anime") && rating < .teen { return false }
-                if !selectedAge.includes(rating, hasExplicitContent: result.adult == true) { return false }
-            } else if result.adult == true && selectedAge != .all && selectedAge != .adult {
-                return false
+            let suppliedAgeRating = result.ageRating.map {
+                MaturityRating.ratingForFiltering(certification: $0)
             }
+            let resolvedAgeRating = suppliedAgeRating.flatMap { $0 == .unknown ? nil : $0 }
+                ?? cachedAnimeAgeRating(for: result)
+            // Anime with an unknown age rating or an All-Ages/child rating is
+            // not eligible for this catalogue. Resolve the rating first; do
+            // not silently treat missing metadata as an acceptable rating.
+            guard let rating = resolvedAgeRating,
+                  rating != .unknown,
+                  rating >= .teen else { return false }
+            if defaults.bool(forKey: "catalogHideAllAgesAnime") && rating == .general { return false }
+            if defaults.bool(forKey: "catalogHideBelowPG13Anime") && rating < .teen { return false }
+            if !selectedAge.includes(rating, hasExplicitContent: result.adult == true) { return false }
 
-            if defaults.bool(forKey: "catalogHideUnder20MinuteContent"),
-               let runtime = result.runtimeMinMinutes ?? result.runtimeMinutes,
-               runtime > 0, runtime < 20 {
-                return false
-            }
+            // Anime runtime comes from the main AniList season record,
+            // not TMDB's series average or special/OVA episode totals.
+            let runtimeKey = Self.runtimeCacheKey(for: result)
+            guard let mainSeasonEpisodeRuntime = cachedRuntimeMinutes(for: runtimeKey),
+                  mainSeasonEpisodeRuntime >= 20 else { return false }
             if !shouldIncludeUnofficialProduction(
                 title: result.displayTitle,
                 overview: result.overview,
@@ -1026,6 +1042,45 @@ class TMDBContentFilter: ObservableObject {
     func filterFastAnimeSearchResults(_ results: [TMDBSearchResult]) -> [TMDBSearchResult] {
         // No local media classification or post-filtering of server results.
         results
+    }
+
+    /// Apply only the eligibility checks that TMDB's discover endpoint cannot
+    /// express. Genre, year, origin country, rating, runtime and certification
+    /// are sent to TMDB in the Browse request and must not be reimplemented here.
+    /// Synopsis and a verified production record require detail metadata, so
+    /// those are resolved locally and unknown values fail closed.
+    func filterBrowseUnsupportedMetadata(_ results: [TMDBSearchResult]) async -> [TMDBSearchResult] {
+        let tmdbRows = results.filter { $0.id > 0 && ($0.isMovie || $0.isTVShow) }
+        await resolveProductionMetadata(for: tmdbRows)
+
+        return results.filter { result in
+            guard result.isMovie || result.isTVShow else { return true }
+            guard let overview = result.overview?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !overview.isEmpty else { return false }
+
+            let key = Self.runtimeCacheKey(for: result)
+            runtimeMetadataLock.lock()
+            let checked = productionMetadataCheckedKeys.contains(key)
+                || result.productionMetadataChecked == true
+            let cachedNames = productionCompaniesByKey[key] ?? []
+            runtimeMetadataLock.unlock()
+
+            let suppliedNames = [
+                result.productionCompanies ?? [],
+                result.productionNetworks ?? [],
+                result.productionCreators ?? [],
+                result.productionStudios ?? []
+            ].flatMap { $0 }
+            let names = suppliedNames.isEmpty ? cachedNames : suppliedNames
+            guard checked, !names.isEmpty else { return false }
+
+            guard !Self.isUnofficialCreatorContent(
+                title: result.displayTitle,
+                overview: overview,
+                productionCompanies: names
+            ) else { return false }
+            return true
+        }
     }
 
     func filterMovies(_ movies: [TMDBMovie]) -> [TMDBMovie] {
@@ -1217,17 +1272,57 @@ class TMDBContentFilter: ObservableObject {
             result,
             allowUnresolvedOptionalMetadata: allowUnresolvedOptionalMetadata
         ) { return false }
-        // Keep the configured unofficial-production rule for every source.
+        // Unknown synopsis/production is never eligible. Direct TMDB rows
+        // resolve these fields locally; a failed provider lookup remains excluded.
+        guard let overview = result.overview?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !overview.isEmpty else { return false }
+        let metadataKey = Self.runtimeCacheKey(for: result)
+        runtimeMetadataLock.lock()
+        let productionWasChecked = productionMetadataCheckedKeys.contains(metadataKey)
+            || result.productionMetadataChecked == true
+        let productionNames = {
+            let cached = productionCompaniesByKey[metadataKey] ?? []
+            let supplied = [
+                result.productionCompanies ?? [],
+                result.productionNetworks ?? [],
+                result.productionCreators ?? [],
+                result.productionStudios ?? []
+            ].flatMap { $0 }
+            return supplied.isEmpty ? cached : supplied
+        }()
+        runtimeMetadataLock.unlock()
         if !result.bypassesUnofficialProducerFilter {
-            guard shouldIncludeUnofficialProduction(
-                title: result.displayTitle,
-                overview: result.overview,
-                result: result,
-                allowUnresolvedMetadata: allowUnresolvedOptionalMetadata
-            ) else { return false }
+            guard productionWasChecked, !productionNames.isEmpty else { return false }
+            if ProfileSettingsStore.active.bool(forKey: "catalogHideUnofficialContent"),
+               Self.isUnofficialCreatorContent(
+                   title: result.displayTitle,
+                   overview: overview,
+                   productionCompanies: productionNames
+               ) { return false }
         }
         guard result.adult != true else { return false }
         if Self.isAnimeResult(result), !shouldIncludeAnimeCategoryFilters(result) { return false }
+        // Ratings are required metadata, not an optional filter. Unknown age
+        // certifications and scores must not leak into Browse.
+        if Self.isAnimeResult(result) {
+            guard let age = cachedAnimeAgeRating(for: result), age != .unknown else { return false }
+        } else {
+            let suppliedAge = result.ageRating.map { MaturityRating.ratingForFiltering(certification: $0) }
+            guard let age = suppliedAge.flatMap({ $0 == .unknown ? nil : $0 })
+                    ?? TMDBMaturityRatingStore.shared.rating(isMovie: result.isMovie, id: result.id),
+                  age != .unknown else { return false }
+        }
+        let cachedScore: Double? = {
+            runtimeMetadataLock.lock()
+            defer { runtimeMetadataLock.unlock() }
+            return ratingByKey[metadataKey]
+        }()
+        guard let score = cachedScore ?? result.voteAverage, score >= 6 else { return false }
+        if ProfileSettingsStore.active.bool(forKey: "catalogHideUnder20MinuteContent") {
+            guard let runtime = result.runtimeMinMinutes ?? result.runtimeMinutes
+                    ?? cachedRuntimeMinutes(for: metadataKey),
+                  CatalogRuntimeFilterPolicy.shouldInclude(runtimeMinutes: runtime) else { return false }
+        }
         guard shouldIncludeForConfiguredAgeAndAudio(
             result,
             allowUpcomingContent: allowUpcomingContent,
@@ -1707,14 +1802,12 @@ class TMDBContentFilter: ObservableObject {
                     }
                 }
             }
-            var didResolveAny = false
             while let (key, runtime, succeeded) = await group.next() {
                 runtimeMetadataLock.lock()
                 runtimeLoadingKeys.remove(key)
                 if succeeded {
                     runtimeCheckedKeys.insert(key)
                     if let runtime, runtime > 0 { runtimeMinutesByKey[key] = runtime }
-                    didResolveAny = true
                 }
                 runtimeMetadataLock.unlock()
                 if let next = iterator.next() {
@@ -1727,9 +1820,6 @@ class TMDBContentFilter: ObservableObject {
                         }
                     }
                 }
-            }
-            if didResolveAny {
-                TMDBContentFilter.postCatalogMetadataDidResolve()
             }
         }
     }

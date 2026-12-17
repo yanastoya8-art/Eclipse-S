@@ -2991,9 +2991,12 @@ private enum AniListAnimeCatalogFilterBuilder {
         let selectedGenres = strings(filters["animeGenres"]).isEmpty
             ? selectedKeys.filter { !$0.lowercased().hasPrefix("keyword-") }
             : strings(filters["animeGenres"])
-        let excludedGenres = strings(filters["excludedAnimeGenres"]).isEmpty
+        var excludedGenres = strings(filters["excludedAnimeGenres"]).isEmpty
             ? excludedKeys.filter { !$0.lowercased().hasPrefix("keyword-") }
             : strings(filters["excludedAnimeGenres"])
+        // These categories are excluded by the app's standing anime content policy.
+        excludedGenres += ["Documentary", "Music"]
+        excludedGenres = Array(Set(excludedGenres)).sorted()
         let selectedTagsFromKeys = selectedKeys.filter { $0.lowercased().hasPrefix("keyword-") }
             .map { String($0.dropFirst("keyword-".count)) }
         let excludedTagsFromKeys = excludedKeys.filter { $0.lowercased().hasPrefix("keyword-") }
@@ -3026,6 +3029,15 @@ private enum AniListAnimeCatalogFilterBuilder {
         if defaults.bool(forKey: "catalogHideUnofficialContent") {
             blockedTags += ["Fan Animation", "Fan Made", "Independent Animation", "YouTube Animation"]
         }
+        // The user's standing anime policy is part of the provider request:
+        // PG-13+, no hentai/yuri/yaoi, and no non-story formats.
+        blockedTags += [
+            "Hentai", "Ecchi", "Erotic", "Pornographic", "Explicit Sex",
+            "Yuri", "Girls' Love", "Girls Love", "GL",
+            "Yaoi", "Boys' Love", "Boys Love", "BL",
+            "Kids", "Children", "All Ages", "For Kids",
+            "Reality", "Talk Show", "Podcast", "News", "Variety Show", "Music Video"
+        ]
         if let value = quotedArray(Array(Set(blockedTags)).sorted()) {
             clauses.append("tag_not_in: \(value)")
         }
@@ -3061,8 +3073,9 @@ private enum AniListAnimeCatalogFilterBuilder {
         if defaults.bool(forKey: "catalogHideAnimeSpecialsAndOVAs") {
             clauses.append("format_not_in: [SPECIAL, OVA]")
         }
-        if defaults.bool(forKey: "catalogHideUnder20MinuteContent") {
-            clauses.append("duration_greater: 19")
+        let minimumRuntime = max(20, (filters["minimumRuntimeMinutes"] as? Int) ?? 20)
+        if defaults.bool(forKey: "catalogHideUnder20MinuteContent") || minimumRuntime > 0 {
+            clauses.append("duration_greater: \(minimumRuntime - 1)")
         }
         if upcomingOnly {
             clauses.append("status_in: [NOT_YET_RELEASED]")
@@ -11443,6 +11456,29 @@ struct AniListAnimeScheduleMetadata: Sendable {
     let isAdult: Bool?
 }
 
+    /// Fetch complete Browse identity and tag metadata for already-resolved
+    /// AniList IDs. This fills missing MAL crosswalks as well as genre/tag data.
+    func fetchAnimeBrowseIdentitySeeds(anilistIDs: [Int]) async -> [Int: AnimeMediaIdentitySeed] {
+        let ids = Array(Set(anilistIDs.filter { (1...1_000_000_000).contains($0) })).sorted()
+        guard !ids.isEmpty else { return [:] }
+        let nodes = await batchFetchAniListNodes(ids: ids)
+        return nodes.reduce(into: [Int: AnimeMediaIdentitySeed]()) { result, pair in
+            let anime = pair.value
+            let genres = anime.genres ?? []
+            let tags = (anime.tags ?? [])
+                .filter { $0.isMediaSpoiler != true }
+                .map(\.name)
+            let tagNames = Array(Set(genres + tags)).sorted()
+            result[pair.key] = AnimeMediaIdentitySeed(
+                anilistId: anime.id,
+                malId: anime.idMal,
+                kitsuId: anime.kitsuId,
+                format: anime.format,
+                animeTags: tagNames
+            )
+        }
+    }
+
     /// Fetch AniList genres, studios, country, rating and Kitsu crosswalk for
     /// schedule candidates without inventing any catalogue or episode records.
     func fetchAnimeScheduleMetadata(anilistIDs: [Int]) async -> [Int: AniListAnimeScheduleMetadata] {
@@ -17328,7 +17364,11 @@ actor AniweebEpisodeDubService {
                 guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
                       data.count <= 4 * 1_024 * 1_024,
                       let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                      let episodes = root["episodes"] as? [[String: Any]] else {
+                      let episodes = root["episodes"] as? [[String: Any]],
+                      !episodes.isEmpty else {
+                    // A valid API envelope with no episode inventory is not a
+                    // completed "undubbed" audit. Keep episodes visible unless
+                    // another provider supplies a complete per-episode result.
                     return AnimeEpisodeDubProviderResult(episodeNumbers: [], succeeded: false)
                 }
                 let numbers = Set(episodes.compactMap { row -> Int? in
@@ -17645,6 +17685,25 @@ enum CuevanaTVHTTP {
         })
     }
 
+    /// Prefer the actual season link published by Cuevana. Slugging the
+    /// English TMDB title can reach a redirected series page but then request
+    /// a season URL under the wrong slug, losing all episode evidence.
+    static func seasonURL(in html: String, seasonNumber: Int) -> URL? {
+        let pattern = #"href\s*=\s*["']([^"']*?/temporada-(\d+)/?(?:[?#][^"']*)?)["']"#
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return nil }
+        let baseURL = URL(string: "https://cuevan.net/")!
+        for match in regex.matches(in: html, range: NSRange(html.startIndex..., in: html)) {
+            guard let numberRange = Range(match.range(at: 2), in: html),
+                  Int(html[numberRange]) == seasonNumber,
+                  let hrefRange = Range(match.range(at: 1), in: html),
+                  let url = URL(string: String(html[hrefRange]), relativeTo: baseURL)?.absoluteURL,
+                  ["cuevan.net", "www.cuevan.net"].contains(url.host?.lowercased() ?? ""),
+                  url.scheme?.lowercased() == "https" else { continue }
+            return url
+        }
+        return nil
+    }
+
     static func episodeNumbers(in html: String, seasonNumber: Int, availableEpisodes: Set<Int>) -> Set<Int> {
         let pattern = #"href\s*=\s*["'][^"']*/(\d+)x(\d+)/?(?:[?#][^"']*)?["']"#
         guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return [] }
@@ -17682,7 +17741,9 @@ actor CuevanaTVEpisodeDubService {
                 let listedSeasons = CuevanaTVHTTP.seasonNumbers(in: seriesHTML)
                 guard !listedSeasons.isEmpty else { return CuevanaTVEpisodeDubResult(episodeNumbers: [], succeeded: false) }
                 guard listedSeasons.contains(seasonNumber) else { return CuevanaTVEpisodeDubResult(episodeNumbers: [], succeeded: true) }
-                guard let seasonURL = URL(string: "https://cuevan.net/\(slug)/temporada-\(seasonNumber)/") else { continue }
+                let seasonURL = CuevanaTVHTTP.seasonURL(in: seriesHTML, seasonNumber: seasonNumber)
+                    ?? URL(string: "https://cuevan.net/\(slug)/temporada-\(seasonNumber)/")
+                guard let seasonURL else { continue }
                 let (seasonHTML, seasonOK) = await AnimeGratisHTTP.fetch(seasonURL)
                 guard seasonOK, let seasonHTML, CuevanaTVHTTP.matchesTitle(in: seasonHTML, candidates: candidates) else { continue }
                 let found = CuevanaTVHTTP.episodeNumbers(in: seasonHTML, seasonNumber: seasonNumber, availableEpisodes: availableEpisodes)

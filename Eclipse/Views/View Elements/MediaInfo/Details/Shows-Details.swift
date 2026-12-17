@@ -412,6 +412,29 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
         )
     }
 
+    private var episodeDubEvidenceLookupKey: String {
+        guard let selectedSeason,
+              let seasonDetail,
+              selectedSeason.seasonNumber == seasonDetail.seasonNumber else { return "" }
+        let episodeKey = seasonDetail.episodes
+            .map(\.episodeNumber)
+            .sorted()
+            .map(String.init)
+            .joined(separator: ",")
+        return [
+            String(tvShow?.id ?? 0),
+            String(isAnime),
+            String(selectedSeason.id),
+            String(selectedSeason.seasonNumber),
+            String(animeSeasonAniListIds[selectedSeason.seasonNumber] ?? 0),
+            animeSeasonTitles?[selectedSeason.seasonNumber] ?? "",
+            animeSeasonRomajiTitles[selectedSeason.seasonNumber] ?? "",
+            romajiTitle ?? "",
+            tvShow?.name ?? "",
+            episodeKey
+        ].joined(separator: "|")
+    }
+
     private var requiresCuevanaTVDubMarking: Bool {
         guard !isAnime else { return false }
         return CuevanaTVOriginCountryPolicy.requiresCuevana(originCountries: tvShow?.originCountry)
@@ -454,8 +477,12 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                         .accessibilityIdentifier("mediaDetail.englishDubMarkerColor")
                     ColorPicker("Spanish dub marker", selection: spanishDubMarkerColor, supportsOpacity: false)
                         .accessibilityIdentifier("mediaDetail.spanishDubMarkerColor")
-                } else {
-                    Toggle("Hide undubbed episodes", isOn: $hideUndubbedTVEpisodes)
+                } else if requiresCuevanaTVDubMarking {
+                    // This is the single TV Cuevana visibility control. It is
+                    // available only for non-anime shows outside the native-dub
+                    // origin countries; native-origin TV shows have no Cuevana
+                    // filtering setting or behavior.
+                    Toggle("Hide episodes not present on Cuevana", isOn: $hideUndubbedTVEpisodes)
                         .accessibilityIdentifier("mediaDetail.hideUndubbedTVEpisodes")
                     Divider()
                     ColorPicker("Spanish dub marker", selection: tvSpanishDubMarkerColor, supportsOpacity: false)
@@ -725,6 +752,12 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                     }
                 }
             }
+        }
+        .task(id: episodeDubEvidenceLookupKey) {
+            guard let selectedSeason,
+                  let seasonDetail,
+                  seasonDetail.seasonNumber == selectedSeason.seasonNumber else { return }
+            loadEpisodeDubEvidence(for: seasonDetail, season: selectedSeason)
         }
         .onChangeComp(of: defersInitialSeasonLoad) { _, isDeferred in
             guard !isDeferred,
@@ -1849,7 +1882,7 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
         let seasonNumber = season.seasonNumber
         let generation = (animeDubLoadGenerationBySeason[seasonNumber] ?? 0) + 1
         animeDubLoadGenerationBySeason[seasonNumber] = generation
-        let aniListID = animeSeasonAniListIds[seasonNumber] ?? 0
+        let mappedAniListID = animeSeasonAniListIds[seasonNumber] ?? 0
         let titleCandidates = [
             animeSeasonTitles?[seasonNumber] ?? "",
             animeSeasonRomajiTitles[seasonNumber] ?? "",
@@ -1861,9 +1894,31 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
         let scopeGeneration = ServiceStoreScope.generation
 
         Task {
+            let aniListID: Int
+            if mappedAniListID > 0 {
+                aniListID = mappedAniListID
+            } else if let title = titleCandidates.first,
+                      let identity = await AniListService.shared.searchAnimeIdentity(title: title),
+                      identity.anilistId > 0 {
+                aniListID = identity.anilistId
+            } else {
+                aniListID = 0
+            }
+            var spanishTitleCandidates = titleCandidates
+            if let tvShow,
+               let alternatives = try? await tmdbService.getTVShowAlternativeTitles(id: tvShow.id) {
+                spanishTitleCandidates.append(contentsOf: alternatives.results
+                    .filter { ["ES", "MX", "AR", "CU"].contains($0.iso31661.uppercased()) }
+                    .map(\.title))
+            }
+            var seenSpanishTitles = Set<String>()
+            spanishTitleCandidates = Array(spanishTitleCandidates.filter {
+                seenSpanishTitles.insert($0.lowercased()).inserted
+            }.prefix(12))
+
             async let englishResult = AniweebEpisodeDubService.shared.dubEvidence(anilistID: aniListID)
             async let spanishResult = AnimeGratisEpisodeDubService.shared.dubEvidence(
-                titleCandidates: titleCandidates,
+                titleCandidates: spanishTitleCandidates,
                 episodeNumbers: episodeNumbers
             )
             let (english, spanish) = await (englishResult, spanishResult)
@@ -2159,7 +2214,7 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                         self.seasonLoadTask = nil
                         if self.specialEpisodeContext == nil {
                             self.selectedEpisodeForSearch = self.preferredEpisodeAfterSeasonLoad(detail)
-                            self.loadAnimeDubEvidence(for: detail, season: season)
+                            self.loadEpisodeDubEvidence(for: detail, season: season)
                         }
                     }
                 }
@@ -2191,10 +2246,12 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
     }
 
     private func ensureSeasonDetailsLoaded(tvShowId: Int, season: TMDBSeason, reason: String) {
-        if seasonDetail?.seasonNumber == season.seasonNumber,
-           seasonDetail?.id == season.id {
+        if let cachedDetail = seasonDetail,
+           cachedDetail.seasonNumber == season.seasonNumber,
+           cachedDetail.id == season.id {
             currentSeasonTitle = isAnime ? (animeSeasonTitles?[season.seasonNumber] ?? season.name) : nil
             isLoadingSeason = false
+            loadEpisodeDubEvidence(for: cachedDetail, season: season)
             return
         }
 

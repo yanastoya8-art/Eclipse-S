@@ -1185,8 +1185,8 @@ struct MediaDetailContentView: View {
 #endif
         }
         .onAppear { detailViewportSize = fullBleedViewportSize(for: geometry) }
-        .task(id: exactAnimeNavigationSeedAniListId) {
-            await loadAnimeAgeCertificationIfNeeded()
+        .task(id: animeAgeRatingLookupKey) {
+            await loadAnimeAgeCertificationIfNeeded(preferredAniListID: animeMetadata?.id)
         }
         .task(id: searchResult.stableIdentity) {
             // Resolve the regional TMDB certification independently of the
@@ -2980,7 +2980,8 @@ struct MediaDetailContentView: View {
         // Hero banners must be landscape artwork. Never stretch a portrait
         // poster/cover into the banner: text can be baked into the image even
         // when the artwork provider reports a null language.
-        return resolvedHeroBackdropURL ?? searchResult.heroArtworkURL
+        let isAnimeArtwork = isAnimeShow || searchResult.isAnimeHint == true || searchResult.animeIdentitySeed != nil
+        return resolvedHeroBackdropURL ?? (isAnimeArtwork ? nil : searchResult.heroArtworkURL)
     }
 
     // Re-run the titleless-artwork lookup when detail metadata supplies IMDb or
@@ -3055,8 +3056,9 @@ struct MediaDetailContentView: View {
             }
         }
 
-        guard let canonicalTMDBID, resolvedHeroBackdropURL == nil else { return }
-        guard !Task.isCancelled, searchResult.stableIdentity == identity else { return }
+        guard canonicalTMDBID != nil || imdbID != nil || tvdbID != nil else { return }
+        guard !Task.isCancelled, searchResult.stableIdentity == identity,
+              resolvedHeroBackdropURL == nil else { return }
 
         // The artwork service caches misses too. Include late-arriving external identifiers
         // so metadata retries do not reuse the initial empty lookup result.
@@ -3347,6 +3349,17 @@ struct MediaDetailContentView: View {
         let language = searchResult.originalLanguage?.lowercased() ?? ""
         return ["ja", "zh", "ko"].contains(where: language.hasPrefix)
             || searchResult.originCountry?.contains(where: { ["JP", "CN", "KR", "TW"].contains($0) }) == true
+    }
+
+    private var animeAgeRatingLookupKey: String {
+        [
+            searchResult.stableIdentity,
+            String(isAnimeShow),
+            String(searchResult.animeIdentitySeed?.anilistId ?? 0),
+            String(exactAnimeNavigationSeedAniListId ?? 0),
+            String(animeMetadata?.id ?? 0),
+            selectedLanguage
+        ].joined(separator: "|")
     }
 
     private var detailAgeRating: String? {
@@ -3973,7 +3986,8 @@ struct MediaDetailContentView: View {
     @ViewBuilder
     private var episodesSection: some View {
         if !searchResult.isMovie {
-            TVShowSeasonsSection(
+            VStack(alignment: .leading, spacing: 10) {
+                TVShowSeasonsSection(
                     tvShow: tvShowDetail,
                     isAnime: isAnimeShow,
                     selectedSeason: $selectedSeason,
@@ -4038,9 +4052,10 @@ struct MediaDetailContentView: View {
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("mediaDetail.episodeChooser")
 #if os(tvOS)
-            .focusScope(tvEpisodeChooserFocusScope)
-            .focusSection()
+                .focusScope(tvEpisodeChooserFocusScope)
+                .focusSection()
 #endif
+            }
         }
     }
 

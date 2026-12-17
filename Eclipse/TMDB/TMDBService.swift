@@ -2008,9 +2008,11 @@ class TMDBService: ObservableObject {
         originCountries: [String] = [],
         excludedOriginCountries: [String] = [],
         originalLanguage: String? = nil,
+        withType: String? = nil,
         minimumRuntimeMinutes: Int? = nil,
         maximumRuntimeMinutes: Int? = nil,
         certificationCountry: String? = nil,
+        certificationGte: String? = nil,
         certificationLte: String? = nil,
         sortBy: String = "popularity.desc",
         minimumVoteCount: Int? = nil,
@@ -2080,6 +2082,10 @@ class TMDBService: ObservableObject {
             queryItems.append(URLQueryItem(name: "with_original_language", value: originalLanguage))
         }
 
+        if normalizedMediaType == "tv", let withType, !withType.isEmpty {
+            queryItems.append(URLQueryItem(name: "with_type", value: withType))
+        }
+
         if let minimumRuntimeMinutes, minimumRuntimeMinutes > 0 {
             queryItems.append(URLQueryItem(name: "with_runtime.gte", value: String(minimumRuntimeMinutes)))
         }
@@ -2087,10 +2093,14 @@ class TMDBService: ObservableObject {
             queryItems.append(URLQueryItem(name: "with_runtime.lte", value: String(maximumRuntimeMinutes)))
         }
 
-        if let certificationCountry, !certificationCountry.isEmpty,
-           let certificationLte, !certificationLte.isEmpty {
+        if let certificationCountry, !certificationCountry.isEmpty {
             queryItems.append(URLQueryItem(name: "certification_country", value: certificationCountry))
-            queryItems.append(URLQueryItem(name: "certification.lte", value: certificationLte))
+            if let certificationGte, !certificationGte.isEmpty {
+                queryItems.append(URLQueryItem(name: "certification.gte", value: certificationGte))
+            }
+            if let certificationLte, !certificationLte.isEmpty {
+                queryItems.append(URLQueryItem(name: "certification.lte", value: certificationLte))
+            }
         }
 
         if let minimumVoteCount {
@@ -3567,11 +3577,11 @@ enum RatingTitleLookupPolicy {
 actor TitlelessHeroArtworkService {
     static let shared = TitlelessHeroArtworkService()
     private var resolvedURLs: [String: String] = [:]
-    private let persistedCachePrefix = "Eclipse.TitlelessHeroBackdrop.v3."
+    private let persistedCachePrefix = "Eclipse.TitlelessHeroBackdrop.v4."
 
     func firstTitlelessURL(
         cacheKey: String,
-        tmdbID: Int,
+        tmdbID: Int?,
         artworkLookupID: Int? = nil,
         backdropPath: String?,
         isMovie: Bool,
@@ -3591,33 +3601,31 @@ actor TitlelessHeroArtworkService {
         // Resolve hero artwork directly from TMDB. The canonical TMDB ID is
         // required for movie/TV image endpoints; AniList/MAL IDs are identity
         // metadata only and must never be sent as TMDB IDs.
-        guard RemoteMediaNumericBoundary.positiveIdentifier(tmdbID) != nil else { return nil }
         let mediaType = isMovie ? "movie" : "tv"
-        // Hero lookups must outlive SwiftUI's short-lived presentation task.
-        // Scrolling/reusing a detail view previously cancelled the TMDB image
-        // request and permanently left the hero without a landscape backdrop.
-        let tmdbCandidate = await Task.detached(priority: .utility) {
-            await TMDBService.shared.getTitlelessFullHDBackdrop(
-                id: tmdbID,
-                mediaType: mediaType,
-                isAnime: isAnime
+        // Prefer Fanart's dedicated 4K background artwork when available.
+        // Fall back to TMDB's OCR-verified, titleless Full-HD (or larger)
+        // backdrop so every media type still has a dependable second source.
+        let fanartCandidate = await Task.detached(priority: .utility) {
+            await FanartTVLogoService.shared.backgroundURL(
+                imdbID: imdbID,
+                tvdbID: tvdbID,
+                tmdbID: tmdbID ?? 0,
+                isMovie: isMovie
             )
         }.value
-        let resolvedURL: String?
-        if let tmdbCandidate {
-            resolvedURL = tmdbCandidate.url
-        } else {
-            // Fanart backgrounds are the fallback when TMDB has no verified
-            // titleless Full-HD backdrop. The provider ranks its HD/4K assets.
-            resolvedURL = await Task.detached(priority: .utility) {
-                await FanartTVLogoService.shared.backgroundURL(
-                    imdbID: imdbID,
-                    tvdbID: tvdbID,
-                    tmdbID: tmdbID,
-                    isMovie: isMovie
+        let tmdbCandidate: (url: String, width: Int, height: Int)?
+        if fanartCandidate == nil, let tmdbID, tmdbID > 0 {
+            tmdbCandidate = await Task.detached(priority: .utility) {
+                await TMDBService.shared.getTitlelessFullHDBackdrop(
+                    id: tmdbID,
+                    mediaType: mediaType,
+                    isAnime: isAnime
                 )
             }.value
+        } else {
+            tmdbCandidate = nil
         }
+        let resolvedURL = fanartCandidate ?? tmdbCandidate?.url
         guard let resolvedURL else { return nil }
         resolvedURLs[cacheKey] = resolvedURL
         UserDefaults.standard.set(resolvedURL, forKey: storageKey)

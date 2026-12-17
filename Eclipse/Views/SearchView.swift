@@ -1550,9 +1550,16 @@ struct BrowseMediaView: View {
         return "\(profileID)|\(catalogValues)|filterHorror=\(filterHorror)|kidsMode=\(kidsMode)|myDubListSelectedLanguages=\(dubLanguages)|browseFilters=\(browseFilterData)"
     }
 
-    private func handleBrowseCatalogSettingsChange() {
+    private func handleBrowseCatalogSettingsChange(metadataOnly: Bool = false) {
         guard !settingsOnly else {
             lastBrowseCatalogSettingsSignature = browseCatalogSettingsSignature
+            return
+        }
+        if metadataOnly {
+            // A provider lookup completed after the initial metadata deadline.
+            // Re-run the current page with warmed caches; this is not a user
+            // preference change and must not be discarded by the signature guard.
+            reloadResults()
             return
         }
         let signature = browseCatalogSettingsSignature
@@ -1973,8 +1980,10 @@ struct BrowseMediaView: View {
         .onReceive(NotificationCenter.default.publisher(for: .activeProfileDidChange)) { _ in
             applyProfileChange()
         }
-        .onReceive(NotificationCenter.default.publisher(for: TMDBContentFilter.catalogFiltersDidChangeNotification)) { _ in
-            handleBrowseCatalogSettingsChange()
+        .onReceive(NotificationCenter.default.publisher(for: TMDBContentFilter.catalogFiltersDidChangeNotification)) { notification in
+            handleBrowseCatalogSettingsChange(
+                metadataOnly: notification.userInfo?["metadataOnly"] as? Bool == true
+            )
         }
         .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)) { _ in
             if !settingsOnly, hideMoviesBrowsingSection, mediaType == .movie {
@@ -2842,6 +2851,76 @@ struct BrowseMediaView: View {
         let hasMore: Bool
     }
 
+    private func fetchAnimeProviderBrowsePage(
+        genres: [BrowseGenre],
+        excludedGenres: [BrowseGenre],
+        years: [Int],
+        upcomingOnly: Bool,
+        excludedYears: Set<Int>,
+        originCountries: [String],
+        sort: BrowseSort,
+        minimumRating: Double,
+        page: Int,
+        ageRating: BrowseAgeRating
+    ) async throws -> BrowsePageResult {
+        // Anime Browse is sourced and filtered by the anime metadata provider.
+        let selectedGenres = genres.filter { $0.keyword == nil }.map(\.name)
+        let excludedGenreNames = excludedGenres.filter { $0.keyword == nil }.map(\.name)
+        let selectedKeywords = genres.compactMap(\.keyword)
+        let excludedKeywords = excludedGenres.compactMap(\.keyword)
+        let countries = originCountries.isEmpty ? ["JP", "CN", "KR", "TW"] : originCountries
+
+        let providerSort: String
+        switch sort {
+        case .popularity: providerSort = "POPULARITY_DESC"
+        case .newest: providerSort = "START_DATE_DESC"
+        case .oldest: providerSort = "START_DATE"
+        case .rank: providerSort = "SCORE_DESC"
+        case .title: providerSort = "TITLE_ROMAJI"
+        }
+
+        let filters: [String: Any] = [
+            "animeGenres": selectedGenres,
+            "excludedAnimeGenres": excludedGenreNames,
+            "animeKeywords": selectedKeywords,
+            "excludedAnimeKeywords": excludedKeywords,
+            "selectedYears": years,
+            "excludedYears": Array(excludedYears).sorted(),
+            "originCountries": countries,
+            "minimumReleaseYear": 1994,
+            "minimumRating": max(6.0, minimumRating),
+            "browseAgeRating": ageRating.rawValue,
+            "upcomingOnly": upcomingOnly,
+            "animeSort": providerSort,
+            "minimumRuntimeMinutes": 20
+        ]
+
+        let kind: AniListService.AniListCatalogKind
+        switch sort {
+        case .rank: kind = .topRated
+        case .newest, .oldest, .title: kind = .popular
+        case .popularity: kind = .trending
+        }
+
+        guard let providerPage = await AnimeMetadataService.shared.fetchAnimeCatalogPageWithMAL(
+            kind, page: page, limit: 50, tmdbService: tmdbService, filters: filters
+        ) else {
+            throw URLError(.cannotLoadFromNetwork)
+        }
+
+        // MyDubList is the title-level English/Spanish qualification gate only.
+        let hasSnapshot = MyDubListDubFilter.shared.prepareCachedSnapshot()
+        if !hasSnapshot {
+            guard await MyDubListDubFilter.shared.refresh() else {
+                throw URLError(.cannotLoadFromNetwork)
+            }
+        }
+        let qualified = providerPage.results
+            .filter { MyDubListDubFilter.shared.shouldInclude($0) }
+            .map { $0.withAnimeHint(true) }
+        return BrowsePageResult(results: qualified, hasMore: providerPage.hasMore)
+    }
+
     private func fetchDiscoverPage(
         mediaType: String,
         isAnime: Bool,
@@ -2856,65 +2935,14 @@ struct BrowseMediaView: View {
         page: Int,
         ageRating: BrowseAgeRating
     ) async throws -> BrowsePageResult {
-        let selectedKeywordNames = genres.compactMap(\.keyword)
-        let excludedKeywordNames = excludedGenres.compactMap(\.keyword)
-        let unofficialKeywordNames = ProfileSettingsStore.active.bool(forKey: "catalogHideUnofficialContent")
-            ? ["fan film", "fan-made", "fan made", "fan fiction", "fanfiction", "unofficial"]
-            : []
-        let includesTVMazeSplitGenre = mediaType == "tv" && genres.contains { ["Fantasy", "Sci-Fi"].contains($0.name) }
-        let excludesTVMazeSplitGenre = mediaType == "tv" && excludedGenres.contains { ["Fantasy", "Sci-Fi"].contains($0.name) }
-        let effectiveGenreIDs = Array(Set(genres.compactMap(\.tmdbGenreID))).sorted()
-        let requiredGenreIDs = isAnime ? [16] : []
-        let excludedGenreIDs = Array(Set(excludedGenres.compactMap(\.tmdbGenreID)))
-            .filter { !(excludesTVMazeSplitGenre && $0 == 10765) }.sorted()
-        let effectiveCountries = Array(Set(originCountries)).sorted()
-        let requestedYears = years.filter { !excludedYears.contains($0) }
-        let tmdbSortValue = sort.tmdbValue(for: mediaType == "tv" ? .tv : .movie)
-        let ratingFloor = minimumRating > 0 ? minimumRating : nil
-        let voteCountFloor = BrowseDiscoverRatingPolicy.minimumVoteCount(
-            isRankSort: sort == .rank,
-            minimumRating: minimumRating
-        )
-
-        var serverBrowseFilters: [String: Any] = [
-            // Preserve selected genre names for TMDB's local metadata pass; the
-            // live browse path no longer depends on a separate catalogue provider.
-            "genreIds": includesTVMazeSplitGenre ? [Int]() : effectiveGenreIDs,
-            "genreMatch": "any",
-            "includedGenreNames": mediaType == "tv" ? genres.map(\.name) : [String](),
-            "excludedGenreNames": mediaType == "tv" ? excludedGenres.map(\.name) : [String](),
-            "requiredGenreIds": requiredGenreIDs,
-            "excludedGenreIds": excludedGenreIDs,
-            "keywordIds": [Int](),
-            "excludedKeywordIds": [Int](),
-            "keywordNames": selectedKeywordNames,
-            "excludedKeywordNames": Array(Set(excludedKeywordNames + unofficialKeywordNames)).sorted(),
-            "originCountries": effectiveCountries,
-            "sortBy": tmdbSortValue,
-            "minimumVoteCount": voteCountFloor,
-            "selectedYears": requestedYears,
-            "excludedYears": Array(excludedYears).sorted(),
-            "upcomingOnly": upcomingOnly,
-            "browseAgeRating": ageRating.rawValue
-        ]
         if isAnime {
-            serverBrowseFilters["animeGenres"] = genres.filter { $0.keyword == nil }.map(\.name)
-            serverBrowseFilters["animeKeywords"] = genres.compactMap(\.keyword)
-            serverBrowseFilters["excludedAnimeGenres"] = excludedGenres.filter { $0.keyword == nil }.map(\.name)
-            serverBrowseFilters["excludedAnimeKeywords"] = excludedGenres.compactMap(\.keyword)
-            serverBrowseFilters["animeSort"] = {
-                switch sort {
-                case .rank: return "SCORE_DESC"
-                case .newest: return "START_DATE_DESC"
-                case .oldest: return "START_DATE"
-                case .title: return "TITLE_ROMAJI"
-                default: return "POPULARITY_DESC"
-                }
-            }()
+            return try await fetchAnimeProviderBrowsePage(
+                genres: genres, excludedGenres: excludedGenres, years: years,
+                upcomingOnly: upcomingOnly, excludedYears: excludedYears,
+                originCountries: originCountries, sort: sort,
+                minimumRating: minimumRating, page: page, ageRating: ageRating
+            )
         }
-        if upcomingOnly { serverBrowseFilters["dateGte"] = Self.todayDateString() }
-        if let ratingFloor { serverBrowseFilters["voteAverageGte"] = ratingFloor }
-        if requestedYears.count == 1 { serverBrowseFilters["year"] = requestedYears[0] }
 
         // All discovery pages come directly from TMDB. Anime rows are then
         // cross-walked to an exact AniList identity and qualified by MyDubList;
@@ -2927,19 +2955,45 @@ struct BrowseMediaView: View {
         let countriesForTMDB = isAnime && effectiveCountries.isEmpty
             ? ["JP", "CN", "KR", "TW"]
             : effectiveCountries
-        let discovered = try await tmdbService.discoverMedia(
-            mediaType: mediaType,
-            genreIds: Array(Set(directGenreIDs)).sorted(),
-            requiredGenreIds: requiredGenreIDs,
-            excludedGenreIds: Array(Set(directExcludedGenreIDs)).sorted(),
-            year: requestedYears.count == 1 ? requestedYears.first : nil,
-            dateGte: upcomingOnly ? Self.todayDateString() : nil,
-            originCountries: countriesForTMDB,
-            sortBy: tmdbSortValue,
-            minimumVoteCount: voteCountFloor,
-            voteAverageGte: ratingFloor,
-            page: page
-        )
+        func discoverFromTMDB(originalLanguage: String?) async throws -> (results: [TMDBSearchResult], hasMore: Bool) {
+            try await tmdbService.discoverMedia(
+                mediaType: mediaType,
+                genreIds: Array(Set(directGenreIDs)).sorted(),
+                requiredGenreIds: requiredGenreIDs,
+                excludedGenreIds: Array(Set(directExcludedGenreIDs)).sorted(),
+                year: requestedYears.count == 1 ? requestedYears.first : nil,
+                dateGte: upcomingOnly ? Self.todayDateString() : "1994-01-01",
+                originCountries: countriesForTMDB,
+                originalLanguage: originalLanguage,
+                withType: mediaType == "tv" ? "2|4" : nil,
+                sortBy: tmdbSortValue,
+                minimumVoteCount: upcomingOnly ? nil : voteCountFloor,
+                // TMDB owns all supported filters, including one original
+                // language per request. English and Spanish are unioned from
+                // two TMDB requests rather than filtered in the app.
+                minimumRuntimeMinutes: 20,
+                certificationCountry: isAnime ? nil : "US",
+                certificationGte: isAnime ? nil : Self.minimumTMDBCertification(mediaType: mediaType),
+                certificationLte: isAnime ? nil : (mediaType == "tv" ? "TV-MA" : "NC-17"),
+                voteAverageGte: ratingFloor,
+                page: page
+            )
+        }
+
+        let discovered: (results: [TMDBSearchResult], hasMore: Bool)
+        if !isAnime && !upcomingOnly {
+            async let english = discoverFromTMDB(originalLanguage: "en")
+            async let spanish = discoverFromTMDB(originalLanguage: "es")
+            let (englishPage, spanishPage) = try await (english, spanish)
+            let combined = Self.sortTMDBBrowseResults(
+                englishPage.results + spanishPage.results,
+                mediaType: mediaType,
+                sortBy: tmdbSortValue
+            )
+            discovered = (combined, englishPage.hasMore || spanishPage.hasMore)
+        } else {
+            discovered = try await discoverFromTMDB(originalLanguage: nil)
+        }
 
         let selectedYearSet = Set(requestedYears)
         var pageResults = discovered.results.filter { result in
@@ -2971,23 +3025,43 @@ struct BrowseMediaView: View {
             func resolveAnimeIdentity(_ result: TMDBSearchResult) async -> TMDBSearchResult? {
                 guard result.genreIds?.contains(16) == true else { return nil }
 
-                // TMDB may return a localized display title while AniList and
-                // MyDubList index the English, romaji, or native title. Try all
-                // actual TMDB title fields in order, but accept only AniList's
-                // exact-match selection to avoid attaching another series' dub.
-                let titleCandidates = [
-                    result.displayTitle,
-                    result.title ?? "",
-                    result.name ?? "",
-                    result.originalName ?? ""
-                ].map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-                 .filter { !$0.isEmpty }
-                var seenTitles = Set<String>()
+                // Prefer Soupy's AniMap crosswalk: TMDB title localization
+                // can differ from AniList's title, while the mapping identifies
+                // the exact AniList/MAL record for this TMDB show.
+                let aniMap = await AniMapMappingService.shared.mappingsResult(forTMDBShowId: result.id)
+                let mappedRows = aniMap.mappings.filter {
+                    $0.tmdbShowId == result.id && ($0.anilistId ?? 0) > 0
+                }
+                let mappedIDs = Set(mappedRows.compactMap(\.anilistId))
+                let preferredMapping = mappedRows.first(where: { $0.tmdbSeason == 1 })
+                    ?? (mappedIDs.count == 1 ? mappedRows.first : nil)
                 var seed: AnimeMediaIdentitySeed?
-                for title in titleCandidates where seenTitles.insert(title.lowercased()).inserted {
-                    if let exactSeed = await AniListService.shared.searchAnimeIdentity(title: title) {
-                        seed = exactSeed
-                        break
+                if let mapping = preferredMapping, let aniListID = mapping.anilistId {
+                    seed = AnimeMediaIdentitySeed(
+                        anilistId: aniListID,
+                        malId: mapping.malId,
+                        kitsuId: mapping.kitsuId,
+                        format: "TV",
+                        animeTags: nil
+                    )
+                }
+
+                // Fall back to exact AniList title resolution only when AniMap
+                // has no unambiguous regular-season identity.
+                if seed == nil {
+                    let titleCandidates = [
+                        result.displayTitle,
+                        result.title ?? "",
+                        result.name ?? "",
+                        result.originalName ?? ""
+                    ].map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                     .filter { !$0.isEmpty }
+                    var seenTitles = Set<String>()
+                    for title in titleCandidates where seenTitles.insert(title.lowercased()).inserted {
+                        if let exactSeed = await AniListService.shared.searchAnimeIdentity(title: title) {
+                            seed = exactSeed
+                            break
+                        }
                     }
                 }
                 guard let seed else { return nil }
@@ -3041,6 +3115,18 @@ struct BrowseMediaView: View {
                 return collected
             }
 
+            let identifiedAniListIDs = Array(Set(
+                identifiedResults.compactMap { $0.animeIdentitySeed?.anilistId }
+            )).sorted()
+            let browseSeedsByAniListID = await AniListService.shared.fetchAnimeBrowseIdentitySeeds(
+                anilistIDs: identifiedAniListIDs
+            )
+            let taggedResults = identifiedResults.map { result -> TMDBSearchResult in
+                guard let seed = result.animeIdentitySeed,
+                      let browseSeed = browseSeedsByAniListID[seed.anilistId] else { return result }
+                return result.withAnimeIdentitySeed(seed.merging(browseSeed))
+            }
+
             let forbiddenAnimeTags: Set<String> = ["hentai", "yuri", "yaoi"]
             let selectedAnimeTags = Set(
                 (genres.map(\.name) + genres.compactMap(\.keyword))
@@ -3052,18 +3138,70 @@ struct BrowseMediaView: View {
                     .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
                     .filter { !$0.isEmpty }
             )
-            pageResults = identifiedResults.filter { result in
+            let tagFilteredResults = taggedResults.filter { result in
                 let tags = Set((result.animeTags ?? []).map { $0.lowercased() })
-                guard tags.isDisjoint(with: forbiddenAnimeTags) else { return false }
-                if !selectedAnimeTags.isEmpty && tags.isDisjoint(with: selectedAnimeTags) {
+                let hasTagMetadata = !tags.isEmpty
+                if hasTagMetadata && !tags.isDisjoint(with: forbiddenAnimeTags) { return false }
+                if hasTagMetadata && !selectedAnimeTags.isEmpty
+                    && tags.isDisjoint(with: selectedAnimeTags) {
                     return false
                 }
-                return tags.isDisjoint(with: excludedAnimeTags)
-                    && MyDubListDubFilter.shared.shouldInclude(result)
+                if hasTagMetadata && !tags.isDisjoint(with: excludedAnimeTags) { return false }
+                return MyDubListDubFilter.shared.shouldInclude(result)
             }
+            pageResults = await TMDBContentFilter.shared.filterAnimeBrowseResultsResolvingRatings(
+                tagFilteredResults
+            )
         }
 
+        // TMDB has already applied genre/year/country/rating/runtime/
+        // certification filters. The app only resolves fields TMDB cannot
+        // filter at discovery time: synopsis and verified production records.
+        pageResults = await TMDBContentFilter.shared.filterBrowseUnsupportedMetadata(pageResults)
         return BrowsePageResult(results: pageResults, hasMore: discovered.hasMore)
+    }
+
+    private static func sortTMDBBrowseResults(
+        _ results: [TMDBSearchResult],
+        mediaType: String,
+        sortBy: String
+    ) -> [TMDBSearchResult] {
+        var seen = Set<String>()
+        let unique = results.filter { result in
+            seen.insert("\(result.mediaType.lowercased()):\(result.id)").inserted
+        }
+        let components = sortBy.split(separator: ".", maxSplits: 1).map(String.init)
+        let field = components.first ?? "popularity"
+        let ascending = components.last?.lowercased() == "asc"
+        return unique.sorted { lhs, rhs in
+            let comparison: ComparisonResult
+            switch field {
+            case "vote_average":
+                let left = lhs.voteAverage ?? -1
+                let right = rhs.voteAverage ?? -1
+                comparison = left == right ? .orderedSame : (left < right ? .orderedAscending : .orderedDescending)
+            case "vote_count":
+                let left = lhs.voteCount ?? -1
+                let right = rhs.voteCount ?? -1
+                comparison = left == right ? .orderedSame : (left < right ? .orderedAscending : .orderedDescending)
+            case "primary_release_date", "first_air_date":
+                let left = mediaType == "tv" ? (lhs.firstAirDate ?? "") : (lhs.releaseDate ?? "")
+                let right = mediaType == "tv" ? (rhs.firstAirDate ?? "") : (rhs.releaseDate ?? "")
+                comparison = left.compare(right, options: .numeric)
+            case "title", "original_title", "name", "original_name":
+                comparison = lhs.displayTitle.localizedStandardCompare(rhs.displayTitle)
+            default:
+                comparison = lhs.popularity == rhs.popularity
+                    ? .orderedSame
+                    : (lhs.popularity < rhs.popularity ? .orderedAscending : .orderedDescending)
+            }
+            if comparison == .orderedSame { return lhs.id < rhs.id }
+            return ascending ? comparison == .orderedAscending : comparison == .orderedDescending
+        }
+    }
+
+    private static func minimumTMDBCertification(mediaType: String) -> String {
+        mediaType == "tv" ? "TV-14" : "PG-13"
     }
 
     private static func todayDateString() -> String {
