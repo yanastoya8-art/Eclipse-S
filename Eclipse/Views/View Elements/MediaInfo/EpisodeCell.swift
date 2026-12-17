@@ -28,6 +28,18 @@ struct EpisodeCell: View {
     var englishDubColor: Color = .blue
     var spanishDubColor: Color = .orange
 
+    /// Dub status belongs in the language badges, never in the episode title.
+    /// Strip only known provider-added presentation prefixes.
+    private var displayEpisodeTitle: String {
+        let title = episode.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let prefixes = ["EN Dub ·", "ES Dub ·", "English Dub ·", "Spanish Dub ·"]
+        for prefix in prefixes where title.localizedCaseInsensitiveHasPrefix(prefix) {
+            return String(title.dropFirst(prefix.count))
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return title
+    }
+
     @ViewBuilder
     private var dubLanguageBadges: some View {
         if (isAnimeContent || showsSpanishDubBadge) && !dubLanguages.isEmpty {
@@ -224,8 +236,8 @@ struct EpisodeCell: View {
                     }
                     .font(.caption2)
 
-                    if !episode.name.isEmpty {
-                        Text(episode.name)
+                    if !displayEpisodeTitle.isEmpty {
+                        Text(displayEpisodeTitle)
                             .font(.headline)
                             .foregroundColor(.white)
                             .lineLimit(2)
@@ -380,8 +392,8 @@ struct EpisodeCell: View {
                         .clipShape(Capsule())
                     }
 
-                    if !episode.name.isEmpty {
-                        Text(episode.name)
+                    if !displayEpisodeTitle.isEmpty {
+                        Text(displayEpisodeTitle)
                             .font(.subheadline)
                             .foregroundColor(.white)
                             .lineLimit(1)
@@ -551,8 +563,8 @@ struct EpisodeCell: View {
                         .clipShape(Capsule())
                     }
 
-                    if !episode.name.isEmpty {
-                        Text(episode.name)
+                    if !displayEpisodeTitle.isEmpty {
+                        Text(displayEpisodeTitle)
                             .font(isTvOS ? .system(size: 29) : .subheadline)
                             .fontWeight(isTvOS ? .semibold : .medium)
                             .lineLimit(1)
