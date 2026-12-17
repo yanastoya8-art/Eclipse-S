@@ -8179,7 +8179,36 @@ struct MediaDetailContentView: View {
                             self.animeAniListGenreLabels = animeData.genres ?? []
                             self.animeGenreLabels = Self.mergedAnimeDetailGenres(
                                 animeGenres: self.animeGenreLabels + (animeData.genres ?? [])
-                            ).map(\.name)
+                            )
+                            if (animeData.genres ?? []).isEmpty {
+                                // Some cached season graphs omit the root
+                                // AniList genre list. Resolve genres for the
+                                // mapped season IDs immediately after first
+                                // paint instead of waiting for the user to
+                                // leave and reopen the detail page.
+                                let genreLookupIDs = Array(Set(
+                                    animeData.seasons.flatMap { season in
+                                        [season.anilistId, season.canonicalAniListId ?? 0]
+                                    }.filter { $0 > 0 }
+                                )).sorted()
+                                if !genreLookupIDs.isEmpty {
+                                    Task(priority: .utility) {
+                                        let labelsByID = await AniListService.shared.fetchAnimeScheduleGenreLabels(
+                                            anilistIDs: genreLookupIDs
+                                        )
+                                        let resolvedLabels = Array(Set(labelsByID.values.flatMap { $0 })).sorted()
+                                        await MainActor.run {
+                                            guard self.searchResult.stableIdentity == routeIdentity,
+                                                  self.isAnimeShow,
+                                                  !resolvedLabels.isEmpty else { return }
+                                            self.animeAniListGenreLabels = resolvedLabels
+                                            self.animeGenreLabels = Self.mergedAnimeDetailGenres(
+                                                animeGenres: resolvedLabels
+                                            )
+                                        }
+                                    }
+                                }
+                            }.map(\.name)
 
                             var seasonTitles: [Int: String] = [:]
                             var seasonRomajiTitles: [Int: String] = [:]
