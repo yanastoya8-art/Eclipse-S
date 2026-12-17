@@ -1867,7 +1867,13 @@ struct BrowseMediaView: View {
                 interruptedBrowseLoad = nil
                 loadPage(interrupted.page, replacing: interrupted.replacing)
             } else if results.isEmpty && !isLoading {
-                reloadResults()
+                // A recreated Browse view may have lost its local @State while
+                // the shared category snapshot is still valid. Restore it
+                // before issuing another request; this avoids a blank grid
+                // during tab/detail navigation and preserves the page cursor.
+                if !restoreBrowseSession(for: mediaType) {
+                    reloadResults()
+                }
             }
         }
         .onDisappear {
@@ -2880,12 +2886,23 @@ struct BrowseMediaView: View {
         }
 
         // MyDubList is the title-level English/Spanish qualification gate only.
+        // Refresh its snapshot concurrently with the anime provider request so
+        // a cold launch does not pay for two serial network round trips.
         let hasSnapshot = MyDubListDubFilter.shared.prepareCachedSnapshot()
-        if !hasSnapshot {
-            guard await MyDubListDubFilter.shared.refresh() else {
-                throw URLError(.cannotLoadFromNetwork)
-            }
+        let myDubListRefreshTask: Task<Bool, Never>? = hasSnapshot ? nil : Task {
+            await MyDubListDubFilter.shared.refresh()
         }
+        async let providerPageRequest = AnimeMetadataService.shared.fetchAnimeCatalogPageWithMAL(
+            kind, page: page, limit: 50, tmdbService: tmdbService, filters: filters
+        )
+        guard let providerPage = await providerPageRequest else {
+            myDubListRefreshTask?.cancel()
+            throw URLError(.cannotLoadFromNetwork)
+        }
+        if let myDubListRefreshTask, !(await myDubListRefreshTask.value) {
+            throw URLError(.cannotLoadFromNetwork)
+        }
+
         let qualified = providerPage.results
             .filter { MyDubListDubFilter.shared.shouldInclude($0) }
             .map { $0.withAnimeHint(true) }
@@ -3242,7 +3259,20 @@ struct BrowseMediaView: View {
 
     private func deduplicatedServerResults(_ fetched: [TMDBSearchResult]) -> [TMDBSearchResult] {
         var seen = Set<String>()
-        return fetched.filter { seen.insert($0.stableIdentity).inserted }
+        return fetched.filter { result in
+            // AniList is the canonical identity for anime. Several provider
+            // entries can map to the same TMDB show (or alternate season
+            // records can point at one show); stableIdentity alone would let
+            // those duplicate cards through as separate TMDB rows.
+            let canonicalAnimeID = result.animeIdentitySeed?.anilistId
+            let key: String
+            if let canonicalAnimeID, canonicalAnimeID > 0 {
+                key = "anime:\(canonicalAnimeID)"
+            } else {
+                key = result.stableIdentity
+            }
+            return seen.insert(key).inserted
+        }
     }
 
 }
