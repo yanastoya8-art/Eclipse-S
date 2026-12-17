@@ -335,11 +335,6 @@ struct SearchView: View {
 
 #if os(tvOS)
             VStack(spacing: 24) {
-                HStack {
-                    Spacer()
-                    randomButton
-                }
-
                 browseButton
             }
             .padding()
