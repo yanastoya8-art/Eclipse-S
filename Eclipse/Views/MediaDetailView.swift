@@ -7356,19 +7356,6 @@ struct MediaDetailContentView: View {
         )
     }
 
-    private func formattedTraktDate(_ raw: String?) -> String? {
-        guard let raw, !raw.isEmpty else { return nil }
-        let fractional = ISO8601DateFormatter()
-        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        let date = fractional.date(from: raw) ?? ISO8601DateFormatter().date(from: raw)
-        guard let date else { return nil }
-
-        let formatter = AppCalendar.dateFormatter()
-        formatter.dateStyle = .medium
-        formatter.timeStyle = .none
-        return formatter.string(from: date)
-    }
-
     private var shouldAnalyzeAlternatePoster: Bool {
 #if os(iOS)
         false
@@ -7746,13 +7733,11 @@ struct MediaDetailContentView: View {
         resumeOptionalPresentationIfNeeded()
 #endif
         isLoadingAnimeSpecials = false
-        traktComments = []
         traktRating = nil
         detailStills = []
         detailTrailers = []
         similarTitles = []
         similarTitlesLoadFailed = false
-        isLoadingTraktComments = false
         isLoadingExperimentalExtras = false
         isLoadingSimilarTitles = false
         selectedSpecialEpisodeContext = nil
