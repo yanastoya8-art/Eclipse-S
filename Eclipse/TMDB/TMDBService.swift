@@ -2249,7 +2249,8 @@ class TMDBService: ObservableObject {
 
     func getTitlelessFullHDBackdrop(
         id: Int,
-        mediaType: String
+        mediaType: String,
+        isAnime: Bool = false
     ) async -> (url: String, width: Int, height: Int)? {
         guard id > 0 else { return nil }
         do {
@@ -2259,7 +2260,10 @@ class TMDBService: ObservableObject {
                 : try await getTVShowImages(id: id, preferredLanguage: "en")
             let candidates = (images.backdrops ?? [])
                 .filter {
-                    ($0.iso6391 == nil || $0.iso6391?.lowercased() == "en")
+                    let language = $0.iso6391?.lowercased()
+                    let languageIsEligible = language == nil || language == "en"
+                        || (isAnime && ["ja", "es"].contains(language ?? ""))
+                    return languageIsEligible
                         && $0.width >= 1920 && $0.height >= 1080
                         && $0.filePath.hasPrefix("/")
                 }
@@ -3594,7 +3598,8 @@ actor TitlelessHeroArtworkService {
         let tmdbCandidate = await Task.detached(priority: .utility) {
             await TMDBService.shared.getTitlelessFullHDBackdrop(
                 id: tmdbID,
-                mediaType: mediaType
+                mediaType: mediaType,
+                isAnime: isAnime
             )
         }.value
         let resolvedURL: String?
