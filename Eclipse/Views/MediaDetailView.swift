@@ -8040,12 +8040,19 @@ struct MediaDetailContentView: View {
                         )
                     }
                     let animeData = animeMetadata.anime
-                    if detectedAsAnime, let malId = animeData?.malId {
+                    if detectedAsAnime, let animeData {
                         await MainActor.run {
-                            self.startAnimeMALGenreLoad(malId: malId, routeIdentity: routeIdentity)
-                            self.animeAniListGenreLabels = animeData?.genres ?? []
+                            // AniList genre metadata is authoritative even when
+                            // the optional MAL crosswalk has not resolved yet.
+                            // Requiring malId here caused first-open detail pages
+                            // to omit genres until a later cached reopen.
+                            self.startAnimeMALGenreLoad(
+                                malId: animeData.malId,
+                                routeIdentity: routeIdentity
+                            )
+                            self.animeAniListGenreLabels = animeData.genres
                             self.animeGenreLabels = Self.mergedAnimeDetailGenres(
-                                animeGenres: self.animeGenreLabels + (animeData?.genres ?? [])
+                                animeGenres: self.animeGenreLabels + animeData.genres
                             ).map(\.name)
                         }
                     }
