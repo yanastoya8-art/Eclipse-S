@@ -3588,15 +3588,32 @@ actor TitlelessHeroArtworkService {
         // metadata only and must never be sent as TMDB IDs.
         guard tmdbID > 0 else { return nil }
         let mediaType = isMovie ? "movie" : "tv"
-        guard let candidate = await TMDBService.shared.getTitlelessFullHDBackdrop(
-            id: tmdbID,
-            mediaType: mediaType
-        ) else {
-            return nil
+        // Hero lookups must outlive SwiftUI's short-lived presentation task.
+        // Scrolling/reusing a detail view previously cancelled the TMDB image
+        // request and permanently left the hero without a landscape backdrop.
+        let tmdbCandidate = await Task.detached(priority: .utility) {
+            await TMDBService.shared.getTitlelessFullHDBackdrop(
+                id: tmdbID,
+                mediaType: mediaType
+            )
+        }.value
+        let resolvedURL: String?
+        if let tmdbCandidate {
+            resolvedURL = tmdbCandidate.url
+        } else {
+            // Fanart backgrounds are the fallback when TMDB has no verified
+            // titleless Full-HD backdrop. The provider ranks its HD/4K assets.
+            resolvedURL = await Task.detached(priority: .utility) {
+                await FanartTVLogoService.shared.backgroundURL(
+                    imdbID: imdbID,
+                    tvdbID: tvdbID
+                )
+            }.value
         }
-        resolvedURLs[cacheKey] = candidate.url
-        UserDefaults.standard.set(candidate.url, forKey: storageKey)
-        return candidate.url
+        guard let resolvedURL else { return nil }
+        resolvedURLs[cacheKey] = resolvedURL
+        UserDefaults.standard.set(resolvedURL, forKey: storageKey)
+        return resolvedURL
     }
 
 }
