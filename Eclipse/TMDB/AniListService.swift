@@ -17641,7 +17641,7 @@ actor AnimeGratisEpisodeDubService {
             let results = await withTaskGroup(of: (Int, Bool, Set<String>).self) { group in
                 for number in orderedNumbers {
                     group.addTask {
-                        guard let url = URL(string: "https://animegratis.net\\(episodeBase)/episodio-\\(number)") else {
+                        guard let url = URL(string: "https://animegratis.net\(episodeBase)/episodio-\(number)") else {
                             return (number, false, Set<String>())
                         }
                         let (html, ok) = await AnimeGratisHTTP.fetch(url)
