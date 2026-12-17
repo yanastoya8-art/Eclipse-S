@@ -17359,7 +17359,7 @@ actor AniweebEpisodeDubService {
         inFlight[anilistID] = task
         let result = await task.value
         inFlight[anilistID] = nil
-        cache[anilistID] = (Date().addingTimeInterval(6 * 60 * 60), result)
+        cache[anilistID] = (Date().addingTimeInterval(result.succeeded ? 6 * 60 * 60 : 2 * 60), result)
         return result
     }
 }
@@ -17575,7 +17575,7 @@ actor AnimeGratisEpisodeDubService {
         inFlight[key] = task
         let result = await task.value
         inFlight[key] = nil
-        cache[key] = (Date().addingTimeInterval(6 * 60 * 60), result)
+        cache[key] = (Date().addingTimeInterval(result.succeeded ? 6 * 60 * 60 : 2 * 60), result)
         return result
     }
 }
