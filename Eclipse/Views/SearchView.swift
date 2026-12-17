@@ -2621,7 +2621,11 @@ struct BrowseMediaView: View {
                     // continuation signal even when this mapped page is empty.
                     hasMoreAfterBatch = pageResult.hasMore
 
-                    if !pageResult.results.isEmpty || !hasMoreAfterBatch {
+                    // TMDB returns 20 rows per page. Continue across a
+                    // bounded three-page window so strict MyDubList title
+                    // qualification does not make a Browse batch look empty
+                    // or leave only one matching anime visible at a time.
+                    if !hasMoreAfterBatch || accumulatedPageResults.count >= 60 {
                         break
                     }
                     nextPage += 1
@@ -2922,10 +2926,29 @@ struct BrowseMediaView: View {
             }
 
             func resolveAnimeIdentity(_ result: TMDBSearchResult) async -> TMDBSearchResult? {
-                guard result.genreIds?.contains(16) == true,
-                      let seed = await AniListService.shared.searchAnimeIdentity(title: result.displayTitle) else {
-                    return nil
+                guard result.genreIds?.contains(16) == true else { return nil }
+
+                // TMDB may return a localized display title while AniList and
+                // MyDubList index the English, romaji, or native title. Try all
+                // actual TMDB title fields in order, but accept only AniList's
+                // exact-match selection to avoid attaching another series' dub.
+                let titleCandidates = [
+                    result.displayTitle,
+                    result.title ?? "",
+                    result.name ?? "",
+                    result.originalName ?? ""
+                ].map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                 .filter { !$0.isEmpty }
+                var seenTitles = Set<String>()
+                var seed: AnimeMediaIdentitySeed?
+                for title in titleCandidates where seenTitles.insert(title.lowercased()).inserted {
+                    if let exactSeed = await AniListService.shared.searchAnimeIdentity(title: title) {
+                        seed = exactSeed
+                        break
+                    }
                 }
+                guard let seed else { return nil }
+
                 return TMDBSearchResult(
                     id: result.id,
                     mediaType: "anime",
