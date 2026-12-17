@@ -13304,8 +13304,8 @@ struct AniListEpisode: AniListEpisodeProtocol, Codable {
     var isSpanishDubbed: Bool? = nil
     /// Provider completion is tracked separately so a failed/slow source never
     /// makes Hide Undubbed Episodes discard episodes before evidence arrives.
-    var englishDubMarkingCompleted: Bool = false
-    var spanishDubMarkingCompleted: Bool = false
+    var englishDubMarkingCompleted: Bool? = nil
+    var spanishDubMarkingCompleted: Bool? = nil
 }
 
 struct AniListAiringScheduleEntry: Identifiable, Codable, Sendable {
