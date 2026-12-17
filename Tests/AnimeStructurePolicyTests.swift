@@ -140,6 +140,36 @@ final class AnimeStructurePolicyTests: XCTestCase {
         ))
     }
 
+    func testAnimeGratisRecognizesBothSpanishDubVariantsAndEpisodeRanges() {
+        let html = """
+        <div>Episodios en Latino 1-3, 5</div>
+        <div>Episodios en Castellano 4, 6</div>
+        """
+        XCTAssertEqual(
+            AnimeGratisHTTP.spanishEpisodeNumbers(in: html, availableEpisodes: Set(1...6)),
+            Set([1, 2, 3, 4, 5, 6])
+        )
+    }
+
+    func testAnimeGratisDoesNotTreatSpanishSubtitlesAsSpanishDub() {
+        let html = "<div>Audio japonés con sub español</div>"
+        XCTAssertNil(
+            AnimeGratisHTTP.spanishEpisodeNumbers(in: html, availableEpisodes: Set(1...12))
+        )
+        XCTAssertFalse(AnimeGratisHTTP.episodeLanguages(in: html).contains("spanish"))
+    }
+
+    func testAnimeGratisEpisodePageMarksLatinoAndCastellanoAsSpanishDub() {
+        XCTAssertEqual(
+            AnimeGratisHTTP.episodeLanguages(in: "<p>Audio Latino (LAT)</p>"),
+            Set(["spanish"])
+        )
+        XCTAssertEqual(
+            AnimeGratisHTTP.episodeLanguages(in: "<p>Audio Castellano (ES)</p>"),
+            Set(["spanish"])
+        )
+    }
+
     func testAniweebEmptyOrMissingEpisodeEvidenceNeverMarksOrRemovesEpisodes() {
         XCTAssertNil(AniweebEpisodeDubMarkingPolicy.markedStatus(
             episodeNumber: 1,
