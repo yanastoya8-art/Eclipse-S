@@ -2580,10 +2580,9 @@ struct BrowseMediaView: View {
                 var pagesScanned = 0
                 var failedPage: Int?
 
-                // Show the first server page as soon as it contains results.
-                // Waiting for twelve mapped cards before publishing made TV/anime
-                // appear stuck when filters legitimately left fewer than twelve.
-                // Empty/duplicate-only pages still get a small bounded scan.
+                // Scan a bounded TMDB window before publishing a batch. This
+                // matters most for anime, where exact AniList identity and
+                // MyDubList qualification can reject many rows on each page.
                 let maximumPagesPerTrigger = 3
 
                 while pagesScanned < maximumPagesPerTrigger && hasMoreAfterBatch {
