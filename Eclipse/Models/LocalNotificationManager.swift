@@ -1494,7 +1494,9 @@ final class LocalNotificationManager: NSObject, ObservableObject {
                 )
                 var mappedEntries: [ScheduleEntry] = []
                 for season in anime.seasons {
-                    let mediaID = season.canonicalAniListId ?? season.anilistId
+                    // The subscription stores the actual AniList season IDs
+                    // from the detail graph, so keep that same identity here.
+                    let mediaID = season.anilistId
                     guard mediaID > 0 else { continue }
                     for episode in season.episodes {
                         guard let rawDate = episode.airDate,
