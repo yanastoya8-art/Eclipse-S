@@ -3050,7 +3050,7 @@ struct BrowseMediaView: View {
                     .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
                     .filter { !$0.isEmpty }
             )
-            pageResults = taggedResults.filter { result in
+            let tagFilteredResults = taggedResults.filter { result in
                 let tags = Set((result.animeTags ?? []).map { $0.lowercased() })
                 let hasTagMetadata = !tags.isEmpty
                 if hasTagMetadata && !tags.isDisjoint(with: forbiddenAnimeTags) { return false }
@@ -3061,6 +3061,9 @@ struct BrowseMediaView: View {
                 if hasTagMetadata && !tags.isDisjoint(with: excludedAnimeTags) { return false }
                 return MyDubListDubFilter.shared.shouldInclude(result)
             }
+            pageResults = await TMDBContentFilter.shared.filterAnimeBrowseResultsResolvingRatings(
+                tagFilteredResults
+            )
         }
 
         // TMDB has already applied genre/year/country/rating/runtime/
