@@ -804,6 +804,45 @@ struct SearchView: View {
         }
     }
 
+    /// Search providers can return the same anime through multiple title/identity
+    /// matches. Prefer canonical AniList/MAL identity, then normalized anime
+    /// title, and collapse movie/TV aliases by their canonical TMDB ID.
+    private static func deduplicatedSearchResults(_ results: [TMDBSearchResult]) -> [TMDBSearchResult] {
+        var seenMediaIDs = Set<String>()
+        var seenAnimeTitles = Set<String>()
+
+        return results.filter { result in
+            if result.isAnime {
+                let identityKey: String
+                if let aniListID = result.animeIdentitySeed?.anilistId, aniListID > 0 {
+                    identityKey = "anime-anilist-\\(aniListID)"
+                } else if let malID = result.animeIdentitySeed?.malId, malID > 0 {
+                    identityKey = "anime-mal-\\(malID)"
+                } else if let kitsuID = result.animeIdentitySeed?.kitsuId, kitsuID > 0 {
+                    identityKey = "anime-kitsu-\\(kitsuID)"
+                } else {
+                    identityKey = "anime-tmdb-\\(result.id)"
+                }
+
+                guard seenMediaIDs.insert(identityKey).inserted else { return false }
+
+                let normalizedTitle = result.displayTitle
+                    .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
+                    .components(separatedBy: CharacterSet.alphanumerics.inverted)
+                    .filter { !$0.isEmpty }
+                    .joined(separator: " ")
+                if !normalizedTitle.isEmpty,
+                   !seenAnimeTitles.insert(normalizedTitle).inserted {
+                    return false
+                }
+                return true
+            }
+
+            let mediaKind = result.isMovie ? "movie" : "tv"
+            return seenMediaIDs.insert("\\(mediaKind)-\\(result.id)").inserted
+        }
+    }
+
     private func performSearch(force: Bool = false) {
         pendingSearchTask?.cancel()
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -832,8 +871,9 @@ struct SearchView: View {
                 guard serial == searchRequestSerial else { return }
                 // TMDB and AniList/MyDubList apply the active search eligibility
                 // rules before the result page is presented.
-                self.searchResults = response.results
-                self.cachedCatalogResults = response.results
+                let uniqueResults = Self.deduplicatedSearchResults(response.results)
+                self.searchResults = uniqueResults
+                self.cachedCatalogResults = uniqueResults
                 if response.isPartial {
                     Logger.shared.log(
                         "Search returned partial server catalogue data: \(response.warnings.joined(separator: ", "))",
