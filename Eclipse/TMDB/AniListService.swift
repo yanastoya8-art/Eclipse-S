@@ -17581,6 +17581,129 @@ actor AnimeGratisEpisodeDubService {
         return result
     }
 }
+
+enum CuevanaTVOriginCountryPolicy {
+    static let nativeDubOrigins: Set<String> = ["AU", "CA", "US", "GB", "UK", "ES", "MX", "AR", "CU"]
+    static func requiresCuevana(originCountries: [String]?) -> Bool {
+        let countries = Set((originCountries ?? []).map { $0.uppercased() })
+        return !countries.isEmpty && !countries.isSubset(of: nativeDubOrigins)
+    }
+}
+
+struct CuevanaTVEpisodeDubResult: Sendable {
+    let episodeNumbers: Set<Int>
+    let succeeded: Bool
+}
+
+enum CuevanaTVHTTP {
+    static func plainText(_ html: String) -> String {
+        html.replacingOccurrences(of: #"<script[\s\S]*?</script>|<style[\s\S]*?</style>|<[^>]+>"#, with: " ", options: .regularExpression)
+            .replacingOccurrences(of: "&nbsp;", with: " ")
+            .replacingOccurrences(of: "&amp;", with: "&")
+            .replacingOccurrences(of: "&quot;", with: "\"")
+            .replacingOccurrences(of: "&#39;", with: "'")
+            .replacingOccurrences(of: "&aacute;", with: "á")
+            .replacingOccurrences(of: "&eacute;", with: "é")
+            .replacingOccurrences(of: "&iacute;", with: "í")
+            .replacingOccurrences(of: "&oacute;", with: "ó")
+            .replacingOccurrences(of: "&uacute;", with: "ú")
+            .replacingOccurrences(of: "&ntilde;", with: "ñ")
+            .replacingOccurrences(of: "&uuml;", with: "ü")
+            .replacingOccurrences(of: "&ndash;", with: "–")
+            .replacingOccurrences(of: "&mdash;", with: "—")
+            .replacingOccurrences(of: "&#8211;", with: "–")
+            .replacingOccurrences(of: "&#8212;", with: "—")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    static func normalizedTitle(_ title: String) -> String {
+        let folded = plainText(title).folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "en_US_POSIX")).lowercased()
+        return String(folded.filter { $0.isLetter || $0.isNumber })
+    }
+
+    static func heading(in html: String) -> String? {
+        let pattern = #"<h1\b[^>]*>([\s\S]*?)</h1>"#
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]),
+              let match = regex.firstMatch(in: html, range: NSRange(html.startIndex..., in: html)),
+              let range = Range(match.range(at: 1), in: html) else { return nil }
+        return plainText(String(html[range]))
+    }
+
+    static func matchesTitle(in html: String, candidates: [String]) -> Bool {
+        guard let pageTitle = heading(in: html) else { return false }
+        let normalizedPageTitle = normalizedTitle(pageTitle)
+        guard !normalizedPageTitle.isEmpty else { return false }
+        return candidates.contains { let value = normalizedTitle($0); return !value.isEmpty && value == normalizedPageTitle }
+    }
+
+    static func seasonNumbers(in html: String) -> Set<Int> {
+        let pattern = #"temporada-(\d+)"#
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return [] }
+        return Set(regex.matches(in: html, range: NSRange(html.startIndex..., in: html)).compactMap { match in
+            guard let range = Range(match.range(at: 1), in: html) else { return nil }
+            return Int(html[range])
+        })
+    }
+
+    static func episodeNumbers(in html: String, seasonNumber: Int, availableEpisodes: Set<Int>) -> Set<Int> {
+        let pattern = #"href\s*=\s*["'][^"']*/(\d+)x(\d+)/?(?:[?#][^"']*)?["']"#
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return [] }
+        return Set(regex.matches(in: html, range: NSRange(html.startIndex..., in: html)).compactMap { match -> Int? in
+            guard let sr = Range(match.range(at: 1), in: html), let er = Range(match.range(at: 2), in: html),
+                  let season = Int(html[sr]), let episode = Int(html[er]),
+                  season == seasonNumber, availableEpisodes.contains(episode) else { return nil }
+            return episode
+        })
+    }
+}
+
+actor CuevanaTVEpisodeDubService {
+    static let shared = CuevanaTVEpisodeDubService()
+    private var cache: [String: (expiresAt: Date, result: CuevanaTVEpisodeDubResult)] = [:]
+    private var inFlight: [String: Task<CuevanaTVEpisodeDubResult, Never>] = [:]
+
+    func dubEvidence(titleCandidates: [String], seasonNumber: Int, episodeNumbers: [Int]) async -> CuevanaTVEpisodeDubResult {
+        let availableEpisodes = Set(episodeNumbers.filter { $0 > 0 && $0 <= 10_000 })
+        let candidates = titleCandidates.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        guard seasonNumber > 0, seasonNumber <= 10_000, !availableEpisodes.isEmpty, !candidates.isEmpty else {
+            return CuevanaTVEpisodeDubResult(episodeNumbers: [], succeeded: false)
+        }
+        let key = candidates.map(AnimeGratisHTTP.slug).joined(separator: "|")
+            + ":s\(seasonNumber):" + availableEpisodes.sorted().map { String($0) }.joined(separator: ",")
+        if let cached = cache[key], cached.expiresAt > Date() { return cached.result }
+        if let task = inFlight[key] { return await task.value }
+
+        let task = Task<CuevanaTVEpisodeDubResult, Never> {
+            for candidate in candidates {
+                let slug = AnimeGratisHTTP.slug(candidate)
+                guard !slug.isEmpty, let seriesURL = URL(string: "https://cuevan.net/series/\(slug)/") else { continue }
+                let (seriesHTML, seriesOK) = await AnimeGratisHTTP.fetch(seriesURL)
+                guard seriesOK, let seriesHTML, CuevanaTVHTTP.matchesTitle(in: seriesHTML, candidates: candidates) else { continue }
+                let listedSeasons = CuevanaTVHTTP.seasonNumbers(in: seriesHTML)
+                guard !listedSeasons.isEmpty else { return CuevanaTVEpisodeDubResult(episodeNumbers: [], succeeded: false) }
+                guard listedSeasons.contains(seasonNumber) else { return CuevanaTVEpisodeDubResult(episodeNumbers: [], succeeded: true) }
+                guard let seasonURL = URL(string: "https://cuevan.net/\(slug)/temporada-\(seasonNumber)/") else { continue }
+                let (seasonHTML, seasonOK) = await AnimeGratisHTTP.fetch(seasonURL)
+                guard seasonOK, let seasonHTML, CuevanaTVHTTP.matchesTitle(in: seasonHTML, candidates: candidates) else { continue }
+                let found = CuevanaTVHTTP.episodeNumbers(in: seasonHTML, seasonNumber: seasonNumber, availableEpisodes: availableEpisodes)
+                return CuevanaTVEpisodeDubResult(episodeNumbers: found, succeeded: true)
+            }
+            return CuevanaTVEpisodeDubResult(episodeNumbers: [], succeeded: false)
+        }
+        inFlight[key] = task
+        let result = await task.value
+        inFlight[key] = nil
+        cache[key] = (Date().addingTimeInterval(result.succeeded ? 6 * 60 * 60 : 2 * 60), result)
+        return result
+    }
+}
+
+enum CuevanaTVEpisodeDubVisibilityPolicy {
+    static func shouldShowEpisode(hideUndubbed: Bool, providerSucceeded: Bool, hasSpanishEvidence: Bool) -> Bool {
+        !hideUndubbed || !providerSucceeded || hasSpanishEvidence
+    }
+}
+
 enum AnimeEpisodeDubVisibilityPolicy {
     /// Positive evidence from either provider is sufficient. When a provider
     /// is unavailable, unknown episodes stay visible rather than being hidden.

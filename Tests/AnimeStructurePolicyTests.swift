@@ -6762,4 +6762,40 @@ final class AniMapCatalogueResolutionTests: XCTestCase {
             AniMapStructuralRole.catalogTMDBShowID(forAniListId: 100, format: "MOVIE", mappings: rows)
         )
     }
+
+    func testCuevanaOriginPolicySkipsTheEightUserSpecifiedCountries() {
+        XCTAssertFalse(CuevanaTVOriginCountryPolicy.requiresCuevana(
+            originCountries: ["AU", "CA", "US", "GB", "ES", "MX", "AR", "CU"]
+        ))
+        XCTAssertTrue(CuevanaTVOriginCountryPolicy.requiresCuevana(originCountries: ["DE"]))
+        XCTAssertTrue(CuevanaTVOriginCountryPolicy.requiresCuevana(originCountries: ["US", "DE"]))
+        XCTAssertFalse(CuevanaTVOriginCountryPolicy.requiresCuevana(originCountries: nil))
+    }
+
+    func testCuevanaEpisodeEvidenceOnlyMarksEpisodeLinksFromTheMatchingSeason() {
+        let html = """
+        <h1>Maxton Hall: Un mundo entre nosotros</h1>
+        <a href="https://cuevan.net/maxton-hall/1x1/">Episode 1</a>
+        <a href="/maxton-hall/1x3/">Episode 3</a>
+        <a href="/maxton-hall/2x2/">Season 2 Episode 2</a>
+        """
+        XCTAssertTrue(CuevanaTVHTTP.matchesTitle(in: html, candidates: ["Maxton Hall: Un mundo entre nosotros"]))
+        XCTAssertEqual(
+            CuevanaTVHTTP.episodeNumbers(in: html, seasonNumber: 1, availableEpisodes: Set(1...4)),
+            Set([1, 3])
+        )
+    }
+
+    func testCuevanaDoesNotHideEpisodesWhenProviderLookupFails() {
+        XCTAssertTrue(CuevanaTVEpisodeDubVisibilityPolicy.shouldShowEpisode(
+            hideUndubbed: true, providerSucceeded: false, hasSpanishEvidence: false
+        ))
+        XCTAssertFalse(CuevanaTVEpisodeDubVisibilityPolicy.shouldShowEpisode(
+            hideUndubbed: true, providerSucceeded: true, hasSpanishEvidence: false
+        ))
+        XCTAssertTrue(CuevanaTVEpisodeDubVisibilityPolicy.shouldShowEpisode(
+            hideUndubbed: true, providerSucceeded: true, hasSpanishEvidence: true
+        ))
+    }
+
 }
