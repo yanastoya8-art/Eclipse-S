@@ -736,7 +736,9 @@ actor EclipseServerCatalogService {
                     if isMovie {
                         guard let detail = try? await TMDBService.shared.getMovieDetails(id: result.id) else { return }
                         async let logo = FanartTVLogoService.shared.logoURL(imdbID: detail.imdbId)
-                        async let hero = FanartTVLogoService.shared.backgroundURL(imdbID: detail.imdbId, tvdbID: nil)
+                        async let hero = FanartTVLogoService.shared.backgroundURL(
+                            imdbID: detail.imdbId, tvdbID: nil, tmdbID: result.id, isMovie: true
+                        )
                         async let poster = TMDBService.shared.getEnglishFullHDTitlePoster(id: result.id, mediaType: "movie")
                         async let credits = TMDBService.shared.getMovieCredits(id: result.id)
                         async let englishImages = TMDBService.shared.getMovieImages(id: result.id, preferredLanguage: "en")
