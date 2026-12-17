@@ -790,13 +790,16 @@ actor EclipseServerCatalogService {
         guard ["movie", "series", "anime"].contains(mediaType), id > 0 else { return nil }
         if mediaType == "movie",
            let detail = try? await TMDBService.shared.getMovieDetails(id: id),
-           let fanart = await FanartTVLogoService.shared.backgroundURL(imdbID: detail.imdbId, tvdbID: nil) {
+           let fanart = await FanartTVLogoService.shared.backgroundURL(imdbID: detail.imdbId, tvdbID: nil, tmdbID: id, isMovie: true) {
             return fanart
         }
         if mediaType == "series" || mediaType == "anime",
            let detail = try? await TMDBService.shared.getTVShowDetails(id: id),
            let fanart = await FanartTVLogoService.shared.backgroundURL(
-                imdbID: detail.externalIds?.imdbId, tvdbID: detail.externalIds?.tvdbId
+                imdbID: detail.externalIds?.imdbId,
+                tvdbID: detail.externalIds?.tvdbId,
+                tmdbID: id,
+                isMovie: false
            ) {
             return fanart
         }
