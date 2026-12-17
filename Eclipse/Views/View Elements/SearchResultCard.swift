@@ -284,78 +284,33 @@ actor SearchResultTitleLogoCache {
 
     func logoURL(mediaType: String, id: Int) async -> String? {
         guard id > 0, mediaType == "movie" || mediaType == "tv" else { return nil }
-        let key = "\(mediaType):\(id):en-es"
+        let key = "\(mediaType):\(id):en"
         if attempted.contains(key) { return resolved[key] }
         if let task = pending[key] { return await task.value.url }
 
         let task = Task<LookupResult, Never> {
             func performLookup() async -> LookupResult {
-                async let englishImages: TMDBImagesResponse? = {
+                let images: TMDBImagesResponse?
                 do {
-                    return mediaType == "movie"
+                    images = mediaType == "movie"
                         ? try await TMDBService.shared.getMovieImages(id: id, preferredLanguage: "en")
                         : try await TMDBService.shared.getTVShowImages(id: id, preferredLanguage: "en")
-                } catch { return nil }
-            }()
-            async let spanishImages: TMDBImagesResponse? = {
-                do {
-                    return mediaType == "movie"
-                        ? try await TMDBService.shared.getMovieImages(id: id, preferredLanguage: "es")
-                        : try await TMDBService.shared.getTVShowImages(id: id, preferredLanguage: "es")
-                } catch { return nil }
-            }()
-            let (english, spanish) = await (englishImages, spanishImages)
-            let logos = (english?.logos ?? []) + (spanish?.logos ?? [])
-            let ranked = logos.sorted { lhs, rhs in
-                func languageRank(_ code: String?) -> Int {
-                    switch code?.lowercased() {
-                    case "en": return 0
-                    case "es": return 1
-                    case nil, "": return 2
-                    default: return 3
+                } catch {
+                    return LookupResult(url: nil, succeeded: false)
+                }
+
+                // Only English-language transparent logos are eligible. Do not
+                // wait for Spanish assets or a retired Fanart proxy to finish.
+                let selected = (images?.logos ?? [])
+                    .filter { $0.iso6391?.lowercased() == "en" }
+                    .sorted {
+                        if ($0.voteCount ?? 0) != ($1.voteCount ?? 0) {
+                            return ($0.voteCount ?? 0) > ($1.voteCount ?? 0)
+                        }
+                        return ($0.voteAverage ?? 0) > ($1.voteAverage ?? 0)
                     }
-                }
-                let left = languageRank(lhs.iso6391)
-                let right = languageRank(rhs.iso6391)
-                if left != right { return left < right }
-                if (lhs.voteCount ?? 0) != (rhs.voteCount ?? 0) {
-                    return (lhs.voteCount ?? 0) > (rhs.voteCount ?? 0)
-                }
-                return (lhs.voteAverage ?? 0) > (rhs.voteAverage ?? 0)
-            }
-            // Never choose an unrelated-language logo merely to fill the slot.
-            if let tmdbLogo = ranked.first(where: { $0.iso6391?.lowercased() == "en" })?.fullURL
-                ?? ranked.first(where: { $0.iso6391?.lowercased() == "es" })?.fullURL
-                ?? ranked.first(where: { $0.iso6391 == nil || $0.iso6391 == "" })?.fullURL {
-                return LookupResult(url: tmdbLogo, succeeded: true)
-            }
-
-            // Some titles have no TMDB transparent logo. Use the same
-            // language-filtered Fanart.tv fallback as Home and Detail rather
-            // than leaving every Browse/Home poster without title artwork.
-            if mediaType == "movie" {
-                let details = try? await TMDBService.shared.getMovieDetails(id: id)
-                let fanartLookup = await FanartTVLogoService.shared.lookup(
-                    imdbID: details?.imdbId,
-                    tvdbID: nil
-                )
-                return LookupResult(
-                    url: fanartLookup.url,
-                    succeeded: fanartLookup.url != nil
-                        || (english != nil && spanish != nil && details != nil && fanartLookup.succeeded)
-                )
-            }
-
-            let details = try? await TMDBService.shared.getTVShowWithSeasons(id: id)
-            let fanartLookup = await FanartTVLogoService.shared.lookup(
-                imdbID: nil,
-                tvdbID: details?.externalIds?.tvdbId
-            )
-                return LookupResult(
-                    url: fanartLookup.url,
-                    succeeded: fanartLookup.url != nil
-                        || (english != nil && spanish != nil && details != nil && fanartLookup.succeeded)
-                )
+                    .first
+                return LookupResult(url: selected?.fullURL, succeeded: images != nil)
             }
 
             var result = await performLookup()
