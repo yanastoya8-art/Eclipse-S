@@ -44,8 +44,9 @@ actor CuevanaCatalogueIndex {
     private var cache: [String: CachedAvailability] = [:]
     private let baseURL = URL(string: "https://wv3.cuevana3.eu")!
     private let cacheLifetime: TimeInterval = 6 * 60 * 60
-    // Keep an individual Cuevana lookup short so it cannot stall a browse page.
-    private let requestTimeout: TimeInterval = 3
+    // Slugs are checked concurrently, so a 6s timeout gives the site time
+    // to return HTML without letting a group of aliases serialize into a stall.
+    private let requestTimeout: TimeInterval = 6
 
     func contains(titleCandidates: [String], mediaType: String) async -> Bool {
         let route = mediaType == "tv" ? "serie" : "pelicula"
