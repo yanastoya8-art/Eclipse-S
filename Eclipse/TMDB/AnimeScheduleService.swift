@@ -304,13 +304,10 @@ enum AnimeScheduleAPIKeyStore {
 
     static var hasToken: Bool {
         let keychainValue = load()?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let bundleValues = ["AnimeScheduleAPIToken", "DubsOnlyAPIKey"].compactMap {
-            Bundle.main.object(forInfoDictionaryKey: $0) as? String
-        }
-        return !keychainValue.isEmpty || bundleValues.contains {
-            let value = $0.trimmingCharacters(in: .whitespacesAndNewlines)
-            return !value.isEmpty && !value.contains("$(")
-        }
+        // Provider API credentials are server-owned. Only an explicitly
+        // user-supplied Keychain token may enable this legacy direct timetable
+        // client; build configuration and Info.plist are never credential sources.
+        return !keychainValue.isEmpty
     }
 
     static func save(_ value: String) throws {
@@ -382,11 +379,9 @@ actor AnimeScheduleService {
 
     init(session: URLSession = .shared, token: String? = nil, cacheURL: URL? = nil, requestSpacing: TimeInterval = 0.55) {
         self.session = session
-        let configured = token
-            ?? AnimeScheduleAPIKeyStore.load()
-            ?? (Bundle.main.object(forInfoDictionaryKey: "AnimeScheduleAPIToken") as? String)
-            ?? (Bundle.main.object(forInfoDictionaryKey: "DubsOnlyAPIKey") as? String)
-            ?? ""
+        // Do not read provider credentials from the app bundle. A token can
+        // only be supplied explicitly or by the user's device-only Keychain.
+        let configured = token ?? AnimeScheduleAPIKeyStore.load() ?? ""
         let trimmed = configured.trimmingCharacters(in: .whitespacesAndNewlines)
         self.token = trimmed.contains("$(") || trimmed.utf8.count > 512 ? "" : trimmed
         self.cacheURL = cacheURL ?? (token == nil ? FileManager.default.eclipseCachesDirectories.first?.appendingPathComponent("dubonly-english-schedule-v1.json") : nil)
