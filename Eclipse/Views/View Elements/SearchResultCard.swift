@@ -90,35 +90,33 @@ enum PosterArtworkURLResolver {
     }
 
     static func libraryCandidates(for result: TMDBSearchResult) -> [String] {
+        // Anime thumbnails are always ordinary English-title posters. Resolve
+        // this before the legacy verified-catalogue branch, whose poster URL
+        // may be a titleless hero asset.
+        if result.isAnimeHint == true || result.animeIdentitySeed != nil {
+            if let path = result.posterPath?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !path.isEmpty {
+                return [TMDBImageRequestPolicy.urlString(for: path, kind: .poster)]
+            }
+            if let poster = result.posterURL,
+               let url = URL(string: poster),
+               url.scheme?.lowercased() == "https", url.host != nil,
+               poster != result.titlelessPosterURL {
+                return [url.absoluteString]
+            }
+            if let artwork = result.animeArtworkURL,
+               !artwork.isEmpty,
+               artwork != result.titlelessPosterURL {
+                return [artwork]
+            }
+        }
+
         // Verified Browse results must use the server's ordinary title-bearing
         // catalogue poster (or its explicit backdrop fallback). Never promote
         // AniList's title-free cover image into a Browse thumbnail.
         if result.isServerCatalogueVerified {
             if let cataloguePoster = result.cataloguePosterURL, !cataloguePoster.isEmpty {
                 return [cataloguePoster]
-            }
-            // Anime Browse must use its ordinary title-bearing catalogue poster.
-            // If the server's normalized URL is absent but TMDB supplied a poster
-            // path, recover that poster rather than showing the generic TV tile.
-            if (result.isAnimeHint == true || result.animeIdentitySeed != nil) {
-                // Browse thumbnails intentionally use TMDB's ordinary poster
-                // (which carries the localized title), never the separate
-                // titleless hero/banner asset.
-                if let path = result.posterPath?.trimmingCharacters(in: .whitespacesAndNewlines),
-                   !path.isEmpty {
-                    return [TMDBImageRequestPolicy.urlString(for: path, kind: .poster)]
-                }
-                if let poster = result.posterURL,
-                   let url = URL(string: poster),
-                   url.scheme?.lowercased() == "https", url.host != nil,
-                   poster != result.titlelessPosterURL {
-                    return [url.absoluteString]
-                }
-                if let artwork = result.animeArtworkURL,
-                   !artwork.isEmpty,
-                   artwork != result.titlelessPosterURL {
-                    return [artwork]
-                }
             }
             return []
         }
