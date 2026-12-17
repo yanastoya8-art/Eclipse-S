@@ -860,6 +860,7 @@ class TMDBContentFilter: ObservableObject {
             Self.isAnimeResult($0) && ($0.animeIdentitySeed?.anilistId ?? 0) > 0
         }
         let ageRows = pendingRows
+        let hasAnimeAgeRows = ageRows.contains(where: { Self.isAnimeResult($0) })
         let ratingRows = pendingRows.filter { !Self.isAnimeResult($0) }
 
         // Start each independent metadata family immediately. The UI waits no
@@ -905,7 +906,7 @@ class TMDBContentFilter: ObservableObject {
                 }
                 for await _ in group {}
             }
-            if !animeRows.isEmpty {
+            if hasAnimeAgeRows {
                 // Publish one metadata-only refresh after all anime age
                 // lookups have settled, rather than one reload per title.
                 Self.postCatalogMetadataDidResolve()
