@@ -1520,7 +1520,7 @@ final class LocalNotificationManager: NSObject, ObservableObject {
                         mappedEntries.append(ScheduleEntry(animeEntry: airingEntry))
                     }
                 }
-                return mappedEntries
+                if !mappedEntries.isEmpty { return mappedEntries }
             } catch {
                 detailFailure = error
                 Logger.shared.log(
