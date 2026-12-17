@@ -17388,67 +17388,96 @@ struct AnimeEpisodeDubProviderResult: Sendable {
 /// affects whether an anime qualifies for the catalogue.
 actor AniweebEpisodeDubService {
     static let shared = AniweebEpisodeDubService()
-    private var cache: [Int: (expiresAt: Date, result: AnimeEpisodeDubProviderResult)] = [:]
-    private var inFlight: [Int: Task<AnimeEpisodeDubProviderResult, Never>] = [:]
+    private var cache: [String: (expiresAt: Date, result: AnimeEpisodeDubProviderResult)] = [:]
+    private var inFlight: [String: Task<AnimeEpisodeDubProviderResult, Never>] = [:]
 
     func dubbedEpisodeNumbers(anilistID: Int) async -> Set<Int> {
         await dubEvidence(anilistID: anilistID).episodeNumbers
     }
 
-    func dubEvidence(anilistID: Int) async -> AnimeEpisodeDubProviderResult {
-        guard anilistID > 0 else { return AnimeEpisodeDubProviderResult(episodeNumbers: [], succeeded: false) }
-        if let cached = cache[anilistID], cached.expiresAt > Date() { return cached.result }
-        if let task = inFlight[anilistID] { return await task.value }
-        let task = Task<AnimeEpisodeDubProviderResult, Never> {
-            guard let url = URL(string: "https://api.aniweeb.net/episodes/\(anilistID)") else {
-                return AnimeEpisodeDubProviderResult(episodeNumbers: [], succeeded: false)
-            }
-            var request = URLRequest(url: url)
-            request.timeoutInterval = 12
-            request.setValue("application/json", forHTTPHeaderField: "Accept")
-            do {
-                let (data, response) = try await URLSession.shared.data(for: request)
-                guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-                      data.count <= 4 * 1_024 * 1_024,
-                      let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                      let episodes = root["episodes"] as? [[String: Any]],
-                      !episodes.isEmpty else {
-                    // A valid API envelope with no episode inventory is not a
-                    // completed "undubbed" audit. Keep episodes visible unless
-                    // another provider supplies a complete per-episode result.
-                    return AnimeEpisodeDubProviderResult(episodeNumbers: [], succeeded: false)
-                }
-                let numbers = Set(episodes.compactMap { row -> Int? in
-                    let number = (row["number"] as? NSNumber)?.intValue
-                        ?? (row["number"] as? String).flatMap(Int.init)
-                        ?? (row["episode"] as? NSNumber)?.intValue
-                        ?? (row["episode"] as? String).flatMap(Int.init)
-                    guard let number, number > 0 else { return nil }
-
-                    // API deployments have used both dub and dubbed/isDubbed
-                    // flags. Accept explicit positive evidence only; missing
-                    // or unknown fields must never create a false badge.
-                    let explicitDub = (row["dub"] as? Bool) == true
-                        || (row["dubbed"] as? Bool) == true
-                        || (row["isDubbed"] as? Bool) == true
-                        || ["true", "1", "yes"].contains(
-                            (row["dub"] as? String)?.lowercased() ?? ""
-                        )
-                        || ["true", "1", "yes"].contains(
-                            (row["dubbed"] as? String)?.lowercased() ?? ""
-                        )
-                    return explicitDub ? number : nil
-                })
-                return AnimeEpisodeDubProviderResult(episodeNumbers: numbers, succeeded: true)
-            } catch {
-                Logger.shared.log("Aniweeb episode labels unavailable for AniList \(anilistID): \(error.localizedDescription)", type: "Anime")
-                return AnimeEpisodeDubProviderResult(episodeNumbers: [], succeeded: false)
-            }
+    func dubEvidence(anilistID: Int, episodeNumbers: [Int] = []) async -> AnimeEpisodeDubProviderResult {
+        let validNumbers = Array(Set(episodeNumbers.filter { $0 > 0 && $0 <= 10_000 })).sorted()
+        guard anilistID > 0 else {
+            return AnimeEpisodeDubProviderResult(episodeNumbers: [], succeeded: false)
         }
-        inFlight[anilistID] = task
+        let cacheKey = "\(anilistID):" + validNumbers.map(String.init).joined(separator: ",")
+        if let cached = cache[cacheKey], cached.expiresAt > Date() { return cached.result }
+        if let task = inFlight[cacheKey] { return await task.value }
+
+        let task = Task<AnimeEpisodeDubProviderResult, Never> {
+            var primaryResult: AnimeEpisodeDubProviderResult?
+            if let url = URL(string: "https://api.aniweeb.net/episodes/\(anilistID)") {
+                var request = URLRequest(url: url)
+                request.timeoutInterval = 6
+                request.setValue("application/json", forHTTPHeaderField: "Accept")
+                if let (data, response) = try? await URLSession.shared.data(for: request),
+                   let http = response as? HTTPURLResponse,
+                   (200..<300).contains(http.statusCode),
+                   data.count <= 4 * 1_024 * 1_024,
+                   let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                   let episodes = root["episodes"] as? [[String: Any]],
+                   !episodes.isEmpty {
+                    let numbers = Set(episodes.compactMap { row -> Int? in
+                        let number = (row["number"] as? NSNumber)?.intValue
+                            ?? (row["number"] as? String).flatMap(Int.init)
+                            ?? (row["episode"] as? NSNumber)?.intValue
+                            ?? (row["episode"] as? String).flatMap(Int.init)
+                        guard let number, number > 0 else { return nil }
+                        let explicitDub = (row["dub"] as? Bool) == true
+                            || (row["dubbed"] as? Bool) == true
+                            || (row["isDubbed"] as? Bool) == true
+                            || ["true", "1", "yes"].contains((row["dub"] as? String)?.lowercased() ?? "")
+                            || ["true", "1", "yes"].contains((row["dubbed"] as? String)?.lowercased() ?? "")
+                        return explicitDub ? number : nil
+                    })
+                    primaryResult = AnimeEpisodeDubProviderResult(episodeNumbers: numbers, succeeded: true)
+                }
+            }
+
+            // Some Aniweeb deployments return an empty /episodes inventory even
+            // though the per-episode server endpoint has English dub sources.
+            // Verify those episodes directly instead of silently losing every
+            // EN badge for that season.
+            if let primaryResult, primaryResult.succeeded {
+                return primaryResult
+            }
+            guard !validNumbers.isEmpty else {
+                return primaryResult ?? AnimeEpisodeDubProviderResult(episodeNumbers: [], succeeded: false)
+            }
+
+            let checks = await withTaskGroup(of: (Int, Bool, Bool).self) { group in
+                for number in validNumbers {
+                    group.addTask {
+                        guard let url = URL(string: "https://api.aniweeb.net/servers/ani/\(anilistID)/\(number)?track=dub") else {
+                            return (number, false, false)
+                        }
+                        var request = URLRequest(url: url)
+                        request.timeoutInterval = 4
+                        request.setValue("application/json", forHTTPHeaderField: "Accept")
+                        guard let (data, response) = try? await URLSession.shared.data(for: request),
+                              let http = response as? HTTPURLResponse,
+                              (200..<300).contains(http.statusCode),
+                              data.count <= 1 * 1_024 * 1_024,
+                              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                              let servers = root["servers"] as? [[String: Any]] else {
+                            return (number, false, false)
+                        }
+                        return (number, true, !servers.isEmpty)
+                    }
+                }
+                var collected: [(Int, Bool, Bool)] = []
+                for await result in group { collected.append(result) }
+                return collected
+            }
+            let succeeded = checks.count == validNumbers.count && checks.allSatisfy { $0.1 }
+            let dubbed = Set(checks.compactMap { check in check.2 ? check.0 : nil })
+            return AnimeEpisodeDubProviderResult(episodeNumbers: dubbed, succeeded: succeeded)
+        }
+
+        inFlight[cacheKey] = task
         let result = await task.value
-        inFlight[anilistID] = nil
-        cache[anilistID] = (Date().addingTimeInterval(result.succeeded ? 6 * 60 * 60 : 2 * 60), result)
+        inFlight[cacheKey] = nil
+        cache[cacheKey] = (Date().addingTimeInterval(result.succeeded ? 6 * 60 * 60 : 4), result)
         return result
     }
 }
@@ -17461,7 +17490,7 @@ struct AnimeGratisEpisodeDubResult: Sendable {
 enum AnimeGratisHTTP {
     static func fetch(_ url: URL) async -> (String?, Bool) {
         var request = URLRequest(url: url)
-        request.timeoutInterval = 10
+        request.timeoutInterval = 4
         request.setValue("text/html,application/xhtml+xml", forHTTPHeaderField: "Accept")
         request.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Version/17.0 Mobile/15E148 Safari/604.1", forHTTPHeaderField: "User-Agent")
         do {
@@ -17505,7 +17534,7 @@ enum AnimeGratisHTTP {
         var foundLanguageRange = false
         var dubbed = Set<Int>()
         for language in ["latino", "castellano"] {
-            let pattern = #"episodios en \#(language)\s+([0-9,\s–—-]+)"#
+            let pattern = #"episodios en \#(language)\s*[:：]?\s*([0-9,\s–—-]+)"#
             guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { continue }
             let nsRange = NSRange(plain.startIndex..., in: plain)
             for match in regex.matches(in: plain, range: nsRange) {
@@ -17545,18 +17574,18 @@ enum AnimeGratisHTTP {
             .replacingOccurrences(of: "&nbsp;", with: " ")
             .replacingOccurrences(of: "&amp;", with: "&")
             .lowercased()
-        let section: String
-        if let start = plain.range(of: "este es el episodio") {
-            let tail = String(plain[start.lowerBound...])
-            section = tail.components(separatedBy: "datos del episodio").first ?? String(tail.prefix(600))
-        } else {
-            section = plain
-        }
+        // AnimeGratis has used different page templates. The language
+        // labels can appear before or after the episode metadata section, so
+        // inspect the normalized page text instead of truncating at a heading.
         var languages = Set<String>()
-        if section.contains("audio latino") || section.contains("latino (lat)") {
-            languages.insert("spanish")
-        }
-        if section.contains("audio castellano") || section.contains("castellano (es)") {
+        if plain.contains("audio latino")
+            || plain.contains("latino (lat)")
+            || plain.contains("audio castellano")
+            || plain.contains("castellano (es)")
+            || plain.contains("idioma: latino")
+            || plain.contains("idioma latino")
+            || plain.contains("idioma: castellano")
+            || plain.contains("idioma castellano") {
             languages.insert("spanish")
         }
         return languages
@@ -17593,28 +17622,41 @@ actor AnimeGratisEpisodeDubService {
                     expandedCandidates.append(String(prefix))
                 }
             }
+            var candidateURLs: [URL] = []
             var seenSlugs = Set<String>()
             for title in expandedCandidates {
                 let slug = AnimeGratisHTTP.slug(title)
                 guard !slug.isEmpty, seenSlugs.insert(slug).inserted else { continue }
-                let urls = [
+                candidateURLs.append(contentsOf: [
                     URL(string: "https://animegratis.net/anime/\(slug)-anime"),
                     URL(string: "https://animegratis.net/anime/\(slug)")
-                ].compactMap { $0 }
-                for url in urls {
-                    let (html, ok) = await AnimeGratisHTTP.fetch(url)
-                    guard ok, let html else { continue }
-                    let episodeRanges = AnimeGratisHTTP.spanishEpisodeNumbers(
-                        in: html,
-                        availableEpisodes: validNumbers
-                    )
-                    let discoveredEpisodeBase = AnimeGratisHTTP.episodeBasePath(in: html)
-                    guard episodeRanges != nil || discoveredEpisodeBase != nil else { continue }
-                    resolvedPage = html
-                    episodeBase = discoveredEpisodeBase
-                    break
+                ].compactMap { $0 })
+            }
+            // Try all known title aliases concurrently. Sequential slug probing
+            // multiplied the 4s request timeout and delayed Spanish badges by
+            // tens of seconds for localized titles.
+            let candidatePages = await withTaskGroup(of: (Int, String?).self) { group in
+                for (index, url) in candidateURLs.enumerated() {
+                    group.addTask {
+                        let (html, ok) = await AnimeGratisHTTP.fetch(url)
+                        return (index, ok ? html : nil)
+                    }
                 }
-                if resolvedPage != nil { break }
+                var values: [(Int, String?)] = []
+                for await value in group { values.append(value) }
+                return values.sorted { $0.0 < $1.0 }
+            }
+            for (_, html) in candidatePages {
+                guard let html else { continue }
+                let episodeRanges = AnimeGratisHTTP.spanishEpisodeNumbers(
+                    in: html,
+                    availableEpisodes: validNumbers
+                )
+                let discoveredEpisodeBase = AnimeGratisHTTP.episodeBasePath(in: html)
+                guard episodeRanges != nil || discoveredEpisodeBase != nil else { continue }
+                resolvedPage = html
+                episodeBase = discoveredEpisodeBase
+                break
             }
 
             guard let resolvedPage else {
@@ -17635,26 +17677,26 @@ actor AnimeGratisEpisodeDubService {
             var dubbed = Set<Int>()
             var allRequestsSucceeded = true
             let orderedNumbers = validNumbers.sorted()
-            for offset in stride(from: 0, to: orderedNumbers.count, by: 4) {
-                let batch = Array(orderedNumbers[offset..<min(offset + 4, orderedNumbers.count)])
-                let results = await withTaskGroup(of: (Int, Bool, Set<String>).self) { group in
-                    for number in batch {
-                        group.addTask {
-                            guard let url = URL(string: "https://animegratis.net\(episodeBase)/episodio-\(number)") else {
-                                return (number, false, Set<String>())
-                            }
-                            let (html, ok) = await AnimeGratisHTTP.fetch(url)
-                            return (number, ok, html.map(AnimeGratisHTTP.episodeLanguages(in:)) ?? [])
+            // Episode pages are independent. Fetch the complete season in one
+            // concurrent pass instead of serial batches that could take a
+            // multiple of the provider timeout for a full cour.
+            let results = await withTaskGroup(of: (Int, Bool, Set<String>).self) { group in
+                for number in orderedNumbers {
+                    group.addTask {
+                        guard let url = URL(string: "https://animegratis.net\(episodeBase)/episodio-\(number)") else {
+                            return (number, false, Set<String>())
                         }
+                        let (html, ok) = await AnimeGratisHTTP.fetch(url)
+                        return (number, ok, html.map(AnimeGratisHTTP.episodeLanguages(in:)) ?? [])
                     }
-                    var collected: [(Int, Bool, Set<String>)] = []
-                    for await result in group { collected.append(result) }
-                    return collected
                 }
-                for (number, succeeded, languages) in results {
-                    if !succeeded { allRequestsSucceeded = false }
-                    if languages.contains("spanish") { dubbed.insert(number) }
-                }
+                var collected: [(Int, Bool, Set<String>)] = []
+                for await result in group { collected.append(result) }
+                return collected
+            }
+            for (number, succeeded, languages) in results {
+                if !succeeded { allRequestsSucceeded = false }
+                if languages.contains("spanish") { dubbed.insert(number) }
             }
             return AnimeGratisEpisodeDubResult(
                 spanishEpisodeNumbers: dubbed,
@@ -17664,7 +17706,7 @@ actor AnimeGratisEpisodeDubService {
         inFlight[key] = task
         let result = await task.value
         inFlight[key] = nil
-        cache[key] = (Date().addingTimeInterval(result.succeeded ? 6 * 60 * 60 : 2 * 60), result)
+        cache[key] = (Date().addingTimeInterval(result.succeeded ? 6 * 60 * 60 : 4), result)
         return result
     }
 }
@@ -17716,11 +17758,63 @@ enum CuevanaTVHTTP {
         return plainText(String(html[range]))
     }
 
+    private static func titleTokens(_ title: String) -> Set<String> {
+        Set(plainText(title)
+            .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+            .lowercased()
+            .components(separatedBy: CharacterSet.alphanumerics.inverted)
+            .filter { $0.count > 1 })
+    }
+
     static func matchesTitle(in html: String, candidates: [String]) -> Bool {
         guard let pageTitle = heading(in: html) else { return false }
-        let normalizedPageTitle = normalizedTitle(pageTitle)
-        guard !normalizedPageTitle.isEmpty else { return false }
-        return candidates.contains { let value = normalizedTitle($0); return !value.isEmpty && value == normalizedPageTitle }
+        let pageKey = normalizedTitle(pageTitle)
+        guard !pageKey.isEmpty else { return false }
+        return candidates.contains { candidate in
+            let candidateKey = normalizedTitle(candidate)
+            if !candidateKey.isEmpty && (candidateKey == pageKey || candidateKey.contains(pageKey) || pageKey.contains(candidateKey)) {
+                return true
+            }
+            let candidateTokens = titleTokens(candidate)
+            let overlap = candidateTokens.intersection(titleTokens(pageTitle)).count
+            return !candidateTokens.isEmpty && overlap >= min(2, candidateTokens.count)
+        }
+    }
+
+    static func seriesURL(in searchHTML: String, candidates: [String]) -> URL? {
+        let pattern = #"<a\\b[^>]*href=["'](?:https?://cuevan\\.net)?(/series/[^"']+)["'][^>]*>([\\s\\S]*?)</a>"#
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return nil }
+        let baseURL = URL(string: "https://cuevan.net/")!
+        for match in regex.matches(in: searchHTML, range: NSRange(searchHTML.startIndex..., in: searchHTML)) {
+            guard let hrefRange = Range(match.range(at: 1), in: searchHTML),
+                  let bodyRange = Range(match.range(at: 2), in: searchHTML),
+                  let url = URL(string: String(searchHTML[hrefRange]), relativeTo: baseURL)?.absoluteURL else { continue }
+            let body = String(searchHTML[bodyRange])
+            let titlePattern = #"<h3\\b[^>]*>([\\s\\S]*?)</h3>"#
+            let titleRegex = try? NSRegularExpression(pattern: titlePattern, options: [.caseInsensitive])
+            let bodyRange = NSRange(body.startIndex..., in: body)
+            let title: String
+            if let titleMatch = titleRegex?.firstMatch(in: body, range: bodyRange),
+               let titleRange = Range(titleMatch.range(at: 1), in: body) {
+                title = plainText(String(body[titleRange]))
+            } else {
+                title = plainText(body)
+            }
+            let titleKey = normalizedTitle(title)
+            let matches = candidates.contains { candidate in
+                let candidateKey = normalizedTitle(candidate)
+                if !candidateKey.isEmpty && (candidateKey == titleKey || candidateKey.contains(titleKey) || titleKey.contains(candidateKey)) {
+                    return true
+                }
+                let candidateTokens = titleTokens(candidate)
+                return !candidateTokens.isEmpty
+                    && candidateTokens.intersection(titleTokens(title)).count >= min(2, candidateTokens.count)
+            }
+            if matches, url.host?.lowercased() == "cuevan.net" {
+                return url
+            }
+        }
+        return nil
     }
 
     static func seasonNumbers(in html: String) -> Set<Int> {
@@ -17736,30 +17830,45 @@ enum CuevanaTVHTTP {
     /// English TMDB title can reach a redirected series page but then request
     /// a season URL under the wrong slug, losing all episode evidence.
     static func seasonURL(in html: String, seasonNumber: Int) -> URL? {
-        let pattern = #"href\s*=\s*["']([^"']*?/temporada-(\d+)/?(?:[?#][^"']*)?)["']"#
-        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return nil }
+        let patterns = [
+            #"href\s*=\s*["']([^"']*/episodio/[^"']*?temporada-(\d+)-episodio-\d+[^"']*)["']"#,
+            #"href\s*=\s*["']([^"']*?/temporada-(\d+)/?(?:[?#][^"']*)?)["']"#
+        ]
         let baseURL = URL(string: "https://cuevan.net/")!
-        for match in regex.matches(in: html, range: NSRange(html.startIndex..., in: html)) {
-            guard let numberRange = Range(match.range(at: 2), in: html),
-                  Int(html[numberRange]) == seasonNumber,
-                  let hrefRange = Range(match.range(at: 1), in: html),
-                  let url = URL(string: String(html[hrefRange]), relativeTo: baseURL)?.absoluteURL,
-                  ["cuevan.net", "www.cuevan.net"].contains(url.host?.lowercased() ?? ""),
-                  url.scheme?.lowercased() == "https" else { continue }
-            return url
+        for pattern in patterns {
+            guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { continue }
+            for match in regex.matches(in: html, range: NSRange(html.startIndex..., in: html)) {
+                guard let numberRange = Range(match.range(at: 2), in: html),
+                      Int(html[numberRange]) == seasonNumber,
+                      let hrefRange = Range(match.range(at: 1), in: html),
+                      let url = URL(string: String(html[hrefRange]), relativeTo: baseURL)?.absoluteURL,
+                      ["cuevan.net", "www.cuevan.net"].contains(url.host?.lowercased() ?? ""),
+                      url.scheme?.lowercased() == "https" else { continue }
+                return url
+            }
         }
         return nil
     }
 
     static func episodeNumbers(in html: String, seasonNumber: Int, availableEpisodes: Set<Int>) -> Set<Int> {
-        let pattern = #"href\s*=\s*["'][^"']*/(\d+)x(\d+)/?(?:[?#][^"']*)?["']"#
-        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return [] }
-        return Set(regex.matches(in: html, range: NSRange(html.startIndex..., in: html)).compactMap { match -> Int? in
-            guard let sr = Range(match.range(at: 1), in: html), let er = Range(match.range(at: 2), in: html),
-                  let season = Int(html[sr]), let episode = Int(html[er]),
-                  season == seasonNumber, availableEpisodes.contains(episode) else { return nil }
-            return episode
-        })
+        let patterns = [
+            #"href\s*=\s*["'][^"']*/episodio/[^"']*temporada-(\d+)-episodio-(\d+)[^"']*["']"#,
+            #"href\s*=\s*["'][^"']*/(\d+)x(\d+)/?(?:[?#][^"']*)?["']"#
+        ]
+        var found = Set<Int>()
+        for pattern in patterns {
+            guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { continue }
+            for match in regex.matches(in: html, range: NSRange(html.startIndex..., in: html)) {
+                guard let seasonRange = Range(match.range(at: 1), in: html),
+                      let episodeRange = Range(match.range(at: 2), in: html),
+                      let season = Int(html[seasonRange]),
+                      let episode = Int(html[episodeRange]),
+                      season == seasonNumber,
+                      availableEpisodes.contains(episode) else { continue }
+                found.insert(episode)
+            }
+        }
+        return found
     }
 }
 
@@ -17780,20 +17889,67 @@ actor CuevanaTVEpisodeDubService {
         if let task = inFlight[key] { return await task.value }
 
         let task = Task<CuevanaTVEpisodeDubResult, Never> {
-            for candidate in candidates {
-                let slug = AnimeGratisHTTP.slug(candidate)
-                guard !slug.isEmpty, let seriesURL = URL(string: "https://cuevan.net/series/\(slug)/") else { continue }
-                let (seriesHTML, seriesOK) = await AnimeGratisHTTP.fetch(seriesURL)
-                guard seriesOK, let seriesHTML, CuevanaTVHTTP.matchesTitle(in: seriesHTML, candidates: candidates) else { continue }
+            // Search Cuevana's localized catalogue instead of guessing the old
+            // /ver-serie/ slug. Current detail pages use /series/<spanish-slug>/.
+            let seriesPages = await withTaskGroup(of: (Int, String?).self) { group in
+                for (index, title) in candidates.enumerated() {
+                    group.addTask {
+                        let slug = AnimeGratisHTTP.slug(title)
+                        if !slug.isEmpty,
+                           let directURL = URL(string: "https://cuevan.net/series/\\(slug)/") {
+                            let (directHTML, directOK) = await AnimeGratisHTTP.fetch(directURL)
+                            if directOK, let directHTML,
+                               CuevanaTVHTTP.matchesTitle(in: directHTML, candidates: candidates) {
+                                return (index, directHTML)
+                            }
+                        }
+                        guard var components = URLComponents(string: "https://cuevan.net/search") else {
+                            return (index, nil)
+                        }
+                        components.queryItems = [URLQueryItem(name: "q", value: title)]
+                        guard let searchURL = components.url else { return (index, nil) }
+                        let (searchHTML, searchOK) = await AnimeGratisHTTP.fetch(searchURL)
+                        guard searchOK, let searchHTML,
+                              let seriesURL = CuevanaTVHTTP.seriesURL(in: searchHTML, candidates: candidates) else {
+                            return (index, nil)
+                        }
+                        let (html, ok) = await AnimeGratisHTTP.fetch(seriesURL)
+                        return (index, ok ? html : nil)
+                    }
+                }
+                var values: [(Int, String?)] = []
+                for await value in group { values.append(value) }
+                return values.sorted { $0.0 < $1.0 }
+            }
+
+            for (_, seriesHTML) in seriesPages {
+                guard let seriesHTML,
+                      CuevanaTVHTTP.matchesTitle(in: seriesHTML, candidates: candidates) else { continue }
                 let listedSeasons = CuevanaTVHTTP.seasonNumbers(in: seriesHTML)
-                guard !listedSeasons.isEmpty else { return CuevanaTVEpisodeDubResult(episodeNumbers: [], succeeded: false) }
-                guard listedSeasons.contains(seasonNumber) else { return CuevanaTVEpisodeDubResult(episodeNumbers: [], succeeded: true) }
-                let seasonURL = CuevanaTVHTTP.seasonURL(in: seriesHTML, seasonNumber: seasonNumber)
-                    ?? URL(string: "https://cuevan.net/\(slug)/temporada-\(seasonNumber)/")
-                guard let seasonURL else { continue }
-                let (seasonHTML, seasonOK) = await AnimeGratisHTTP.fetch(seasonURL)
-                guard seasonOK, let seasonHTML, CuevanaTVHTTP.matchesTitle(in: seasonHTML, candidates: candidates) else { continue }
-                let found = CuevanaTVHTTP.episodeNumbers(in: seasonHTML, seasonNumber: seasonNumber, availableEpisodes: availableEpisodes)
+                guard !listedSeasons.isEmpty else {
+                    return CuevanaTVEpisodeDubResult(episodeNumbers: [], succeeded: false)
+                }
+                guard listedSeasons.contains(seasonNumber) else {
+                    return CuevanaTVEpisodeDubResult(episodeNumbers: [], succeeded: true)
+                }
+                let listedEpisodeNumbers = CuevanaTVHTTP.episodeNumbers(
+                    in: seriesHTML,
+                    seasonNumber: seasonNumber,
+                    availableEpisodes: availableEpisodes
+                )
+                if !listedEpisodeNumbers.isEmpty {
+                    return CuevanaTVEpisodeDubResult(episodeNumbers: listedEpisodeNumbers, succeeded: true)
+                }
+                guard let episodePageURL = CuevanaTVHTTP.seasonURL(in: seriesHTML, seasonNumber: seasonNumber) else {
+                    continue
+                }
+                let (episodeHTML, episodePageOK) = await AnimeGratisHTTP.fetch(episodePageURL)
+                guard episodePageOK, let episodeHTML else { continue }
+                let found = CuevanaTVHTTP.episodeNumbers(
+                    in: episodeHTML,
+                    seasonNumber: seasonNumber,
+                    availableEpisodes: availableEpisodes
+                )
                 return CuevanaTVEpisodeDubResult(episodeNumbers: found, succeeded: true)
             }
             return CuevanaTVEpisodeDubResult(episodeNumbers: [], succeeded: false)
@@ -17801,7 +17957,7 @@ actor CuevanaTVEpisodeDubService {
         inFlight[key] = task
         let result = await task.value
         inFlight[key] = nil
-        cache[key] = (Date().addingTimeInterval(result.succeeded ? 6 * 60 * 60 : 2 * 60), result)
+        cache[key] = (Date().addingTimeInterval(result.succeeded ? 6 * 60 * 60 : 4), result)
         return result
     }
 }

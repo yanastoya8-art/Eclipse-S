@@ -375,8 +375,10 @@ struct MediaDetailContentView: View {
     private let initialNotificationSelection: MediaDetailInitialNotificationSelection?
     private let trackerPlaybackIntent: TrackerLibraryPlaybackIntent?
 
-    @AppStorage("catalogHideUnairedEpisodes", store: .standard) private var hideUnairedEpisodes = true
-    @AppStorage("animeHideUndubbedEpisodes", store: .standard) private var hideUndubbedEpisodes = false
+    @AppStorage(MediaDetailEpisodeVisibilitySettings.showUnairedEpisodesKey, store: .standard)
+    private var showUnairedEpisodes = MediaDetailEpisodeVisibilitySettings.defaultShowUnairedEpisodes
+
+    private var hideUnairedEpisodes: Bool { !showUnairedEpisodes }
     @StateObject private var tmdbService = TMDBService.shared
     @StateObject private var tmdbMaturityRatingStore = TMDBMaturityRatingStore.shared
     @StateObject private var trackerManager = TrackerManager.shared
@@ -512,6 +514,8 @@ struct MediaDetailContentView: View {
     @State private var similarTitlesLoadFailed = false
     @State private var traktRating: TraktMediaRating?
     @State private var animeAgeCertification: MaturityRating?
+    @State private var animeAgeRatingUsesTaizen = false
+    @State private var animeAgeRatingUsesTMDB = false
     @State private var isLoadingAnimeAgeRating = false
     @State private var animeAgeRatingRequestID = UUID()
     @State private var hasLoadedContent = false
@@ -3398,6 +3402,8 @@ struct MediaDetailContentView: View {
         let requestID = UUID()
         animeAgeRatingRequestID = requestID
         animeAgeCertification = nil
+        animeAgeRatingUsesTaizen = false
+        animeAgeRatingUsesTMDB = false
         guard usesAnimeSpecificAgeRating else {
             isLoadingAnimeAgeRating = false
             return
@@ -3454,30 +3460,49 @@ struct MediaDetailContentView: View {
             }
         }
 
-        let animeReleaseYear = searchResult.firstAirDate.flatMap { Int(String($0.prefix(4))) }
-        let rating: MaturityRating?
+        var rating: MaturityRating?
+        var usesTaizenRating = false
+        var usesTMDBRating = false
         if let resolvedMALID, resolvedMALID > 0 {
             let jikanRating = try? await JikanAnimeAgeRatingService.shared.rating(malID: resolvedMALID)
-            if let jikanRating {
+            if let jikanRating, jikanRating != .unknown {
                 rating = jikanRating
             } else if let anilistID, anilistID > 0 {
-                // Jikan is occasionally slow or unavailable. A failed MAL
-                // request must not suppress the independent AniList rating
-                // fallback when the canonical AniList identity is known.
-                rating = try? await TaizenAnimeAgeRatingService.shared.rating(anilistID: anilistID)
+                // Jikan can return HTTP 200 with a missing/unrecognized rating.
+                // Treat .unknown like a failed lookup so Taizen's independent
+                // native ageRating field can resolve the classification.
+                let taizenRating = try? await TaizenAnimeAgeRatingService.shared.rating(anilistID: anilistID)
+                rating = taizenRating
+                usesTaizenRating = taizenRating.map { $0 != .unknown } ?? false
             } else {
-                rating = nil
+                rating = jikanRating
             }
         } else if let anilistID, anilistID > 0 {
-            rating = try? await TaizenAnimeAgeRatingService.shared.rating(anilistID: anilistID)
-        } else {
-            rating = nil
+            let taizenRating = try? await TaizenAnimeAgeRatingService.shared.rating(anilistID: anilistID)
+            rating = taizenRating
+            usesTaizenRating = taizenRating.map { $0 != .unknown } ?? false
+        }
+
+        // TMDB's official TV/movie content certification is the final
+        // fallback. The detail task already resolves this store independently;
+        // awaiting it here ensures the anime age chip can use it immediately.
+        if rating == nil || rating == .unknown {
+            await tmdbMaturityRatingStore.resolve([
+                (isMovie: searchResult.isMovie, id: searchResult.id)
+            ])
+            rating = tmdbMaturityRatingStore.rating(
+                isMovie: searchResult.isMovie,
+                id: searchResult.id
+            )
+            usesTMDBRating = rating.map { $0 != .unknown } ?? false
         }
         guard !Task.isCancelled,
               animeAgeRatingRequestID == requestID,
               searchResult.stableIdentity == requestIdentity,
               selectedLanguage == requestLanguage else { return }
         animeAgeCertification = rating
+        animeAgeRatingUsesTaizen = usesTaizenRating
+        animeAgeRatingUsesTMDB = usesTMDBRating
     }
 
     @ViewBuilder
@@ -3485,25 +3510,37 @@ struct MediaDetailContentView: View {
         let tmdbRating = detailVoteAverage
         let ageRating = mediaDetailAgeRatingEnabled ? detailAgeRating : nil
         if (tmdbRating ?? 0) > 0 || traktRating != nil || (isAnimeShow && animeRating?.source == .myAnimeList) || ageRating != nil {
-            HStack(spacing: isTvOS ? 24 : (usesWideDetailLayout ? 15 : 11)) {
-                if let tmdbRating, tmdbRating > 0 {
-                    ratingChip(label: "TMDB", value: String(format: "%.1f", tmdbRating), tint: .cyan)
-                }
+            VStack(spacing: 3) {
+                HStack(spacing: isTvOS ? 24 : (usesWideDetailLayout ? 15 : 11)) {
+                    if let tmdbRating, tmdbRating > 0 {
+                        ratingChip(label: "TMDB", value: String(format: "%.1f", tmdbRating), tint: .cyan)
+                    }
 
-                if let traktRating {
-                    ratingChip(label: "Trakt", value: traktRating.displayText, tint: .red)
-                }
+                    if let traktRating {
+                        ratingChip(label: "Trakt", value: traktRating.displayText, tint: .red)
+                    }
 
-                if isAnimeShow, let animeRating, animeRating.source == .myAnimeList {
-                    ratingChip(label: "MAL", value: String(format: "%.1f", animeRating.value), tint: .blue)
-                }
+                    if isAnimeShow, let animeRating, animeRating.source == .myAnimeList {
+                        ratingChip(label: "MAL", value: String(format: "%.1f", animeRating.value), tint: .blue)
+                    }
 
-                if let ageRating {
-                    ratingChip(label: "Age", value: ageRating, tint: .orange)
+                    if let ageRating {
+                        ratingChip(label: "Age", value: ageRating, tint: .orange)
+                    }
+                }
+                .lineLimit(1)
+                .minimumScaleFactor(0.74)
+
+                if animeAgeRatingUsesTaizen {
+                    Link("Data from Taizen", destination: URL(string: "https://taizen.moe")!)
+                        .font(.system(size: 9, weight: .medium))
+                        .foregroundColor(.white.opacity(0.72))
+                } else if animeAgeRatingUsesTMDB {
+                    Link("Data from TMDB", destination: URL(string: "https://www.themoviedb.org")!)
+                        .font(.system(size: 9, weight: .medium))
+                        .foregroundColor(.white.opacity(0.72))
                 }
             }
-            .lineLimit(1)
-            .minimumScaleFactor(0.74)
             .padding(.horizontal, isTvOS ? 60 : (usesWideDetailLayout ? 36 : 24))
         }
     }
@@ -3937,12 +3974,6 @@ struct MediaDetailContentView: View {
         formatter.dateFormat = "yyyy-MM-dd"
         let today = formatter.string(from: Date())
 
-        let animeEpisodesByNumber = Dictionary(
-            (anilistEpisodes ?? [])
-                .filter { $0.seasonNumber == seasonDetail.seasonNumber }
-                .map { ($0.number, $0) },
-            uniquingKeysWith: { first, _ in first }
-        )
         let visibleEpisodes = seasonDetail.episodes.filter { episode in
             if hideUnairedEpisodes,
                let airDate = episode.airDate,
@@ -3951,24 +3982,6 @@ struct MediaDetailContentView: View {
                 return false
             }
 
-            // Anime episodes are hidden only when the preference is enabled
-            // and neither per-episode source has positively marked them.
-            // A missing provider response is not treated as dub evidence.
-            if isAnimeShow && hideUndubbedEpisodes {
-                // Keep episodes visible until both independent providers have
-                // completed. A late English or Spanish marker then reveals the
-                // episode immediately without waiting for the other provider.
-                guard let animeEpisode = animeEpisodesByNumber[episode.episodeNumber] else {
-                    return true
-                }
-                return AnimeEpisodeDubVisibilityPolicy.shouldShowEpisode(
-                    hideUndubbed: true,
-                    hasEnglishEvidence: animeEpisode.isDubbed == true,
-                    hasSpanishEvidence: animeEpisode.isSpanishDubbed == true,
-                    englishProviderSucceeded: animeEpisode.englishDubMarkingCompleted == true,
-                    spanishProviderSucceeded: animeEpisode.spanishDubMarkingCompleted == true
-                )
-            }
             return true
         }
         guard visibleEpisodes.count != seasonDetail.episodes.count else { return seasonDetail }
@@ -4000,15 +4013,6 @@ struct MediaDetailContentView: View {
                airDate.count >= 10,
                String(airDate.prefix(10)) > today {
                 return false
-            }
-            if isAnimeShow && hideUndubbedEpisodes {
-                return AnimeEpisodeDubVisibilityPolicy.shouldShowEpisode(
-                    hideUndubbed: true,
-                    hasEnglishEvidence: episode.isDubbed == true,
-                    hasSpanishEvidence: episode.isSpanishDubbed == true,
-                    englishProviderSucceeded: episode.englishDubMarkingCompleted == true,
-                    spanishProviderSucceeded: episode.spanishDubMarkingCompleted == true
-                )
             }
             return true
         }
@@ -6259,8 +6263,9 @@ struct MediaDetailContentView: View {
         )
     }
 
-    /// Aniweeb only decorates episodes after the detail page is visible.
-    /// A timeout, empty response or unavailable dub leaves episodes unmarked.
+    /// Aniweeb provides English episode evidence; AnimeGratis provides Spanish
+    /// (Latino and Castellano) episode evidence. Neither source affects title
+    /// qualification or removes episodes when a lookup is unavailable.
     private func startAniweebEpisodeDubLoad(
         seasonIDsByNumber: [Int: Int],
         routeIdentity: String
@@ -6270,6 +6275,8 @@ struct MediaDetailContentView: View {
         let episodesBySeason = Dictionary(grouping: anilistEpisodes ?? [], by: \.seasonNumber)
         let showTitle = searchResult.displayTitle
         let seasonTitles = animeSeasonTitles
+        let seasonRomajiTitles = animeSeasonRomajiTitles
+        let originalTitle = searchResult.originalName
         Task(priority: .utility) {
             let evidenceBySeason = await withTaskGroup(
                 of: (Int, Set<Int>, Bool, AnimeGratisEpisodeDubResult).self
@@ -6277,12 +6284,16 @@ struct MediaDetailContentView: View {
                 for (seasonNumber, anilistID) in validSeasons {
                     let availableNumbers = (episodesBySeason[seasonNumber] ?? []).map(\.number)
                     let titleCandidates = [
-                        showTitle,
-                        seasonTitles?[seasonNumber] ?? ""
-                    ].filter { !$0.isEmpty }
+                        seasonTitles?[seasonNumber] ?? "",
+                        seasonRomajiTitles[seasonNumber] ?? "",
+                        originalTitle ?? "",
+                        showTitle
+                    ].map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                     .filter { !$0.isEmpty }
                     group.addTask {
                         async let english = AniweebEpisodeDubService.shared.dubEvidence(
-                            anilistID: anilistID
+                            anilistID: anilistID,
+                            episodeNumbers: availableNumbers
                         )
                         async let spanish = AnimeGratisEpisodeDubService.shared.dubEvidence(
                             titleCandidates: titleCandidates,
@@ -7675,17 +7686,48 @@ struct MediaDetailContentView: View {
                 self.animeMALGenreLabels = []
                 self.animeGenreLabels = cached.animeGenres
                 self.animeGenreLoadID = nil
+                if cached.isAnimeShow && cached.animeGenres.isEmpty {
+                    // Older detail-cache entries may have been written before
+                    // AniList genre hydration completed. Refresh those entries
+                    // on the first cache hit instead of requiring a second open.
+                    let candidateAniListIDs = Array(Set(
+                        Array(cached.animeSeasonAniListIds.values)
+                            + [
+                                self.searchResult.animeIdentitySeed?.anilistId ?? 0,
+                                self.exactAnimeNavigationSeedAniListId ?? 0
+                            ]
+                    )).filter { $0 > 0 }
+                    let genreRouteLanguage = self.selectedLanguage
+                    Task(priority: .utility) {
+                        let metadata = await AniListService.shared.fetchAnimeScheduleMetadata(
+                            anilistIDs: candidateAniListIDs
+                        )
+                        let genres = Array(Set(metadata.values.flatMap(\.genreLabels))).sorted()
+                        await MainActor.run {
+                            guard self.searchResult.stableIdentity == routeIdentity,
+                                  self.selectedLanguage == genreRouteLanguage,
+                                  !genres.isEmpty else { return }
+                            self.animeAniListGenreLabels = genres
+                            self.animeGenreLabels = Self.mergedAnimeDetailGenres(
+                                animeGenres: genres
+                            ).map(\.name)
+                        }
+                    }
+                }
                 self.startAnimeMALGenreLoad(malId: self.searchResult.animeIdentitySeed?.malId, routeIdentity: routeIdentity)
                 self.anilistEpisodes = cached.anilistEpisodes
-                self.startAniweebEpisodeDubLoad(
-                    seasonIDsByNumber: cached.animeSeasonAniListIds,
-                    routeIdentity: routeIdentity
-                )
                 self.animeSeasonTitles = cached.animeSeasonTitles
                 self.animeSeasonRomajiTitles = cached.animeSeasonRomajiTitles
                 self.animeSeasonAniListIds = cached.animeSeasonAniListIds
                 self.animeSeasonKitsuIds = cached.animeSeasonKitsuIds
                 self.animeProviderAliases = cached.animeProviderAliases
+                let aniweebSeasonIDs = cached.animeSeasonAniListIds.mapValues {
+                    cached.animeProviderAliases[$0] ?? $0
+                }
+                self.startAniweebEpisodeDubLoad(
+                    seasonIDsByNumber: aniweebSeasonIDs,
+                    routeIdentity: routeIdentity
+                )
                 self.animeSpecialEntries = cached.animeSpecialEntries
                 self.castMembers = cached.castMembers
                 if let requestedSpecialID = catalogRouteProviderIDs.first(where: { id in
@@ -8013,12 +8055,19 @@ struct MediaDetailContentView: View {
                         )
                     }
                     let animeData = animeMetadata.anime
-                    if detectedAsAnime, let malId = animeData?.malId {
+                    if detectedAsAnime, let animeData {
                         await MainActor.run {
-                            self.startAnimeMALGenreLoad(malId: malId, routeIdentity: routeIdentity)
-                            self.animeAniListGenreLabels = animeData?.genres ?? []
+                            // AniList genre metadata is authoritative even when
+                            // the optional MAL crosswalk has not resolved yet.
+                            // Requiring malId here caused first-open detail pages
+                            // to omit genres until a later cached reopen.
+                            self.startAnimeMALGenreLoad(
+                                malId: animeData.malId,
+                                routeIdentity: routeIdentity
+                            )
+                            self.animeAniListGenreLabels = animeData.genres
                             self.animeGenreLabels = Self.mergedAnimeDetailGenres(
-                                animeGenres: self.animeGenreLabels + (animeData?.genres ?? [])
+                                animeGenres: self.animeGenreLabels + animeData.genres
                             ).map(\.name)
                         }
                     }
@@ -8222,15 +8271,18 @@ struct MediaDetailContentView: View {
                             self.animeSeasonAniListIds = seasonAniListIds
                             self.animeSeasonKitsuIds = seasonKitsuIds
                             self.anilistEpisodes = allEpisodes
-                            self.startAniweebEpisodeDubLoad(
-                                seasonIDsByNumber: seasonAniListIds,
-                                routeIdentity: routeIdentity
-                            )
                             let canonicalProviderIDByStoredID = Self.animeProviderAliasMap(
                                 seasons: animeData.seasons,
                                 specials: resolvedAnimeSpecials
                             )
                             self.animeProviderAliases = canonicalProviderIDByStoredID
+                            let aniweebSeasonIDs = seasonAniListIds.mapValues {
+                                canonicalProviderIDByStoredID[$0] ?? $0
+                            }
+                            self.startAniweebEpisodeDubLoad(
+                                seasonIDsByNumber: aniweebSeasonIDs,
+                                routeIdentity: routeIdentity
+                            )
                             let regularSeasonByAniListID = animeData.seasons.reduce(
                                 into: [Int: Int]()
                             ) { result, season in

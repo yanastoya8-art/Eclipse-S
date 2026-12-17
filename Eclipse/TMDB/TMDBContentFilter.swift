@@ -892,11 +892,30 @@ class TMDBContentFilter: ObservableObject {
                     for row in animeRows {
                         group.addTask {
                             guard let identity = row.animeIdentitySeed else { return }
+
+                            // Preserve the anime-native sources as primary. TMDB
+                            // certifications are the final fallback when Jikan and
+                            // Taizen have no usable classification for this title.
                             if let malID = identity.malId, malID > 0,
-                               let rating = try? await JikanAnimeAgeRatingService.shared.rating(malID: malID) {
+                               let rating = try? await JikanAnimeAgeRatingService.shared.rating(malID: malID),
+                               rating != .unknown {
                                 self.storeAnimeAgeRating(rating, for: identity.anilistId)
-                            } else if identity.anilistId > 0,
-                                      let rating = try? await TaizenAnimeAgeRatingService.shared.rating(anilistID: identity.anilistId) {
+                                return
+                            }
+                            if identity.anilistId > 0,
+                               let rating = try? await TaizenAnimeAgeRatingService.shared.rating(anilistID: identity.anilistId),
+                               rating != .unknown {
+                                self.storeAnimeAgeRating(rating, for: identity.anilistId)
+                                return
+                            }
+
+                            await TMDBMaturityRatingStore.shared.resolve([
+                                (isMovie: row.isMovie, id: row.id)
+                            ])
+                            if let rating = TMDBMaturityRatingStore.shared.rating(
+                                isMovie: row.isMovie,
+                                id: row.id
+                            ), rating != .unknown {
                                 self.storeAnimeAgeRating(rating, for: identity.anilistId)
                             }
                         }
@@ -2330,6 +2349,7 @@ actor TaizenAnimeAgeRatingService {
 
     private var cache: [Int: CachedRating] = [:]
     private let cacheLifetime: TimeInterval = 24 * 60 * 60
+    private let unknownCacheLifetime: TimeInterval = 15 * 60
     private let maximumResponseBytes = 1 * 1_024 * 1_024
 
     static func parseRatings(from data: Data, identifiers: [Int]) throws -> [Int: MaturityRating] {
@@ -2393,32 +2413,42 @@ actor TaizenAnimeAgeRatingService {
         var resolved: [Int: MaturityRating] = [:]
         let missing = identifiers.filter { id in
             guard let cached = cache[id] else { return true }
+            let lifetime = cached.rating == .unknown ? unknownCacheLifetime : cacheLifetime
             return now.timeIntervalSince(cached.fetchedAt) < 0
-                || now.timeIntervalSince(cached.fetchedAt) >= cacheLifetime
+                || now.timeIntervalSince(cached.fetchedAt) >= lifetime
         }
         for id in identifiers where !missing.contains(id) {
             resolved[id] = cache[id]?.rating
         }
-        let fetched = await withTaskGroup(of: (Int, MaturityRating?).self) { group in
-            for id in missing {
-                group.addTask {
-                    let mapping = await AniMapMappingService.shared.mappingsResult(forAniListId: id)
-                    let malIDs = Set(mapping.mappings
-                        .filter { $0.anilistId == id }
-                        .compactMap(\.malId))
-                    guard malIDs.count == 1, let malID = malIDs.first else {
-                        return (id, nil)
-                    }
-                    let rating = try? await JikanAnimeAgeRatingService.shared.rating(malID: malID)
-                    return (id, rating)
-                }
-            }
-            var values: [Int: MaturityRating] = [:]
-            for await (id, rating) in group {
-                if let rating { values[id] = rating }
-            }
-            return values
+        guard !missing.isEmpty else { return resolved }
+
+        // Query Taizen's native Anime.ageRating field directly. The old
+        // implementation only tried AniMap -> Jikan and never used the
+        // Taizen parser above, so titles without a MAL crosswalk stayed unrated.
+        let selections = missing.enumerated().map { index, id in
+            "a\(index): anime(id: \(id)) { id ageRating { rating certifications { region rating system descriptors } } }"
+        }.joined(separator: "\n")
+        let query = "query {\n\(selections)\n}"
+        var components = URLComponents(string: "https://taizen.moe/api/graphql")
+        components?.queryItems = [URLQueryItem(name: "query", value: query)]
+        guard let url = components?.url else {
+            throw TaizenAnimeAgeRatingError.invalidResponse
         }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 8
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        let (data, response): (Data, URLResponse)
+        do {
+            (data, response) = try await URLSession.shared.data(for: request)
+        } catch {
+            throw TaizenAnimeAgeRatingError.invalidResponse
+        }
+        guard let http = response as? HTTPURLResponse,
+              (200..<300).contains(http.statusCode),
+              data.count <= maximumResponseBytes else {
+            throw TaizenAnimeAgeRatingError.invalidResponse
+        }
+        let fetched = try Self.parseRatings(from: data, identifiers: missing)
         for (id, rating) in fetched {
             cache[id] = CachedRating(fetchedAt: now, rating: rating)
             resolved[id] = rating

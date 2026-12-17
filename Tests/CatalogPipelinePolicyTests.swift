@@ -325,8 +325,66 @@ final class BrowsePaginationPolicyTests: XCTestCase {
             resultCount: 20, hasMore: true, completedBatches: 10
         ))
     }
+
+    func testAnimeBrowseStopsAtThirtyResultsWhileOtherBrowseKeepsFifty() {
+        XCTAssertFalse(BrowsePaginationPolicy.shouldAutoFill(
+            resultCount: 30, hasMore: true, completedBatches: 0, isAnime: true
+        ))
+        XCTAssertTrue(BrowsePaginationPolicy.shouldAutoFill(
+            resultCount: 29, hasMore: true, completedBatches: 0, isAnime: true
+        ))
+        XCTAssertFalse(BrowsePaginationPolicy.shouldAutoFill(
+            resultCount: 50, hasMore: true, completedBatches: 0
+        ))
+        XCTAssertTrue(BrowsePaginationPolicy.shouldAutoFill(
+            resultCount: 49, hasMore: true, completedBatches: 0
+        ))
+    }
 }
 
+
+final class CuevanaCurrentRouteTests: XCTestCase {
+    func testSeriesSearchResultResolvesCurrentLocalizedSeriesRoute() {
+        let html = #"<a href="/series/maxton-hall-un-mundo-entre-nosotros/"><h3>Maxton Hall: Un mundo entre nosotros</h3></a>"#
+        let url = CuevanaTVHTTP.seriesURL(
+            in: html,
+            candidates: ["Maxton Hall: The World Between Us"]
+        )
+        XCTAssertEqual(url?.host, "cuevan.net")
+        XCTAssertEqual(url?.path, "/series/maxton-hall-un-mundo-entre-nosotros/")
+    }
+
+    func testSeasonPageResolvesCurrentCuevanHost() {
+        let html = #"<a href="/maxton-hall-un-mundo-entre-nosotros/temporada-1/">Temporada 1</a>"#
+        let url = CuevanaTVHTTP.seasonURL(in: html, seasonNumber: 1)
+        XCTAssertEqual(url?.host, "cuevan.net")
+        XCTAssertEqual(url?.path, "/maxton-hall-un-mundo-entre-nosotros/temporada-1/")
+    }
+
+    func testCurrentCuevanEpisodeLinksAreMatchedBySeasonAndEpisode() {
+        let html = #"<a href="https://cuevan.net/maxton-hall/1x1/">01</a><a href="https://cuevan.net/maxton-hall/1x2/">02</a><a href="https://cuevan.net/maxton-hall/2x1/">S2E1</a>"#
+        let episodes = CuevanaTVHTTP.episodeNumbers(
+            in: html,
+            seasonNumber: 1,
+            availableEpisodes: [1, 2, 3]
+        )
+        XCTAssertEqual(episodes, [1, 2])
+    }
+}
+
+final class TaizenAnimeAgeRatingTests: XCTestCase {
+    func testTaizenGraphQLRatingUsesCanonicalAniListID() throws {
+        let data = Data(#"{"data":{"a0":{"id":21,"ageRating":{"rating":"PG-13","certifications":[{"region":"US","rating":"TV-14"}]}}}}"#.utf8)
+        let ratings = try TaizenAnimeAgeRatingService.parseRatings(from: data, identifiers: [21])
+        XCTAssertEqual(ratings[21], .teen)
+    }
+
+    func testTaizenRegionalCertificationIsUsedWhenPrimaryRatingIsMissing() throws {
+        let data = Data(#"{"data":{"a0":{"id":16498,"ageRating":{"rating":null,"certifications":[{"region":"US","rating":"TV-14"}]}}}}"#.utf8)
+        let ratings = try TaizenAnimeAgeRatingService.parseRatings(from: data, identifiers: [16498])
+        XCTAssertEqual(ratings[16498], .age14)
+    }
+}
 
 final class VerifiedCatalogSourceDecodingTests: XCTestCase {
     func testAnikotoProviderLabelDecodesAsEnglishDubSource() throws {

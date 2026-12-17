@@ -6774,12 +6774,12 @@ final class AniMapCatalogueResolutionTests: XCTestCase {
 
     func testCuevanaEpisodeEvidenceOnlyMarksEpisodeLinksFromTheMatchingSeason() {
         let html = """
-        <h1>Maxton Hall: Un mundo entre nosotros</h1>
-        <a href="https://cuevan.net/maxton-hall/1x1/">Episode 1</a>
-        <a href="/maxton-hall/1x3/">Episode 3</a>
-        <a href="/maxton-hall/2x2/">Season 2 Episode 2</a>
+        <h1>La isla misteriosa</h1>
+        <a href="https://wv3.cuevana3.eu/episodio/la-isla-misteriosa-temporada-1-episodio-1">1x1 La isla misteriosa</a>
+        <a href="/episodio/la-isla-misteriosa-temporada-1-episodio-3">1x3 La isla misteriosa</a>
+        <a href="/episodio/la-isla-misteriosa-temporada-2-episodio-2">2x2 La isla misteriosa</a>
         """
-        XCTAssertTrue(CuevanaTVHTTP.matchesTitle(in: html, candidates: ["Maxton Hall: Un mundo entre nosotros"]))
+        XCTAssertTrue(CuevanaTVHTTP.matchesTitle(in: html, candidates: ["La isla misteriosa"]))
         XCTAssertEqual(
             CuevanaTVHTTP.episodeNumbers(in: html, seasonNumber: 1, availableEpisodes: Set(1...4)),
             Set([1, 3])
@@ -6796,6 +6796,31 @@ final class AniMapCatalogueResolutionTests: XCTestCase {
         XCTAssertTrue(CuevanaTVEpisodeDubVisibilityPolicy.shouldShowEpisode(
             hideUndubbed: true, providerSucceeded: true, hasSpanishEvidence: true
         ))
+    }
+
+    func testHideUnairedEpisodesFiltersFutureAnimeEpisodesButKeepsUnknownDates() {
+        let episodes = [
+            TMDBEpisode(id: 1, name: "Released", overview: nil, stillPath: nil, episodeNumber: 1, seasonNumber: 1, airDate: "2026-12-16", runtime: nil, voteAverage: 0, voteCount: 0),
+            TMDBEpisode(id: 2, name: "Upcoming", overview: nil, stillPath: nil, episodeNumber: 2, seasonNumber: 1, airDate: "2026-12-18", runtime: nil, voteAverage: 0, voteCount: 0),
+            TMDBEpisode(id: 3, name: "Unknown date", overview: nil, stillPath: nil, episodeNumber: 3, seasonNumber: 1, airDate: nil, runtime: nil, voteAverage: 0, voteCount: 0)
+        ]
+
+        XCTAssertEqual(
+            TVShowSeasonsSection.visibleEpisodes(
+                episodes,
+                showUnairedEpisodes: false,
+                today: "2026-12-17"
+            ).map(\.episodeNumber),
+            [1, 3]
+        )
+        XCTAssertEqual(
+            TVShowSeasonsSection.visibleEpisodes(
+                episodes,
+                showUnairedEpisodes: true,
+                today: "2026-12-17"
+            ).count,
+            3
+        )
     }
 
 }

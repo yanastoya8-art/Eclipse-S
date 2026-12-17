@@ -15,10 +15,16 @@ enum SearchGridLayoutPolicy {
 
 enum BrowsePaginationPolicy {
     static let targetPageSize = 50
+    static let animeTargetPageSize = 30
     static let maximumAutoFillBatches = 10
 
-    static func shouldAutoFill(resultCount: Int, hasMore: Bool, completedBatches: Int) -> Bool {
-        resultCount < targetPageSize
+    static func shouldAutoFill(
+        resultCount: Int,
+        hasMore: Bool,
+        completedBatches: Int,
+        isAnime: Bool = false
+    ) -> Bool {
+        resultCount < (isAnime ? animeTargetPageSize : targetPageSize)
             && hasMore
             && completedBatches < maximumAutoFillBatches
     }
@@ -36,19 +42,27 @@ actor CuevanaCatalogueIndex {
     }
 
     private var cache: [String: CachedAvailability] = [:]
-    private let baseURL = URL(string: "https://cuevana3q.pro")!
+    // Cuevana's current catalogue uses /series/ and /peliculas/ detail routes.
+    private let baseURL = URL(string: "https://cuevan.net/")!
     private let cacheLifetime: TimeInterval = 6 * 60 * 60
-    // Keep an individual Cuevana lookup short so it cannot stall a browse page.
     private let requestTimeout: TimeInterval = 3
 
-    func contains(titleCandidates: [String], mediaType: String) async -> Bool {
-        let route = mediaType == "tv" ? "serie" : "pelicula"
-        let slugs = Array(Set(titleCandidates.map(Self.slug).filter { !$0.isEmpty }))
-        guard !slugs.isEmpty else { return false }
+    func contains(
+        titleCandidates: [String],
+        mediaType: String,
+        posterPath: String? = nil
+    ) async -> Bool {
+        let route = mediaType == "tv" ? "series" : "peliculas"
+        let candidates = Array(Set(titleCandidates
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }))
+        guard !candidates.isEmpty else { return false }
 
         return await withTaskGroup(of: Bool.self, returning: Bool.self) { group in
-            for slug in slugs {
-                group.addTask { await self.isAvailable(slug: slug, route: route) }
+            for title in candidates {
+                group.addTask {
+                    await self.isAvailable(title: title, route: route, posterPath: posterPath)
+                }
             }
             for await available in group where available {
                 group.cancelAll()
@@ -58,35 +72,144 @@ actor CuevanaCatalogueIndex {
         }
     }
 
-    private func isAvailable(slug: String, route: String) async -> Bool {
+    private func isAvailable(title: String, route: String, posterPath: String?) async -> Bool {
+        let slug = Self.slug(title)
+        guard !slug.isEmpty else { return false }
         let key = "\(route)/\(slug)"
         if let cached = cache[key], cached.expiresAt > Date() {
             return cached.isAvailable
         }
 
-        guard let url = URL(string: "\(route)/\(slug)", relativeTo: baseURL)?.absoluteURL else {
-            return false
+        // Try direct routes first. Movie slugs commonly append "-online".
+        let directSlugs = route == "series" ? [slug] : [slug, "\(slug)-online"]
+        for candidate in directSlugs {
+            guard let detailURL = URL(string: "\(route)/\(candidate)/", relativeTo: baseURL)?.absoluteURL else {
+                continue
+            }
+            if await Self.directPageExists(detailURL, route: route, slug: candidate) {
+                cache[key] = CachedAvailability(
+                    isAvailable: true,
+                    expiresAt: Date().addingTimeInterval(cacheLifetime)
+                )
+                return true
+            }
         }
-        var request = URLRequest(url: url)
-        request.timeoutInterval = requestTimeout
-        request.setValue("Mozilla/5.0 (compatible; Eclipse/1.0)", forHTTPHeaderField: "User-Agent")
 
-        let available: Bool
+        // Cuevana localizes many detail slugs into Spanish, so deriving a path
+        // from TMDB's English/original title misses real catalogue entries.
+        // Its public search endpoint resolves aliases to canonical detail links.
+        guard var components = URLComponents(
+            url: baseURL.appendingPathComponent("search"),
+            resolvingAgainstBaseURL: false
+        ) else { return false }
+        components.queryItems = [URLQueryItem(name: "q", value: title)]
+        guard let searchURL = components.url else { return false }
+        let request = Self.browserRequest(for: searchURL, timeout: requestTimeout)
+
         do {
-            let (_, response) = try await URLSession.shared.data(for: request)
-            guard let http = response as? HTTPURLResponse else { return false }
-            available = (200..<300).contains(http.statusCode)
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse,
+                  (200..<300).contains(http.statusCode),
+                  data.count <= 4 * 1_024 * 1_024,
+                  let html = String(data: data, encoding: .utf8) else {
+                return false
+            }
+            let available = Self.searchResultsContainMatch(
+                html,
+                route: route,
+                queryTitle: title,
+                posterPath: posterPath
+            )
+            cache[key] = CachedAvailability(
+                isAvailable: available,
+                expiresAt: Date().addingTimeInterval(cacheLifetime)
+            )
+            return available
         } catch {
             // A timeout/network failure is not proof that the title is absent.
             // Do not cache failures; a later browse attempt can retry.
             return false
         }
+    }
 
-        cache[key] = CachedAvailability(
-            isAvailable: available,
-            expiresAt: Date().addingTimeInterval(cacheLifetime)
+    private static func browserRequest(for url: URL, timeout: TimeInterval) -> URLRequest {
+        var request = URLRequest(url: url)
+        request.timeoutInterval = timeout
+        request.setValue(
+            "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
+            forHTTPHeaderField: "User-Agent"
         )
-        return available
+        request.setValue("text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", forHTTPHeaderField: "Accept")
+        request.setValue("es-ES,es;q=0.9,en;q=0.8", forHTTPHeaderField: "Accept-Language")
+        request.setValue("https://cuevan.net/", forHTTPHeaderField: "Referer")
+        return request
+    }
+
+    private static func directPageExists(_ url: URL, route: String, slug: String) async -> Bool {
+        let request = browserRequest(for: url, timeout: 2.5)
+        do {
+            let (_, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse,
+                  (200..<300).contains(http.statusCode),
+                  let finalURL = http.url,
+                  finalURL.host?.lowercased() == "cuevan.net" else { return false }
+            let path = finalURL.path.lowercased()
+            return path.hasPrefix("/\(route)/") && path.contains(slug.lowercased())
+        } catch {
+            return false
+        }
+    }
+
+    private static func searchResultsContainMatch(
+        _ html: String,
+        route: String,
+        queryTitle: String,
+        posterPath: String?
+    ) -> Bool {
+        let pattern = #"<a\b[^>]*href=["'](?:https?://cuevan\.net)?/(series|peliculas)/[^"']+["'][^>]*>([\s\S]*?)</a>"#
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else {
+            return false
+        }
+        let expectedPoster = posterPath.map { URL(fileURLWithPath: $0).lastPathComponent.lowercased() }
+        let queryTokens = Set(normalizedTitle(queryTitle).split(separator: " ").map(String.init))
+        let range = NSRange(html.startIndex..., in: html)
+        for match in regex.matches(in: html, range: range) {
+            guard let routeRange = Range(match.range(at: 1), in: html),
+                  String(html[routeRange]).lowercased() == route,
+                  let bodyRange = Range(match.range(at: 2), in: html) else { continue }
+            let body = String(html[bodyRange])
+            if let expectedPoster, !expectedPoster.isEmpty, body.lowercased().contains(expectedPoster) {
+                return true
+            }
+            let titlePattern = #"<h3\b[^>]*>([\s\S]*?)</h3>"#
+            let titleRegex = try? NSRegularExpression(pattern: titlePattern, options: [.caseInsensitive])
+            let titleRange = NSRange(body.startIndex..., in: body)
+            let cardTitle: String
+            if let titleMatch = titleRegex?.firstMatch(in: body, range: titleRange),
+               let valueRange = Range(titleMatch.range(at: 1), in: body) {
+                cardTitle = String(body[valueRange])
+            } else {
+                cardTitle = body
+            }
+            let plainTitle = cardTitle
+                .replacingOccurrences(of: #"<[^>]+>"#, with: " ", options: .regularExpression)
+                .replacingOccurrences(of: "&amp;", with: "&")
+                .replacingOccurrences(of: "&#39;", with: "'")
+            let resultTokens = Set(normalizedTitle(plainTitle).split(separator: " ").map(String.init))
+            let overlap = queryTokens.intersection(resultTokens).count
+            if !queryTokens.isEmpty && overlap >= min(2, queryTokens.count) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private static func normalizedTitle(_ title: String) -> String {
+        let folded = title.folding(
+            options: [.diacriticInsensitive, .caseInsensitive],
+            locale: Locale(identifier: "en_US_POSIX")
+        ).lowercased()
+        return String(folded.filter { $0.isLetter || $0.isNumber || $0.isWhitespace })
     }
 
     private static func slug(_ value: String) -> String {
@@ -2654,7 +2777,7 @@ struct BrowseMediaView: View {
                     // bounded three-page window so strict MyDubList title
                     // qualification does not make a Browse batch look empty
                     // or leave only one matching anime visible at a time.
-                    if !hasMoreAfterBatch || accumulatedPageResults.count >= 60 {
+                    if !hasMoreAfterBatch || accumulatedPageResults.count >= (isAnime ? 30 : 60) {
                         break
                     }
                     nextPage += 1
@@ -2700,10 +2823,11 @@ struct BrowseMediaView: View {
 
                     if failedPage == nil,
                        BrowsePaginationPolicy.shouldAutoFill(
-                        resultCount: results.count,
-                        hasMore: hasMorePages,
-                        completedBatches: emptyAutoFillBatches
-                       ) {
+                         resultCount: results.count,
+                         hasMore: hasMorePages,
+                         completedBatches: emptyAutoFillBatches,
+                         isAnime: browseMediaType.isAnime
+                        ) {
                         // Fill the server's 50-card Browse page progressively.
                         // Publish every successful batch immediately, then fetch
                         // the next one in the background while results remain
@@ -2879,12 +3003,6 @@ struct BrowseMediaView: View {
         case .popularity: kind = .trending
         }
 
-        guard let providerPage = await AnimeMetadataService.shared.fetchAnimeCatalogPageWithMAL(
-            kind, page: page, limit: 50, tmdbService: tmdbService, filters: filters
-        ) else {
-            throw URLError(.cannotLoadFromNetwork)
-        }
-
         // MyDubList is the title-level English/Spanish qualification gate only.
         // Refresh its snapshot concurrently with the anime provider request so
         // a cold launch does not pay for two serial network round trips.
@@ -2893,7 +3011,7 @@ struct BrowseMediaView: View {
             await MyDubListDubFilter.shared.refresh()
         }
         async let providerPageRequest = AnimeMetadataService.shared.fetchAnimeCatalogPageWithMAL(
-            kind, page: page, limit: 50, tmdbService: tmdbService, filters: filters
+            kind, page: page, limit: 30, tmdbService: tmdbService, filters: filters
         )
         guard let providerPage = await providerPageRequest else {
             myDubListRefreshTask?.cancel()
@@ -3005,12 +3123,14 @@ struct BrowseMediaView: View {
                     result.displayTitle
                 ]
             }
+            let cuevanaPosterPaths = otherLanguagePage.results.map(\.posterPath)
             let matchedIndices = await withTaskGroup(of: Int.self, returning: Set<Int>.self) { group in
                 for (index, candidates) in candidateSets.enumerated() {
                     group.addTask {
                         let found = await CuevanaCatalogueIndex.shared.contains(
                             titleCandidates: candidates,
-                            mediaType: mediaType
+                            mediaType: mediaType,
+                            posterPath: cuevanaPosterPaths[index]
                         )
                         return found ? index : -1
                     }
@@ -3259,19 +3379,41 @@ struct BrowseMediaView: View {
 
     private func deduplicatedServerResults(_ fetched: [TMDBSearchResult]) -> [TMDBSearchResult] {
         var seen = Set<String>()
+        var seenAnimeTitles = Set<String>()
+        var seenTMDBIdentities = Set<String>()
         return fetched.filter { result in
-            // AniList is the canonical identity for anime. Several provider
-            // entries can map to the same TMDB show (or alternate season
-            // records can point at one show); stableIdentity alone would let
-            // those duplicate cards through as separate TMDB rows.
+            // AniList/TMDB mapping can change the mediaType label while
+            // enrichment is in flight. TMDB IDs are still canonical within
+            // their movie-vs-TV namespace, so collapse that representation too.
+            let tmdbIdentity = "\(result.isMovie ? "movie" : "tv"):\(result.id)"
+            guard seenTMDBIdentities.insert(tmdbIdentity).inserted else { return false }
+            // AniList is the preferred anime identity, with MAL and a
+            // normalized exact title as fallbacks for provider rows whose
+            // crosswalk has not arrived yet. Also collapse aliases that map
+            // to the same TMDB show across Browse pages.
             let canonicalAnimeID = result.animeIdentitySeed?.anilistId
+            let canonicalMALID = result.animeIdentitySeed?.malId
             let key: String
-            if let canonicalAnimeID, canonicalAnimeID > 0 {
-                key = "anime:\(canonicalAnimeID)"
+            if result.isAnime, let canonicalAnimeID, canonicalAnimeID > 0 {
+                key = "anime:anilist:\(canonicalAnimeID)"
+            } else if result.isAnime, let canonicalMALID, canonicalMALID > 0 {
+                key = "anime:mal:\(canonicalMALID)"
             } else {
                 key = result.stableIdentity
             }
-            return seen.insert(key).inserted
+            guard seen.insert(key).inserted else { return false }
+
+            if result.isAnime {
+                let title = (result.title ?? result.name ?? result.displayTitle)
+                    .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+                    .components(separatedBy: CharacterSet.alphanumerics.inverted)
+                    .filter { !$0.isEmpty }
+                    .joined(separator: " ")
+                if !title.isEmpty, !seenAnimeTitles.insert(title).inserted {
+                    return false
+                }
+            }
+            return true
         }
     }
 
