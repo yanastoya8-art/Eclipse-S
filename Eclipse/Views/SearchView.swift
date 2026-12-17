@@ -2820,9 +2820,10 @@ struct BrowseMediaView: View {
                        BrowsePaginationPolicy.shouldAutoFill(
                         resultCount: results.count,
                         hasMore: hasMorePages,
-                        completedBatches: emptyAutoFillBatches
+                        completedBatches: emptyAutoFillBatches,
+                        targetCount: isAnime ? 30 : BrowsePaginationPolicy.targetPageSize
                        ) {
-                        // Fill the server's 50-card Browse page progressively.
+                        // Fill the category's target page progressively (30 anime, 50 TV/movies).
                         // Publish every successful batch immediately, then fetch
                         // the next one in the background while results remain
                         // below the target. The server's hasMore flag is the
