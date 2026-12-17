@@ -88,7 +88,7 @@ actor CuevanaCatalogueIndex {
             guard let detailURL = URL(string: "\(route)/\(candidate)/", relativeTo: baseURL)?.absoluteURL else {
                 continue
             }
-            if let status = await Self.fetchStatus(detailURL), (200..<300).contains(status) {
+            if await Self.directPageExists(detailURL, route: route, slug: candidate) {
                 cache[key] = CachedAvailability(
                     isAvailable: true,
                     expiresAt: Date().addingTimeInterval(cacheLifetime)
@@ -146,13 +146,18 @@ actor CuevanaCatalogueIndex {
         return request
     }
 
-    private static func fetchStatus(_ url: URL) async -> Int? {
+    private static func directPageExists(_ url: URL, route: String, slug: String) async -> Bool {
         let request = browserRequest(for: url, timeout: 2.5)
         do {
             let (_, response) = try await URLSession.shared.data(for: request)
-            return (response as? HTTPURLResponse)?.statusCode
+            guard let http = response as? HTTPURLResponse,
+                  (200..<300).contains(http.statusCode),
+                  let finalURL = http.url,
+                  finalURL.host?.lowercased() == "cuevan.net" else { return false }
+            let path = finalURL.path.lowercased()
+            return path.hasPrefix("/\\(route)/") && path.contains(slug.lowercased())
         } catch {
-            return nil
+            return false
         }
     }
 
