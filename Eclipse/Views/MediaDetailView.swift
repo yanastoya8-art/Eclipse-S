@@ -8185,7 +8185,7 @@ struct MediaDetailContentView: View {
                             self.animeAniListGenreLabels = animeData.genres ?? []
                             self.animeGenreLabels = Self.mergedAnimeDetailGenres(
                                 animeGenres: self.animeGenreLabels + (animeData.genres ?? [])
-                            )
+                            ).map(\.name)
                             if (animeData.genres ?? []).isEmpty {
                                 // Some cached season graphs omit the root
                                 // AniList genre list. Resolve genres for the
@@ -8210,11 +8210,11 @@ struct MediaDetailContentView: View {
                                             self.animeAniListGenreLabels = resolvedLabels
                                             self.animeGenreLabels = Self.mergedAnimeDetailGenres(
                                                 animeGenres: resolvedLabels
-                                            )
+                                            ).map(\.name)
                                         }
                                     }
                                 }
-                            }.map(\.name)
+                            }
 
                             var seasonTitles: [Int: String] = [:]
                             var seasonRomajiTitles: [Int: String] = [:]
