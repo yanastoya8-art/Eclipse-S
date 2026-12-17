@@ -197,7 +197,9 @@ actor EclipseServerCatalogService {
                     if result.isMovie {
                         guard let detail = try? await TMDBService.shared.getMovieDetails(id: result.id) else { return }
                         async let logo = FanartTVLogoService.shared.logoURL(imdbID: detail.imdbId)
-                        async let hero = FanartTVLogoService.shared.backgroundURL(imdbID: detail.imdbId, tvdbID: nil)
+                        async let hero = FanartTVLogoService.shared.backgroundURL(
+                            imdbID: detail.imdbId, tvdbID: nil, tmdbID: result.id, isMovie: true
+                        )
                         _ = await (logo, hero)
                     } else {
                         guard let detail = try? await TMDBService.shared.getTVShowWithSeasons(id: result.id) else { return }
@@ -205,7 +207,8 @@ actor EclipseServerCatalogService {
                             imdbID: detail.externalIds?.imdbId, tvdbID: detail.externalIds?.tvdbId
                         )
                         async let hero = FanartTVLogoService.shared.backgroundURL(
-                            imdbID: detail.externalIds?.imdbId, tvdbID: detail.externalIds?.tvdbId
+                            imdbID: detail.externalIds?.imdbId, tvdbID: detail.externalIds?.tvdbId,
+                            tmdbID: result.id, isMovie: false
                         )
                         async let credits = TMDBService.shared.getTVCredits(id: result.id)
                         async let englishImages = TMDBService.shared.getTVShowImages(id: result.id, preferredLanguage: "en")
@@ -595,10 +598,6 @@ actor EclipseServerCatalogService {
             let runtimeFilterEnabled = ProfileSettingsStore.active.bool(forKey: "catalogHideUnder20MinuteContent")
                 || filters["minimumRuntimeMinutes"] != nil
                 || filters["maximumRuntimeMinutes"] != nil
-            let minimumRuntime = max(0.0, (filters["minimumRuntimeMinutes"] as? NSNumber)?.doubleValue
-                ?? (ProfileSettingsStore.active.bool(forKey: "catalogHideUnder20MinuteContent") ? 20.0 : 0.0))
-            let maximumRuntime = (filters["maximumRuntimeMinutes"] as? NSNumber)?.intValue
-
             results = results.filter { result in
                 let genres = (result.genreIds ?? []).compactMap { genreNamesByTMDBID[$0] }.map(normalized)
                 let searchable = normalized([result.displayTitle, result.originalName ?? "", result.overview ?? ""].joined(separator: " "))
@@ -637,7 +636,7 @@ actor EclipseServerCatalogService {
                 // the hydrated detail to reject incomplete or inconsistent rows.
                 guard let runtime = detail.runtime, runtime > 0 else { return false }
                 if runtimeFilterEnabled {
-                    if Double(runtime) < minimumRuntime { return false }
+                    if runtime < minimumRuntime { return false }
                     if let maximumRuntime, runtime > maximumRuntime { return false }
                 }
                 let hideUnofficial = ProfileSettingsStore.active.bool(forKey: "catalogHideUnofficialContent")
