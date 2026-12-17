@@ -585,7 +585,7 @@ actor EclipseServerCatalogService {
                 || filters["maximumRuntimeMinutes"] != nil
             let minimumRuntime = max(0.0, (filters["minimumRuntimeMinutes"] as? NSNumber)?.doubleValue
                 ?? (ProfileSettingsStore.active.bool(forKey: "catalogHideUnder20MinuteContent") ? 20.0 : 0.0))
-            let maximumRuntime = (filters["maximumRuntimeMinutes"] as? NSNumber)?.doubleValue
+            let maximumRuntime = (filters["maximumRuntimeMinutes"] as? NSNumber)?.intValue
 
             results = results.filter { result in
                 let genres = (result.genreIds ?? []).compactMap { genreNamesByTMDBID[$0] }.map(normalized)
@@ -626,7 +626,7 @@ actor EclipseServerCatalogService {
                 guard let runtime = detail.runtime, runtime > 0 else { return false }
                 if runtimeFilterEnabled {
                     if Double(runtime) < minimumRuntime { return false }
-                    if let maximumRuntime, Double(runtime) > maximumRuntime { return false }
+                    if let maximumRuntime, runtime > maximumRuntime { return false }
                 }
                 let hideUnofficial = ProfileSettingsStore.active.bool(forKey: "catalogHideUnofficialContent")
                 // Missing production metadata is never eligible, independently
