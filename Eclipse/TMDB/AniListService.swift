@@ -17388,67 +17388,96 @@ struct AnimeEpisodeDubProviderResult: Sendable {
 /// affects whether an anime qualifies for the catalogue.
 actor AniweebEpisodeDubService {
     static let shared = AniweebEpisodeDubService()
-    private var cache: [Int: (expiresAt: Date, result: AnimeEpisodeDubProviderResult)] = [:]
-    private var inFlight: [Int: Task<AnimeEpisodeDubProviderResult, Never>] = [:]
+    private var cache: [String: (expiresAt: Date, result: AnimeEpisodeDubProviderResult)] = [:]
+    private var inFlight: [String: Task<AnimeEpisodeDubProviderResult, Never>] = [:]
 
     func dubbedEpisodeNumbers(anilistID: Int) async -> Set<Int> {
         await dubEvidence(anilistID: anilistID).episodeNumbers
     }
 
-    func dubEvidence(anilistID: Int) async -> AnimeEpisodeDubProviderResult {
-        guard anilistID > 0 else { return AnimeEpisodeDubProviderResult(episodeNumbers: [], succeeded: false) }
-        if let cached = cache[anilistID], cached.expiresAt > Date() { return cached.result }
-        if let task = inFlight[anilistID] { return await task.value }
-        let task = Task<AnimeEpisodeDubProviderResult, Never> {
-            guard let url = URL(string: "https://api.aniweeb.net/episodes/\(anilistID)") else {
-                return AnimeEpisodeDubProviderResult(episodeNumbers: [], succeeded: false)
-            }
-            var request = URLRequest(url: url)
-            request.timeoutInterval = 6
-            request.setValue("application/json", forHTTPHeaderField: "Accept")
-            do {
-                let (data, response) = try await URLSession.shared.data(for: request)
-                guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-                      data.count <= 4 * 1_024 * 1_024,
-                      let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                      let episodes = root["episodes"] as? [[String: Any]],
-                      !episodes.isEmpty else {
-                    // A valid API envelope with no episode inventory is not a
-                    // completed "undubbed" audit. Keep episodes visible unless
-                    // another provider supplies a complete per-episode result.
-                    return AnimeEpisodeDubProviderResult(episodeNumbers: [], succeeded: false)
-                }
-                let numbers = Set(episodes.compactMap { row -> Int? in
-                    let number = (row["number"] as? NSNumber)?.intValue
-                        ?? (row["number"] as? String).flatMap(Int.init)
-                        ?? (row["episode"] as? NSNumber)?.intValue
-                        ?? (row["episode"] as? String).flatMap(Int.init)
-                    guard let number, number > 0 else { return nil }
-
-                    // API deployments have used both dub and dubbed/isDubbed
-                    // flags. Accept explicit positive evidence only; missing
-                    // or unknown fields must never create a false badge.
-                    let explicitDub = (row["dub"] as? Bool) == true
-                        || (row["dubbed"] as? Bool) == true
-                        || (row["isDubbed"] as? Bool) == true
-                        || ["true", "1", "yes"].contains(
-                            (row["dub"] as? String)?.lowercased() ?? ""
-                        )
-                        || ["true", "1", "yes"].contains(
-                            (row["dubbed"] as? String)?.lowercased() ?? ""
-                        )
-                    return explicitDub ? number : nil
-                })
-                return AnimeEpisodeDubProviderResult(episodeNumbers: numbers, succeeded: true)
-            } catch {
-                Logger.shared.log("Aniweeb episode labels unavailable for AniList \(anilistID): \(error.localizedDescription)", type: "Anime")
-                return AnimeEpisodeDubProviderResult(episodeNumbers: [], succeeded: false)
-            }
+    func dubEvidence(anilistID: Int, episodeNumbers: [Int] = []) async -> AnimeEpisodeDubProviderResult {
+        let validNumbers = Array(Set(episodeNumbers.filter { $0 > 0 && $0 <= 10_000 })).sorted()
+        guard anilistID > 0 else {
+            return AnimeEpisodeDubProviderResult(episodeNumbers: [], succeeded: false)
         }
-        inFlight[anilistID] = task
+        let cacheKey = "\(anilistID):" + validNumbers.map(String.init).joined(separator: ",")
+        if let cached = cache[cacheKey], cached.expiresAt > Date() { return cached.result }
+        if let task = inFlight[cacheKey] { return await task.value }
+
+        let task = Task<AnimeEpisodeDubProviderResult, Never> {
+            var primaryResult: AnimeEpisodeDubProviderResult?
+            if let url = URL(string: "https://api.aniweeb.net/episodes/\(anilistID)") {
+                var request = URLRequest(url: url)
+                request.timeoutInterval = 6
+                request.setValue("application/json", forHTTPHeaderField: "Accept")
+                if let (data, response) = try? await URLSession.shared.data(for: request),
+                   let http = response as? HTTPURLResponse,
+                   (200..<300).contains(http.statusCode),
+                   data.count <= 4 * 1_024 * 1_024,
+                   let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                   let episodes = root["episodes"] as? [[String: Any]],
+                   !episodes.isEmpty {
+                    let numbers = Set(episodes.compactMap { row -> Int? in
+                        let number = (row["number"] as? NSNumber)?.intValue
+                            ?? (row["number"] as? String).flatMap(Int.init)
+                            ?? (row["episode"] as? NSNumber)?.intValue
+                            ?? (row["episode"] as? String).flatMap(Int.init)
+                        guard let number, number > 0 else { return nil }
+                        let explicitDub = (row["dub"] as? Bool) == true
+                            || (row["dubbed"] as? Bool) == true
+                            || (row["isDubbed"] as? Bool) == true
+                            || ["true", "1", "yes"].contains((row["dub"] as? String)?.lowercased() ?? "")
+                            || ["true", "1", "yes"].contains((row["dubbed"] as? String)?.lowercased() ?? "")
+                        return explicitDub ? number : nil
+                    })
+                    primaryResult = AnimeEpisodeDubProviderResult(episodeNumbers: numbers, succeeded: true)
+                }
+            }
+
+            // Some Aniweeb deployments return an empty /episodes inventory even
+            // though the per-episode server endpoint has English dub sources.
+            // Verify those episodes directly instead of silently losing every
+            // EN badge for that season.
+            if let primaryResult, primaryResult.succeeded {
+                return primaryResult
+            }
+            guard !validNumbers.isEmpty else {
+                return primaryResult ?? AnimeEpisodeDubProviderResult(episodeNumbers: [], succeeded: false)
+            }
+
+            let checks = await withTaskGroup(of: (Int, Bool, Bool).self) { group in
+                for number in validNumbers {
+                    group.addTask {
+                        guard let url = URL(string: "https://api.aniweeb.net/servers/ani/\(anilistID)/\(number)?track=dub") else {
+                            return (number, false, false)
+                        }
+                        var request = URLRequest(url: url)
+                        request.timeoutInterval = 4
+                        request.setValue("application/json", forHTTPHeaderField: "Accept")
+                        guard let (data, response) = try? await URLSession.shared.data(for: request),
+                              let http = response as? HTTPURLResponse,
+                              (200..<300).contains(http.statusCode),
+                              data.count <= 1 * 1_024 * 1_024,
+                              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                              let servers = root["servers"] as? [[String: Any]] else {
+                            return (number, false, false)
+                        }
+                        return (number, true, !servers.isEmpty)
+                    }
+                }
+                var collected: [(Int, Bool, Bool)] = []
+                for await result in group { collected.append(result) }
+                return collected
+            }
+            let succeeded = checks.count == validNumbers.count && checks.allSatisfy(\.1)
+            let dubbed = Set(checks.compactMap { number, _, hasDub in hasDub ? number : nil })
+            return AnimeEpisodeDubProviderResult(episodeNumbers: dubbed, succeeded: succeeded)
+        }
+
+        inFlight[cacheKey] = task
         let result = await task.value
-        inFlight[anilistID] = nil
-        cache[anilistID] = (Date().addingTimeInterval(result.succeeded ? 6 * 60 * 60 : 4), result)
+        inFlight[cacheKey] = nil
+        cache[cacheKey] = (Date().addingTimeInterval(result.succeeded ? 6 * 60 * 60 : 4), result)
         return result
     }
 }
