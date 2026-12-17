@@ -3117,13 +3117,14 @@ struct BrowseMediaView: View {
                     result.displayTitle
                 ]
             }
+            let cuevanaPosterPath = result.posterPath
             let matchedIndices = await withTaskGroup(of: Int.self, returning: Set<Int>.self) { group in
                 for (index, candidates) in candidateSets.enumerated() {
                     group.addTask {
                         let found = await CuevanaCatalogueIndex.shared.contains(
                             titleCandidates: candidates,
                             mediaType: mediaType,
-                            posterPath: result.posterPath
+                            posterPath: cuevanaPosterPath
                         )
                         return found ? index : -1
                     }
