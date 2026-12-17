@@ -2851,6 +2851,76 @@ struct BrowseMediaView: View {
         let hasMore: Bool
     }
 
+    private func fetchAnimeProviderBrowsePage(
+        genres: [BrowseGenre],
+        excludedGenres: [BrowseGenre],
+        years: [Int],
+        upcomingOnly: Bool,
+        excludedYears: Set<Int>,
+        originCountries: [String],
+        sort: BrowseSort,
+        minimumRating: Double,
+        page: Int,
+        ageRating: BrowseAgeRating
+    ) async throws -> BrowsePageResult {
+        // Anime Browse is sourced and filtered by the anime metadata provider.
+        let selectedGenres = genres.filter { $0.keyword == nil }.map(\.name)
+        let excludedGenreNames = excludedGenres.filter { $0.keyword == nil }.map(\.name)
+        let selectedKeywords = genres.compactMap(\.keyword)
+        let excludedKeywords = excludedGenres.compactMap(\.keyword)
+        let countries = originCountries.isEmpty ? ["JP", "CN", "KR", "TW"] : originCountries
+
+        let providerSort: String
+        switch sort {
+        case .popularity: providerSort = "POPULARITY_DESC"
+        case .newest: providerSort = "START_DATE_DESC"
+        case .oldest: providerSort = "START_DATE"
+        case .rank: providerSort = "SCORE_DESC"
+        case .title: providerSort = "TITLE_ROMAJI"
+        }
+
+        let filters: [String: Any] = [
+            "animeGenres": selectedGenres,
+            "excludedAnimeGenres": excludedGenreNames,
+            "animeKeywords": selectedKeywords,
+            "excludedAnimeKeywords": excludedKeywords,
+            "selectedYears": years,
+            "excludedYears": Array(excludedYears).sorted(),
+            "originCountries": countries,
+            "minimumReleaseYear": 1994,
+            "minimumRating": max(6.0, minimumRating),
+            "browseAgeRating": ageRating.rawValue,
+            "upcomingOnly": upcomingOnly,
+            "animeSort": providerSort,
+            "minimumRuntimeMinutes": 20
+        ]
+
+        let kind: AniListService.AniListCatalogKind
+        switch sort {
+        case .rank: kind = .topRated
+        case .newest, .oldest, .title: kind = .popular
+        case .popularity: kind = .trending
+        }
+
+        guard let providerPage = await AnimeMetadataService.shared.fetchAnimeCatalogPageWithMAL(
+            kind, page: page, limit: 50, tmdbService: tmdbService, filters: filters
+        ) else {
+            throw URLError(.cannotLoadFromNetwork)
+        }
+
+        // MyDubList is the title-level English/Spanish qualification gate only.
+        let hasSnapshot = MyDubListDubFilter.shared.prepareCachedSnapshot()
+        if !hasSnapshot {
+            guard await MyDubListDubFilter.shared.refresh() else {
+                throw URLError(.cannotLoadFromNetwork)
+            }
+        }
+        let qualified = providerPage.results
+            .filter { MyDubListDubFilter.shared.shouldInclude($0) }
+            .map { $0.withAnimeHint(true) }
+        return BrowsePageResult(results: qualified, hasMore: providerPage.hasMore)
+    }
+
     private func fetchDiscoverPage(
         mediaType: String,
         isAnime: Bool,
@@ -2865,6 +2935,15 @@ struct BrowseMediaView: View {
         page: Int,
         ageRating: BrowseAgeRating
     ) async throws -> BrowsePageResult {
+        if isAnime {
+            return try await fetchAnimeProviderBrowsePage(
+                genres: genres, excludedGenres: excludedGenres, years: years,
+                upcomingOnly: upcomingOnly, excludedYears: excludedYears,
+                originCountries: originCountries, sort: sort,
+                minimumRating: minimumRating, page: page, ageRating: ageRating
+            )
+        }
+
         // All discovery pages come directly from TMDB. Anime rows are then
         // cross-walked to an exact AniList identity and qualified by MyDubList;
         // per-episode dub providers never participate in catalogue eligibility.
