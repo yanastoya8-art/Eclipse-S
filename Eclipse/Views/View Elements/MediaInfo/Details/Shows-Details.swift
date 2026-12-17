@@ -496,13 +496,21 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
 
     // The active TMDB or AniList season payload is the canonical episode list.
     private func visibleEpisodes(for detail: TMDBSeasonDetail) -> [TMDBEpisode] {
-        detail.episodes
+        Self.visibleEpisodes(
+            detail.episodes,
+            showUnairedEpisodes: showUnairedEpisodes,
+            today: Self.currentAirDateString()
+        )
     }
 
-    // Preserve provider episode rows here; visibility policy is applied by the
-    // normal episode presentation path rather than by a retired catalogue source.
+    // Hide only episodes with a valid, known future air date. Unknown dates
+    // remain visible so incomplete provider metadata cannot hide an episode.
     nonisolated static func visibleEpisodes(_ episodes: [TMDBEpisode], showUnairedEpisodes: Bool, today: String) -> [TMDBEpisode] {
-        episodes
+        guard !showUnairedEpisodes else { return episodes }
+        return episodes.filter { episode in
+            guard let airDate = validatedAirDateString(episode.airDate) else { return true }
+            return airDate <= today
+        }
     }
 
     private nonisolated static func validatedAirDateString(_ airDate: String?) -> String? {
