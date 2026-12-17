@@ -2869,55 +2869,135 @@ struct BrowseMediaView: View {
         if let ratingFloor { serverBrowseFilters["voteAverageGte"] = ratingFloor }
         if requestedYears.count == 1 { serverBrowseFilters["year"] = requestedYears[0] }
 
-        // Movie and live-action TV discovery must be a direct TMDB request.
-        // Keep anime on its dedicated AniList/MyDubList qualification path until
-        // its exact AniList/MAL crosswalk has been attached to each TMDB row.
-        if !isAnime {
-            var directGenreIDs = effectiveGenreIDs
-            var directExcludedGenreIDs = excludedGenreIDs
-            if includesTVMazeSplitGenre { directGenreIDs.append(10765) }
-            if excludesTVMazeSplitGenre { directExcludedGenreIDs.append(10765) }
+        // All discovery pages come directly from TMDB. Anime rows are then
+        // cross-walked to an exact AniList identity and qualified by MyDubList;
+        // per-episode dub providers never participate in catalogue eligibility.
+        var directGenreIDs = effectiveGenreIDs
+        var directExcludedGenreIDs = excludedGenreIDs
+        if includesTVMazeSplitGenre { directGenreIDs.append(10765) }
+        if excludesTVMazeSplitGenre { directExcludedGenreIDs.append(10765) }
 
-            let discovered = try await tmdbService.discoverMedia(
-                mediaType: mediaType,
-                genreIds: Array(Set(directGenreIDs)).sorted(),
-                requiredGenreIds: requiredGenreIDs,
-                excludedGenreIds: Array(Set(directExcludedGenreIDs)).sorted(),
-                year: requestedYears.count == 1 ? requestedYears.first : nil,
-                dateGte: upcomingOnly ? Self.todayDateString() : nil,
-                originCountries: effectiveCountries,
-                sortBy: tmdbSortValue,
-                minimumVoteCount: voteCountFloor,
-                voteAverageGte: ratingFloor,
-                page: page
-            )
+        let countriesForTMDB = isAnime && effectiveCountries.isEmpty
+            ? ["JP", "CN", "KR", "TW"]
+            : effectiveCountries
+        let discovered = try await tmdbService.discoverMedia(
+            mediaType: mediaType,
+            genreIds: Array(Set(directGenreIDs)).sorted(),
+            requiredGenreIds: requiredGenreIDs,
+            excludedGenreIds: Array(Set(directExcludedGenreIDs)).sorted(),
+            year: requestedYears.count == 1 ? requestedYears.first : nil,
+            dateGte: upcomingOnly ? Self.todayDateString() : nil,
+            originCountries: countriesForTMDB,
+            sortBy: tmdbSortValue,
+            minimumVoteCount: voteCountFloor,
+            voteAverageGte: ratingFloor,
+            page: page
+        )
 
-            let selectedYearSet = Set(requestedYears)
-            let directResults = discovered.results.filter { result in
-                let rawDate = mediaType == "tv"
-                    ? (result.firstAirDate ?? result.releaseDate)
-                    : (result.releaseDate ?? result.firstAirDate)
-                let releaseYear = rawDate.flatMap { Int($0.prefix(4)) }
-                if !selectedYearSet.isEmpty, selectedYearSet.count > 1 {
-                    guard let releaseYear, selectedYearSet.contains(releaseYear) else { return false }
-                }
-                if let releaseYear, excludedYears.contains(releaseYear) { return false }
-                if mediaType == "tv", !BrowseAnimeClassifier.shouldIncludeInTV(result) { return false }
-                return true
+        let selectedYearSet = Set(requestedYears)
+        var pageResults = discovered.results.filter { result in
+            let rawDate = mediaType == "tv"
+                ? (result.firstAirDate ?? result.releaseDate)
+                : (result.releaseDate ?? result.firstAirDate)
+            let releaseYear = rawDate.flatMap { Int($0.prefix(4)) }
+            if !selectedYearSet.isEmpty, selectedYearSet.count > 1 {
+                guard let releaseYear, selectedYearSet.contains(releaseYear) else { return false }
             }
-            return BrowsePageResult(results: directResults, hasMore: discovered.hasMore)
+            if let releaseYear, excludedYears.contains(releaseYear) { return false }
+            if !isAnime, mediaType == "tv", !BrowseAnimeClassifier.shouldIncludeInTV(result) {
+                return false
+            }
+            return true
         }
 
-        // Anime discovery still requires the dedicated title-level MyDubList
-        // identity qualification flow; do not treat episode-level Aniweeb or
-        // AnimeGratis markers as a catalogue gate.
-        let response = await EclipseServerCatalogService.shared.browse(
-            mediaType: "anime",
-            page: page,
-            filters: serverBrowseFilters
-        )
-        guard let response else { throw URLError(.badServerResponse) }
-        return BrowsePageResult(results: response.results, hasMore: response.hasMore)
+        if isAnime {
+            // MyDubList is the only title-level English/Spanish qualification
+            // source. Restore its cached snapshot first and refresh only on a
+            // cache miss, so catalogue loading does not repeatedly redownload it.
+            let hasSnapshot = MyDubListDubFilter.shared.prepareCachedSnapshot()
+            if !hasSnapshot {
+                guard await MyDubListDubFilter.shared.refresh() else {
+                    throw URLError(.cannotLoadFromNetwork)
+                }
+            }
+
+            func resolveAnimeIdentity(_ result: TMDBSearchResult) async -> TMDBSearchResult? {
+                guard result.genreIds?.contains(16) == true,
+                      let seed = await AniListService.shared.searchAnimeIdentity(title: result.displayTitle) else {
+                    return nil
+                }
+                return TMDBSearchResult(
+                    id: result.id,
+                    mediaType: "anime",
+                    title: result.title,
+                    name: result.name,
+                    originalName: result.originalName,
+                    overview: result.overview,
+                    posterPath: result.posterPath,
+                    posterURL: result.posterURL,
+                    heroArtworkURL: result.heroArtworkURL,
+                    titleLogoURL: result.titleLogoURL,
+                    backdropPath: result.backdropPath,
+                    releaseDate: result.releaseDate,
+                    firstAirDate: result.firstAirDate,
+                    voteAverage: result.voteAverage,
+                    popularity: result.popularity,
+                    adult: result.adult,
+                    genreIds: result.genreIds,
+                    genreNames: result.genreNames,
+                    originalLanguage: result.originalLanguage,
+                    originCountry: result.originCountry,
+                    voteCount: result.voteCount,
+                    isAnimeHint: true,
+                    animeIdentitySeed: seed,
+                    animeArtworkURL: result.animeArtworkURL,
+                    animeLogoURL: result.animeLogoURL,
+                    animeTags: seed.animeTags,
+                    fanartTVPosterURL: result.fanartTVPosterURL,
+                    titlelessPosterURL: result.titlelessPosterURL
+                )
+            }
+
+            let identifiedResults = await withTaskGroup(of: TMDBSearchResult?.self) { group in
+                var iterator = pageResults.makeIterator()
+                for _ in 0..<min(4, pageResults.count) {
+                    if let result = iterator.next() {
+                        group.addTask { await resolveAnimeIdentity(result) }
+                    }
+                }
+                var collected: [TMDBSearchResult] = []
+                while let identified = await group.next() {
+                    if let identified { collected.append(identified) }
+                    if let next = iterator.next() {
+                        group.addTask { await resolveAnimeIdentity(next) }
+                    }
+                }
+                return collected
+            }
+
+            let forbiddenAnimeTags: Set<String> = ["hentai", "yuri", "yaoi"]
+            let selectedAnimeTags = Set(
+                (genres.map(\.name) + genres.compactMap(\.keyword))
+                    .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+                    .filter { !$0.isEmpty }
+            )
+            let excludedAnimeTags = Set(
+                (excludedGenres.map(\.name) + excludedGenres.compactMap(\.keyword))
+                    .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+                    .filter { !$0.isEmpty }
+            )
+            pageResults = identifiedResults.filter { result in
+                let tags = Set((result.animeTags ?? []).map { $0.lowercased() })
+                guard tags.isDisjoint(with: forbiddenAnimeTags) else { return false }
+                if !selectedAnimeTags.isEmpty && tags.isDisjoint(with: selectedAnimeTags) {
+                    return false
+                }
+                return tags.isDisjoint(with: excludedAnimeTags)
+                    && MyDubListDubFilter.shared.shouldInclude(result)
+            }
+        }
+
+        return BrowsePageResult(results: pageResults, hasMore: discovered.hasMore)
     }
 
     private static func todayDateString() -> String {
