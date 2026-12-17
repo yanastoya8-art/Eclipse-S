@@ -2946,7 +2946,7 @@ struct BrowseMediaView: View {
                 originalLanguage: originalLanguage,
                 withType: mediaType == "tv" && !isAnime ? "2|4" : nil,
                 sortBy: tmdbSortValue,
-                minimumVoteCount: voteCountFloor,
+                minimumVoteCount: upcomingOnly ? nil : voteCountFloor,
                 // TMDB owns all supported filters, including one original
                 // language per request. English and Spanish are unioned from
                 // two TMDB requests rather than filtered in the app.
