@@ -42,20 +42,27 @@ actor CuevanaCatalogueIndex {
     }
 
     private var cache: [String: CachedAvailability] = [:]
-    private let baseURL = URL(string: "https://wv3.cuevana3.eu")!
+    // Cuevana's current catalogue uses /series/ and /peliculas/ detail routes.
+    private let baseURL = URL(string: "https://cuevan.net/")!
     private let cacheLifetime: TimeInterval = 6 * 60 * 60
-    // Slugs are checked concurrently, so a 6s timeout gives the site time
-    // to return HTML without letting a group of aliases serialize into a stall.
-    private let requestTimeout: TimeInterval = 6
+    private let requestTimeout: TimeInterval = 3
 
-    func contains(titleCandidates: [String], mediaType: String) async -> Bool {
-        let route = mediaType == "tv" ? "ver-serie" : "ver-pelicula"
-        let slugs = Array(Set(titleCandidates.map(Self.slug).filter { !$0.isEmpty }))
-        guard !slugs.isEmpty else { return false }
+    func contains(
+        titleCandidates: [String],
+        mediaType: String,
+        posterPath: String? = nil
+    ) async -> Bool {
+        let route = mediaType == "tv" ? "series" : "peliculas"
+        let candidates = Array(Set(titleCandidates
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }))
+        guard !candidates.isEmpty else { return false }
 
         return await withTaskGroup(of: Bool.self, returning: Bool.self) { group in
-            for slug in slugs {
-                group.addTask { await self.isAvailable(slug: slug, route: route) }
+            for title in candidates {
+                group.addTask {
+                    await self.isAvailable(title: title, route: route, posterPath: posterPath)
+                }
             }
             for await available in group where available {
                 group.cancelAll()
@@ -65,46 +72,144 @@ actor CuevanaCatalogueIndex {
         }
     }
 
-    private func isAvailable(slug: String, route: String) async -> Bool {
+    private func isAvailable(title: String, route: String, posterPath: String?) async -> Bool {
+        let slug = Self.slug(title)
+        guard !slug.isEmpty else { return false }
         let key = "\(route)/\(slug)"
         if let cached = cache[key], cached.expiresAt > Date() {
             return cached.isAvailable
         }
 
-        guard let url = URL(string: "\(route)/\(slug)", relativeTo: baseURL)?.absoluteURL else {
-            return false
-        }
-        var request = URLRequest(url: url)
-        request.timeoutInterval = requestTimeout
-        request.setValue("text/html,application/xhtml+xml", forHTTPHeaderField: "Accept")
-        request.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Version/17.0 Mobile/15E148 Safari/604.1", forHTTPHeaderField: "User-Agent")
-        request.setValue("es-ES,es;q=0.9,en;q=0.8", forHTTPHeaderField: "Accept-Language")
-
-        do {
-            let (_, response) = try await URLSession.shared.data(for: request)
-            guard let http = response as? HTTPURLResponse else { return false }
-            if (200..<300).contains(http.statusCode) {
+        // Try direct routes first. Movie slugs commonly append "-online".
+        let directSlugs = route == "series" ? [slug] : [slug, "\(slug)-online"]
+        for candidate in directSlugs {
+            guard let detailURL = URL(string: "\(route)/\(candidate)/", relativeTo: baseURL)?.absoluteURL else {
+                continue
+            }
+            if await Self.directPageExists(detailURL, route: route, slug: candidate) {
                 cache[key] = CachedAvailability(
                     isAvailable: true,
                     expiresAt: Date().addingTimeInterval(cacheLifetime)
                 )
                 return true
             }
-            // Only a definitive missing page is negative evidence. Cloudflare,
-            // rate limits, and server errors are transient and must not poison
-            // the six-hour availability cache.
-            if http.statusCode == 404 || http.statusCode == 410 {
-                cache[key] = CachedAvailability(
-                    isAvailable: false,
-                    expiresAt: Date().addingTimeInterval(cacheLifetime)
-                )
+        }
+
+        // Cuevana localizes many detail slugs into Spanish, so deriving a path
+        // from TMDB's English/original title misses real catalogue entries.
+        // Its public search endpoint resolves aliases to canonical detail links.
+        guard var components = URLComponents(
+            url: baseURL.appendingPathComponent("search"),
+            resolvingAgainstBaseURL: false
+        ) else { return false }
+        components.queryItems = [URLQueryItem(name: "q", value: title)]
+        guard let searchURL = components.url else { return false }
+        let request = Self.browserRequest(for: searchURL, timeout: requestTimeout)
+
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse,
+                  (200..<300).contains(http.statusCode),
+                  data.count <= 4 * 1_024 * 1_024,
+                  let html = String(data: data, encoding: .utf8) else {
+                return false
             }
-            return false
+            let available = Self.searchResultsContainMatch(
+                html,
+                route: route,
+                queryTitle: title,
+                posterPath: posterPath
+            )
+            cache[key] = CachedAvailability(
+                isAvailable: available,
+                expiresAt: Date().addingTimeInterval(cacheLifetime)
+            )
+            return available
         } catch {
             // A timeout/network failure is not proof that the title is absent.
             // Do not cache failures; a later browse attempt can retry.
             return false
         }
+    }
+
+    private static func browserRequest(for url: URL, timeout: TimeInterval) -> URLRequest {
+        var request = URLRequest(url: url)
+        request.timeoutInterval = timeout
+        request.setValue(
+            "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
+            forHTTPHeaderField: "User-Agent"
+        )
+        request.setValue("text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", forHTTPHeaderField: "Accept")
+        request.setValue("es-ES,es;q=0.9,en;q=0.8", forHTTPHeaderField: "Accept-Language")
+        request.setValue("https://cuevan.net/", forHTTPHeaderField: "Referer")
+        return request
+    }
+
+    private static func directPageExists(_ url: URL, route: String, slug: String) async -> Bool {
+        let request = browserRequest(for: url, timeout: 2.5)
+        do {
+            let (_, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse,
+                  (200..<300).contains(http.statusCode),
+                  let finalURL = http.url,
+                  finalURL.host?.lowercased() == "cuevan.net" else { return false }
+            let path = finalURL.path.lowercased()
+            return path.hasPrefix("/\(route)/") && path.contains(slug.lowercased())
+        } catch {
+            return false
+        }
+    }
+
+    private static func searchResultsContainMatch(
+        _ html: String,
+        route: String,
+        queryTitle: String,
+        posterPath: String?
+    ) -> Bool {
+        let pattern = #"<a\b[^>]*href=["'](?:https?://cuevan\.net)?/(series|peliculas)/[^"']+["'][^>]*>([\s\S]*?)</a>"#
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else {
+            return false
+        }
+        let expectedPoster = posterPath.map { URL(fileURLWithPath: $0).lastPathComponent.lowercased() }
+        let queryTokens = Set(normalizedTitle(queryTitle).split(separator: " ").map(String.init))
+        let range = NSRange(html.startIndex..., in: html)
+        for match in regex.matches(in: html, range: range) {
+            guard let routeRange = Range(match.range(at: 1), in: html),
+                  String(html[routeRange]).lowercased() == route,
+                  let bodyRange = Range(match.range(at: 2), in: html) else { continue }
+            let body = String(html[bodyRange])
+            if let expectedPoster, !expectedPoster.isEmpty, body.lowercased().contains(expectedPoster) {
+                return true
+            }
+            let titlePattern = #"<h3\b[^>]*>([\s\S]*?)</h3>"#
+            let titleRegex = try? NSRegularExpression(pattern: titlePattern, options: [.caseInsensitive])
+            let titleRange = NSRange(body.startIndex..., in: body)
+            let cardTitle: String
+            if let titleMatch = titleRegex?.firstMatch(in: body, range: titleRange),
+               let valueRange = Range(titleMatch.range(at: 1), in: body) {
+                cardTitle = String(body[valueRange])
+            } else {
+                cardTitle = body
+            }
+            let plainTitle = cardTitle
+                .replacingOccurrences(of: #"<[^>]+>"#, with: " ", options: .regularExpression)
+                .replacingOccurrences(of: "&amp;", with: "&")
+                .replacingOccurrences(of: "&#39;", with: "'")
+            let resultTokens = Set(normalizedTitle(plainTitle).split(separator: " ").map(String.init))
+            let overlap = queryTokens.intersection(resultTokens).count
+            if !queryTokens.isEmpty && overlap >= min(2, queryTokens.count) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private static func normalizedTitle(_ title: String) -> String {
+        let folded = title.folding(
+            options: [.diacriticInsensitive, .caseInsensitive],
+            locale: Locale(identifier: "en_US_POSIX")
+        ).lowercased()
+        return String(folded.filter { $0.isLetter || $0.isNumber || $0.isWhitespace })
     }
 
     private static func slug(_ value: String) -> String {
@@ -3023,7 +3128,8 @@ struct BrowseMediaView: View {
                     group.addTask {
                         let found = await CuevanaCatalogueIndex.shared.contains(
                             titleCandidates: candidates,
-                            mediaType: mediaType
+                            mediaType: mediaType,
+                            posterPath: otherLanguagePage.results[index].posterPath
                         )
                         return found ? index : -1
                     }
