@@ -861,6 +861,7 @@ class TMDBContentFilter: ObservableObject {
         }
         let ageRows = pendingRows
         let hasAnimeAgeRows = ageRows.contains(where: { Self.isAnimeResult($0) })
+        let hasAnimeRuntimeRows = !animeRuntimeRows.isEmpty
         let ratingRows = pendingRows.filter { !Self.isAnimeResult($0) }
 
         // Start each independent metadata family immediately. The UI waits no
@@ -906,9 +907,9 @@ class TMDBContentFilter: ObservableObject {
                 }
                 for await _ in group {}
             }
-            if hasAnimeAgeRows {
-                // Publish one metadata-only refresh after all anime age
-                // lookups have settled, rather than one reload per title.
+            if hasAnimeAgeRows || hasAnimeRuntimeRows {
+                // Publish one metadata-only refresh after all anime age/runtime
+                // lookups have settled, rather than one reload per title/provider.
                 Self.postCatalogMetadataDidResolve()
             }
         }
@@ -1801,14 +1802,12 @@ class TMDBContentFilter: ObservableObject {
                     }
                 }
             }
-            var didResolveAny = false
             while let (key, runtime, succeeded) = await group.next() {
                 runtimeMetadataLock.lock()
                 runtimeLoadingKeys.remove(key)
                 if succeeded {
                     runtimeCheckedKeys.insert(key)
                     if let runtime, runtime > 0 { runtimeMinutesByKey[key] = runtime }
-                    didResolveAny = true
                 }
                 runtimeMetadataLock.unlock()
                 if let next = iterator.next() {
@@ -1821,9 +1820,6 @@ class TMDBContentFilter: ObservableObject {
                         }
                     }
                 }
-            }
-            if didResolveAny {
-                TMDBContentFilter.postCatalogMetadataDidResolve()
             }
         }
     }
