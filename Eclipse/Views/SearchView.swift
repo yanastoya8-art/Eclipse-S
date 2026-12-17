@@ -3380,7 +3380,13 @@ struct BrowseMediaView: View {
     private func deduplicatedServerResults(_ fetched: [TMDBSearchResult]) -> [TMDBSearchResult] {
         var seen = Set<String>()
         var seenAnimeTitles = Set<String>()
+        var seenTMDBIdentities = Set<String>()
         return fetched.filter { result in
+            // AniList/TMDB mapping can change the mediaType label while
+            // enrichment is in flight. TMDB IDs are still canonical within
+            // their movie-vs-TV namespace, so collapse that representation too.
+            let tmdbIdentity = "\(result.isMovie ? "movie" : "tv"):\(result.id)"
+            guard seenTMDBIdentities.insert(tmdbIdentity).inserted else { return false }
             // AniList is the preferred anime identity, with MAL and a
             // normalized exact title as fallbacks for provider rows whose
             // crosswalk has not arrived yet. Also collapse aliases that map
