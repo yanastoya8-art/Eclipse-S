@@ -1220,7 +1220,17 @@ class TMDBContentFilter: ObservableObject {
         let metadataKey = Self.runtimeCacheKey(for: result)
         runtimeMetadataLock.lock()
         let productionWasChecked = productionMetadataCheckedKeys.contains(metadataKey)
-        let productionNames = productionCompaniesByKey[metadataKey] ?? []
+            || result.productionMetadataChecked == true
+        let productionNames = {
+            let cached = productionCompaniesByKey[metadataKey] ?? []
+            let supplied = [
+                result.productionCompanies ?? [],
+                result.productionNetworks ?? [],
+                result.productionCreators ?? [],
+                result.productionStudios ?? []
+            ].flatMap { $0 }
+            return supplied.isEmpty ? cached : supplied
+        }()
         runtimeMetadataLock.unlock()
         if !result.bypassesUnofficialProducerFilter {
             guard productionWasChecked, !productionNames.isEmpty else { return false }
@@ -1238,7 +1248,9 @@ class TMDBContentFilter: ObservableObject {
         if Self.isAnimeResult(result) {
             guard let age = cachedAnimeAgeRating(for: result), age != .unknown else { return false }
         } else {
-            guard let age = TMDBMaturityRatingStore.shared.rating(isMovie: result.isMovie, id: result.id),
+            let suppliedAge = result.ageRating.map { MaturityRating.ratingForFiltering(certification: $0) }
+            guard let age = suppliedAge.flatMap({ $0 == .unknown ? nil : $0 })
+                    ?? TMDBMaturityRatingStore.shared.rating(isMovie: result.isMovie, id: result.id),
                   age != .unknown else { return false }
         }
         let cachedScore: Double? = {
@@ -1248,7 +1260,8 @@ class TMDBContentFilter: ObservableObject {
         }()
         guard let score = cachedScore ?? result.voteAverage, score >= 6 else { return false }
         if ProfileSettingsStore.active.bool(forKey: "catalogHideUnder20MinuteContent") {
-            guard let runtime = cachedRuntimeMinutes(for: metadataKey),
+            guard let runtime = result.runtimeMinMinutes ?? result.runtimeMinutes
+                    ?? cachedRuntimeMinutes(for: metadataKey),
                   CatalogRuntimeFilterPolicy.shouldInclude(runtimeMinutes: runtime) else { return false }
         }
         guard shouldIncludeForConfiguredAgeAndAudio(
