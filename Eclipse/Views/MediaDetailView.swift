@@ -3950,44 +3950,51 @@ struct MediaDetailContentView: View {
     @ViewBuilder
     private var episodesSection: some View {
         if !searchResult.isMovie {
-            TVShowSeasonsSection(
-                tvShow: tvShowDetail,
-                isAnime: isAnimeShow,
-                selectedSeason: $selectedSeason,
-                seasonDetail: Binding(
-                    get: { seasonDetailVisibleInEpisodePicker },
-                    set: { seasonDetail = $0 }
-                ),
-                selectedEpisodeForSearch: Binding(get: { selectedEpisodeForSearch }, set: {
-                    trackerPlaybackPresentationGeneration = UUID()
-                    selectedEpisodeForSearch = $0
-                }),
-                specialEpisodeContext: $selectedSpecialEpisodeContext,
-                seasonSelectorInsertedContent: AnyView(specialsOVASection),
-                hasSpecialEpisodeChoices: !hideAnimeSpecialsAndOVAs && !animeSpecialEntries.isEmpty,
-                animeEpisodes: anilistEpisodes,
-                animeEpisodeContextIndex: AnimeEpisodeContextIndex(episodes: anilistEpisodes ?? []),
-                animeSeasonTitles: animeSeasonTitles,
-                animeSeasonRomajiTitles: animeSeasonRomajiTitles,
-                animeSeasonAniListIds: animeSeasonAniListIds,
-                animeSeasonKitsuIds: animeSeasonKitsuIds,
-                animeProviderAliases: animeProviderAliases,
-                nextEpisodeNotificationRoute: nextEpisodeNotificationRoute,
-                showsMetadataDetails: false,
-                showsInsertedContent: false,
-                defersInitialSeasonLoad: initialNotificationSelection.map {
-                    handledNotificationSelectionID != $0.id
-                } ?? false,
-                tmdbService: tmdbService
-            ) {
-                EmptyView()
-            }
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("mediaDetail.episodeChooser")
+            VStack(alignment: .leading, spacing: 10) {
+                if isAnimeShow {
+                    Toggle("Hide Undubbed Episodes", isOn: $hideUndubbedEpisodes)
+                        .font(.subheadline)
+                        .accessibilityIdentifier("mediaDetail.hideUndubbedEpisodes")
+                }
+                TVShowSeasonsSection(
+                    tvShow: tvShowDetail,
+                    isAnime: isAnimeShow,
+                    selectedSeason: $selectedSeason,
+                    seasonDetail: Binding(
+                        get: { seasonDetailVisibleInEpisodePicker },
+                        set: { seasonDetail = $0 }
+                    ),
+                    selectedEpisodeForSearch: Binding(get: { selectedEpisodeForSearch }, set: {
+                        trackerPlaybackPresentationGeneration = UUID()
+                        selectedEpisodeForSearch = $0
+                    }),
+                    specialEpisodeContext: $selectedSpecialEpisodeContext,
+                    seasonSelectorInsertedContent: AnyView(specialsOVASection),
+                    hasSpecialEpisodeChoices: !hideAnimeSpecialsAndOVAs && !animeSpecialEntries.isEmpty,
+                    animeEpisodes: anilistEpisodes,
+                    animeEpisodeContextIndex: AnimeEpisodeContextIndex(episodes: anilistEpisodes ?? []),
+                    animeSeasonTitles: animeSeasonTitles,
+                    animeSeasonRomajiTitles: animeSeasonRomajiTitles,
+                    animeSeasonAniListIds: animeSeasonAniListIds,
+                    animeSeasonKitsuIds: animeSeasonKitsuIds,
+                    animeProviderAliases: animeProviderAliases,
+                    nextEpisodeNotificationRoute: nextEpisodeNotificationRoute,
+                    showsMetadataDetails: false,
+                    showsInsertedContent: false,
+                    defersInitialSeasonLoad: initialNotificationSelection.map {
+                        handledNotificationSelectionID != $0.id
+                    } ?? false,
+                    tmdbService: tmdbService
+                ) {
+                    EmptyView()
+                }
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("mediaDetail.episodeChooser")
 #if os(tvOS)
-            .focusScope(tvEpisodeChooserFocusScope)
-            .focusSection()
+                .focusScope(tvEpisodeChooserFocusScope)
+                .focusSection()
 #endif
+            }
         }
     }
 
