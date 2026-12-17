@@ -6520,22 +6520,8 @@ struct MediaDetailContentView: View {
 
     private func startExperimentalExtrasLoadIfNeeded() {
         experimentalExtrasLoadTask?.cancel()
-        // TV/movie stills and trailers are fetched from their exact TMDB identity.
-        guard !searchResult.isAnime else {
-            // Anime metadata/artwork is resolved through its canonical anime providers.
-            isLoadingExperimentalExtras = false
-            experimentalExtrasLoadTask = nil
-            return
-        }
-        let isAnimeRoute = searchResult.isProviderOwnedAnime
-            || searchResult.isAnimeHint == true
-            || searchResult.animeIdentitySeed != nil
-            || isAnimeShow
-        guard !isAnimeRoute else {
-            isLoadingExperimentalExtras = false
-            experimentalExtrasLoadTask = nil
-            return
-        }
+        // TMDB supplies stills and trailers for movies, live-action TV, and
+        // anime after AniMap has attached the canonical TMDB show ID.
 
         // TMDB supplies promotional stills and trailers for TV and movies.
         guard ExperimentalFeatureState.isEnabledAtLaunch else {
