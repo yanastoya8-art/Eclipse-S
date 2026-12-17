@@ -2946,7 +2946,7 @@ enum AniListAnimeCatalogFilterBuilder {
         }
     }
 
-    private static func quotedArray(_ values: [String]) -> String? {
+    static func quotedArray(_ values: [String]) -> String? {
         guard !values.isEmpty,
               let data = try? JSONSerialization.data(withJSONObject: values),
               let encoded = String(data: data, encoding: .utf8) else { return nil }
@@ -5907,7 +5907,7 @@ final class AniListService {
         )
         let genreSelections: [(alias: String, genre: String?)] = selectedGenres.isEmpty
             ? [("catalog", nil)]
-            : selectedGenres.enumerated().map { ("genre\\($0.offset)", $0.element) }
+            : selectedGenres.enumerated().map { ("genre\($0.offset)", $0.element) }
         let mediaFields = """
             id
             idMal
@@ -5924,23 +5924,23 @@ final class AniListService {
             let genreClause: String
             if let genre = selection.genre,
                let encoded = AniListAnimeCatalogFilterBuilder.quotedArray([genre]) {
-                genreClause = ", genre_in: \\(encoded)"
+                genreClause = ", genre_in: \(encoded)"
             } else {
                 genreClause = ""
             }
             return """
-                \\(selection.alias): Page(\\(pageRequest.graphQLArguments)) {
+                \(selection.alias): Page(\(pageRequest.graphQLArguments)) {
                     pageInfo { hasNextPage }
-                    media(type: ANIME, sort: [\\(sort)]\\(statusClause)\\(filterArguments)\\(genreClause)) {
-                        \\(mediaFields)
+                    media(type: ANIME, sort: [\(sort)]\(statusClause)\(filterArguments)\(genreClause)) {
+                        \(mediaFields)
                     }
                 }
             """
-        }.joined(separator: "\\n")
+        }.joined(separator: "\n")
 
         let query = """
         query {
-        \\(pageSelections)
+        \(pageSelections)
         }
         """
 
