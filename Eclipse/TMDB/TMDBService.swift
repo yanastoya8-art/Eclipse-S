@@ -3696,7 +3696,7 @@ actor FanartTVLogoService {
               id.utf8.count <= 64,
               id.range(of: #"^[A-Za-z0-9_-]+$"#, options: .regularExpression) != nil,
               ["tv", "movies"].contains(resource),
-              var components = URLComponents(string: "https://webservice.fanart.tv/v3.2/\\(resource)/\\(id)") else {
+              var components = URLComponents(string: "https://webservice.fanart.tv/v3.2/\(resource)/\(id)") else {
             return nil
         }
         var queryItems = [URLQueryItem(name: "api_key", value: key)]
@@ -3714,7 +3714,7 @@ actor FanartTVLogoService {
             return data
         } catch {
             Logger.shared.log(
-                "Fanart.tv direct request failed resource=\\(resource) id=\\(id): \\(error.localizedDescription)",
+                "Fanart.tv direct request failed resource=\(resource) id=\(id): \(error.localizedDescription)",
                 type: "Artwork"
             )
             return nil
@@ -3750,10 +3750,10 @@ actor FanartTVLogoService {
         let isTVLookup: Bool
         if isMovie {
             if let validTMDBID {
-                key = "movie-tmdb:\\(validTMDBID)"
+                key = "movie-tmdb:\(validTMDBID)"
                 data = await fetchProviderData(resource: "movies", id: String(validTMDBID), source: "tmdb")
             } else if let validIMDbID {
-                key = "movie-imdb:\\(validIMDbID)"
+                key = "movie-imdb:\(validIMDbID)"
                 data = await fetchProviderData(resource: "movies", id: validIMDbID, source: "imdb")
             } else {
                 return nil
@@ -3761,20 +3761,20 @@ actor FanartTVLogoService {
             isTVLookup = false
         } else {
             if let validTVDBID {
-                key = "tv-tvdb:\\(validTVDBID)"
+                key = "tv-tvdb:\(validTVDBID)"
                 data = await fetchProviderData(resource: "tv", id: String(validTVDBID))
             } else if let validTMDBID {
-                key = "tv-tmdb:\\(validTMDBID)"
+                key = "tv-tmdb:\(validTMDBID)"
                 data = await fetchProviderData(resource: "tv", id: String(validTMDBID), source: "tmdb")
             } else if let validIMDbID {
-                key = "tv-imdb:\\(validIMDbID)"
+                key = "tv-imdb:\(validIMDbID)"
                 data = await fetchProviderData(resource: "tv", id: validIMDbID, source: "imdb")
             } else {
                 return nil
             }
             isTVLookup = true
         }
-        let cacheKey = "background:\\(key)"
+        let cacheKey = "background:\(key)"
         if attempted.contains(cacheKey) { return cache[cacheKey] }
         guard let data else { return nil }
         let backgrounds: [Background]
