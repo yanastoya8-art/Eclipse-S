@@ -2419,9 +2419,9 @@ actor TaizenAnimeAgeRatingService {
         // called Taizen; it only tried AniMap -> Jikan, which silently failed
         // whenever an anime had no unique MAL crosswalk.
         let selections = missing.enumerated().map { index, id in
-            "a\\(index): anime(id: \\(id)) { id ageRating { rating certifications { region rating } } }"
-        }.joined(separator: "\\n")
-        let query = "query {\\n\\(selections)\\n}"
+            "a\(index): anime(id: \(id)) { id ageRating { rating certifications { region rating } } }"
+        }.joined(separator: "\n")
+        let query = "query {\n\(selections)\n}"
         var components = URLComponents(string: "https://taizen.moe/api/graphql")
         components?.queryItems = [URLQueryItem(name: "query", value: query)]
         guard let url = components?.url else { throw URLError(.badURL) }
@@ -2455,7 +2455,7 @@ actor TaizenAnimeAgeRatingService {
                     let mapping = await AniMapMappingService.shared.mappingsResult(forAniListId: id)
                     let malIDs = Set(mapping.mappings
                         .filter { $0.anilistId == id }
-                        .compactMap(\\.malId))
+                        .compactMap(\.malId))
                     guard malIDs.count == 1, let malID = malIDs.first else {
                         return (id, nil)
                     }
