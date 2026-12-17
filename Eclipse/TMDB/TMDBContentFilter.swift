@@ -1054,14 +1054,11 @@ class TMDBContentFilter: ObservableObject {
             let names = suppliedNames.isEmpty ? cachedNames : suppliedNames
             guard checked, !names.isEmpty else { return false }
 
-            if ProfileSettingsStore.active.bool(forKey: "catalogHideUnofficialContent"),
-               Self.isUnofficialCreatorContent(
-                   title: result.displayTitle,
-                   overview: overview,
-                   productionCompanies: names
-               ) {
-                return false
-            }
+            guard !Self.isUnofficialCreatorContent(
+                title: result.displayTitle,
+                overview: overview,
+                productionCompanies: names
+            ) else { return false }
             return true
         }
     }
