@@ -6176,13 +6176,20 @@ struct MediaDetailContentView: View {
     }
 
     private func tmdbEpisode(from aniEpisode: AniListEpisode) -> TMDBEpisode {
-        TMDBEpisode(
+        let dubLabels = [
+            aniEpisode.isDubbed == true ? "EN Dub" : nil,
+            aniEpisode.isSpanishDubbed == true ? "ES Dub" : nil
+        ].compactMap { $0 }
+        let episodeTitle = dubLabels.isEmpty
+            ? aniEpisode.title
+            : "\(dubLabels.joined(separator: " · ")) · \(aniEpisode.title)"
+        return TMDBEpisode(
             id: RemoteMediaNumericBoundary.syntheticIdentifier([
                 (searchResult.id, 1_000_000),
                 (aniEpisode.seasonNumber, 10_000),
                 (aniEpisode.number, 1)
             ]),
-            name: aniEpisode.isDubbed == true ? "Dubbed · \(aniEpisode.title)" : aniEpisode.title,
+            name: episodeTitle,
             overview: aniEpisode.description,
             stillPath: aniEpisode.stillPath,
             episodeNumber: aniEpisode.number,
