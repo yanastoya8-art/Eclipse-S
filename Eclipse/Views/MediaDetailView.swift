@@ -3931,10 +3931,19 @@ struct MediaDetailContentView: View {
             // and neither per-episode source has positively marked them.
             // A missing provider response is not treated as dub evidence.
             if isAnimeShow && hideUndubbedEpisodes {
-                guard let animeEpisode = animeEpisodesByNumber[episode.episodeNumber],
-                      animeEpisode.isDubbed == true || animeEpisode.isSpanishDubbed == true else {
-                    return false
+                // Keep episodes visible until both independent providers have
+                // completed. A late English or Spanish marker then reveals the
+                // episode immediately without waiting for the other provider.
+                guard let animeEpisode = animeEpisodesByNumber[episode.episodeNumber] else {
+                    return true
                 }
+                return AnimeEpisodeDubVisibilityPolicy.shouldShowEpisode(
+                    hideUndubbed: true,
+                    hasEnglishEvidence: animeEpisode.isDubbed == true,
+                    hasSpanishEvidence: animeEpisode.isSpanishDubbed == true,
+                    englishProviderSucceeded: animeEpisode.englishDubMarkingCompleted,
+                    spanishProviderSucceeded: animeEpisode.spanishDubMarkingCompleted
+                )
             }
             return true
         }
@@ -3969,7 +3978,13 @@ struct MediaDetailContentView: View {
                 return false
             }
             if isAnimeShow && hideUndubbedEpisodes {
-                return episode.isDubbed == true || episode.isSpanishDubbed == true
+                return AnimeEpisodeDubVisibilityPolicy.shouldShowEpisode(
+                    hideUndubbed: true,
+                    hasEnglishEvidence: episode.isDubbed == true,
+                    hasSpanishEvidence: episode.isSpanishDubbed == true,
+                    englishProviderSucceeded: episode.englishDubMarkingCompleted,
+                    spanishProviderSucceeded: episode.spanishDubMarkingCompleted
+                )
             }
             return true
         }
@@ -6199,14 +6214,9 @@ struct MediaDetailContentView: View {
     }
 
     private func tmdbEpisode(from aniEpisode: AniListEpisode) -> TMDBEpisode {
-        let dubLabels = [
-            aniEpisode.isDubbed == true ? "EN Dub" : nil,
-            aniEpisode.isSpanishDubbed == true ? "ES Dub" : nil
-        ].compactMap { $0 }
-        let episodeTitle = dubLabels.isEmpty
-            ? aniEpisode.title
-            : "\(dubLabels.joined(separator: " · ")) · \(aniEpisode.title)"
-        return TMDBEpisode(
+        // Dub availability is rendered as independent badges, never appended
+        // to the episode's actual title.
+        let episodeTitle = aniEpisode.title        return TMDBEpisode(
             id: RemoteMediaNumericBoundary.syntheticIdentifier([
                 (searchResult.id, 1_000_000),
                 (aniEpisode.seasonNumber, 10_000),
@@ -6237,7 +6247,7 @@ struct MediaDetailContentView: View {
         let seasonTitles = animeSeasonTitles
         Task(priority: .utility) {
             let evidenceBySeason = await withTaskGroup(
-                of: (Int, Set<Int>, AnimeGratisEpisodeDubResult).self
+                of: (Int, Set<Int>, Bool, AnimeGratisEpisodeDubResult).self
             ) { group in
                 for (seasonNumber, anilistID) in validSeasons {
                     let availableNumbers = (episodesBySeason[seasonNumber] ?? []).map(\.number)
@@ -6258,13 +6268,14 @@ struct MediaDetailContentView: View {
                         return (
                             seasonNumber,
                             englishEvidence.episodeNumbers,
+                            englishEvidence.succeeded,
                             spanishEvidence
                         )
                     }
                 }
-                var values: [Int: (english: Set<Int>, spanish: AnimeGratisEpisodeDubResult)] = [:]
-                for await (seasonNumber, englishNumbers, spanishEvidence) in group {
-                    values[seasonNumber] = (englishNumbers, spanishEvidence)
+                var values: [Int: (english: Set<Int>, englishSucceeded: Bool, spanish: AnimeGratisEpisodeDubResult)] = [:]
+                for await (seasonNumber, englishNumbers, englishSucceeded, spanishEvidence) in group {
+                    values[seasonNumber] = (englishNumbers, englishSucceeded, spanishEvidence)
                 }
                 return values
             }
@@ -6279,6 +6290,8 @@ struct MediaDetailContentView: View {
                         dubbedEpisodeNumbers: evidence?.english ?? []
                     )
                     marked.isSpanishDubbed = evidence?.spanish.spanishEpisodeNumbers.contains(episode.number) == true
+                    marked.englishDubMarkingCompleted = evidence?.englishSucceeded == true
+                    marked.spanishDubMarkingCompleted = evidence?.spanish.succeeded == true
                     return marked
                 }
                 self.anilistEpisodes = markedEpisodes
