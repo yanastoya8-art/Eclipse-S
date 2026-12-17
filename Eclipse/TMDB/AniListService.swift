@@ -17651,7 +17651,7 @@ enum CuevanaTVHTTP {
     static func seasonURL(in html: String, seasonNumber: Int) -> URL? {
         let pattern = #"href\s*=\s*["']([^"']*?/temporada-(\d+)/?(?:[?#][^"']*)?)["']"#
         guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return nil }
-        let baseURL = URL(string: "https://cuevan.net/series/")!
+        let baseURL = URL(string: "https://cuevan.net/")!
         for match in regex.matches(in: html, range: NSRange(html.startIndex..., in: html)) {
             guard let numberRange = Range(match.range(at: 2), in: html),
                   Int(html[numberRange]) == seasonNumber,
