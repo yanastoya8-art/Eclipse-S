@@ -132,9 +132,8 @@ struct StarRatingView: View {
         }
     }
 
-    private var effectiveSeasonNumber: Int? {
-        !isMovie && locksToSeason && !showingWholeShow ? seasonNumber : nil
-    }
+    // User ratings belong to the whole TV show/anime, never an individual season.
+    private var effectiveSeasonNumber: Int? { nil }
 
     private var storageAniListID: Int? {
         effectiveSeasonNumber != nil ? knownAniListID.flatMap { $0 > 0 ? $0 : nil } : nil
@@ -168,26 +167,10 @@ struct StarRatingView: View {
     private var scopeControls: some View {
         if !isMovie {
             HStack {
-                Text(effectiveSeasonNumber != nil ? (seasonTitle ?? "Season \(seasonNumber ?? 1)") : (locksToSeason && !showingWholeShow ? "Choose a Season" : "Whole Show"))
+                Text("Whole Show")
                     .font(.caption.weight(.semibold))
                     .accessibilityIdentifier("ratings.scope")
                 Spacer()
-                if locksToSeason {
-                    Button(showingWholeShow ? "Use Selected Season" : "Whole Show") {
-                        showingWholeShow.toggle()
-                        loadScope()
-                    }
-                    .font(.caption)
-                    .buttonStyle(.bordered)
-                    .accessibilityIdentifier("ratings.change-scope")
-                }
-            }
-            if effectiveSeasonNumber != nil,
-               ratingManager.rating(for: mediaId, isMovie: false) != nil ||
-                !ratingManager.note(for: mediaId, isMovie: false).isEmpty {
-                Text("A whole-show rating or note is also saved. Select Whole Show to view it.")
-                    .font(.caption2)
-                    .foregroundColor(.secondary)
             }
         }
     }
