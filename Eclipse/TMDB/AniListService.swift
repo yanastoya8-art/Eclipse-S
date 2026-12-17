@@ -2991,9 +2991,12 @@ private enum AniListAnimeCatalogFilterBuilder {
         let selectedGenres = strings(filters["animeGenres"]).isEmpty
             ? selectedKeys.filter { !$0.lowercased().hasPrefix("keyword-") }
             : strings(filters["animeGenres"])
-        let excludedGenres = strings(filters["excludedAnimeGenres"]).isEmpty
+        var excludedGenres = strings(filters["excludedAnimeGenres"]).isEmpty
             ? excludedKeys.filter { !$0.lowercased().hasPrefix("keyword-") }
             : strings(filters["excludedAnimeGenres"])
+        // These categories are excluded by the app's standing anime content policy.
+        excludedGenres += ["Documentary", "Music"]
+        excludedGenres = Array(Set(excludedGenres)).sorted()
         let selectedTagsFromKeys = selectedKeys.filter { $0.lowercased().hasPrefix("keyword-") }
             .map { String($0.dropFirst("keyword-".count)) }
         let excludedTagsFromKeys = excludedKeys.filter { $0.lowercased().hasPrefix("keyword-") }
@@ -3026,6 +3029,9 @@ private enum AniListAnimeCatalogFilterBuilder {
         if defaults.bool(forKey: "catalogHideUnofficialContent") {
             blockedTags += ["Fan Animation", "Fan Made", "Independent Animation", "YouTube Animation"]
         }
+        // Keep non-story formats out of Anime Browse at the provider query,
+        // rather than downloading them and discarding them in the view.
+        blockedTags += ["Reality", "Talk Show", "Podcast", "News", "Variety Show", "Music Video"]
         if let value = quotedArray(Array(Set(blockedTags)).sorted()) {
             clauses.append("tag_not_in: \(value)")
         }
@@ -3061,8 +3067,9 @@ private enum AniListAnimeCatalogFilterBuilder {
         if defaults.bool(forKey: "catalogHideAnimeSpecialsAndOVAs") {
             clauses.append("format_not_in: [SPECIAL, OVA]")
         }
-        if defaults.bool(forKey: "catalogHideUnder20MinuteContent") {
-            clauses.append("duration_greater: 19")
+        let minimumRuntime = max(20, (filters["minimumRuntimeMinutes"] as? Int) ?? 20)
+        if defaults.bool(forKey: "catalogHideUnder20MinuteContent") || minimumRuntime > 0 {
+            clauses.append("duration_greater: \(minimumRuntime - 1)")
         }
         if upcomingOnly {
             clauses.append("status_in: [NOT_YET_RELEASED]")
