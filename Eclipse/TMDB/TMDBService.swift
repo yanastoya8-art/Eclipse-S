@@ -2005,7 +2005,12 @@ class TMDBService: ObservableObject {
         year: Int? = nil,
         dateGte: String? = nil,
         originCountries: [String] = [],
+        excludedOriginCountries: [String] = [],
         originalLanguage: String? = nil,
+        minimumRuntimeMinutes: Int? = nil,
+        maximumRuntimeMinutes: Int? = nil,
+        certificationCountry: String? = nil,
+        certificationLte: String? = nil,
         sortBy: String = "popularity.desc",
         minimumVoteCount: Int? = nil,
         voteAverageGte: Double? = nil,
@@ -2063,8 +2068,28 @@ class TMDBService: ObservableObject {
             queryItems.append(URLQueryItem(name: "with_origin_country", value: originCountryValue))
         }
 
+        if !excludedOriginCountries.isEmpty {
+            queryItems.append(URLQueryItem(
+                name: "without_origin_country",
+                value: TMDBDiscoverFilterPolicy.originCountryQueryValue(excludedOriginCountries) ?? ""
+            ))
+        }
+
         if let originalLanguage, !originalLanguage.isEmpty {
             queryItems.append(URLQueryItem(name: "with_original_language", value: originalLanguage))
+        }
+
+        if let minimumRuntimeMinutes, minimumRuntimeMinutes > 0 {
+            queryItems.append(URLQueryItem(name: "with_runtime.gte", value: String(minimumRuntimeMinutes)))
+        }
+        if let maximumRuntimeMinutes, maximumRuntimeMinutes > 0 {
+            queryItems.append(URLQueryItem(name: "with_runtime.lte", value: String(maximumRuntimeMinutes)))
+        }
+
+        if let certificationCountry, !certificationCountry.isEmpty,
+           let certificationLte, !certificationLte.isEmpty {
+            queryItems.append(URLQueryItem(name: "certification_country", value: certificationCountry))
+            queryItems.append(URLQueryItem(name: "certification.lte", value: certificationLte))
         }
 
         if let minimumVoteCount {
