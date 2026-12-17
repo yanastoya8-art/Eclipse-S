@@ -2944,17 +2944,23 @@ struct BrowseMediaView: View {
             )
         }
 
-        // All discovery pages come directly from TMDB. Anime rows are then
-        // cross-walked to an exact AniList identity and qualified by MyDubList;
-        // per-episode dub providers never participate in catalogue eligibility.
-        var directGenreIDs = effectiveGenreIDs
-        var directExcludedGenreIDs = excludedGenreIDs
-        if includesTVMazeSplitGenre { directGenreIDs.append(10765) }
-        if excludesTVMazeSplitGenre { directExcludedGenreIDs.append(10765) }
-
-        let countriesForTMDB = isAnime && effectiveCountries.isEmpty
-            ? ["JP", "CN", "KR", "TW"]
-            : effectiveCountries
+        // TMDB applies every discovery filter it supports. Only filters that
+        // cannot be represented by a single discover request (for example,
+        // selecting multiple individual years) are completed locally below.
+        let directGenreIDs = genres.compactMap(\.tmdbGenreID)
+        let directExcludedGenreIDs = excludedGenres.compactMap(\.tmdbGenreID)
+        let requestedYears = years
+        let effectiveCountries = originCountries
+        let countriesForTMDB = effectiveCountries
+        let requiredGenreIDs: [Int] = []
+        let tmdbSortValue = sort.tmdbValue(for: mediaType == "tv" ? .tv : .movie)
+        let voteCountFloor = upcomingOnly
+            ? nil
+            : BrowseDiscoverRatingPolicy.minimumVoteCount(
+                isRankSort: sort == .rank,
+                minimumRating: minimumRating
+            )
+        let ratingFloor: Double? = upcomingOnly || minimumRating <= 0 ? nil : minimumRating
         func discoverFromTMDB(originalLanguage: String?) async throws -> (results: [TMDBSearchResult], hasMore: Bool) {
             try await tmdbService.discoverMedia(
                 mediaType: mediaType,
@@ -2966,12 +2972,12 @@ struct BrowseMediaView: View {
                 originCountries: countriesForTMDB,
                 originalLanguage: originalLanguage,
                 withType: mediaType == "tv" ? "2|4" : nil,
-                sortBy: tmdbSortValue,
-                minimumVoteCount: upcomingOnly ? nil : voteCountFloor,
-                // TMDB owns all supported filters, including one original
-                // language per request. English and Spanish are unioned from
-                // two TMDB requests rather than filtered in the app.
+                // TMDB owns all supported filters, including runtime and one
+                // original language per request. English and Spanish are
+                // unioned from two TMDB requests rather than filtered locally.
                 minimumRuntimeMinutes: 20,
+                sortBy: tmdbSortValue,
+                minimumVoteCount: voteCountFloor,
                 certificationCountry: isAnime ? nil : "US",
                 certificationGte: isAnime ? nil : Self.minimumTMDBCertification(mediaType: mediaType),
                 certificationLte: isAnime ? nil : (mediaType == "tv" ? "TV-MA" : "NC-17"),
@@ -3139,14 +3145,14 @@ struct BrowseMediaView: View {
                     .filter { !$0.isEmpty }
             )
             let tagFilteredResults = taggedResults.filter { result in
-                let tags = Set((result.animeTags ?? []).map { $0.lowercased() })
+                let tags = (result.animeTags ?? []).map { $0.lowercased() }
                 let hasTagMetadata = !tags.isEmpty
-                if hasTagMetadata && !tags.isDisjoint(with: forbiddenAnimeTags) { return false }
+                if hasTagMetadata && tags.contains(where: forbiddenAnimeTags.contains) { return false }
                 if hasTagMetadata && !selectedAnimeTags.isEmpty
-                    && tags.isDisjoint(with: selectedAnimeTags) {
+                    && !tags.contains(where: selectedAnimeTags.contains) {
                     return false
                 }
-                if hasTagMetadata && !tags.isDisjoint(with: excludedAnimeTags) { return false }
+                if hasTagMetadata && tags.contains(where: excludedAnimeTags.contains) { return false }
                 return MyDubListDubFilter.shared.shouldInclude(result)
             }
             pageResults = await TMDBContentFilter.shared.filterAnimeBrowseResultsResolvingRatings(
