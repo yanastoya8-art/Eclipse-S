@@ -377,6 +377,9 @@ struct MediaDetailContentView: View {
 
     @AppStorage("catalogHideUnairedEpisodes", store: .standard) private var hideUnairedEpisodes = true
     @AppStorage("animeHideUndubbedEpisodes", store: .standard) private var hideUndubbedEpisodes = false
+    @AppStorage("catalogHideEpisodesNotPresentInCuevana", store: .standard) private var hideEpisodesNotPresentInCuevana = false
+    @State private var cuevanaSpanishEpisodeNumbersBySeason: [Int: Set<Int>] = [:]
+    @State private var cuevanaProviderSucceededBySeason: [Int: Bool] = [:]
     @StateObject private var tmdbService = TMDBService.shared
     @StateObject private var tmdbMaturityRatingStore = TMDBMaturityRatingStore.shared
     @StateObject private var trackerManager = TrackerManager.shared
@@ -1198,6 +1201,9 @@ struct MediaDetailContentView: View {
         }
         .task(id: titlelessHeroLookupKey) {
             await loadTitlelessHeroBackdrop()
+        }
+        .task(id: cuevanaEpisodeLookupKey) {
+            await loadCuevanaEpisodeDubEvidence()
         }
         .onChangeComp(of: isAnimeShow) { _, isAnime in
             guard isAnime else {
@@ -3914,7 +3920,11 @@ struct MediaDetailContentView: View {
                 .map { ($0.number, $0) },
             uniquingKeysWith: { first, _ in first }
         )
-        let visibleEpisodes = seasonDetail.episodes.filter { episode in
+        let cuevanaNumbers = cuevanaSpanishEpisodeNumbersBySeason[seasonDetail.seasonNumber] ?? []
+        let cuevanaSucceeded = cuevanaProviderSucceededBySeason[seasonDetail.seasonNumber] ?? false
+        let visibleEpisodes = seasonDetail.episodes.compactMap { episode -> TMDBEpisode? in
+            var markedEpisode = episode
+            markedEpisode.isSpanishDubbed = cuevanaNumbers.contains(episode.episodeNumber)
             if hideUnairedEpisodes,
                let airDate = episode.airDate,
                airDate.count >= 10,
@@ -3928,10 +3938,19 @@ struct MediaDetailContentView: View {
             if isAnimeShow && hideUndubbedEpisodes {
                 guard let animeEpisode = animeEpisodesByNumber[episode.episodeNumber],
                       animeEpisode.isDubbed == true || animeEpisode.isSpanishDubbed == true else {
-                    return false
+                    return nil
                 }
             }
-            return true
+            if !isAnimeShow,
+               CuevanaTVOriginCountryPolicy.requiresCuevana(originCountries: tvShowDetail?.originCountry),
+               !CuevanaTVEpisodeDubVisibilityPolicy.shouldShowEpisode(
+                   hideUndubbed: hideEpisodesNotPresentInCuevana,
+                   providerSucceeded: cuevanaSucceeded,
+                   hasSpanishEvidence: cuevanaNumbers.contains(episode.episodeNumber)
+               ) {
+                return nil
+            }
+            return markedEpisode
         }
         guard visibleEpisodes.count != seasonDetail.episodes.count else { return seasonDetail }
         return TMDBSeasonDetail(
@@ -3945,6 +3964,43 @@ struct MediaDetailContentView: View {
             airDate: seasonDetail.airDate,
             episodes: visibleEpisodes
         )
+    }
+
+    private var cuevanaEpisodeLookupKey: String {
+        guard !searchResult.isMovie, !isAnimeShow,
+              CuevanaTVOriginCountryPolicy.requiresCuevana(originCountries: tvShowDetail?.originCountry),
+              let seasonDetail else { return "" }
+        return "\(searchResult.id)|\(seasonDetail.seasonNumber)|\(seasonDetail.episodes.map { $0.episodeNumber }.sorted().map(String.init).joined(separator: ","))"
+    }
+
+    @MainActor
+    private func loadCuevanaEpisodeDubEvidence() async {
+        guard !searchResult.isMovie, !isAnimeShow,
+              CuevanaTVOriginCountryPolicy.requiresCuevana(originCountries: tvShowDetail?.originCountry),
+              let seasonDetail else { return }
+        let routeIdentity = searchResult.stableIdentity
+        let seasonNumber = seasonDetail.seasonNumber
+        let episodeNumbers = seasonDetail.episodes.map(\.episodeNumber)
+        let candidates = [
+            searchResult.displayTitle,
+            tvShowDetail?.name ?? "",
+            tvShowDetail?.originalName ?? ""
+        ].filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        let evidence = await CuevanaTVEpisodeDubService.shared.dubEvidence(
+            titleCandidates: candidates,
+            seasonNumber: seasonNumber,
+            episodeNumbers: episodeNumbers
+        )
+        guard !Task.isCancelled, searchResult.stableIdentity == routeIdentity,
+              self.seasonDetail?.seasonNumber == seasonNumber else { return }
+        cuevanaSpanishEpisodeNumbersBySeason[seasonNumber] = evidence.episodeNumbers
+        cuevanaProviderSucceededBySeason[seasonNumber] = evidence.succeeded
+        if let selected = selectedEpisodeForSearch,
+           selected.seasonNumber == seasonNumber {
+            var marked = selected
+            marked.isSpanishDubbed = evidence.episodeNumbers.contains(selected.episodeNumber)
+            selectedEpisodeForSearch = marked
+        }
     }
 
     private var visibleAnimeEpisodes: [AniListEpisode]? {
