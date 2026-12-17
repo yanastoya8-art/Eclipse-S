@@ -1287,6 +1287,13 @@ struct MediaDetailContentView: View {
                 Task { await applyInitialNotificationSelectionIfNeeded() }
             }
         }
+        .onChangeComp(of: hasLoadedContent) { _, loaded in
+            // First visits load the core detail payload asynchronously. Start
+            // optional TMDB stills/trailers as soon as that payload is ready,
+            // rather than only when the view is reopened from a warm cache.
+            guard loaded, isDetailVisible else { return }
+            startExperimentalExtrasLoadIfNeeded()
+        }
         .onDisappear {
             isDetailVisible = false
             trackerPlaybackGeneration = UUID()
@@ -3016,7 +3023,7 @@ struct MediaDetailContentView: View {
         // Anime catalogue results are AniMap-crosswalked to TMDB IDs before
         // they reach Browse, so the same TMDB artwork pipeline applies.
         let canonicalTMDBID = searchResult.id
-        guard id > 0, resolvedHeroBackdropURL == nil, searchResult.heroArtworkURL == nil else { return }
+        guard id > 0, resolvedHeroBackdropURL == nil else { return }
 
         // Always resolve the landscape hero through the server. A titleless
         // poster from Browse is only a fallback and must not prevent a real
@@ -6520,30 +6527,9 @@ struct MediaDetailContentView: View {
 
     private func startExperimentalExtrasLoadIfNeeded() {
         experimentalExtrasLoadTask?.cancel()
-        // TV/movie stills and trailers are fetched from their exact TMDB identity.
-        guard !searchResult.isAnime else {
-            // Anime metadata/artwork is resolved through its canonical anime providers.
-            isLoadingExperimentalExtras = false
-            experimentalExtrasLoadTask = nil
-            return
-        }
-        let isAnimeRoute = searchResult.isProviderOwnedAnime
-            || searchResult.isAnimeHint == true
-            || searchResult.animeIdentitySeed != nil
-            || isAnimeShow
-        guard !isAnimeRoute else {
-            isLoadingExperimentalExtras = false
-            experimentalExtrasLoadTask = nil
-            return
-        }
-
-        // TMDB supplies promotional stills and trailers for TV and movies.
-        guard ExperimentalFeatureState.isEnabledAtLaunch else {
-            detailStills = []
-            detailTrailers = []
-            isLoadingExperimentalExtras = false
-            return
-        }
+        // TMDB supplies stills and trailers for movies, live-action TV, and
+        // anime series that have a canonical TMDB TV identity. Anime provider
+        // metadata remains independent; it must not suppress TMDB promotional media.
 
         let shouldLoadExtras = visibleMediaDetailElements.contains(.stills) || visibleMediaDetailElements.contains(.trailers)
         guard shouldLoadExtras else {
