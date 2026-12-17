@@ -17822,20 +17822,52 @@ actor CuevanaTVEpisodeDubService {
         if let task = inFlight[key] { return await task.value }
 
         let task = Task<CuevanaTVEpisodeDubResult, Never> {
+            var slugs: [String] = []
+            var seenSlugs = Set<String>()
             for candidate in candidates {
                 let slug = AnimeGratisHTTP.slug(candidate)
-                guard !slug.isEmpty, let seriesURL = URL(string: "https://wv3.cuevana3.eu/serie/\(slug)/") else { continue }
-                let (seriesHTML, seriesOK) = await AnimeGratisHTTP.fetch(seriesURL)
-                guard seriesOK, let seriesHTML, CuevanaTVHTTP.matchesTitle(in: seriesHTML, candidates: candidates) else { continue }
+                if !slug.isEmpty, seenSlugs.insert(slug).inserted {
+                    slugs.append(slug)
+                }
+            }
+            // Candidate names are independent. Probe them concurrently so
+            // localized aliases cannot multiply the 4s timeout into a long
+            // serial wait before the season page is even requested.
+            let seriesPages = await withTaskGroup(of: (Int, String, String?).self) { group in
+                for (index, slug) in slugs.enumerated() {
+                    group.addTask {
+                        guard let url = URL(string: "https://wv3.cuevana3.eu/serie/\(slug)/") else {
+                            return (index, slug, nil)
+                        }
+                        let (html, ok) = await AnimeGratisHTTP.fetch(url)
+                        return (index, slug, ok ? html : nil)
+                    }
+                }
+                var values: [(Int, String, String?)] = []
+                for await value in group { values.append(value) }
+                return values.sorted { $0.0 < $1.0 }
+            }
+            for (_, slug, seriesHTML) in seriesPages {
+                guard let seriesHTML,
+                      CuevanaTVHTTP.matchesTitle(in: seriesHTML, candidates: candidates) else { continue }
                 let listedSeasons = CuevanaTVHTTP.seasonNumbers(in: seriesHTML)
-                guard !listedSeasons.isEmpty else { return CuevanaTVEpisodeDubResult(episodeNumbers: [], succeeded: false) }
-                guard listedSeasons.contains(seasonNumber) else { return CuevanaTVEpisodeDubResult(episodeNumbers: [], succeeded: true) }
+                guard !listedSeasons.isEmpty else {
+                    return CuevanaTVEpisodeDubResult(episodeNumbers: [], succeeded: false)
+                }
+                guard listedSeasons.contains(seasonNumber) else {
+                    return CuevanaTVEpisodeDubResult(episodeNumbers: [], succeeded: true)
+                }
                 let seasonURL = CuevanaTVHTTP.seasonURL(in: seriesHTML, seasonNumber: seasonNumber)
                     ?? URL(string: "https://wv3.cuevana3.eu/serie/\(slug)/temporada-\(seasonNumber)/")
                 guard let seasonURL else { continue }
                 let (seasonHTML, seasonOK) = await AnimeGratisHTTP.fetch(seasonURL)
-                guard seasonOK, let seasonHTML, CuevanaTVHTTP.matchesTitle(in: seasonHTML, candidates: candidates) else { continue }
-                let found = CuevanaTVHTTP.episodeNumbers(in: seasonHTML, seasonNumber: seasonNumber, availableEpisodes: availableEpisodes)
+                guard seasonOK, let seasonHTML,
+                      CuevanaTVHTTP.matchesTitle(in: seasonHTML, candidates: candidates) else { continue }
+                let found = CuevanaTVHTTP.episodeNumbers(
+                    in: seasonHTML,
+                    seasonNumber: seasonNumber,
+                    availableEpisodes: availableEpisodes
+                )
                 return CuevanaTVEpisodeDubResult(episodeNumbers: found, succeeded: true)
             }
             return CuevanaTVEpisodeDubResult(episodeNumbers: [], succeeded: false)
