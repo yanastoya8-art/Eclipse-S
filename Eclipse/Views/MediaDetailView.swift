@@ -6276,9 +6276,12 @@ struct MediaDetailContentView: View {
                 for (seasonNumber, anilistID) in validSeasons {
                     let availableNumbers = (episodesBySeason[seasonNumber] ?? []).map(\.number)
                     let titleCandidates = [
-                        showTitle,
-                        seasonTitles?[seasonNumber] ?? ""
-                    ].filter { !$0.isEmpty }
+                        seasonTitles?[seasonNumber] ?? "",
+                        self.animeSeasonRomajiTitles[seasonNumber] ?? "",
+                        self.searchResult.originalName ?? "",
+                        showTitle
+                    ].map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                     .filter { !$0.isEmpty }
                     group.addTask {
                         async let english = AniweebEpisodeDubService.shared.dubEvidence(
                             anilistID: anilistID
