@@ -3576,7 +3576,7 @@ actor TitlelessHeroArtworkService {
 
     func firstTitlelessURL(
         cacheKey: String,
-        tmdbID: Int,
+        tmdbID: Int?,
         artworkLookupID: Int? = nil,
         backdropPath: String?,
         isMovie: Bool,
@@ -3596,29 +3596,31 @@ actor TitlelessHeroArtworkService {
         // Resolve hero artwork directly from TMDB. The canonical TMDB ID is
         // required for movie/TV image endpoints; AniList/MAL IDs are identity
         // metadata only and must never be sent as TMDB IDs.
-        guard RemoteMediaNumericBoundary.positiveIdentifier(tmdbID) != nil else { return nil }
         let mediaType = isMovie ? "movie" : "tv"
-        // Hero lookups must outlive SwiftUI's short-lived presentation task.
-        // Scrolling/reusing a detail view previously cancelled the TMDB image
-        // request and permanently left the hero without a landscape backdrop.
-        let tmdbCandidate = await Task.detached(priority: .utility) {
-            await TMDBService.shared.getTitlelessFullHDBackdrop(
-                id: tmdbID,
-                mediaType: mediaType,
-                isAnime: isAnime
-            )
-        }.value
+        // TMDB is preferred when a canonical TMDB ID exists. If anime has no
+        // TMDB crosswalk, still try Fanart using verified IMDb/TVDB identifiers.
+        let tmdbCandidate: (url: String, width: Int, height: Int)?
+        if let tmdbID, tmdbID > 0 {
+            tmdbCandidate = await Task.detached(priority: .utility) {
+                await TMDBService.shared.getTitlelessFullHDBackdrop(
+                    id: tmdbID,
+                    mediaType: mediaType,
+                    isAnime: isAnime
+                )
+            }.value
+        } else {
+            tmdbCandidate = nil
+        }
         let resolvedURL: String?
         if let tmdbCandidate {
             resolvedURL = tmdbCandidate.url
         } else {
-            // Fanart backgrounds are the fallback when TMDB has no verified
-            // titleless Full-HD backdrop. The provider ranks its HD/4K assets.
+            // Fanart returns only verified text-free Full-HD/4K backgrounds.
             resolvedURL = await Task.detached(priority: .utility) {
                 await FanartTVLogoService.shared.backgroundURL(
                     imdbID: imdbID,
                     tvdbID: tvdbID,
-                    tmdbID: tmdbID,
+                    tmdbID: tmdbID ?? 0,
                     isMovie: isMovie
                 )
             }.value
