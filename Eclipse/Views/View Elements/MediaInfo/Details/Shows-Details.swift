@@ -477,12 +477,13 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                         .accessibilityIdentifier("mediaDetail.englishDubMarkerColor")
                     ColorPicker("Spanish dub marker", selection: spanishDubMarkerColor, supportsOpacity: false)
                         .accessibilityIdentifier("mediaDetail.spanishDubMarkerColor")
-                } else {
-                    Toggle(
-                        requiresCuevanaTVDubMarking ? "Hide episodes not present on Cuevana" : "Hide undubbed episodes",
-                        isOn: $hideUndubbedTVEpisodes
-                    )
-                    .accessibilityIdentifier("mediaDetail.hideUndubbedTVEpisodes")
+                } else if requiresCuevanaTVDubMarking {
+                    // This is the single TV Cuevana visibility control. It is
+                    // available only for non-anime shows outside the native-dub
+                    // origin countries; native-origin TV shows have no Cuevana
+                    // filtering setting or behavior.
+                    Toggle("Hide episodes not present on Cuevana", isOn: $hideUndubbedTVEpisodes)
+                        .accessibilityIdentifier("mediaDetail.hideUndubbedTVEpisodes")
                     Divider()
                     ColorPicker("Spanish dub marker", selection: tvSpanishDubMarkerColor, supportsOpacity: false)
                         .accessibilityIdentifier("mediaDetail.tvSpanishDubMarkerColor")
