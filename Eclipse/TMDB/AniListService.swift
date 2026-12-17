@@ -3085,9 +3085,11 @@ enum AniListAnimeCatalogFilterBuilder {
         if defaults.bool(forKey: "catalogHideAnimeSpecialsAndOVAs") {
             clauses.append("format_not_in: [SPECIAL, OVA]")
         }
-        let minimumRuntime = max(20, (filters["minimumRuntimeMinutes"] as? Int) ?? 20)
-        if defaults.bool(forKey: "catalogHideUnder20MinuteContent") || minimumRuntime > 0 {
-            clauses.append("duration_greater: \(minimumRuntime - 1)")
+        // AniList can enforce the 20-minute minimum directly on the provider.
+        // Keep this conditional on the user's content-filter toggle; do not
+        // accidentally apply it to every anime query just because 20 is the default.
+        if defaults.bool(forKey: "catalogHideUnder20MinuteContent") {
+            clauses.append("duration_greater: 19")
         }
         if upcomingOnly {
             clauses.append("status_in: [NOT_YET_RELEASED]")
