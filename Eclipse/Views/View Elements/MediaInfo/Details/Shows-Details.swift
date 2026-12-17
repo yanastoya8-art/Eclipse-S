@@ -758,6 +758,21 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                   let seasonDetail,
                   seasonDetail.seasonNumber == selectedSeason.seasonNumber else { return }
             loadEpisodeDubEvidence(for: seasonDetail, season: selectedSeason)
+
+            // Dub indexes can be populated gradually after the first response.
+            // Recheck this season while its detail page remains active so late
+            // episode markers appear without requiring the user to reopen it.
+            for delay in [20, 45, 90] {
+                do {
+                    try await Task.sleep(nanoseconds: UInt64(delay) * 1_000_000_000)
+                } catch {
+                    return
+                }
+                guard !Task.isCancelled,
+                      self.selectedSeason?.seasonNumber == selectedSeason.seasonNumber,
+                      self.seasonDetail?.seasonNumber == selectedSeason.seasonNumber else { return }
+                self.loadEpisodeDubEvidence(for: seasonDetail, season: selectedSeason)
+            }
         }
         .onChangeComp(of: defersInitialSeasonLoad) { _, isDeferred in
             guard !isDeferred,
@@ -1871,7 +1886,11 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                 guard generation == self.cuevanaDubLoadGenerationBySeason[seasonNumber],
                       self.tvShow?.id == showID,
                       self.selectedSeason?.seasonNumber == seasonNumber else { return }
-                self.cuevanaDubLanguagesBySeason[seasonNumber] = evidence
+                var mergedEvidence = self.cuevanaDubLanguagesBySeason[seasonNumber] ?? [:]
+                for (episodeNumber, languages) in evidence {
+                    mergedEvidence[episodeNumber, default: []].formUnion(languages)
+                }
+                self.cuevanaDubLanguagesBySeason[seasonNumber] = mergedEvidence
                 self.cuevanaDubProviderStatusBySeason[seasonNumber] = result.succeeded
             }
         }
@@ -1931,7 +1950,11 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                       profileID == ProfileManager.shared.activeProfileID,
                       scopeGeneration == ServiceStoreScope.generation,
                       self.selectedSeason?.seasonNumber == seasonNumber else { return }
-                self.animeDubLanguagesBySeason[seasonNumber] = evidence
+                var mergedEvidence = self.animeDubLanguagesBySeason[seasonNumber] ?? [:]
+                for (episodeNumber, languages) in evidence {
+                    mergedEvidence[episodeNumber, default: []].formUnion(languages)
+                }
+                self.animeDubLanguagesBySeason[seasonNumber] = mergedEvidence
                 self.animeDubProviderStatusBySeason[seasonNumber] = (
                     englishSucceeded: english.succeeded,
                     spanishSucceeded: spanish.succeeded
