@@ -3014,37 +3014,56 @@ struct MediaDetailContentView: View {
     @MainActor
     private func loadTitlelessHeroBackdrop() async {
         let identity = searchResult.stableIdentity
-        // Anime artwork providers receive the canonical AniList ID; TMDB IDs are
-        // used only for TMDB movie/TV artwork lookups.
-        let id = searchResult.isAnime
-            ? (searchResult.animeIdentitySeed?.anilistId ?? searchResult.id)
-            : searchResult.id
         let isMovie = searchResult.isMovie
-        // Anime catalogue results are AniMap-crosswalked to TMDB IDs before
-        // they reach Browse, so the same TMDB artwork pipeline applies.
-        let canonicalTMDBID = searchResult.id
-        guard id > 0, resolvedHeroBackdropURL == nil else { return }
+        let animeIdentity = searchResult.animeIdentitySeed
+        let isAnimeArtwork = searchResult.isAnimeHint == true
+            || animeIdentity != nil || isAnimeShow
+        var resolvedAniListID = animeIdentity?.anilistId ?? animeMetadata?.id
+        if isAnimeArtwork, resolvedAniListID == nil {
+            resolvedAniListID = await AniListService.shared.searchAnimeIdentity(
+                title: searchResult.displayTitle
+            )?.anilistId
+        }
+        var canonicalTMDBID = RemoteMediaNumericBoundary.positiveIdentifier(searchResult.id)
+        var imdbID = isMovie ? movieDetail?.imdbId : tvShowDetail?.externalIds?.imdbId
+        var tvdbID = isMovie ? nil : tvShowDetail?.externalIds?.tvdbId
 
-        // Resolve the landscape hero directly through TMDB. A titleless
-        // poster from Browse is only a fallback and must not prevent a real
-        // backdrop/banner lookup.
-        let imdbID = isMovie ? movieDetail?.imdbId : tvShowDetail?.externalIds?.imdbId
-        let tvdbID = isMovie ? nil : tvShowDetail?.externalIds?.tvdbId
+        // Older anime subscriptions/cards can carry a composite identity in
+        // the TMDB slot. Re-resolve the real show ID and Fanart external IDs
+        // from the same AniMap crosswalk used to assemble the anime seasons.
+        if isAnimeArtwork, let aniListID = resolvedAniListID, aniListID > 0 {
+            let lookup = await AniMapMappingService.shared.mappingsResult(forAniListId: aniListID)
+            let candidates = lookup.mappings.filter {
+                $0.mediaType?.uppercased() != "MOVIE"
+                    && RemoteMediaNumericBoundary.positiveIdentifier($0.tmdbShowId) != nil
+            }
+            if canonicalTMDBID == nil {
+                let counts = Dictionary(grouping: candidates.compactMap {
+                    RemoteMediaNumericBoundary.positiveIdentifier($0.tmdbShowId)
+                }, by: { $0 })
+                canonicalTMDBID = counts.sorted {
+                    if $0.value.count != $1.value.count { return $0.value.count > $1.value.count }
+                    return $0.key < $1.key
+                }.first?.key
+            }
+            if let mapping = candidates.first(where: {
+                RemoteMediaNumericBoundary.positiveIdentifier($0.tmdbShowId) == canonicalTMDBID
+            }) ?? candidates.first {
+                if imdbID == nil { imdbID = mapping.imdbId }
+                if tvdbID == nil { tvdbID = mapping.tvdbId }
+            }
+        }
+
+        guard let canonicalTMDBID, resolvedHeroBackdropURL == nil else { return }
         guard !Task.isCancelled, searchResult.stableIdentity == identity else { return }
 
         // The artwork service caches misses too. Include late-arriving external identifiers
         // so metadata retries do not reuse the initial empty lookup result.
-        let animeIdentity = searchResult.animeIdentitySeed
-        let resolvedAniListID = animeIdentity?.anilistId ?? animeMetadata?.id
+        let id = resolvedAniListID ?? canonicalTMDBID
         let anilistID = resolvedAniListID.map { String($0) } ?? ""
         let malID = animeIdentity?.malId.map { String($0) } ?? ""
         let resolvedIMDbID = imdbID ?? ""
-        let resolvedTVDBID: String
-        if let value = tvdbID {
-            resolvedTVDBID = String(value)
-        } else {
-            resolvedTVDBID = ""
-        }
+        let resolvedTVDBID = tvdbID.map(String.init) ?? ""
 
         var artworkCacheComponents: [String] = []
         // Bump the local artwork cache namespace with the landscape-only
@@ -3063,7 +3082,7 @@ struct MediaDetailContentView: View {
             artworkLookupID: id,
             backdropPath: searchResult.backdropPath,
             isMovie: isMovie,
-            isAnime: searchResult.isAnimeHint == true || searchResult.animeIdentitySeed != nil || isAnimeShow,
+            isAnime: isAnimeArtwork,
             title: searchResult.displayTitle,
             anilistID: resolvedAniListID,
             malID: animeIdentity?.malId,
@@ -3876,6 +3895,34 @@ struct MediaDetailContentView: View {
 
 #endif
 
+    private var seasonDetailVisibleInEpisodePicker: TMDBSeasonDetail? {
+        guard hideUnairedEpisodes, !isAnimeShow, let seasonDetail else {
+            return seasonDetail
+        }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "yyyy-MM-dd"
+        let today = formatter.string(from: Date())
+        let visibleEpisodes = seasonDetail.episodes.filter { episode in
+            guard let airDate = episode.airDate, airDate.count >= 10 else { return true }
+            return String(airDate.prefix(10)) <= today
+        }
+        guard visibleEpisodes.count != seasonDetail.episodes.count else { return seasonDetail }
+        return TMDBSeasonDetail(
+            id: seasonDetail.id,
+            name: seasonDetail.name,
+            overview: seasonDetail.overview,
+            posterPath: seasonDetail.posterPath,
+            posterURL: seasonDetail.posterURL,
+            heroURL: seasonDetail.heroURL,
+            seasonNumber: seasonDetail.seasonNumber,
+            airDate: seasonDetail.airDate,
+            episodes: visibleEpisodes
+        )
+    }
+
     @ViewBuilder
     private var episodesSection: some View {
         if !searchResult.isMovie {
@@ -3883,7 +3930,10 @@ struct MediaDetailContentView: View {
                 tvShow: tvShowDetail,
                 isAnime: isAnimeShow,
                 selectedSeason: $selectedSeason,
-                seasonDetail: $seasonDetail,
+                seasonDetail: Binding(
+                    get: { seasonDetailVisibleInEpisodePicker },
+                    set: { seasonDetail = $0 }
+                ),
                 selectedEpisodeForSearch: Binding(get: { selectedEpisodeForSearch }, set: {
                     trackerPlaybackPresentationGeneration = UUID()
                     selectedEpisodeForSearch = $0
@@ -6145,13 +6195,20 @@ struct MediaDetailContentView: View {
     }
 
     private func tmdbEpisode(from aniEpisode: AniListEpisode) -> TMDBEpisode {
-        TMDBEpisode(
+        let dubLabels = [
+            aniEpisode.isDubbed == true ? "EN Dub" : nil,
+            aniEpisode.isSpanishDubbed == true ? "ES Dub" : nil
+        ].compactMap { $0 }
+        let episodeTitle = dubLabels.isEmpty
+            ? aniEpisode.title
+            : "\(dubLabels.joined(separator: " · ")) · \(aniEpisode.title)"
+        return TMDBEpisode(
             id: RemoteMediaNumericBoundary.syntheticIdentifier([
                 (searchResult.id, 1_000_000),
                 (aniEpisode.seasonNumber, 10_000),
                 (aniEpisode.number, 1)
             ]),
-            name: aniEpisode.isDubbed == true ? "Dubbed · \(aniEpisode.title)" : aniEpisode.title,
+            name: episodeTitle,
             overview: aniEpisode.description,
             stillPath: aniEpisode.stillPath,
             episodeNumber: aniEpisode.number,
@@ -6171,19 +6228,39 @@ struct MediaDetailContentView: View {
     ) {
         let validSeasons = seasonIDsByNumber.filter { $0.key > 0 && $0.value > 0 }
         guard !validSeasons.isEmpty else { return }
+        let episodesBySeason = Dictionary(grouping: anilistEpisodes ?? [], by: \.seasonNumber)
+        let showTitle = searchResult.displayTitle
+        let seasonTitles = animeSeasonTitles
         Task(priority: .utility) {
-            let dubbedBySeason = await withTaskGroup(of: (Int, Set<Int>).self) { group in
+            let evidenceBySeason = await withTaskGroup(
+                of: (Int, Set<Int>, AnimeGratisEpisodeDubResult).self
+            ) { group in
                 for (seasonNumber, anilistID) in validSeasons {
+                    let availableNumbers = (episodesBySeason[seasonNumber] ?? []).map(\.number)
+                    let titleCandidates = [
+                        showTitle,
+                        seasonTitles[seasonNumber] ?? ""
+                    ].filter { !$0.isEmpty }
                     group.addTask {
-                        let numbers = await AniweebEpisodeDubService.shared.dubbedEpisodeNumbers(
+                        async let english = AniweebEpisodeDubService.shared.dubEvidence(
                             anilistID: anilistID
                         )
-                        return (seasonNumber, numbers)
+                        async let spanish = AnimeGratisEpisodeDubService.shared.dubEvidence(
+                            titleCandidates: titleCandidates,
+                            episodeNumbers: availableNumbers
+                        )
+                        let englishEvidence = await english
+                        let spanishEvidence = await spanish
+                        return (
+                            seasonNumber,
+                            englishEvidence.episodeNumbers,
+                            spanishEvidence
+                        )
                     }
                 }
-                var values: [Int: Set<Int>] = [:]
-                for await (seasonNumber, numbers) in group {
-                    values[seasonNumber] = numbers
+                var values: [Int: (english: Set<Int>, spanish: AnimeGratisEpisodeDubResult)] = [:]
+                for await (seasonNumber, englishNumbers, spanishEvidence) in group {
+                    values[seasonNumber] = (englishNumbers, spanishEvidence)
                 }
                 return values
             }
@@ -6192,11 +6269,12 @@ struct MediaDetailContentView: View {
                       let currentEpisodes = self.anilistEpisodes else { return }
                 let markedEpisodes = currentEpisodes.map { episode -> AniListEpisode in
                     var marked = episode
-                    let numbers = dubbedBySeason[episode.seasonNumber] ?? []
+                    let evidence = evidenceBySeason[episode.seasonNumber]
                     marked.isDubbed = AniweebEpisodeDubMarkingPolicy.markedStatus(
                         episodeNumber: episode.number,
-                        dubbedEpisodeNumbers: numbers
+                        dubbedEpisodeNumbers: evidence?.english ?? []
                     )
+                    marked.isSpanishDubbed = evidence?.spanish.spanishEpisodeNumbers.contains(episode.number) == true
                     return marked
                 }
                 self.anilistEpisodes = markedEpisodes

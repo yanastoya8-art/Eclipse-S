@@ -6,6 +6,7 @@
 //
 
 import Foundation
+import Security
 import CoreGraphics
 import ImageIO
 import Vision
@@ -2005,7 +2006,12 @@ class TMDBService: ObservableObject {
         year: Int? = nil,
         dateGte: String? = nil,
         originCountries: [String] = [],
+        excludedOriginCountries: [String] = [],
         originalLanguage: String? = nil,
+        minimumRuntimeMinutes: Int? = nil,
+        maximumRuntimeMinutes: Int? = nil,
+        certificationCountry: String? = nil,
+        certificationLte: String? = nil,
         sortBy: String = "popularity.desc",
         minimumVoteCount: Int? = nil,
         voteAverageGte: Double? = nil,
@@ -2063,8 +2069,28 @@ class TMDBService: ObservableObject {
             queryItems.append(URLQueryItem(name: "with_origin_country", value: originCountryValue))
         }
 
+        if !excludedOriginCountries.isEmpty {
+            queryItems.append(URLQueryItem(
+                name: "without_origin_country",
+                value: TMDBDiscoverFilterPolicy.originCountryQueryValue(excludedOriginCountries) ?? ""
+            ))
+        }
+
         if let originalLanguage, !originalLanguage.isEmpty {
             queryItems.append(URLQueryItem(name: "with_original_language", value: originalLanguage))
+        }
+
+        if let minimumRuntimeMinutes, minimumRuntimeMinutes > 0 {
+            queryItems.append(URLQueryItem(name: "with_runtime.gte", value: String(minimumRuntimeMinutes)))
+        }
+        if let maximumRuntimeMinutes, maximumRuntimeMinutes > 0 {
+            queryItems.append(URLQueryItem(name: "with_runtime.lte", value: String(maximumRuntimeMinutes)))
+        }
+
+        if let certificationCountry, !certificationCountry.isEmpty,
+           let certificationLte, !certificationLte.isEmpty {
+            queryItems.append(URLQueryItem(name: "certification_country", value: certificationCountry))
+            queryItems.append(URLQueryItem(name: "certification.lte", value: certificationLte))
         }
 
         if let minimumVoteCount {
@@ -2224,7 +2250,8 @@ class TMDBService: ObservableObject {
 
     func getTitlelessFullHDBackdrop(
         id: Int,
-        mediaType: String
+        mediaType: String,
+        isAnime: Bool = false
     ) async -> (url: String, width: Int, height: Int)? {
         guard id > 0 else { return nil }
         do {
@@ -2234,7 +2261,10 @@ class TMDBService: ObservableObject {
                 : try await getTVShowImages(id: id, preferredLanguage: "en")
             let candidates = (images.backdrops ?? [])
                 .filter {
-                    ($0.iso6391 == nil || $0.iso6391?.lowercased() == "en")
+                    let language = $0.iso6391?.lowercased()
+                    let languageIsEligible = language == nil || language == "en"
+                        || (isAnime && ["ja", "es"].contains(language ?? ""))
+                    return languageIsEligible
                         && $0.width >= 1920 && $0.height >= 1080
                         && $0.filePath.hasPrefix("/")
                 }
@@ -3561,23 +3591,41 @@ actor TitlelessHeroArtworkService {
         // Resolve hero artwork directly from TMDB. The canonical TMDB ID is
         // required for movie/TV image endpoints; AniList/MAL IDs are identity
         // metadata only and must never be sent as TMDB IDs.
-        guard tmdbID > 0 else { return nil }
+        guard RemoteMediaNumericBoundary.positiveIdentifier(tmdbID) != nil else { return nil }
         let mediaType = isMovie ? "movie" : "tv"
-        guard let candidate = await TMDBService.shared.getTitlelessFullHDBackdrop(
-            id: tmdbID,
-            mediaType: mediaType
-        ) else {
-            return nil
+        // Hero lookups must outlive SwiftUI's short-lived presentation task.
+        // Scrolling/reusing a detail view previously cancelled the TMDB image
+        // request and permanently left the hero without a landscape backdrop.
+        let tmdbCandidate = await Task.detached(priority: .utility) {
+            await TMDBService.shared.getTitlelessFullHDBackdrop(
+                id: tmdbID,
+                mediaType: mediaType,
+                isAnime: isAnime
+            )
+        }.value
+        let resolvedURL: String?
+        if let tmdbCandidate {
+            resolvedURL = tmdbCandidate.url
+        } else {
+            // Fanart backgrounds are the fallback when TMDB has no verified
+            // titleless Full-HD backdrop. The provider ranks its HD/4K assets.
+            resolvedURL = await Task.detached(priority: .utility) {
+                await FanartTVLogoService.shared.backgroundURL(
+                    imdbID: imdbID,
+                    tvdbID: tvdbID,
+                    tmdbID: tmdbID,
+                    isMovie: isMovie
+                )
+            }.value
         }
-        resolvedURLs[cacheKey] = candidate.url
-        UserDefaults.standard.set(candidate.url, forKey: storageKey)
-        return candidate.url
+        guard let resolvedURL else { return nil }
+        resolvedURLs[cacheKey] = resolvedURL
+        UserDefaults.standard.set(resolvedURL, forKey: storageKey)
+        return resolvedURL
     }
 
 }
 
-/// Fanart.tv provides dedicated transparent movie-logo artwork. All provider
-/// requests and credentials are handled by Eclipse Server Catalogue.
 actor FanartTVLogoService {
     static let shared = FanartTVLogoService()
 
@@ -3614,29 +3662,74 @@ actor FanartTVLogoService {
         let url: String
         let lang: String?
         let likes: String?
+        let width: String?
+        let height: String?
     }
 
     private struct MovieResponse: Decodable {
         let hdmovielogo: [Logo]?
         let movielogo: [Logo]?
         let moviebackground: [Background]?
+        let movie4kbackground: [Background]?
     }
 
     private struct TVResponse: Decodable {
         let hdtvlogo: [Logo]?
         let clearlogo: [Logo]?
         let showbackground: [Background]?
+        let show4kbackground: [Background]?
     }
 
     private var cache: [String: String] = [:]
     private var attempted = Set<String>()
+
+    private var apiKey: String {
+        (Bundle.main.object(forInfoDictionaryKey: "FANART_TV_API_KEY") as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    }
+
+    private func fetchProviderData(
+        resource: String,
+        id: String,
+        source: String? = nil
+    ) async -> Data? {
+        let key = apiKey
+        guard !key.isEmpty, key.utf8.count <= 512,
+              id.utf8.count <= 64,
+              id.range(of: #"^[A-Za-z0-9_-]+$"#, options: .regularExpression) != nil,
+              ["tv", "movies"].contains(resource),
+              var components = URLComponents(string: "https://webservice.fanart.tv/v3.2/\(resource)/\(id)") else {
+            return nil
+        }
+        var queryItems: [URLQueryItem] = []
+        if let source { queryItems.append(URLQueryItem(name: "source", value: source)) }
+        components.queryItems = queryItems.isEmpty ? nil : queryItems
+        guard let url = components.url else { return nil }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 12
+        request.setValue(key, forHTTPHeaderField: "api-key")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse,
+                  (200..<300).contains(http.statusCode),
+                  !data.isEmpty, data.count <= 8_000_000 else { return nil }
+            return data
+        } catch {
+            Logger.shared.log(
+                "Fanart.tv direct request failed resource=\(resource) id=\(id): \(error.localizedDescription)",
+                type: "Artwork"
+            )
+            return nil
+        }
+    }
 
     func logoURL(imdbID: String?, tvdbID: Int?) async -> String? {
         if let imdbID, let movieLogo = await logoURL(imdbID: imdbID) { return movieLogo }
         guard let tvdbID, tvdbID > 0 else { return nil }
         let cacheKey = "tvdb:\(tvdbID)"
         if attempted.contains(cacheKey) { return cache[cacheKey] }
-        guard let data = await EclipseServerCatalogService.shared.fetchFanartProvider(mediaType: "tv", id: String(tvdbID)),
+        guard let data = await fetchProviderData(resource: "tv", id: String(tvdbID)),
               let payload = try? JSONDecoder().decode(TVResponse.self, from: data) else { return nil }
         let best = Self.bestLogoURL((payload.hdtvlogo ?? []) + (payload.clearlogo ?? []))
         if let best { cache[cacheKey] = best }
@@ -3644,45 +3737,76 @@ actor FanartTVLogoService {
         return cache[cacheKey]
     }
 
-    func backgroundURL(imdbID: String?, tvdbID: Int?) async -> String? {
-        let key = tvdbID.map { "tvdb:\($0)" } ?? (imdbID ?? "")
-        guard !key.isEmpty else { return nil }
+    func backgroundURL(
+        imdbID: String?,
+        tvdbID: Int?,
+        tmdbID: Int,
+        isMovie: Bool
+    ) async -> String? {
+        let validIMDbID = imdbID.flatMap {
+            $0.range(of: #"^tt[0-9]{7,12}$"#, options: .regularExpression) == nil ? nil : $0
+        }
+        let validTVDBID = tvdbID.flatMap { $0 > 0 ? $0 : nil }
+        let validTMDBID = RemoteMediaNumericBoundary.positiveIdentifier(tmdbID)
+        let key: String
+        let data: Data?
+        let isTVLookup: Bool
+        if isMovie {
+            if let validTMDBID {
+                key = "movie-tmdb:\(validTMDBID)"
+                data = await fetchProviderData(resource: "movies", id: String(validTMDBID), source: "tmdb")
+            } else if let validIMDbID {
+                key = "movie-imdb:\(validIMDbID)"
+                data = await fetchProviderData(resource: "movies", id: validIMDbID, source: "imdb")
+            } else {
+                return nil
+            }
+            isTVLookup = false
+        } else {
+            if let validTVDBID {
+                key = "tv-tvdb:\(validTVDBID)"
+                data = await fetchProviderData(resource: "tv", id: String(validTVDBID))
+            } else if let validTMDBID {
+                key = "tv-tmdb:\(validTMDBID)"
+                data = await fetchProviderData(resource: "tv", id: String(validTMDBID), source: "tmdb")
+            } else if let validIMDbID {
+                key = "tv-imdb:\(validIMDbID)"
+                data = await fetchProviderData(resource: "tv", id: validIMDbID, source: "imdb")
+            } else {
+                return nil
+            }
+            isTVLookup = true
+        }
         let cacheKey = "background:\(key)"
         if attempted.contains(cacheKey) { return cache[cacheKey] }
-        let data: Data?
-        if let tvdbID, tvdbID > 0 {
-            data = await EclipseServerCatalogService.shared.fetchFanartProvider(mediaType: "tv", id: String(tvdbID))
-        } else if let imdbID, imdbID.range(of: #"^tt[0-9]{7,12}$"#, options: .regularExpression) != nil {
-            data = await EclipseServerCatalogService.shared.fetchFanartProvider(mediaType: "movie", id: imdbID)
-        } else {
-            data = nil
-        }
+        guard let data else { return nil }
         let backgrounds: [Background]
-        if let data, let tvdbID, tvdbID > 0,
-           let payload = try? JSONDecoder().decode(TVResponse.self, from: data) {
-            backgrounds = payload.showbackground ?? []
-        } else if let data, let payload = try? JSONDecoder().decode(MovieResponse.self, from: data) {
-            backgrounds = payload.moviebackground ?? []
+        if isTVLookup {
+            guard let payload = try? JSONDecoder().decode(TVResponse.self, from: data) else { return nil }
+            backgrounds = (payload.show4kbackground ?? []) + (payload.showbackground ?? [])
         } else {
-            backgrounds = []
+            guard let payload = try? JSONDecoder().decode(MovieResponse.self, from: data) else { return nil }
+            backgrounds = (payload.movie4kbackground ?? []) + (payload.moviebackground ?? [])
         }
-        let best = backgrounds.filter { item in
+        let candidates = backgrounds.compactMap { item -> (url: String, width: Int, height: Int, likes: Int)? in
             guard let url = URL(string: item.url), url.scheme?.lowercased() == "https",
-                  url.host?.lowercased() == "assets.fanart.tv" else { return false }
-            return item.lang == nil || item.lang == "00" || item.lang == "en"
-        }.sorted { lhs, rhs in
-            func resolutionRank(_ value: String) -> Int {
-                let lower = value.lowercased()
-                if lower.contains("4k") || lower.contains("3840") { return 2 }
-                if lower.contains("1920") { return 1 }
-                return 0
-            }
-            if resolutionRank(lhs.url) != resolutionRank(rhs.url) {
-                return resolutionRank(lhs.url) > resolutionRank(rhs.url)
-            }
-            return (Int(lhs.likes ?? "") ?? 0) > (Int(rhs.likes ?? "") ?? 0)
+                  url.host?.lowercased() == "assets.fanart.tv",
+                  item.url.utf8.count <= 2_048,
+                  item.lang == nil || item.lang == "00",
+                  let width = Int(item.width ?? ""),
+                  let height = Int(item.height ?? ""),
+                  width >= 1_920, height >= 1_080 else { return nil }
+            return (item.url, width, height, Int(item.likes ?? "") ?? 0)
+        }
+        let best = candidates.sorted { lhs, rhs in
+            let lhsPixels = lhs.width * lhs.height
+            let rhsPixels = rhs.width * rhs.height
+            if lhsPixels != rhsPixels { return lhsPixels > rhsPixels }
+            return lhs.likes > rhs.likes
         }.first?.url
         if let best { cache[cacheKey] = best }
+        // A successful API response with no qualifying Full-HD image is a
+        // completed miss. Transport/decode failures above remain retryable.
         attempted.insert(cacheKey)
         return best
     }
@@ -3690,7 +3814,7 @@ actor FanartTVLogoService {
     func logoURL(imdbID: String?) async -> String? {
         guard let imdbID, imdbID.range(of: #"^tt[0-9]{7,12}$"#, options: .regularExpression) != nil else { return nil }
         if attempted.contains(imdbID) { return cache[imdbID] }
-        guard let data = await EclipseServerCatalogService.shared.fetchFanartProvider(mediaType: "movie", id: imdbID),
+        guard let data = await fetchProviderData(resource: "movies", id: imdbID, source: "imdb"),
               let payload = try? JSONDecoder().decode(MovieResponse.self, from: data) else { return nil }
         let best = Self.bestLogoURL((payload.hdmovielogo ?? []) + (payload.movielogo ?? []))
         if let best { cache[imdbID] = best }

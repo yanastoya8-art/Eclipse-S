@@ -334,22 +334,124 @@ actor EclipseServerCatalogService {
                 0,
                 (filters["minimumVoteCount"] as? NSNumber)?.intValue ?? 1
             )
+            let defaults = ProfileSettingsStore.active
+            let minimumRuntime = max(
+                0,
+                (filters["minimumRuntimeMinutes"] as? NSNumber)?.intValue
+                    ?? (defaults.bool(forKey: "catalogHideUnder20MinuteContent") ? 20 : 0)
+            )
+            let maximumRuntime = (filters["maximumRuntimeMinutes"] as? NSNumber)?.intValue
+            let excludedCountries = (filters["excludedCountries"] as? [String])
+                ?? (filters["excludedCountryCodes"] as? [String]) ?? []
+            let requestedCertification = filters["browseAgeRating"] as? String
+                ?? filters["ageRatingRawValue"] as? String
+            let normalizedCertification = requestedCertification?.uppercased()
+            let defaultCertification = isMovie ? "PG-13" : "TV-14"
+            let certificationLimit: String = {
+                if let value = normalizedCertification,
+                   ["G", "PG", "PG-13", "R", "NC-17", "TV-Y", "TV-Y7", "TV-G", "TV-PG", "TV-14", "TV-MA"].contains(value) {
+                    return value
+                }
+                return defaultCertification
+            }()
+            // Convert the Browse screen's name-based selections into TMDB
+            // discover IDs before making the request. Keeping these as local
+            // title-text checks caused excluded genres/keywords to be returned
+            // by TMDB and only discarded after the page had already arrived.
+            let genreIDByName: [String: Int] = [
+                "action": 28, "adventure": 12, "animation": 16, "comedy": 35,
+                "crime": 80, "documentary": 99, "drama": 18, "family": 10751,
+                "fantasy": 14, "history": 36, "horror": 27, "music": 10402,
+                "mystery": 9648, "romance": 10749, "science fiction": 878,
+                "sci-fi": 878, "tv movie": 10770, "thriller": 53, "war": 10752,
+                "western": 37, "action & adventure": 10759, "kids": 10762,
+                "news": 10763, "reality": 10764, "sci-fi & fantasy": 10765,
+                "soap": 10766, "talk": 10767, "war & politics": 10768
+            ]
+            func normalizedFilterName(_ value: String) -> String {
+                value.trimmingCharacters(in: .whitespacesAndNewlines)
+                    .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
+                    .lowercased()
+            }
+            func resolvedGenreID(_ value: String) -> Int? {
+                let key = normalizedFilterName(value)
+                if let id = genreIDByName[key] { return id }
+                let components = key.split(separator: "-")
+                if components.count >= 2,
+                   ["genre", "tmdb", "id"].contains(String(components[components.count - 2])),
+                   let id = Int(components.last ?? ""),
+                   id > 0 {
+                    return id
+                }
+                return nil
+            }
+            let includedGenreNames = (filters["includedGenreNames"] as? [String])
+                ?? (filters["selectedGenreKeys"] as? [String] ?? [])
+            let excludedGenreNames = (filters["excludedGenreNames"] as? [String])
+                ?? (filters["excludedGenreKeys"] as? [String] ?? [])
+            let tmdbIncludedGenreIDs = Set(
+                ((filters["genreIds"] as? [Int]) ?? (filters["selectedGenreIDs"] as? [Int]) ?? [])
+                    + includedGenreNames.compactMap(resolvedGenreID)
+            ).sorted()
+            let tmdbExcludedGenreIDs = Set(
+                ((filters["excludedGenreIds"] as? [Int]) ?? [])
+                    + excludedGenreNames.compactMap(resolvedGenreID)
+            ).sorted()
+            let keywordNames = (filters["keywordNames"] as? [String]) ?? []
+            let excludedKeywordNames = (filters["excludedKeywordNames"] as? [String]) ?? []
+            let keywordIDMap = await TMDBService.shared.keywordIDs(
+                for: keywordNames + excludedKeywordNames
+            )
+            let tmdbKeywordIDs = keywordNames.compactMap { keywordIDMap[$0] }
+            let tmdbExcludedKeywordIDs = excludedKeywordNames.compactMap { keywordIDMap[$0] }
+
             let resultsFromTMDB: [TMDBSearchResult]
+            var tmdbDateFormatter = DateFormatter()
+            tmdbDateFormatter.locale = Locale(identifier: "en_US_POSIX")
+            tmdbDateFormatter.calendar = Calendar(identifier: .gregorian)
+            tmdbDateFormatter.timeZone = TimeZone(secondsFromGMT: 0)
+            tmdbDateFormatter.dateFormat = "yyyy-MM-dd"
+            let tmdbToday = tmdbDateFormatter.string(from: Date())
             if isMovie {
                 if filters["upcomingOnly"] as? Bool == true {
-                    resultsFromTMDB = try await TMDBService.shared.getUpcomingMovies(page: page).map(\.asSearchResult)
+                    let response = try await TMDBService.shared.discoverMedia(
+                        mediaType: "movie",
+                        genreIds: tmdbIncludedGenreIDs,
+                        requiredGenreIds: (filters["requiredGenreIds"] as? [Int]) ?? [],
+                        excludedGenreIds: tmdbExcludedGenreIDs,
+                        keywordIds: tmdbKeywordIDs,
+                        excludedKeywordIds: tmdbExcludedKeywordIDs,
+                        year: (filters["selectedYears"] as? [Int])?.count == 1 ? (filters["selectedYears"] as? [Int])?.first : nil,
+                        dateGte: tmdbToday,
+                        originCountries: (filters["originCountries"] as? [String]) ?? [],
+                        excludedOriginCountries: excludedCountries,
+                        minimumRuntimeMinutes: max(1, minimumRuntime),
+                        maximumRuntimeMinutes: maximumRuntime,
+                        certificationCountry: "US",
+                        certificationLte: certificationLimit,
+                        sortBy: filters["sortBy"] as? String ?? "primary_release_date.asc",
+                        minimumVoteCount: nil,
+                        voteAverageGte: nil,
+                        page: page
+                    )
+                    resultsFromTMDB = response.results
                 } else {
                     let sort = filters["sortBy"] as? String ?? "popularity.desc"
                     let response = try await TMDBService.shared.discoverMedia(
                         mediaType: "movie",
-                        genreIds: (filters["genreIds"] as? [Int]) ?? (filters["selectedGenreIDs"] as? [Int]) ?? [],
+                        genreIds: tmdbIncludedGenreIDs,
                         requiredGenreIds: (filters["requiredGenreIds"] as? [Int]) ?? [],
-                        excludedGenreIds: (filters["excludedGenreIds"] as? [Int]) ?? [],
-                        keywordIds: (filters["keywordIds"] as? [Int]) ?? [],
-                        excludedKeywordIds: (filters["excludedKeywordIds"] as? [Int]) ?? [],
+                        excludedGenreIds: tmdbExcludedGenreIDs,
+                        keywordIds: tmdbKeywordIDs,
+                        excludedKeywordIds: tmdbExcludedKeywordIDs,
                         year: (filters["selectedYears"] as? [Int])?.count == 1 ? (filters["selectedYears"] as? [Int])?.first : nil,
                         dateGte: "1994-01-01",
                         originCountries: (filters["originCountries"] as? [String]) ?? [],
+                        excludedOriginCountries: excludedCountries,
+                        minimumRuntimeMinutes: max(1, minimumRuntime),
+                        maximumRuntimeMinutes: maximumRuntime,
+                        certificationCountry: "US",
+                        certificationLte: certificationLimit,
                         sortBy: sort,
                         minimumVoteCount: minimumVoteCount,
                         voteAverageGte: minimumVoteAverage,
@@ -358,21 +460,44 @@ actor EclipseServerCatalogService {
                     resultsFromTMDB = response.results
                 }
             } else if isUpcoming {
-                resultsFromTMDB = try await TMDBService.shared.getUpcomingTVShows(
-                    page: page, animeOnly: isAnime
-                ).map { $0.asSearchResult }
+                let response = try await TMDBService.shared.discoverMedia(
+                    mediaType: "tv",
+                    genreIds: tmdbIncludedGenreIDs,
+                    requiredGenreIds: (filters["requiredGenreIds"] as? [Int]) ?? [],
+                    excludedGenreIds: tmdbExcludedGenreIDs,
+                    keywordIds: tmdbKeywordIDs,
+                    excludedKeywordIds: tmdbExcludedKeywordIDs,
+                    year: (filters["selectedYears"] as? [Int])?.count == 1 ? (filters["selectedYears"] as? [Int])?.first : nil,
+                    dateGte: tmdbToday,
+                    originCountries: (filters["originCountries"] as? [String]) ?? [],
+                    excludedOriginCountries: excludedCountries,
+                    minimumRuntimeMinutes: max(1, minimumRuntime),
+                    maximumRuntimeMinutes: maximumRuntime,
+                    certificationCountry: "US",
+                    certificationLte: certificationLimit,
+                    sortBy: filters["sortBy"] as? String ?? "first_air_date.asc",
+                    minimumVoteCount: nil,
+                    voteAverageGte: nil,
+                    page: page
+                )
+                resultsFromTMDB = response.results
             } else {
                 let sort = filters["sortBy"] as? String ?? "popularity.desc"
                 let response = try await TMDBService.shared.discoverMedia(
                     mediaType: "tv",
-                    genreIds: (filters["genreIds"] as? [Int]) ?? (filters["selectedGenreIDs"] as? [Int]) ?? [],
+                    genreIds: tmdbIncludedGenreIDs,
                     requiredGenreIds: (filters["requiredGenreIds"] as? [Int]) ?? [],
-                    excludedGenreIds: (filters["excludedGenreIds"] as? [Int]) ?? [],
-                    keywordIds: (filters["keywordIds"] as? [Int]) ?? [],
-                    excludedKeywordIds: (filters["excludedKeywordIds"] as? [Int]) ?? [],
+                    excludedGenreIds: tmdbExcludedGenreIDs,
+                    keywordIds: tmdbKeywordIDs,
+                    excludedKeywordIds: tmdbExcludedKeywordIDs,
                     year: (filters["selectedYears"] as? [Int])?.count == 1 ? (filters["selectedYears"] as? [Int])?.first : nil,
                     dateGte: "1994-01-01",
                     originCountries: (filters["originCountries"] as? [String]) ?? [],
+                    excludedOriginCountries: excludedCountries,
+                    minimumRuntimeMinutes: max(1, minimumRuntime),
+                    maximumRuntimeMinutes: maximumRuntime,
+                    certificationCountry: "US",
+                    certificationLte: certificationLimit,
                     sortBy: sort,
                     minimumVoteCount: minimumVoteCount,
                     voteAverageGte: minimumVoteAverage,
@@ -472,7 +597,7 @@ actor EclipseServerCatalogService {
                 || filters["maximumRuntimeMinutes"] != nil
             let minimumRuntime = max(0.0, (filters["minimumRuntimeMinutes"] as? NSNumber)?.doubleValue
                 ?? (ProfileSettingsStore.active.bool(forKey: "catalogHideUnder20MinuteContent") ? 20.0 : 0.0))
-            let maximumRuntime = (filters["maximumRuntimeMinutes"] as? NSNumber)?.doubleValue
+            let maximumRuntime = (filters["maximumRuntimeMinutes"] as? NSNumber)?.intValue
 
             results = results.filter { result in
                 let genres = (result.genreIds ?? []).compactMap { genreNamesByTMDBID[$0] }.map(normalized)
@@ -506,12 +631,19 @@ actor EclipseServerCatalogService {
                 if excludedYears.contains(year) { return false }
                 let countries = Set(detail.countries.map { $0.uppercased() })
                 if !selectedCountries.isEmpty && selectedCountries.isDisjoint(with: countries) { return false }
+                // TMDB detail metadata is mandatory: never return a title whose
+                // runtime is absent, even when the user's minimum-runtime toggle
+                // is off. Apply configured bounds at TMDB discover and recheck
+                // the hydrated detail to reject incomplete or inconsistent rows.
+                guard let runtime = detail.runtime, runtime > 0 else { return false }
                 if runtimeFilterEnabled {
-                    guard let runtime = detail.runtime, Double(runtime) >= minimumRuntime else { return false }
-                    if let maximumRuntime, Double(runtime) > maximumRuntime { return false }
+                    if Double(runtime) < minimumRuntime { return false }
+                    if let maximumRuntime, runtime > maximumRuntime { return false }
                 }
                 let hideUnofficial = ProfileSettingsStore.active.bool(forKey: "catalogHideUnofficialContent")
-                if detail.production.isEmpty && hideUnofficial { return false }
+                // Missing production metadata is never eligible, independently
+                // of the optional unofficial-producer exclusion preference.
+                guard !detail.production.isEmpty else { return false }
                 if hideUnofficial && TMDBContentFilter.isUnofficialCreatorContent(
                     title: result.displayTitle,
                     overview: result.overview ?? "",
@@ -551,7 +683,6 @@ actor EclipseServerCatalogService {
             await TMDBMaturityRatingStore.shared.resolve(
                 results.map { (isMovie: isMovie, id: $0.id) }
             )
-            let defaults = ProfileSettingsStore.active
             let mediaTypeKey = isMovie ? "movie" : (isAnime ? "anime" : "series")
             let hideAllAges = defaults.bool(forKey: isMovie ? "catalogHideAllAgesMovies" :
                 (isAnime ? "catalogHideAllAgesAnime" : "catalogHideAllAgesSeries"))
@@ -571,11 +702,12 @@ actor EclipseServerCatalogService {
             let requestedAgeRaw = filters["browseAgeRating"] as? String ?? selectedAgeRaw
             let selectedAge = BrowseAgeRating(rawValue: requestedAgeRaw ?? "") ?? .all
             results = results.filter { result in
+                // A missing TMDB certification is not a safe rating: the
+                // discover request asks TMDB for a certified title and the
+                // detail-rating cache must independently confirm it.
                 guard let rating = TMDBMaturityRatingStore.shared.rating(
                     isMovie: isMovie, id: result.id
-                ), rating != .unknown else {
-                    return minimum == nil && !hideAllAges && selectedAge == .all
-                }
+                ), rating != .unknown else { return false }
                 if hideAllAges && rating == .general { return false }
                 if let minimum, rating < minimum { return false }
                 return BrowsePendingAgeRatingPolicy.shouldInclude(

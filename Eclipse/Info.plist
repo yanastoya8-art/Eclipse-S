@@ -22,6 +22,8 @@
 	<string>$(ECLIPSE_MPVKIT_SOURCE_REVISION)</string>
 	<key>TMDB_API_KEY</key>
 	<string>$(TMDB_API_KEY)</string>
+	<key>FANART_TV_API_KEY</key>
+	<string>$(FANART_TV_API_KEY)</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>

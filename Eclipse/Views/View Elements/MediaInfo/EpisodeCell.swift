@@ -21,6 +21,7 @@ struct EpisodeCell: View {
     var onDownload: (() -> Void)? = nil
     var playbackContext: EpisodePlaybackContext? = nil
     var isAnimeContent: Bool = false
+    var showsSpanishDubBadge: Bool = false
     var episodeClassification: AnimeEpisodeClassification = .unknown
     var showsWatchProgress: Bool = true
     var dubLanguages: Set<String> = []
@@ -29,7 +30,7 @@ struct EpisodeCell: View {
 
     @ViewBuilder
     private var dubLanguageBadges: some View {
-        if isAnimeContent && !dubLanguages.isEmpty {
+        if (isAnimeContent || showsSpanishDubBadge) && !dubLanguages.isEmpty {
             HStack(spacing: 4) {
                 if dubLanguages.contains("english") {
                     Text("EN")

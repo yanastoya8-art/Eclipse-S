@@ -7,7 +7,6 @@
 
 import SwiftUI
 import Kingfisher
-import Security
 
 enum ServicesSettingsSearchTarget: Hashable {
     case autoUpdateServices
