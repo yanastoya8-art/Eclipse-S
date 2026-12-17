@@ -6810,7 +6810,7 @@ final class AniMapCatalogueResolutionTests: XCTestCase {
                 episodes,
                 showUnairedEpisodes: false,
                 today: "2026-12-17"
-            ).map(\\.episodeNumber),
+            ).map(\.episodeNumber),
             [1, 3]
         )
         XCTAssertEqual(
