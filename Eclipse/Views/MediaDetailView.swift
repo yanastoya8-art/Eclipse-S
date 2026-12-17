@@ -3947,6 +3947,29 @@ struct MediaDetailContentView: View {
         )
     }
 
+    private var visibleAnimeEpisodes: [AniListEpisode]? {
+        guard let anilistEpisodes else { return nil }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "yyyy-MM-dd"
+        let today = formatter.string(from: Date())
+
+        return anilistEpisodes.filter { episode in
+            if hideUnairedEpisodes,
+               let airDate = episode.airDate,
+               airDate.count >= 10,
+               String(airDate.prefix(10)) > today {
+                return false
+            }
+            if isAnimeShow && hideUndubbedEpisodes {
+                return episode.isDubbed == true || episode.isSpanishDubbed == true
+            }
+            return true
+        }
+    }
+
     @ViewBuilder
     private var episodesSection: some View {
         if !searchResult.isMovie {
@@ -4001,8 +4024,8 @@ struct MediaDetailContentView: View {
                     specialEpisodeContext: $selectedSpecialEpisodeContext,
                     seasonSelectorInsertedContent: AnyView(specialsOVASection),
                     hasSpecialEpisodeChoices: !hideAnimeSpecialsAndOVAs && !animeSpecialEntries.isEmpty,
-                    animeEpisodes: anilistEpisodes,
-                    animeEpisodeContextIndex: AnimeEpisodeContextIndex(episodes: anilistEpisodes ?? []),
+                    animeEpisodes: visibleAnimeEpisodes,
+                    animeEpisodeContextIndex: AnimeEpisodeContextIndex(episodes: visibleAnimeEpisodes ?? []),
                     animeSeasonTitles: animeSeasonTitles,
                     animeSeasonRomajiTitles: animeSeasonRomajiTitles,
                     animeSeasonAniListIds: animeSeasonAniListIds,
