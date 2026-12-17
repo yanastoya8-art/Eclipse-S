@@ -1414,6 +1414,126 @@ final class LocalNotificationManager: NSObject, ObservableObject {
         )
     }
 
+    /// Resolve a real TMDB show ID from the AniMap crosswalk when an older
+    /// anime subscription persisted a synthetic/non-TMDB ID.
+    private func resolvedAnimeTMDBShowID(
+        for subscription: LocalMediaNotificationSubscription
+    ) async -> Int? {
+        if let storedID = RemoteMediaNumericBoundary.positiveIdentifier(subscription.tmdbID) {
+            return storedID
+        }
+
+        let providerIDs = subscription.animeMediaIDs
+            .filter { $0 > 0 && $0 <= 1_000_000_000 }
+            .sorted()
+        guard !providerIDs.isEmpty else { return nil }
+
+        let mappings = await withTaskGroup(of: [AniMapMapping].self) { group in
+            for providerID in providerIDs {
+                group.addTask {
+                    await AniMapMappingService.shared.mappingsResult(
+                        forAniListId: providerID
+                    ).mappings
+                }
+            }
+            var values: [AniMapMapping] = []
+            for await result in group { values.append(contentsOf: result) }
+            return values
+        }
+
+        var counts: [Int: Int] = [:]
+        for mapping in mappings where mapping.mediaType?.uppercased() != "MOVIE" {
+            guard let tmdbID = RemoteMediaNumericBoundary.positiveIdentifier(mapping.tmdbShowId) else {
+                continue
+            }
+            counts[tmdbID, default: 0] += 1
+        }
+        return counts.sorted {
+            if $0.value != $1.value { return $0.value > $1.value }
+            return $0.key < $1.key
+        }.first?.key
+    }
+
+    /// Build notification episodes from the same AniMap-backed combined season
+    /// graph used by the anime detail page. Each season keeps its own AniList
+    /// identity while its episode dates/coordinates come from the mapped TMDB
+    /// season inventory.
+    private func animeNotificationScheduleEntries(
+        for subscription: LocalMediaNotificationSubscription,
+        start: Date,
+        end: Date,
+        dayCount: Int
+    ) async throws -> [ScheduleEntry] {
+        let providerIDs = subscription.animeMediaIDs
+        let seedAniListID = providerIDs
+            .filter { $0 > 0 && $0 <= 1_000_000_000 }
+            .sorted()
+            .first
+        var detailFailure: Error?
+
+        if let tmdbShowID = await resolvedAnimeTMDBShowID(for: subscription) {
+            do {
+                let anime = try await AniListService.shared.fetchAnimeDetailsWithEpisodes(
+                    title: subscription.title,
+                    tmdbShowId: tmdbShowID,
+                    tmdbService: TMDBService.shared,
+                    tmdbShowPoster: nil,
+                    token: nil,
+                    seedAniListId: seedAniListID,
+                    hydrationPolicy: .complete
+                )
+                var mappedEntries: [ScheduleEntry] = []
+                for season in anime.seasons {
+                    let mediaID = season.canonicalAniListId ?? season.anilistId
+                    guard mediaID > 0 else { continue }
+                    for episode in season.episodes {
+                        guard let rawDate = episode.airDate,
+                              let date = localDateAtNineAM(rawDate),
+                              date >= start, date <= end else { continue }
+                        let airingEntry = AniListAiringScheduleEntry(
+                            id: episode.number,
+                            mediaId: mediaID,
+                            title: anime.title,
+                            airingAt: date,
+                            episode: episode.number,
+                            coverImage: season.posterUrl,
+                            englishTitle: season.englishTitle,
+                            romajiTitle: season.romajiTitle,
+                            nativeTitle: season.nativeTitle,
+                            format: anime.format,
+                            hasKnownAiringTime: false,
+                            malID: season.malId,
+                            mappedSeasonNumber: season.seasonNumber
+                        )
+                        mappedEntries.append(ScheduleEntry(animeEntry: airingEntry))
+                    }
+                }
+                return mappedEntries
+            } catch {
+                detailFailure = error
+                Logger.shared.log(
+                    "AniMap notification detail lookup failed for \(subscription.title): \(error.localizedDescription); trying AniList airing schedule",
+                    type: "Notifications"
+                )
+            }
+        }
+
+        // If TMDB/AniMap hydration is temporarily unavailable, still use the
+        // saved per-season AniList identities instead of querying TMDB with a
+        // malformed subscription ID.
+        do {
+            let airingEntries = try await AniListService.shared.fetchAiringSchedule(
+                daysAhead: min(max(dayCount, 1), 62),
+                perPage: 100
+            )
+            return airingEntries
+                .filter { providerIDs.contains($0.mediaId) && $0.airingAt >= start && $0.airingAt <= end }
+                .map { ScheduleEntry(animeEntry: $0) }
+        } catch {
+            throw detailFailure ?? error
+        }
+    }
+
     private func tmdbNotificationScheduleSnapshot(dayCount: Int) async -> NotificationScheduleSnapshot {
         let start = Date()
         let end = Calendar.current.date(byAdding: .day, value: max(1, min(dayCount, 62)), to: start) ?? start
@@ -1423,6 +1543,30 @@ final class LocalNotificationManager: NSObject, ObservableObject {
 
         for subscription in subscriptions where subscription.episodeNotifications {
             let source: ScheduleSource = subscription.source == .anime ? .anime : .western
+            if subscription.source == .anime {
+                do {
+                    let animeEntries = try await animeNotificationScheduleEntries(
+                        for: subscription,
+                        start: start,
+                        end: end,
+                        dayCount: dayCount
+                    )
+                    entries.append(contentsOf: animeEntries)
+                    successfulSources.insert(.anime)
+                } catch is CancellationError {
+                    return NotificationScheduleSnapshot(
+                        entries: entries, dayCount: dayCount,
+                        successfulSources: successfulSources, authoritativeSources: []
+                    )
+                } catch {
+                    failedSources.insert(.anime)
+                    Logger.shared.log(
+                        "AniMap anime notification refresh failed for \(subscription.title): \(error.localizedDescription)",
+                        type: "Notifications"
+                    )
+                }
+                continue
+            }
             do {
                 let show = try await TMDBService.shared.getTVShowWithSeasons(
                     id: subscription.tmdbID, forSchedule: false,
