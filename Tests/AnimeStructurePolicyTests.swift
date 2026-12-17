@@ -6798,4 +6798,29 @@ final class AniMapCatalogueResolutionTests: XCTestCase {
         ))
     }
 
+    func testHideUnairedEpisodesFiltersFutureAnimeEpisodesButKeepsUnknownDates() {
+        let episodes = [
+            TMDBEpisode(id: 1, name: "Released", overview: nil, stillPath: nil, episodeNumber: 1, seasonNumber: 1, airDate: "2026-12-16", runtime: nil, voteAverage: 0, voteCount: 0),
+            TMDBEpisode(id: 2, name: "Upcoming", overview: nil, stillPath: nil, episodeNumber: 2, seasonNumber: 1, airDate: "2026-12-18", runtime: nil, voteAverage: 0, voteCount: 0),
+            TMDBEpisode(id: 3, name: "Unknown date", overview: nil, stillPath: nil, episodeNumber: 3, seasonNumber: 1, airDate: nil, runtime: nil, voteAverage: 0, voteCount: 0)
+        ]
+
+        XCTAssertEqual(
+            TVShowSeasonsSection.visibleEpisodes(
+                episodes,
+                showUnairedEpisodes: false,
+                today: "2026-12-17"
+            ).map(\\.episodeNumber),
+            [1, 3]
+        )
+        XCTAssertEqual(
+            TVShowSeasonsSection.visibleEpisodes(
+                episodes,
+                showUnairedEpisodes: true,
+                today: "2026-12-17"
+            ).count,
+            3
+        )
+    }
+
 }
