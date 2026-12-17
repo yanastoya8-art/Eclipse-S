@@ -56,7 +56,12 @@ actor CuevanaCatalogueIndex {
 
         return await withTaskGroup(of: Bool.self, returning: Bool.self) { group in
             for slug in slugs {
-                group.addTask { await self.isAvailable(slug: slug, route: route) }
+                // Cuevan.net movie detail URLs conventionally end in
+                // "-online"; try both the plain and canonical movie slug.
+                let candidates = mediaType == "tv" ? [slug] : [slug, "\(slug)-online"]
+                for candidate in candidates {
+                    group.addTask { await self.isAvailable(slug: candidate, route: route) }
+                }
             }
             for await available in group where available {
                 group.cancelAll()
@@ -72,7 +77,7 @@ actor CuevanaCatalogueIndex {
             return cached.isAvailable
         }
 
-        guard let url = URL(string: "\(route)/\(slug)", relativeTo: baseURL)?.absoluteURL else {
+        guard let url = URL(string: "\(route)/\(slug)/", relativeTo: baseURL)?.absoluteURL else {
             return false
         }
         var request = URLRequest(url: url)
@@ -88,8 +93,15 @@ actor CuevanaCatalogueIndex {
         let available: Bool
         do {
             let (_, response) = try await URLSession.shared.data(for: request)
-            guard let http = response as? HTTPURLResponse else { return false }
-            available = (200..<300).contains(http.statusCode)
+            guard let http = response as? HTTPURLResponse,
+                  (200..<300).contains(http.statusCode),
+                  let finalURL = http.url,
+                  finalURL.host?.lowercased() == "cuevan.net" else { return false }
+            let expectedPrefix = "/\(route)/"
+            // Some unknown slugs redirect to the homepage with HTTP 200.
+            // A successful status alone must not qualify an unrelated title.
+            available = finalURL.path.lowercased().hasPrefix(expectedPrefix)
+                && finalURL.path.lowercased().contains(slug.lowercased())
         } catch {
             // A timeout/network failure is not proof that the title is absent.
             // Do not cache failures; a later browse attempt can retry.
@@ -97,8 +109,7 @@ actor CuevanaCatalogueIndex {
         }
 
         cache[key] = CachedAvailability(
-            isAvailable: available,
-            expiresAt: Date().addingTimeInterval(cacheLifetime)
+            isAvailable: available, expiresAt: Date().addingTimeInterval(cacheLifetime)
         )
         return available
     }
