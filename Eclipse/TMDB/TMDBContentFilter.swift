@@ -892,12 +892,23 @@ class TMDBContentFilter: ObservableObject {
                     for row in animeRows {
                         group.addTask {
                             guard let identity = row.animeIdentitySeed else { return }
-                            if let malID = identity.malId, malID > 0,
-                               let rating = try? await JikanAnimeAgeRatingService.shared.rating(malID: malID) {
-                                self.storeAnimeAgeRating(rating, for: identity.anilistId)
-                            } else if identity.anilistId > 0,
-                                      let rating = try? await TaizenAnimeAgeRatingService.shared.rating(anilistID: identity.anilistId) {
-                                self.storeAnimeAgeRating(rating, for: identity.anilistId)
+                            var resolvedRating: MaturityRating?
+                            if let malID = identity.malId, malID > 0 {
+                                let jikanRating = try? await JikanAnimeAgeRatingService.shared.rating(malID: malID)
+                                if let jikanRating, jikanRating != .unknown {
+                                    resolvedRating = jikanRating
+                                }
+                            }
+                            if resolvedRating == nil, identity.anilistId > 0 {
+                                let taizenRating = try? await TaizenAnimeAgeRatingService.shared.rating(
+                                    anilistID: identity.anilistId
+                                )
+                                if let taizenRating, taizenRating != .unknown {
+                                    resolvedRating = taizenRating
+                                }
+                            }
+                            if let resolvedRating {
+                                self.storeAnimeAgeRating(resolvedRating, for: identity.anilistId)
                             }
                         }
                     }
