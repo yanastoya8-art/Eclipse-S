@@ -2011,6 +2011,7 @@ class TMDBService: ObservableObject {
         minimumRuntimeMinutes: Int? = nil,
         maximumRuntimeMinutes: Int? = nil,
         certificationCountry: String? = nil,
+        certificationGte: String? = nil,
         certificationLte: String? = nil,
         sortBy: String = "popularity.desc",
         minimumVoteCount: Int? = nil,
@@ -2087,10 +2088,14 @@ class TMDBService: ObservableObject {
             queryItems.append(URLQueryItem(name: "with_runtime.lte", value: String(maximumRuntimeMinutes)))
         }
 
-        if let certificationCountry, !certificationCountry.isEmpty,
-           let certificationLte, !certificationLte.isEmpty {
+        if let certificationCountry, !certificationCountry.isEmpty {
             queryItems.append(URLQueryItem(name: "certification_country", value: certificationCountry))
-            queryItems.append(URLQueryItem(name: "certification.lte", value: certificationLte))
+            if let certificationGte, !certificationGte.isEmpty {
+                queryItems.append(URLQueryItem(name: "certification.gte", value: certificationGte))
+            }
+            if let certificationLte, !certificationLte.isEmpty {
+                queryItems.append(URLQueryItem(name: "certification.lte", value: certificationLte))
+            }
         }
 
         if let minimumVoteCount {
