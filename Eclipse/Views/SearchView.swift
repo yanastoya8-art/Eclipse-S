@@ -36,13 +36,16 @@ actor CuevanaCatalogueIndex {
     }
 
     private var cache: [String: CachedAvailability] = [:]
-    private let baseURL = URL(string: "https://cuevana3q.pro")!
+    // Cuevana's current catalogue is hosted on cuevan.net. Its detail routes
+    // are plural (/series/ and /peliculas/); the former cuevana3q.pro
+    // singular routes now return unrelated pages or 404s.
+    private let baseURL = URL(string: "https://cuevan.net/")!
     private let cacheLifetime: TimeInterval = 6 * 60 * 60
     // Keep an individual Cuevana lookup short so it cannot stall a browse page.
     private let requestTimeout: TimeInterval = 3
 
     func contains(titleCandidates: [String], mediaType: String) async -> Bool {
-        let route = mediaType == "tv" ? "serie" : "pelicula"
+        let route = mediaType == "tv" ? "series" : "peliculas"
         let slugs = Array(Set(titleCandidates.map(Self.slug).filter { !$0.isEmpty }))
         guard !slugs.isEmpty else { return false }
 
@@ -2614,6 +2617,7 @@ struct BrowseMediaView: View {
                 // matters most for anime, where exact AniList identity and
                 // MyDubList qualification can reject many rows on each page.
                 let maximumPagesPerTrigger = 3
+                let maximumAccumulatedResults = isAnime ? 30 : 60
 
                 while pagesScanned < maximumPagesPerTrigger && hasMoreAfterBatch {
                     try Task.checkCancellation()
@@ -2654,7 +2658,7 @@ struct BrowseMediaView: View {
                     // bounded three-page window so strict MyDubList title
                     // qualification does not make a Browse batch look empty
                     // or leave only one matching anime visible at a time.
-                    if !hasMoreAfterBatch || accumulatedPageResults.count >= 60 {
+                    if !hasMoreAfterBatch || accumulatedPageResults.count >= maximumAccumulatedResults {
                         break
                     }
                     nextPage += 1
@@ -2879,12 +2883,6 @@ struct BrowseMediaView: View {
         case .popularity: kind = .trending
         }
 
-        guard let providerPage = await AnimeMetadataService.shared.fetchAnimeCatalogPageWithMAL(
-            kind, page: page, limit: 50, tmdbService: tmdbService, filters: filters
-        ) else {
-            throw URLError(.cannotLoadFromNetwork)
-        }
-
         // MyDubList is the title-level English/Spanish qualification gate only.
         // Refresh its snapshot concurrently with the anime provider request so
         // a cold launch does not pay for two serial network round trips.
@@ -2893,7 +2891,7 @@ struct BrowseMediaView: View {
             await MyDubListDubFilter.shared.refresh()
         }
         async let providerPageRequest = AnimeMetadataService.shared.fetchAnimeCatalogPageWithMAL(
-            kind, page: page, limit: 50, tmdbService: tmdbService, filters: filters
+            kind, page: page, limit: 30, tmdbService: tmdbService, filters: filters
         )
         guard let providerPage = await providerPageRequest else {
             myDubListRefreshTask?.cancel()
