@@ -3724,18 +3724,22 @@ actor FanartTVLogoService {
         let url: String
         let lang: String?
         let likes: String?
+        let width: String?
+        let height: String?
     }
 
     private struct MovieResponse: Decodable {
         let hdmovielogo: [Logo]?
         let movielogo: [Logo]?
         let moviebackground: [Background]?
+        let movie4kbackground: [Background]?
     }
 
     private struct TVResponse: Decodable {
         let hdtvlogo: [Logo]?
         let clearlogo: [Logo]?
         let showbackground: [Background]?
+        let show4kbackground: [Background]?
     }
 
     private var cache: [String: String] = [:]
@@ -3839,65 +3843,31 @@ actor FanartTVLogoService {
         let backgrounds: [Background]
         if isTVLookup {
             guard let payload = try? JSONDecoder().decode(TVResponse.self, from: data) else { return nil }
-            backgrounds = payload.showbackground ?? []
+            backgrounds = (payload.show4kbackground ?? []) + (payload.showbackground ?? [])
         } else {
             guard let payload = try? JSONDecoder().decode(MovieResponse.self, from: data) else { return nil }
-            backgrounds = payload.moviebackground ?? []
+            backgrounds = (payload.movie4kbackground ?? []) + (payload.moviebackground ?? [])
         }
-        let candidates = backgrounds.filter { item in
+        let candidates = backgrounds.compactMap { item -> (url: String, width: Int, height: Int, likes: Int)? in
             guard let url = URL(string: item.url), url.scheme?.lowercased() == "https",
                   url.host?.lowercased() == "assets.fanart.tv",
-                  item.url.utf8.count <= 2_048 else { return false }
-            return item.lang == nil || item.lang == "00" || item.lang == "en"
-        }.sorted {
-            (Int($0.likes ?? "") ?? 0) > (Int($1.likes ?? "") ?? 0)
+                  item.url.utf8.count <= 2_048,
+                  item.lang == nil || item.lang == "00" || item.lang == "en",
+                  let width = Int(item.width ?? ""),
+                  let height = Int(item.height ?? ""),
+                  width >= 1_920, height >= 1_080 else { return nil }
+            return (item.url, width, height, Int(item.likes ?? "") ?? 0)
         }
-
-        // Fanart's JSON does not expose pixel dimensions. Inspect candidate
-        // image headers/data instead of guessing resolution from the URL.
-        // Prefer the largest verified image and reject anything below 1080p.
-        var verified: [(url: String, width: Int, height: Int, likes: Int)] = []
-        var didInspectCandidateImage = false
-        for candidate in candidates.prefix(16) {
-            guard let imageURL = URL(string: candidate.url) else { continue }
-            var request = URLRequest(url: imageURL)
-            request.timeoutInterval = 10
-            request.setValue("image/avif,image/webp,image/*,*/*;q=0.8", forHTTPHeaderField: "Accept")
-            do {
-                let (imageData, response) = try await URLSession.shared.data(for: request)
-                guard let http = response as? HTTPURLResponse,
-                      (200..<300).contains(http.statusCode),
-                      !imageData.isEmpty, imageData.count <= 30_000_000 else { continue }
-                didInspectCandidateImage = true
-                guard let source = CGImageSourceCreateWithData(imageData as CFData, nil),
-                      let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
-                      let width = properties[kCGImagePropertyPixelWidth] as? Int,
-                      let height = properties[kCGImagePropertyPixelHeight] as? Int,
-                      width >= 1_920, height >= 1_080 else { continue }
-                verified.append((
-                    candidate.url,
-                    width,
-                    height,
-                    Int(candidate.likes ?? "") ?? 0
-                ))
-            } catch {
-                continue
-            }
-        }
-        let best = verified.sorted { lhs, rhs in
+        let best = candidates.sorted { lhs, rhs in
             let lhsPixels = lhs.width * lhs.height
             let rhsPixels = rhs.width * rhs.height
             if lhsPixels != rhsPixels { return lhsPixels > rhsPixels }
             return lhs.likes > rhs.likes
         }.first?.url
-        if let best {
-            cache[cacheKey] = best
-            attempted.insert(cacheKey)
-        } else if candidates.isEmpty || didInspectCandidateImage {
-            // Cache a completed no-artwork result, but never turn a transient
-            // provider/image transport failure into a permanent negative hit.
-            attempted.insert(cacheKey)
-        }
+        if let best { cache[cacheKey] = best }
+        // A successful API response with no qualifying Full-HD image is a
+        // completed miss. Transport/decode failures above remain retryable.
+        attempted.insert(cacheKey)
         return best
     }
 
