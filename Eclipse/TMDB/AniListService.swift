@@ -17534,7 +17534,7 @@ enum AnimeGratisHTTP {
         var foundLanguageRange = false
         var dubbed = Set<Int>()
         for language in ["latino", "castellano"] {
-            let pattern = #"episodios en \#(language)\s+([0-9,\s–—-]+)"#
+            let pattern = #"episodios en \#(language)\s*[:：]?\s*([0-9,\s–—-]+)"#
             guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { continue }
             let nsRange = NSRange(plain.startIndex..., in: plain)
             for match in regex.matches(in: plain, range: nsRange) {
