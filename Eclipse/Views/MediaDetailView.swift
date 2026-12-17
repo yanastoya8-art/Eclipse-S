@@ -3359,8 +3359,11 @@ struct MediaDetailContentView: View {
             searchResult.stableIdentity,
             String(isAnimeShow),
             String(searchResult.animeIdentitySeed?.anilistId ?? 0),
+            String(searchResult.animeIdentitySeed?.malId ?? 0),
             String(exactAnimeNavigationSeedAniListId ?? 0),
             String(animeMetadata?.id ?? 0),
+            String(ratingAniListID ?? 0),
+            String(ratingMALID ?? 0),
             selectedLanguage
         ].joined(separator: "|")
     }
