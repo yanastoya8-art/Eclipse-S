@@ -44,9 +44,6 @@ struct SearchView: View {
     @State private var searchFilter: SearchFilter = .all
     @State private var searchHistory: [String] = []
     @State private var showingBrowse = false
-    @State private var randomResult: TMDBSearchResult?
-    @State private var isLoadingRandom = false
-    @State private var randomErrorMessage: String?
     @State private var pendingSearchTask: Task<Void, Never>?
     @State private var activeSearchTask: Task<Void, Never>?
     @State private var lastSubmittedSearchQuery = ""
@@ -146,11 +143,6 @@ struct SearchView: View {
             }
 #else
             VStack(spacing: 12) {
-                HStack {
-                    Spacer()
-                    randomButton
-                }
-
                 HStack(spacing: 8) {
                     SearchBarEclipse(text: $searchText) {
                         performSearch(force: true)
@@ -391,15 +383,6 @@ struct SearchView: View {
         .eclipseBackground()
         .background {
             browseNavigationLink
-            randomNavigationLink
-        }
-        .alert("Couldn't Find a Random Title", isPresented: Binding(
-            get: { randomErrorMessage != nil },
-            set: { if !$0 { randomErrorMessage = nil } }
-        )) {
-            Button("OK", role: .cancel) { }
-        } message: {
-            Text(randomErrorMessage ?? "Please try again.")
         }
         .onChangeComp(of: searchFilter) { _, _ in
             if !searchText.isEmpty {
@@ -487,38 +470,6 @@ struct SearchView: View {
 #endif
     }
 
-    private var randomButton: some View {
-        Button(action: openRandomTitle) {
-            HStack(spacing: 6) {
-                if isLoadingRandom {
-                    ProgressView()
-                        .controlSize(.small)
-                } else {
-                    Image(systemName: "dice.fill")
-                }
-
-                Text("Random")
-            }
-            .font(.subheadline.weight(.semibold))
-#if !os(tvOS)
-
-            .foregroundColor(.accentColor)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .background(Color.accentColor.opacity(0.12))
-            .clipShape(Capsule())
-#endif
-        }
-#if os(tvOS)
-
-        .buttonStyle(.borderedProminent)
-#else
-        .buttonStyle(PlainButtonStyle())
-#endif
-        .disabled(isLoadingRandom)
-        .accessibilityLabel("Open a random movie or TV show")
-    }
-
     private var searchFilterMenu: some View {
         Menu {
             ForEach(SearchFilter.allCases, id: \.self) { filter in
@@ -557,32 +508,6 @@ struct SearchView: View {
             EmptyView()
         }
         .hidden()
-    }
-
-    private var randomNavigationLink: some View {
-        NavigationLink(
-            destination: randomDestination,
-            isActive: Binding(
-                get: { randomResult != nil },
-                set: { isActive in
-                    if !isActive {
-                        randomResult = nil
-                    }
-                }
-            )
-        ) {
-            EmptyView()
-        }
-        .hidden()
-    }
-
-    @ViewBuilder
-    private var randomDestination: some View {
-        if let randomResult {
-            MediaDetailView(searchResult: randomResult)
-        } else {
-            EmptyView()
-        }
     }
 
     private var browseButtonContent: some View {
@@ -664,28 +589,6 @@ struct SearchView: View {
     private func clearSearchHistory() {
         searchHistory.removeAll()
         saveSearchHistory()
-    }
-
-    private func openRandomTitle() {
-        guard !isLoadingRandom else { return }
-
-        isLoadingRandom = true
-        randomErrorMessage = nil
-
-        Task {
-            let catalogueResponse = await EclipseServerCatalogService.shared.search(
-                query: "",
-                mediaTypes: ["movie", "series"]
-            )
-            await MainActor.run {
-                if catalogueResponse.succeeded, let randomResult = catalogueResponse.results.randomElement() {
-                    self.randomResult = randomResult
-                } else {
-                    self.randomErrorMessage = "TMDB could not provide a random title right now."
-                }
-                self.isLoadingRandom = false
-            }
-        }
     }
 
     private var contentFilterSettingsSignature: String {
