@@ -17794,14 +17794,24 @@ enum CuevanaTVHTTP {
     }
 
     static func episodeNumbers(in html: String, seasonNumber: Int, availableEpisodes: Set<Int>) -> Set<Int> {
-        let pattern = #"href\s*=\s*["'][^"']*/(\d+)x(\d+)/?(?:[?#][^"']*)?["']"#
-        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return [] }
-        return Set(regex.matches(in: html, range: NSRange(html.startIndex..., in: html)).compactMap { match -> Int? in
-            guard let sr = Range(match.range(at: 1), in: html), let er = Range(match.range(at: 2), in: html),
-                  let season = Int(html[sr]), let episode = Int(html[er]),
-                  season == seasonNumber, availableEpisodes.contains(episode) else { return nil }
-            return episode
-        })
+        let patterns = [
+            #"href\s*=\s*["'][^"']*/episodio/[^"']*temporada-(\d+)-episodio-(\d+)[^"']*["']"#,
+            #"href\s*=\s*["'][^"']*/(\d+)x(\d+)/?(?:[?#][^"']*)?["']"#
+        ]
+        var found = Set<Int>()
+        for pattern in patterns {
+            guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { continue }
+            for match in regex.matches(in: html, range: NSRange(html.startIndex..., in: html)) {
+                guard let seasonRange = Range(match.range(at: 1), in: html),
+                      let episodeRange = Range(match.range(at: 2), in: html),
+                      let season = Int(html[seasonRange]),
+                      let episode = Int(html[episodeRange]),
+                      season == seasonNumber,
+                      availableEpisodes.contains(episode) else { continue }
+                found.insert(episode)
+            }
+        }
+        return found
     }
 }
 
@@ -17836,7 +17846,7 @@ actor CuevanaTVEpisodeDubService {
             let seriesPages = await withTaskGroup(of: (Int, String, String?).self) { group in
                 for (index, slug) in slugs.enumerated() {
                     group.addTask {
-                        guard let url = URL(string: "https://wv3.cuevana3.eu/serie/\(slug)/") else {
+                        guard let url = URL(string: "https://wv3.cuevana3.eu/ver-serie/\(slug)/") else {
                             return (index, slug, nil)
                         }
                         let (html, ok) = await AnimeGratisHTTP.fetch(url)
@@ -17857,14 +17867,25 @@ actor CuevanaTVEpisodeDubService {
                 guard listedSeasons.contains(seasonNumber) else {
                     return CuevanaTVEpisodeDubResult(episodeNumbers: [], succeeded: true)
                 }
-                let seasonURL = CuevanaTVHTTP.seasonURL(in: seriesHTML, seasonNumber: seasonNumber)
-                    ?? URL(string: "https://wv3.cuevana3.eu/serie/\(slug)/temporada-\(seasonNumber)/")
-                guard let seasonURL else { continue }
-                let (seasonHTML, seasonOK) = await AnimeGratisHTTP.fetch(seasonURL)
-                guard seasonOK, let seasonHTML,
-                      CuevanaTVHTTP.matchesTitle(in: seasonHTML, candidates: candidates) else { continue }
+                let listedEpisodeNumbers = CuevanaTVHTTP.episodeNumbers(
+                    in: seriesHTML,
+                    seasonNumber: seasonNumber,
+                    availableEpisodes: availableEpisodes
+                )
+                if !listedEpisodeNumbers.isEmpty {
+                    return CuevanaTVEpisodeDubResult(episodeNumbers: listedEpisodeNumbers, succeeded: true)
+                }
+                // Some pages only expose episode links after opening an episode.
+                // The verified episode URL is still part of the series page, so
+                // read its episode list without requiring its episode h1 to
+                // equal the series title.
+                guard let episodePageURL = CuevanaTVHTTP.seasonURL(in: seriesHTML, seasonNumber: seasonNumber) else {
+                    continue
+                }
+                let (episodeHTML, episodePageOK) = await AnimeGratisHTTP.fetch(episodePageURL)
+                guard episodePageOK, let episodeHTML else { continue }
                 let found = CuevanaTVHTTP.episodeNumbers(
-                    in: seasonHTML,
+                    in: episodeHTML,
                     seasonNumber: seasonNumber,
                     availableEpisodes: availableEpisodes
                 )
