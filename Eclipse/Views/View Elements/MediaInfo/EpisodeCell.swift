@@ -220,15 +220,6 @@ struct EpisodeCell: View {
 
                         Spacer(minLength: 8)
 
-                        if episode.voteAverage > 0 {
-                            Label(
-                                String(format: "%.1f", episode.voteAverage),
-                                systemImage: "star.fill"
-                            )
-                            .labelStyle(.titleAndIcon)
-                            .foregroundColor(.white.opacity(0.72))
-                        }
-
                         if let runtime = episode.runtime, runtime > 0 {
                             Text(episode.runtimeFormatted)
                                 .foregroundColor(.white.opacity(0.72))
@@ -361,18 +352,6 @@ struct EpisodeCell: View {
 
                         HStack {
                             HStack(spacing: 2) {
-                                if episode.voteAverage > 0 {
-                                    Image(systemName: "star.fill")
-                                        .font(.caption2)
-                                        .foregroundColor(.yellow)
-                                    Text(String(format: "%.1f", episode.voteAverage))
-                                        .font(.caption2)
-                                        .foregroundColor(.white)
-
-                                    Text(" - ")
-                                        .font(.caption2)
-                                        .foregroundColor(.white)
-                                }
 
                                 if let runtime = episode.runtime, runtime > 0 {
                                     Text(episode.runtimeFormatted)
@@ -533,18 +512,6 @@ struct EpisodeCell: View {
 
                         HStack {
                             HStack(spacing: 2) {
-                                if episode.voteAverage > 0 {
-                                    Image(systemName: "star.fill")
-                                        .font(isTvOS ? .system(size: 24) : .caption2)
-                                        .foregroundColor(.yellow)
-                                    Text(String(format: "%.1f", episode.voteAverage))
-                                        .font(isTvOS ? .system(size: 24) : .caption2)
-                                        .foregroundColor(.white)
-
-                                    Text(" - ")
-                                        .font(isTvOS ? .system(size: 24) : .caption2)
-                                        .foregroundColor(.white)
-                                }
 
                                 if let runtime = episode.runtime, runtime > 0 {
                                     Text(episode.runtimeFormatted)
