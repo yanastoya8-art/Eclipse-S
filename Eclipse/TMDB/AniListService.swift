@@ -17341,7 +17341,7 @@ struct AnimeGratisEpisodeDubResult: Sendable {
     let succeeded: Bool
 }
 
-private enum AnimeGratisHTTP {
+enum AnimeGratisHTTP {
     static func fetch(_ url: URL) async -> (String?, Bool) {
         var request = URLRequest(url: url)
         request.timeoutInterval = 10
