@@ -17894,6 +17894,15 @@ actor CuevanaTVEpisodeDubService {
             let seriesPages = await withTaskGroup(of: (Int, String?).self) { group in
                 for (index, title) in candidates.enumerated() {
                     group.addTask {
+                        let slug = AnimeGratisHTTP.slug(title)
+                        if !slug.isEmpty,
+                           let directURL = URL(string: "https://cuevan.net/series/\\(slug)/") {
+                            let (directHTML, directOK) = await AnimeGratisHTTP.fetch(directURL)
+                            if directOK, let directHTML,
+                               CuevanaTVHTTP.matchesTitle(in: directHTML, candidates: candidates) {
+                                return (index, directHTML)
+                            }
+                        }
                         guard var components = URLComponents(string: "https://cuevan.net/search") else {
                             return (index, nil)
                         }
