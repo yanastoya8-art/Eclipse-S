@@ -80,22 +80,31 @@ actor CuevanaCatalogueIndex {
         request.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Version/17.0 Mobile/15E148 Safari/604.1", forHTTPHeaderField: "User-Agent")
         request.setValue("es-ES,es;q=0.9,en;q=0.8", forHTTPHeaderField: "Accept-Language")
 
-        let available: Bool
         do {
             let (_, response) = try await URLSession.shared.data(for: request)
             guard let http = response as? HTTPURLResponse else { return false }
-            available = (200..<300).contains(http.statusCode)
+            if (200..<300).contains(http.statusCode) {
+                cache[key] = CachedAvailability(
+                    isAvailable: true,
+                    expiresAt: Date().addingTimeInterval(cacheLifetime)
+                )
+                return true
+            }
+            // Only a definitive missing page is negative evidence. Cloudflare,
+            // rate limits, and server errors are transient and must not poison
+            // the six-hour availability cache.
+            if http.statusCode == 404 || http.statusCode == 410 {
+                cache[key] = CachedAvailability(
+                    isAvailable: false,
+                    expiresAt: Date().addingTimeInterval(cacheLifetime)
+                )
+            }
+            return false
         } catch {
             // A timeout/network failure is not proof that the title is absent.
             // Do not cache failures; a later browse attempt can retry.
             return false
         }
-
-        cache[key] = CachedAvailability(
-            isAvailable: available,
-            expiresAt: Date().addingTimeInterval(cacheLifetime)
-        )
-        return available
     }
 
     private static func slug(_ value: String) -> String {
