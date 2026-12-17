@@ -17366,26 +17366,75 @@ private enum AnimeGratisHTTP {
     }
 
     static func episodeBasePath(in html: String) -> String? {
-        let pattern = #"href\s*=\s*["'](/anime/[^"'?#]+/episodio-\d+)["']"#
+        let pattern = #"href\s*=\s*["'](?:https?://animegratis\.net)?(/anime/[^"'?#]+/episodio-\d+)["']"#
         guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]),
               let match = regex.firstMatch(in: html, range: NSRange(html.startIndex..., in: html)),
               let range = Range(match.range(at: 1), in: html) else { return nil }
         return String(html[range]).replacingOccurrences(of: #"/episodio-\d+$"#, with: "", options: .regularExpression)
     }
 
+    /// AnimeGratis publishes explicit episode-number ranges for Latino and
+    /// Castellano on each anime page. Both are Spanish dub evidence.
+    static func spanishEpisodeNumbers(in html: String, availableEpisodes: Set<Int>) -> Set<Int>? {
+        let plain = html.replacingOccurrences(of: #"<script[\s\S]*?</script>|<style[\s\S]*?</style>|<[^>]+>"#, with: " ", options: .regularExpression)
+            .replacingOccurrences(of: "&nbsp;", with: " ")
+            .replacingOccurrences(of: "&amp;", with: "&")
+            .lowercased()
+        var foundLanguageRange = false
+        var dubbed = Set<Int>()
+        for language in ["latino", "castellano"] {
+            let pattern = #"episodios en \#(language)\s+([0-9,\s–—-]+)"#
+            guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { continue }
+            let nsRange = NSRange(plain.startIndex..., in: plain)
+            for match in regex.matches(in: plain, range: nsRange) {
+                guard let valueRange = Range(match.range(at: 1), in: plain) else { continue }
+                foundLanguageRange = true
+                let value = String(plain[valueRange])
+                let rangePattern = #"([0-9]+)\s*[-–—]\s*([0-9]+)"#
+                if let rangeRegex = try? NSRegularExpression(pattern: rangePattern) {
+                    for rangeMatch in rangeRegex.matches(in: value, range: NSRange(value.startIndex..., in: value)) {
+                        guard let lowerRange = Range(rangeMatch.range(at: 1), in: value),
+                              let upperRange = Range(rangeMatch.range(at: 2), in: value),
+                              let lower = Int(value[lowerRange]),
+                              let upper = Int(value[upperRange]),
+                              lower > 0, upper >= lower else { continue }
+                        for episode in availableEpisodes where episode >= lower && episode <= upper {
+                            dubbed.insert(episode)
+                        }
+                    }
+                }
+                let singles = try? NSRegularExpression(pattern: #"(?<![0-9–—-])[0-9]+(?![0-9–—-])"#)
+                if let singles {
+                    for numberMatch in singles.matches(in: value, range: NSRange(value.startIndex..., in: value)) {
+                        guard let numberRange = Range(numberMatch.range, in: value),
+                              let number = Int(value[numberRange]),
+                              availableEpisodes.contains(number) else { continue }
+                        dubbed.insert(number)
+                    }
+                }
+            }
+        }
+        return foundLanguageRange ? dubbed : nil
+    }
+
+    /// Fallback for episode pages when a title page does not publish ranges.
     static func episodeLanguages(in html: String) -> Set<String> {
         let plain = html.replacingOccurrences(of: #"<script[\s\S]*?</script>|<style[\s\S]*?</style>|<[^>]+>"#, with: " ", options: .regularExpression)
             .replacingOccurrences(of: "&nbsp;", with: " ")
             .replacingOccurrences(of: "&amp;", with: "&")
             .lowercased()
-        guard let start = plain.range(of: "idioma") else { return [] }
-        let tail = String(plain[start.upperBound...].prefix(500))
-        let section = tail.components(separatedBy: "hls").first ?? tail
+        let section: String
+        if let start = plain.range(of: "este es el episodio") {
+            let tail = String(plain[start.lowerBound...])
+            section = tail.components(separatedBy: "datos del episodio").first ?? String(tail.prefix(600))
+        } else {
+            section = plain
+        }
         var languages = Set<String>()
-        if section.contains("latino") && (section.contains("(lat)") || section.contains("audio latino") || section.contains("latino")) {
+        if section.contains("audio latino") || section.contains("latino (lat)") {
             languages.insert("spanish")
         }
-        if section.contains("castellano") && (section.contains("(es)") || section.contains("audio castellano") || section.contains("castellano")) {
+        if section.contains("audio castellano") || section.contains("castellano (es)") {
             languages.insert("spanish")
         }
         return languages
@@ -17398,37 +17447,72 @@ actor AnimeGratisEpisodeDubService {
     private var inFlight: [String: Task<AnimeGratisEpisodeDubResult, Never>] = [:]
 
     func dubEvidence(titleCandidates: [String], episodeNumbers: [Int]) async -> AnimeGratisEpisodeDubResult {
-        let validNumbers = Array(Set(episodeNumbers.filter { $0 > 0 })).sorted()
+        let validNumbers = Set(episodeNumbers.filter { $0 > 0 })
         let candidates = titleCandidates.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
         guard !validNumbers.isEmpty, !candidates.isEmpty else {
             return AnimeGratisEpisodeDubResult(spanishEpisodeNumbers: [], succeeded: false)
         }
-        let key = candidates.map(AnimeGratisHTTP.slug).joined(separator: "|") + ":" + validNumbers.map(String.init).joined(separator: ",")
+        let key = candidates.map(AnimeGratisHTTP.slug).joined(separator: "|")
+            + ":" + validNumbers.sorted().map { String($0) }.joined(separator: ",")
         if let cached = cache[key], cached.expiresAt > Date() { return cached.result }
         if let task = inFlight[key] { return await task.value }
+
         let task = Task<AnimeGratisEpisodeDubResult, Never> {
+            var resolvedPage: String?
             var episodeBase: String?
-            for title in candidates {
-                let slug = AnimeGratisHTTP.slug(title)
-                guard !slug.isEmpty,
-                      let url = URL(string: "https://animegratis.net/anime/\(slug)-anime") else { continue }
-                let (html, ok) = await AnimeGratisHTTP.fetch(url)
-                guard ok, let html, let base = AnimeGratisHTTP.episodeBasePath(in: html) else { continue }
-                episodeBase = base
-                break
+            var expandedCandidates: [String] = []
+            for candidate in candidates {
+                expandedCandidates.append(candidate)
+                if let prefix = candidate.split(separator: ":", maxSplits: 1).first, prefix.count >= 3 {
+                    expandedCandidates.append(String(prefix))
+                }
+                if let prefix = candidate.split(separator: "(", maxSplits: 1).first, prefix.count >= 3 {
+                    expandedCandidates.append(String(prefix))
+                }
             }
+            var seenSlugs = Set<String>()
+            for title in expandedCandidates {
+                let slug = AnimeGratisHTTP.slug(title)
+                guard !slug.isEmpty, seenSlugs.insert(slug).inserted else { continue }
+                let urls = [
+                    URL(string: "https://animegratis.net/anime/\(slug)-anime"),
+                    URL(string: "https://animegratis.net/anime/\(slug)")
+                ].compactMap { $0 }
+                for url in urls {
+                    let (html, ok) = await AnimeGratisHTTP.fetch(url)
+                    guard ok, let html else { continue }
+                    resolvedPage = html
+                    episodeBase = AnimeGratisHTTP.episodeBasePath(in: html)
+                    break
+                }
+                if resolvedPage != nil { break }
+            }
+
+            guard let resolvedPage else {
+                return AnimeGratisEpisodeDubResult(spanishEpisodeNumbers: [], succeeded: false)
+            }
+
+            if let rangedEvidence = AnimeGratisHTTP.spanishEpisodeNumbers(
+                in: resolvedPage,
+                availableEpisodes: validNumbers
+            ) {
+                return AnimeGratisEpisodeDubResult(spanishEpisodeNumbers: rangedEvidence, succeeded: true)
+            }
+
             guard let episodeBase else {
                 return AnimeGratisEpisodeDubResult(spanishEpisodeNumbers: [], succeeded: false)
             }
+
             var dubbed = Set<Int>()
             var allRequestsSucceeded = true
-            for offset in stride(from: 0, to: validNumbers.count, by: 4) {
-                let batch = Array(validNumbers[offset..<min(offset + 4, validNumbers.count)])
+            let orderedNumbers = validNumbers.sorted()
+            for offset in stride(from: 0, to: orderedNumbers.count, by: 4) {
+                let batch = Array(orderedNumbers[offset..<min(offset + 4, orderedNumbers.count)])
                 let results = await withTaskGroup(of: (Int, Bool, Set<String>).self) { group in
                     for number in batch {
                         group.addTask {
-                            guard let url = URL(string: "https://animegratis.net\(episodeBase!)/episodio-\(number)") else {
+                            guard let url = URL(string: "https://animegratis.net\(episodeBase)/episodio-\(number)") else {
                                 return (number, false, Set<String>())
                             }
                             let (html, ok) = await AnimeGratisHTTP.fetch(url)
@@ -17456,7 +17540,6 @@ actor AnimeGratisEpisodeDubService {
         return result
     }
 }
-
 enum AnimeEpisodeDubVisibilityPolicy {
     /// Positive evidence from either provider is sufficient. When a provider
     /// is unavailable, unknown episodes stay visible rather than being hidden.

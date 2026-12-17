@@ -159,6 +159,29 @@ final class AnimeStructurePolicyTests: XCTestCase {
         ))
     }
 
+    func testEitherEpisodeDubProviderIsSufficientAndUnavailableProvidersDoNotHideUnknownEpisodes() {
+        XCTAssertTrue(AnimeEpisodeDubVisibilityPolicy.shouldShowEpisode(
+            hideUndubbed: true, hasEnglishEvidence: true, hasSpanishEvidence: false,
+            englishProviderSucceeded: true, spanishProviderSucceeded: false
+        ))
+        XCTAssertTrue(AnimeEpisodeDubVisibilityPolicy.shouldShowEpisode(
+            hideUndubbed: true, hasEnglishEvidence: false, hasSpanishEvidence: true,
+            englishProviderSucceeded: false, spanishProviderSucceeded: true
+        ))
+        XCTAssertFalse(AnimeEpisodeDubVisibilityPolicy.shouldShowEpisode(
+            hideUndubbed: true, hasEnglishEvidence: false, hasSpanishEvidence: false,
+            englishProviderSucceeded: true, spanishProviderSucceeded: true
+        ))
+        XCTAssertTrue(AnimeEpisodeDubVisibilityPolicy.shouldShowEpisode(
+            hideUndubbed: true, hasEnglishEvidence: false, hasSpanishEvidence: false,
+            englishProviderSucceeded: true, spanishProviderSucceeded: false
+        ))
+        XCTAssertTrue(AnimeEpisodeDubVisibilityPolicy.shouldShowEpisode(
+            hideUndubbed: false, hasEnglishEvidence: false, hasSpanishEvidence: false,
+            englishProviderSucceeded: true, spanishProviderSucceeded: true
+        ))
+    }
+
     func testContainedCourKeepsKnownFinishedPrefixAndLeavesUndatedTailUnowned() throws {
         let rows = [courProofEpisode(1, date: "2024-07-06"), courProofEpisode(2, date: "2024-07-13"), courProofEpisode(3, date: nil)]
         let result = try XCTUnwrap(containedCourProof(count: 2, end: "2024-07-13", rows: rows))
