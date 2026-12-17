@@ -2937,23 +2937,43 @@ struct BrowseMediaView: View {
             func resolveAnimeIdentity(_ result: TMDBSearchResult) async -> TMDBSearchResult? {
                 guard result.genreIds?.contains(16) == true else { return nil }
 
-                // TMDB may return a localized display title while AniList and
-                // MyDubList index the English, romaji, or native title. Try all
-                // actual TMDB title fields in order, but accept only AniList's
-                // exact-match selection to avoid attaching another series' dub.
-                let titleCandidates = [
-                    result.displayTitle,
-                    result.title ?? "",
-                    result.name ?? "",
-                    result.originalName ?? ""
-                ].map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-                 .filter { !$0.isEmpty }
-                var seenTitles = Set<String>()
+                // Prefer Soupy's AniMap crosswalk: TMDB title localization
+                // can differ from AniList's title, while the mapping identifies
+                // the exact AniList/MAL record for this TMDB show.
+                let aniMap = await AniMapMappingService.shared.mappingsResult(forTMDBShowId: result.id)
+                let mappedRows = aniMap.mappings.filter {
+                    $0.tmdbShowId == result.id && ($0.anilistId ?? 0) > 0
+                }
+                let mappedIDs = Set(mappedRows.compactMap(\.anilistId))
+                let preferredMapping = mappedRows.first(where: { $0.tmdbSeason == 1 })
+                    ?? (mappedIDs.count == 1 ? mappedRows.first : nil)
                 var seed: AnimeMediaIdentitySeed?
-                for title in titleCandidates where seenTitles.insert(title.lowercased()).inserted {
-                    if let exactSeed = await AniListService.shared.searchAnimeIdentity(title: title) {
-                        seed = exactSeed
-                        break
+                if let mapping = preferredMapping, let aniListID = mapping.anilistId {
+                    seed = AnimeMediaIdentitySeed(
+                        anilistId: aniListID,
+                        malId: mapping.malId,
+                        kitsuId: mapping.kitsuId,
+                        format: "TV",
+                        animeTags: nil
+                    )
+                }
+
+                // Fall back to exact AniList title resolution only when AniMap
+                // has no unambiguous regular-season identity.
+                if seed == nil {
+                    let titleCandidates = [
+                        result.displayTitle,
+                        result.title ?? "",
+                        result.name ?? "",
+                        result.originalName ?? ""
+                    ].map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                     .filter { !$0.isEmpty }
+                    var seenTitles = Set<String>()
+                    for title in titleCandidates where seenTitles.insert(title.lowercased()).inserted {
+                        if let exactSeed = await AniListService.shared.searchAnimeIdentity(title: title) {
+                            seed = exactSeed
+                            break
+                        }
                     }
                 }
                 guard let seed else { return nil }
