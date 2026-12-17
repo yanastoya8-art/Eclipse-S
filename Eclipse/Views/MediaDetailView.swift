@@ -3929,7 +3929,7 @@ struct MediaDetailContentView: View {
                let airDate = episode.airDate,
                airDate.count >= 10,
                String(airDate.prefix(10)) > today {
-                return false
+                return nil
             }
 
             // Anime episodes are hidden only when the preference is enabled
@@ -4029,7 +4029,15 @@ struct MediaDetailContentView: View {
     @ViewBuilder
     private var episodesSection: some View {
         if !searchResult.isMovie {
-            TVShowSeasonsSection(
+            VStack(alignment: .leading, spacing: 10) {
+                if !isAnimeShow,
+                   CuevanaTVOriginCountryPolicy.requiresCuevana(originCountries: tvShowDetail?.originCountry) {
+                    Toggle("Hide episodes not present on Cuevana", isOn: $hideEpisodesNotPresentInCuevana)
+                        .font(.footnote.weight(.medium))
+                        .tint(.orange)
+                        .padding(.horizontal, 16)
+                }
+                TVShowSeasonsSection(
                     tvShow: tvShowDetail,
                     isAnime: isAnimeShow,
                     selectedSeason: $selectedSeason,
@@ -4094,9 +4102,10 @@ struct MediaDetailContentView: View {
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("mediaDetail.episodeChooser")
 #if os(tvOS)
-            .focusScope(tvEpisodeChooserFocusScope)
-            .focusSection()
+                .focusScope(tvEpisodeChooserFocusScope)
+                .focusSection()
 #endif
+            }
         }
     }
 
