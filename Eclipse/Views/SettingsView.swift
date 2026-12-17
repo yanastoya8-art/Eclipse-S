@@ -5267,7 +5267,6 @@ private struct AnimeFiltersSettingsView: View {
 private struct RuntimeFiltersSettingsView: View {
     @StateObject private var accentColorManager = AccentColorManager.shared
     @AppStorage("catalogHideUnder20MinuteContent", store: .standard) private var hideUnder20MinuteContent = true
-    @AppStorage("catalogHideUnairedEpisodes", store: .standard) private var hideUnairedEpisodes = true
 
     private func filtersDidChange() {
         NotificationCenter.default.post(name: TMDBContentFilter.catalogFiltersDidChangeNotification, object: nil)
@@ -5280,10 +5279,8 @@ private struct RuntimeFiltersSettingsView: View {
                     .onChange(of: hideUnder20MinuteContent) { _ in filtersDidChange() }
                     .accessibilityIdentifier("settings.contentFilters.hideShortRuntime")
 
-                Toggle("Hide episodes that haven't aired", isOn: $hideUnairedEpisodes)
-                    .accessibilityIdentifier("settings.contentFilters.hideUnairedEpisodes")
             } footer: {
-                Text("Movie runtime and TV episode runtimes are read from TMDB. A series is excluded if any reported episode runtime is under 20 minutes. The unaired-episode option uses TMDB air dates and your device's current local date; it only hides episodes in the app.")
+                Text("Movie runtime and TV episode runtimes are read from TMDB. A series is excluded if any reported episode runtime is under 20 minutes. Episode visibility is controlled once in Appearance > Detail Pages.")
             }
         }
         .eclipsePageTitle("Runtime Filters")
