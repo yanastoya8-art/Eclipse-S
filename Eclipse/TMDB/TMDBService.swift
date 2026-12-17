@@ -3591,6 +3591,7 @@ actor TitlelessHeroArtworkService {
                 }
             }
         }
+        return nil
     }
 
 }

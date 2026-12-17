@@ -327,9 +327,32 @@ actor SearchResultTitleLogoCache {
                 return LookupResult(url: tmdbLogo, succeeded: true)
             }
 
-            // TMDB is the live source for title logos. Do not call the retired
-            // Eclipse server-backed Fanart proxy when TMDB has no logo.
-            return LookupResult(url: nil, succeeded: english != nil && spanish != nil)
+            // Some titles have no TMDB transparent logo. Use the same
+            // language-filtered Fanart.tv fallback as Home and Detail rather
+            // than leaving every Browse/Home poster without title artwork.
+            if mediaType == "movie" {
+                let details = try? await TMDBService.shared.getMovieDetails(id: id)
+                let fanartLookup = await FanartTVLogoService.shared.lookup(
+                    imdbID: details?.imdbId,
+                    tvdbID: nil
+                )
+                return LookupResult(
+                    url: fanartLookup.url,
+                    succeeded: fanartLookup.url != nil
+                        || (english != nil && spanish != nil && details != nil && fanartLookup.succeeded)
+                )
+            }
+
+            let details = try? await TMDBService.shared.getTVShowWithSeasons(id: id)
+            let fanartLookup = await FanartTVLogoService.shared.lookup(
+                imdbID: nil,
+                tvdbID: details?.externalIds?.tvdbId
+            )
+                return LookupResult(
+                    url: fanartLookup.url,
+                    succeeded: fanartLookup.url != nil
+                        || (english != nil && spanish != nil && details != nil && fanartLookup.succeeded)
+                )
             }
 
             var result = await performLookup()
