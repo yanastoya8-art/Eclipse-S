@@ -3260,19 +3260,35 @@ struct BrowseMediaView: View {
 
     private func deduplicatedServerResults(_ fetched: [TMDBSearchResult]) -> [TMDBSearchResult] {
         var seen = Set<String>()
+        var seenAnimeTitles = Set<String>()
         return fetched.filter { result in
-            // AniList is the canonical identity for anime. Several provider
-            // entries can map to the same TMDB show (or alternate season
-            // records can point at one show); stableIdentity alone would let
-            // those duplicate cards through as separate TMDB rows.
+            // AniList is the preferred anime identity, with MAL and a
+            // normalized exact title as fallbacks for provider rows whose
+            // crosswalk has not arrived yet. Also collapse aliases that map
+            // to the same TMDB show across Browse pages.
             let canonicalAnimeID = result.animeIdentitySeed?.anilistId
+            let canonicalMALID = result.animeIdentitySeed?.malId
             let key: String
-            if let canonicalAnimeID, canonicalAnimeID > 0 {
-                key = "anime:\(canonicalAnimeID)"
+            if result.isAnime, let canonicalAnimeID, canonicalAnimeID > 0 {
+                key = "anime:anilist:\(canonicalAnimeID)"
+            } else if result.isAnime, let canonicalMALID, canonicalMALID > 0 {
+                key = "anime:mal:\(canonicalMALID)"
             } else {
                 key = result.stableIdentity
             }
-            return seen.insert(key).inserted
+            guard seen.insert(key).inserted else { return false }
+
+            if result.isAnime {
+                let title = (result.title ?? result.name ?? result.displayTitle)
+                    .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+                    .components(separatedBy: CharacterSet.alphanumerics.inverted)
+                    .filter { !$0.isEmpty }
+                    .joined(separator: " ")
+                if !title.isEmpty, !seenAnimeTitles.insert(title).inserted {
+                    return false
+                }
+            }
+            return true
         }
     }
 
