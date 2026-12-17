@@ -253,10 +253,8 @@ struct SettingsView: View {
             .init(id: "services-hide-qualityless", title: "Hide Streams Without Detected Quality", location: "Services > Extra Source Settings", icon: "questionmark.bubble", color: .orange, keywords: ["unknown quality", "missing resolution", "untagged quality"], action: .destination(.servicesTarget(.hideStreamsWithoutDetectedQuality))),
             .init(id: "services-extra-rules-sources", title: "Apply Extra Rules To", location: "Services > Extra Source Settings", icon: "line.3.horizontal.decrease.circle", color: .orange, keywords: ["service filter scope", "addon filter scope", "source rules"], action: .destination(.servicesTarget(.applyExtraRulesTo))),
             .init(id: "stremio-addons", title: "Stremio Addons", location: "Services", icon: "shippingbox", color: .blue, keywords: ["addon", "configure", "install"], action: .destination(.services)),
-            .init(id: "trackers", title: "Trackers", location: "Basic", icon: "chart.bar.fill", color: .pink, keywords: ["Trakt", "MyAnimeList", "MAL", "AniList", "SIMKL"], action: .destination(.trackers)),
             .init(id: "ratings-notes", title: "Ratings & Notes", location: "Basic", icon: "star.bubble", color: .yellow, keywords: ["reviews", "ratings", "notes", "stars", "season", "lock ratings", "lock notes"], action: .destination(.ratings)),
             .init(id: "ratings-follow-season", title: "Lock Ratings & Notes to Season", location: "Ratings & Notes", icon: "lock", color: .yellow, keywords: ["reviews", "ratings", "season selector", "anime", "score"], action: .destination(.ratings)),
-            .init(id: "deep-tracker-library", title: "Deep Library Integration", location: "Trackers", icon: "books.vertical", color: .blue, keywords: ["AniList", "MAL", "Trakt", "watchlist", "status", "score", "progress"], action: .destination(.trackers)),
             .init(id: "storage", title: "Storage", location: "Data", icon: "internaldrive", color: .gray, keywords: ["downloads", "cache", "files", "clear"], action: .destination(.storage)),
             .init(id: "download-concurrency", title: "Concurrent Downloads", location: "Downloads", icon: "arrow.down.circle", color: .gray, keywords: ["parallel", "simultaneous", "video"], action: .destination(.downloads)),
             .init(id: "download-hls-concurrency", title: "Concurrent HLS Downloads", location: "Downloads", icon: "film", color: .gray, keywords: ["parallel", "simultaneous", "HLS", "playlist"], action: .destination(.downloads)),
@@ -645,13 +643,6 @@ struct SettingsView: View {
 
                         GlassDivider()
 
-                        NavigationLink(destination: settingsSearchableContent(TrackersSettingsView())) {
-                            GlassSettingsRow(icon: "chart.bar.fill", iconColor: .pink, title: "Trackers")
-                        }
-                        .buttonStyle(.plain)
-
-                        GlassDivider()
-
                         NavigationLink(destination: settingsSearchableContent(AlternativeUIView())) {
                             GlassSettingsRow(icon: "paintbrush.fill", iconColor: .purple, title: "Appearance")
                         }
@@ -981,8 +972,6 @@ struct SettingsView: View {
             return AnyView(settingsSearchableContent(ServicesView()))
         case .servicesTarget(let target):
             return AnyView(settingsSearchableContent(ServicesView(initialSearchTarget: target)))
-        case .trackers:
-            return AnyView(settingsSearchableContent(TrackersSettingsView()))
         case .ratings:
             return AnyView(settingsSearchableContent(RatingsSettingsView()))
         case .storage:
@@ -1046,10 +1035,6 @@ struct SettingsView: View {
                     Text("Media Player")
                 }
                 .accessibilityIdentifier("tv.settings.player")
-                NavigationLink(destination: TrackersSettingsView().eclipseHideTabBar()) {
-                    Text("Trackers")
-                }
-                .accessibilityIdentifier("tv.settings.trackers")
             }
 
             Section("Personalize") {
@@ -1902,7 +1887,6 @@ private enum SettingsSearchDestination: Hashable {
     case notificationFollowing
     case services
     case servicesTarget(ServicesSettingsSearchTarget)
-    case trackers
     case ratings
     case storage
     case downloads
