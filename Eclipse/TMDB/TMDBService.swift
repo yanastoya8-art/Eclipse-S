@@ -3602,10 +3602,19 @@ actor TitlelessHeroArtworkService {
         // required for movie/TV image endpoints; AniList/MAL IDs are identity
         // metadata only and must never be sent as TMDB IDs.
         let mediaType = isMovie ? "movie" : "tv"
-        // TMDB is preferred when a canonical TMDB ID exists. If anime has no
-        // TMDB crosswalk, still try Fanart using verified IMDb/TVDB identifiers.
+        // Prefer Fanart's dedicated 4K background artwork when available.
+        // Fall back to TMDB's OCR-verified, titleless Full-HD (or larger)
+        // backdrop so every media type still has a dependable second source.
+        let fanartCandidate = await Task.detached(priority: .utility) {
+            await FanartTVLogoService.shared.backgroundURL(
+                imdbID: imdbID,
+                tvdbID: tvdbID,
+                tmdbID: tmdbID ?? 0,
+                isMovie: isMovie
+            )
+        }.value
         let tmdbCandidate: (url: String, width: Int, height: Int)?
-        if let tmdbID, tmdbID > 0 {
+        if fanartCandidate == nil, let tmdbID, tmdbID > 0 {
             tmdbCandidate = await Task.detached(priority: .utility) {
                 await TMDBService.shared.getTitlelessFullHDBackdrop(
                     id: tmdbID,
@@ -3616,20 +3625,7 @@ actor TitlelessHeroArtworkService {
         } else {
             tmdbCandidate = nil
         }
-        let resolvedURL: String?
-        if let tmdbCandidate {
-            resolvedURL = tmdbCandidate.url
-        } else {
-            // Fanart returns only verified text-free Full-HD/4K backgrounds.
-            resolvedURL = await Task.detached(priority: .utility) {
-                await FanartTVLogoService.shared.backgroundURL(
-                    imdbID: imdbID,
-                    tvdbID: tvdbID,
-                    tmdbID: tmdbID ?? 0,
-                    isMovie: isMovie
-                )
-            }.value
-        }
+        let resolvedURL = fanartCandidate ?? tmdbCandidate?.url
         guard let resolvedURL else { return nil }
         resolvedURLs[cacheKey] = resolvedURL
         UserDefaults.standard.set(resolvedURL, forKey: storageKey)
