@@ -222,6 +222,33 @@ final class BrowseAnimeClassifierTests: XCTestCase {
     }
 }
 
+final class TaizenAnimeAgeRatingTests: XCTestCase {
+    func testTaizenGraphQLRatingIsDecodedByCanonicalAniListID() throws {
+        let data = Data(#"{"data":{"a0":{"id":21,"ageRating":{"rating":"PG-13","certifications":[{"region":"US","rating":"TV-14"}]}}}}"#.utf8)
+        let ratings = try TaizenAnimeAgeRatingService.parseRatings(from: data, identifiers: [21])
+        XCTAssertEqual(ratings[21], .teen)
+    }
+
+    func testTaizenRegionalCertificationIsUsedWhenMALRatingIsMissing() throws {
+        let data = Data(#"{"data":{"a0":{"id":16498,"ageRating":{"rating":null,"certifications":[{"region":"US","rating":"TV-14"}]}}}}"#.utf8)
+        let ratings = try TaizenAnimeAgeRatingService.parseRatings(from: data, identifiers: [16498])
+        XCTAssertEqual(ratings[16498], .age14)
+    }
+
+    func testTaizenDoesNotApplyRatingToMismatchedAniListID() throws {
+        let data = Data(#"{"data":{"a0":{"id":999,"ageRating":{"rating":"PG-13","certifications":[]}}}}"#.utf8)
+        let ratings = try TaizenAnimeAgeRatingService.parseRatings(from: data, identifiers: [21])
+        XCTAssertEqual(ratings[21], .unknown)
+    }
+}
+
+final class AniListCatalogPageSizeTests: XCTestCase {
+    func testAnimeCatalogueRequestsAreCappedAtThirty() {
+        let request = AniListCatalogPageRequest(page: 2, requestedPageSize: 50)
+        XCTAssertEqual(request.perPage, 30)
+    }
+}
+
 final class AniListCatalogPaginationTests: XCTestCase {
     func testAniListContinuationKeepsPagingWhenCurrentPageHasNoTMDBMatches() {
         let page = AniListCatalogPageResult(results: [], hasMore: true)
