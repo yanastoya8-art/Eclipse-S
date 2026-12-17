@@ -29,103 +29,71 @@ enum BrowsePaginationPolicy {
 /// A complete listing crawl is required before a negative match is trusted.
 actor CuevanaCatalogueIndex {
     static let shared = CuevanaCatalogueIndex()
-    private struct Snapshot {
-        let titles: Set<String>
+
+    private struct CachedAvailability {
+        let isAvailable: Bool
         let expiresAt: Date
     }
-    private var snapshots: [String: Snapshot] = [:]
-    private var inFlight: [String: Task<Set<String>, Error>] = [:]
+
+    private var cache: [String: CachedAvailability] = [:]
     private let baseURL = URL(string: "https://cuevana3q.pro")!
     private let cacheLifetime: TimeInterval = 6 * 60 * 60
-    private let maximumPages = 500
+    // Keep an individual Cuevana lookup short so it cannot stall a browse page.
+    private let requestTimeout: TimeInterval = 3
 
-    func contains(titleCandidates: [String], mediaType: String) async throws -> Bool {
-        let key = mediaType == "tv" ? "series" : "peliculas"
-        let normalizedCandidates = Set(titleCandidates.map(Self.normalize).filter { !$0.isEmpty })
-        guard !normalizedCandidates.isEmpty else { return false }
-        let index = try await catalogue(for: key)
-        return !normalizedCandidates.isDisjoint(with: index)
-    }
+    func contains(titleCandidates: [String], mediaType: String) async -> Bool {
+        let route = mediaType == "tv" ? "serie" : "pelicula"
+        let slugs = Array(Set(titleCandidates.map(Self.slug).filter { !$0.isEmpty }))
+        guard !slugs.isEmpty else { return false }
 
-    private func catalogue(for section: String) async throws -> Set<String> {
-        if let snapshot = snapshots[section], snapshot.expiresAt > Date() {
-            return snapshot.titles
-        }
-        if let task = inFlight[section] { return try await task.value }
-        let task = Task<Set<String>, Error> { try await self.downloadCatalogue(section: section) }
-        inFlight[section] = task
-        do {
-            let titles = try await task.value
-            snapshots[section] = Snapshot(titles: titles, expiresAt: Date().addingTimeInterval(cacheLifetime))
-            inFlight[section] = nil
-            return titles
-        } catch {
-            inFlight[section] = nil
-            throw error
-        }
-    }
-
-    private func downloadCatalogue(section: String) async throws -> Set<String> {
-        var titles = Set<String>()
-        var page = 1
-        var pagesVisited = Set<Int>()
-        while pagesVisited.insert(page).inserted {
-            guard page <= maximumPages else { throw URLError(.dataLengthExceedsMaximum) }
-            var components = URLComponents(url: baseURL.appendingPathComponent(section), resolvingAgainstBaseURL: false)!
-            if page > 1 { components.queryItems = [URLQueryItem(name: "page", value: String(page))] }
-            var request = URLRequest(url: components.url!)
-            request.timeoutInterval = 20
-            request.setValue("Mozilla/5.0 (compatible; Eclipse/1.0)", forHTTPHeaderField: "User-Agent")
-            let (data, response) = try await URLSession.shared.data(for: request)
-            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-                  let html = String(data: data, encoding: .utf8) else {
-                throw URLError(.badServerResponse)
+        return await withTaskGroup(of: Bool.self, returning: Bool.self) { group in
+            for slug in slugs {
+                group.addTask { await self.isAvailable(slug: slug, route: route) }
             }
-            titles.formUnion(Self.extractTitles(from: html, section: section))
-            let nextPages = Self.extractPageNumbers(from: html).filter { $0 > page }
-            guard let nextPage = nextPages.min() else { break }
-            page = nextPage
+            for await available in group where available {
+                group.cancelAll()
+                return true
+            }
+            return false
         }
-        guard !titles.isEmpty else { throw URLError(.cannotParseResponse) }
-        return titles
     }
 
-    private static func extractTitles(from html: String, section: String) -> Set<String> {
-        let pattern = #"<a\b[^>]*href=["']([^"']*/(?:pelicula|serie)/[^"']+)["'][^>]*>(.*?)</a>"#
-        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive, .dotMatchesLineSeparators]) else { return [] }
-        let source = html as NSString
-        return Set(regex.matches(in: html, range: NSRange(location: 0, length: source.length)).flatMap { match -> [String] in
-            guard match.numberOfRanges > 2 else { return [] }
-            let href = source.substring(with: match.range(at: 1))
-            guard href.contains("/\(section == "series" ? "serie" : "pelicula")/") else { return [] }
-            let rawTitle = source.substring(with: match.range(at: 2))
-            let withoutTags = rawTitle.replacingOccurrences(of: #"<[^>]+>"#, with: " ", options: .regularExpression)
-            let decoded = withoutTags
-                .replacingOccurrences(of: "&amp;", with: "&")
-                .replacingOccurrences(of: "&quot;", with: "\"")
-                .replacingOccurrences(of: "&#0*39;", with: "'")
-                .replacingOccurrences(of: "&nbsp;", with: " ")
-            let visibleTitle = normalize(decoded)
-            let slugTitle = normalize(URL(string: href, relativeTo: URL(string: "https://cuevana3q.pro"))?.lastPathComponent.replacingOccurrences(of: "-", with: " ") ?? "")
-            return [visibleTitle, slugTitle].filter { !$0.isEmpty }
-        })
+    private func isAvailable(slug: String, route: String) async -> Bool {
+        let key = "\(route)/\(slug)"
+        if let cached = cache[key], cached.expiresAt > Date() {
+            return cached.isAvailable
+        }
+
+        guard let url = URL(string: "\(route)/\(slug)", relativeTo: baseURL)?.absoluteURL else {
+            return false
+        }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = requestTimeout
+        request.setValue("Mozilla/5.0 (compatible; Eclipse/1.0)", forHTTPHeaderField: "User-Agent")
+
+        let available: Bool
+        do {
+            let (_, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse else { return false }
+            available = (200..<300).contains(http.statusCode)
+        } catch {
+            // A timeout/network failure is not proof that the title is absent.
+            // Do not cache failures; a later browse attempt can retry.
+            return false
+        }
+
+        cache[key] = CachedAvailability(
+            isAvailable: available,
+            expiresAt: Date().addingTimeInterval(cacheLifetime)
+        )
+        return available
     }
 
-    private static func extractPageNumbers(from html: String) -> Set<Int> {
-        guard let regex = try? NSRegularExpression(pattern: #"[?&]page=(\d+)"#, options: []) else { return [] }
-        let source = html as NSString
-        return Set(regex.matches(in: html, range: NSRange(location: 0, length: source.length)).compactMap {
-            guard $0.numberOfRanges > 1 else { return nil }
-            return Int(source.substring(with: $0.range(at: 1)))
-        })
-    }
-
-    private static func normalize(_ value: String) -> String {
+    private static func slug(_ value: String) -> String {
         value.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "en_US_POSIX"))
             .lowercased()
-            .replacingOccurrences(of: #"[^a-z0-9]+"#, with: " ", options: .regularExpression)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+            .replacingOccurrences(of: #"[^a-z0-9]+"#, with: "-")
+            .trimmingCharacters(in: CharacterSet(charactersIn: "-"))
     }
 }
 
@@ -3009,20 +2977,35 @@ struct BrowseMediaView: View {
             // only for foreign-language TV/movies. If its catalogue cannot be
             // fetched, fail this page rather than silently showing unverified
             // foreign titles or treating a site outage as "not available".
-            var cuevanaMatches: [TMDBSearchResult] = []
-            for result in otherLanguagePage.results {
-                let candidates = [
+            // Probe each foreign title's direct Cuevana detail URL in parallel.
+            // The individual requests time out quickly; the whole Cuevana stage
+            // therefore does not serialize dozens of catalogue-page downloads.
+            let candidateSets = otherLanguagePage.results.map { result in
+                [
                     result.title ?? "",
                     result.name ?? "",
                     result.originalName ?? "",
                     result.displayTitle
                 ]
-                if try await CuevanaCatalogueIndex.shared.contains(
-                    titleCandidates: candidates,
-                    mediaType: mediaType
-                ) {
-                    cuevanaMatches.append(result)
+            }
+            let matchedIndices = await withTaskGroup(of: Int.self, returning: Set<Int>.self) { group in
+                for (index, candidates) in candidateSets.enumerated() {
+                    group.addTask {
+                        let found = await CuevanaCatalogueIndex.shared.contains(
+                            titleCandidates: candidates,
+                            mediaType: mediaType
+                        )
+                        return found ? index : -1
+                    }
                 }
+                var matches = Set<Int>()
+                for await index in group where index >= 0 {
+                    matches.insert(index)
+                }
+                return matches
+            }
+            let cuevanaMatches = otherLanguagePage.results.enumerated().compactMap {
+                matchedIndices.contains($0.offset) ? $0.element : nil
             }
 
             let combined = Self.sortTMDBBrowseResults(
