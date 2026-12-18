@@ -17991,7 +17991,7 @@ enum CuevanaTVHTTP {
     }
 
     static func seriesURL(in searchHTML: String, candidates: [String]) -> URL? {
-        let pattern = #"<a\\b[^>]*href=["'](?:https?://cuevan\\.net)?(/series/[^"']+)["'][^>]*>([\\s\\S]*?)</a>"#
+        let pattern = #"<a\b[^>]*href=["'](?:https?://cuevan\.net)?(/series/[^"']+)["'][^>]*>([\s\S]*?)</a>"#
         guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return nil }
         let baseURL = URL(string: "https://cuevan.net/")!
         for match in regex.matches(in: searchHTML, range: NSRange(searchHTML.startIndex..., in: searchHTML)) {
@@ -17999,7 +17999,7 @@ enum CuevanaTVHTTP {
                   let bodyRange = Range(match.range(at: 2), in: searchHTML),
                   let url = URL(string: String(searchHTML[hrefRange]), relativeTo: baseURL)?.absoluteURL else { continue }
             let body = String(searchHTML[bodyRange])
-            let titlePattern = #"<h3\\b[^>]*>([\\s\\S]*?)</h3>"#
+            let titlePattern = #"<h3\b[^>]*>([\s\S]*?)</h3>"#
             let titleRegex = try? NSRegularExpression(pattern: titlePattern, options: [.caseInsensitive])
             let titleBodyRange = NSRange(body.startIndex..., in: body)
             let title: String
