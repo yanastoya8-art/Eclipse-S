@@ -46,7 +46,7 @@ actor CuevanaCatalogueIndex {
     private let baseURL = URL(string: "https://cuevan.net/")!
     private let positiveCacheLifetime: TimeInterval = 6 * 60 * 60
     private let negativeCacheLifetime: TimeInterval = 20 * 60
-    private let requestTimeout: TimeInterval = 7
+    private let requestTimeout: TimeInterval = 5
     private let maximumCacheEntries = 1_000
 
     init() {
