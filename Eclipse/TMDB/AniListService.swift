@@ -5910,7 +5910,7 @@ final class AniListService {
         requestBody["providerOffset"] = cursor.providerOffset
 
         let endpoint = URL(string: "https://mydublist-eclipse.yana-stoya8.workers.dev/api/eclipse/anime")!
-        var request = URLRequest(url: endpoint, timeoutInterval: 5)
+        var request = URLRequest(url: endpoint, timeoutInterval: 8)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
