@@ -176,6 +176,7 @@ actor EclipseServerCatalogService {
             .lowercased()
         let sort: String
         if sortRaw.contains("score") || sortRaw.contains("rating") { sort = "SCORE_DESC" }
+        else if sortRaw == "start_date" || sortRaw.contains("oldest") { sort = "START_DATE" }
         else if sortRaw.contains("date") || sortRaw.contains("newest") { sort = "START_DATE_DESC" }
         else if sortRaw.contains("title") { sort = "TITLE_ROMAJI" }
         else { sort = "POPULARITY_DESC" }
@@ -200,7 +201,8 @@ actor EclipseServerCatalogService {
             "hideYaoi": boolSetting("catalogHideYaoi", default: true),
             "hideUnwantedCategories": true,
             "hideSpecialsAndOVAs": boolSetting("catalogHideAnimeSpecialsAndOVAs", default: true),
-            "hideUnreleased": upcomingOnly ? false : boolSetting("catalogHideUnreleasedAnime", default: true),
+            "hideUnreleased": upcomingOnly ? false : ((filters["hideUnreleased"] as? Bool)
+                ?? boolSetting("catalogHideUnreleasedAnime", default: true)),
             "upcomingOnly": upcomingOnly,
             "harem": (filters["harem"] as? String ?? "exclude").lowercased(),
             "isekai": (filters["isekai"] as? String ?? "exclude").lowercased(),
