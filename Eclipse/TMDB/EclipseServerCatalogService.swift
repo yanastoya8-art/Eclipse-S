@@ -167,6 +167,15 @@ actor EclipseServerCatalogService {
             ? excludedKeys.filter { $0.lowercased().hasPrefix("keyword-") }
                 .map { String($0.dropFirst("keyword-".count)) }
             : strings(filters["excludedAnimeKeywords"])
+        func keywordMode(_ name: String) -> String {
+            if includeTags.contains(where: { $0.caseInsensitiveCompare(name) == .orderedSame }) {
+                return "include"
+            }
+            if excludeTags.contains(where: { $0.caseInsensitiveCompare(name) == .orderedSame }) {
+                return "exclude"
+            }
+            return "any"
+        }
         let minimumScore = Int(ceil(max(0, min(10, firstNumber(
             ["voteAverageGte", "minimumRating"], fallback: 6
         ))) * 10))
@@ -204,8 +213,8 @@ actor EclipseServerCatalogService {
             "hideUnreleased": upcomingOnly ? false : ((filters["hideUnreleased"] as? Bool)
                 ?? boolSetting("catalogHideUnreleasedAnime", default: true)),
             "upcomingOnly": upcomingOnly,
-            "harem": (filters["harem"] as? String ?? "exclude").lowercased(),
-            "isekai": (filters["isekai"] as? String ?? "exclude").lowercased(),
+            "harem": keywordMode("Harem"),
+            "isekai": keywordMode("Isekai"),
             "includeGenres": includeGenres,
             "includeTags": includeTags,
             "excludeGenres": excludeGenres,
