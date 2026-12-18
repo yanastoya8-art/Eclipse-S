@@ -3481,10 +3481,20 @@ struct MediaDetailContentView: View {
               animeAgeRatingRequestID == requestID,
               searchResult.stableIdentity == requestIdentity,
               selectedLanguage == requestLanguage else { return }
-        let rating = (tmdbFallbackRating != nil && tmdbFallbackRating != .unknown)
-            ? tmdbFallbackRating
-            : searchResult.ageRating
-        let usesTMDBRating = tmdbFallbackRating != nil && tmdbFallbackRating != .unknown
+        let hasValidTMDBRating: Bool
+        if let tmdbFallbackRating, tmdbFallbackRating != .unknown {
+            hasValidTMDBRating = true
+        } else {
+            hasValidTMDBRating = false
+        }
+
+        let rating: MaturityRating?
+        if hasValidTMDBRating {
+            rating = tmdbFallbackRating
+        } else {
+            rating = searchResult.ageRating
+        }
+        let usesTMDBRating = hasValidTMDBRating
         guard !Task.isCancelled,
               animeAgeRatingRequestID == requestID,
               searchResult.stableIdentity == requestIdentity,
