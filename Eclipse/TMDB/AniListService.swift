@@ -5922,8 +5922,15 @@ final class AniListService {
             struct PageInfo: Codable { let hasNextPage: Bool }
         }
 
+        // Warm the persisted AniMap crosswalk while AniList is serving the
+        // filtered page. Mapping can then resolve against the local index
+        // instead of starting one remote lookup per anime card on cold Browse.
+        let mappingIndexWarmup = Task(priority: .utility) {
+            await AniMapMappingService.shared.prepareCachedGlobalIndexIfNeeded()
+        }
         let graphQLStartedAt = ProcessInfo.processInfo.systemUptime
         let data = try await executeGraphQLQuery(query, token: nil)
+        await mappingIndexWarmup.value
         let decoded = try JSONDecoder().decode(CatalogResponse.self, from: data)
         let graphQLDuration = ProcessInfo.processInfo.systemUptime - graphQLStartedAt
         var seenIDs = Set<Int>()
