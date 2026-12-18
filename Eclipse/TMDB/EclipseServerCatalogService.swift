@@ -74,10 +74,14 @@ actor EclipseServerCatalogService {
         if wantsSeries { results.append(contentsOf: tvResults) }
 
         if wantsAnime {
-            // Refresh MyDubList while the single AniList identity batch runs.
-            let snapshotTask = Task {
-                if MyDubListDubFilter.shared.prepareCachedSnapshot() { return true }
-                return await MyDubListDubFilter.shared.refresh()
+            // Use the last verified MyDubList snapshot immediately. A cold
+            // refresh runs in the background while AniList resolves identities;
+            // it must not hold the search result grid open for a second request.
+            let hasSnapshot = MyDubListDubFilter.shared.prepareCachedSnapshot()
+            if !hasSnapshot {
+                Task(priority: .utility) {
+                    _ = await MyDubListDubFilter.shared.refresh()
+                }
             }
             let identities = await AniListService.shared.searchAnimeIdentities(
                 titles: tvResults.map(\.displayTitle)
@@ -86,14 +90,17 @@ actor EclipseServerCatalogService {
                 guard index < identities.count, let seed = identities[index] else { return nil }
                 return candidate.withAnimeHint(true).withAnimeIdentitySeed(seed)
             }
-            let snapshotReady = await snapshotTask.value
+            let snapshotReady = hasSnapshot || MyDubListDubFilter.shared.isReadyForCurrentSelection()
             if snapshotReady {
                 results.append(contentsOf: animeCandidates.filter {
                     MyDubListDubFilter.shared.shouldInclude($0)
                 })
             } else {
-                failedMediaTypes.append("anime")
-                warnings.append("search_failed:anime_mydublist")
+                // Unknown dub status is not a negative result. Show the
+                // provider-matched candidates for this cold search and let the
+                // completed snapshot qualify subsequent requests.
+                results.append(contentsOf: animeCandidates)
+                warnings.append("search_partial:anime_dub_eligibility_unknown")
             }
         }
 
@@ -112,7 +119,7 @@ actor EclipseServerCatalogService {
         return EclipseServerSearchResponse(
             results: unique.values.sorted { $0.popularity > $1.popularity },
             succeeded: succeeded,
-            isPartial: !failedMediaTypes.isEmpty,
+            isPartial: !failedMediaTypes.isEmpty || !warnings.isEmpty,
             warnings: warnings,
             failedMediaTypes: failedMediaTypes.sorted()
         )
