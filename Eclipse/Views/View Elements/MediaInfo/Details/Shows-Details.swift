@@ -1706,9 +1706,7 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                 return AnimeEpisodeDubVisibilityPolicy.shouldShowEpisode(
                     hideUndubbed: true,
                     hasEnglishEvidence: languages.contains("english"),
-                    hasSpanishEvidence: languages.contains("spanish"),
-                    englishProviderSucceeded: status.englishSucceeded,
-                    spanishProviderSucceeded: status.spanishSucceeded
+                    hasSpanishEvidence: languages.contains("spanish")
                 )
             }
         } else if requiresCuevanaTVDubMarking, hideUndubbedTVEpisodes,
@@ -1850,9 +1848,7 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                 return AnimeEpisodeDubVisibilityPolicy.shouldShowEpisode(
                     hideUndubbed: true,
                     hasEnglishEvidence: languages.contains("english"),
-                    hasSpanishEvidence: languages.contains("spanish"),
-                    englishProviderSucceeded: status.englishSucceeded,
-                    spanishProviderSucceeded: status.spanishSucceeded
+                    hasSpanishEvidence: languages.contains("spanish")
                 )
             }
         }
