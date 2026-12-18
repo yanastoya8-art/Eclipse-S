@@ -5880,6 +5880,7 @@ final class AniListService {
         let mediaFields = """
             id
             idMal
+            popularity
             externalLinks { site siteId url }
             title { romaji english native }
             episodes
@@ -5937,10 +5938,52 @@ final class AniListService {
         let combinedAnime = genreSelections.flatMap { selection in
             decoded.data[selection.alias]?.media ?? []
         }.filter { seenIDs.insert($0.id).inserted }
+        // Each selected genre is fetched independently because AniList's
+        // genre_in argument is AND-based. Merge those result sets back into the
+        // user's requested global order before applying the overall page cap.
+        func sortableStartDate(_ anime: AniListAnime) -> Int {
+            let year = anime.startDate?.year ?? anime.seasonYear ?? 0
+            let month = anime.startDate?.month ?? 1
+            let day = anime.startDate?.day ?? 1
+            return year * 10_000 + month * 100 + day
+        }
+        let globallySortedAnime = combinedAnime.sorted { lhs, rhs in
+            let primaryComparison: Bool
+            switch sort {
+            case "SCORE_DESC":
+                primaryComparison = (lhs.averageScore ?? -1) > (rhs.averageScore ?? -1)
+            case "START_DATE_DESC":
+                primaryComparison = sortableStartDate(lhs) > sortableStartDate(rhs)
+            case "START_DATE":
+                primaryComparison = sortableStartDate(lhs) < sortableStartDate(rhs)
+            case "TITLE_ROMAJI":
+                primaryComparison = (lhs.title.romaji ?? "").localizedStandardCompare(
+                    rhs.title.romaji ?? ""
+                ) == .orderedAscending
+            case "TRENDING_DESC", "POPULARITY_DESC":
+                primaryComparison = (lhs.popularity ?? 0) > (rhs.popularity ?? 0)
+            default:
+                primaryComparison = lhs.id < rhs.id
+            }
+            if primaryComparison { return true }
+            switch sort {
+            case "SCORE_DESC":
+                return (lhs.averageScore ?? -1) == (rhs.averageScore ?? -1) && lhs.id < rhs.id
+            case "START_DATE_DESC", "START_DATE":
+                return sortableStartDate(lhs) == sortableStartDate(rhs) && lhs.id < rhs.id
+            case "TITLE_ROMAJI":
+                return (lhs.title.romaji ?? "").localizedStandardCompare(rhs.title.romaji ?? "") == .orderedSame
+                    && lhs.id < rhs.id
+            case "TRENDING_DESC", "POPULARITY_DESC":
+                return (lhs.popularity ?? 0) == (rhs.popularity ?? 0) && lhs.id < rhs.id
+            default:
+                return lhs.id < rhs.id
+            }
+        }
         // Exact year inclusion/exclusion is applied to AniList season entries
         // before AniMap folds separate seasons into their shared TMDB series.
         let animeList = AniListAnimeCatalogFilterBuilder.applyExactYearSelection(
-            combinedAnime, filters: filters
+            globallySortedAnime, filters: filters
         )
         // Apply the cached MyDubList title-level dub gate before AniMap/TMDB
         // identity mapping whenever a complete snapshot is already available.
@@ -5952,10 +5995,15 @@ final class AniListService {
                 MyDubListDubFilter.shared.shouldInclude(anilistID: $0.id, malID: $0.idMal)
             }
             : animeList
+        // Genre queries each return up to the requested candidate count. After
+        // union, de-duplication, global sorting and dub qualification, map only
+        // the page size so multi-genre filters do not multiply work or create
+        // oversized result pages.
+        let pageAnime = Array(dubQualifiedAnime.prefix(max(1, limit)))
         let mappingStartedAt = ProcessInfo.processInfo.systemUptime
-        let tmdbMap = await batchMapAniListToTMDB(dubQualifiedAnime, tmdbService: tmdbService)
+        let tmdbMap = await batchMapAniListToTMDB(pageAnime, tmdbService: tmdbService)
         let mappingDuration = ProcessInfo.processInfo.systemUptime - mappingStartedAt
-        let mappedResults = dubQualifiedAnime.compactMap { tmdbMap[$0.id] }
+        let mappedResults = pageAnime.compactMap { tmdbMap[$0.id] }
         #if DEBUG
         print("[AniListCatalogPerformance] page=\(pageRequest.page) genres=\(genreSelections.count) raw=\(combinedAnime.count) filtered=\(animeList.count) mapped=\(mappedResults.count) graphQL=\(String(format: "%.2f", graphQLDuration))s tmdbIdentity=\(String(format: "%.2f", mappingDuration))s")
         #endif
@@ -13922,6 +13970,7 @@ struct AniListAnime: Codable {
     let title: AniListTitle
     let episodes: Int?
     var duration: Int? = nil
+    var popularity: Int? = nil
     let status: String?
     let startDate: AniListDate?
     var endDate: AniListDate? = nil
@@ -13936,7 +13985,7 @@ struct AniListAnime: Codable {
 
     private enum CodingKeys: String, CodingKey {
         case id, idMal, countryOfOrigin, externalLinks, averageScore, isAdult, genres, tags, title
-        case episodes, duration, status, startDate, endDate, seasonYear, season, coverImage, format, type
+        case episodes, duration, popularity, status, startDate, endDate, seasonYear, season, coverImage, format, type
         case nextAiringEpisode, relations, studios
     }
 
