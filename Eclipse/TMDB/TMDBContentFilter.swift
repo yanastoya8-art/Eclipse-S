@@ -893,43 +893,42 @@ class TMDBContentFilter: ObservableObject {
                     }
                     if !animeRows.isEmpty {
                         group.addTask {
-                            // Taizen exposes a multi-ID GraphQL query. Resolve the
-                            // whole page in one request, then use Jikan only for
-                            // entries without a usable Taizen classification.
+                            // Resolve the two anime-native sources concurrently.
+                            // AniList's adult flag is definitive only when true;
+                            // a false flag is not an age certification, so MAL
+                            // supplies the age band and TMDB remains the final fallback.
                             let identities = animeRows.compactMap { row -> (TMDBSearchResult, AnimeMediaIdentitySeed)? in
                                 guard let identity = row.animeIdentitySeed else { return nil }
                                 return (row, identity)
                             }
-                            let taizenRatings = (try? await TaizenAnimeAgeRatingService.shared.ratings(
+                            async let aniListFlagsTask = (try? await AniListService.shared.fetchAnimeAdultFlags(
                                 anilistIDs: identities.map { $0.1.anilistId }
                             )) ?? [:]
-                            for (_, identity) in identities {
-                                if let rating = taizenRatings[identity.anilistId], rating != .unknown {
+                            async let malRatingsTask = JikanAnimeAgeRatingService.shared.ratings(
+                                malIDs: identities.compactMap { $0.1.malId }
+                            )
+                            let aniListFlags = await aniListFlagsTask
+                            let malRatings = await malRatingsTask
+
+                            var unresolved: [(TMDBSearchResult, AnimeMediaIdentitySeed)] = []
+                            for (row, identity) in identities {
+                                if aniListFlags[identity.anilistId] == true {
+                                    self.storeAnimeAgeRating(.adult, for: identity.anilistId)
+                                } else if let malID = identity.malId,
+                                          let rating = malRatings[malID], rating != .unknown {
                                     self.storeAnimeAgeRating(rating, for: identity.anilistId)
+                                } else {
+                                    unresolved.append((row, identity))
                                 }
                             }
 
-                            let unresolved = identities.filter {
-                                taizenRatings[$0.1.anilistId] == nil || taizenRatings[$0.1.anilistId] == .unknown
-                            }
-                            let malIDs = unresolved.compactMap { $0.1.malId }
-                            let jikanRatings = await JikanAnimeAgeRatingService.shared.ratings(malIDs: malIDs)
-                            for (row, identity) in unresolved {
-                                if let malID = identity.malId,
-                                   let rating = jikanRatings[malID], rating != .unknown {
-                                    self.storeAnimeAgeRating(rating, for: identity.anilistId)
-                                }
-                            }
-
-                            let stillUnresolved = unresolved.filter { row, identity in
-                                guard let malID = identity.malId else { return true }
-                                return jikanRatings[malID] == nil || jikanRatings[malID] == .unknown
-                            }
-                            if !stillUnresolved.isEmpty {
+                            // TMDB certifications are queried only for titles
+                            // still missing a usable AniList/MAL classification.
+                            if !unresolved.isEmpty {
                                 await TMDBMaturityRatingStore.shared.resolve(
-                                    stillUnresolved.map { (isMovie: $0.0.isMovie, id: $0.0.id) }
+                                    unresolved.map { (isMovie: $0.0.isMovie, id: $0.0.id) }
                                 )
-                                for (row, identity) in stillUnresolved {
+                                for (row, identity) in unresolved {
                                     if let rating = TMDBMaturityRatingStore.shared.rating(
                                         isMovie: row.isMovie,
                                         id: row.id
