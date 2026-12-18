@@ -374,7 +374,7 @@ private actor TMDBDiscoverPageCache {
         if entries.count > maximumEntries {
             let oldestKeys = entries.sorted { $0.value.expiresAt < $1.value.expiresAt }
                 .prefix(entries.count - maximumEntries)
-                .map(\\.key)
+                .map(\.key)
             for key in oldestKeys { entries.removeValue(forKey: key) }
         }
     }
