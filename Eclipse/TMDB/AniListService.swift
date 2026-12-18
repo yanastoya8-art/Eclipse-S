@@ -5819,8 +5819,8 @@ final class AniListService {
         filters: [String: Any] = [:]
     ) async throws -> AniListCatalogPageResult {
         // The Worker performs every anime catalogue eligibility decision.
-        // This method only serializes the active preferences and decodes the
-        // TMDB-native results; it does not re-filter titles in the app.
+        // This method only serializes active preferences, carries the opaque provider
+        // cursor, and decodes TMDB-native results. It never re-filters titles in the app.
         struct MyDubListAnimePage: Decodable {
             let results: [TMDBSearchResult]
             let hasMore: Bool
