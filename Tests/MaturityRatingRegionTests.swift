@@ -3,59 +3,21 @@ import XCTest
 
 final class MaturityRatingRegionTests: XCTestCase {
 
-    func testTaizenAgeRatingParserMapsAllAgesPGAndPG13ForScheduleFiltering() throws {
+    func testAniListAdultFlagParserRequiresMatchingIDsAndPreservesFalse() throws {
         let data = try JSONSerialization.data(withJSONObject: [
             "data": [
-                "a0": ["id": 101, "ageRating": ["rating": "All Ages"]],
-                "a1": ["id": 102, "ageRating": ["rating": "PG"]],
-                "a2": ["id": 103, "ageRating": ["rating": "PG-13"]]
+                "a0": ["id": 101, "isAdult": true],
+                "a1": ["id": 102, "isAdult": false],
+                "a2": ["id": 999, "isAdult": true]
             ]
         ])
-
-        let ratings = try TaizenAnimeAgeRatingService.parseRatings(
+        let flags = try AniListService.parseAnimeAdultFlags(
             from: data,
             identifiers: [101, 102, 103]
         )
-
-        XCTAssertEqual(ratings[101], .general)
-        XCTAssertEqual(ratings[102], .age10)
-        XCTAssertEqual(ratings[103], .teen)
-        XCTAssertTrue(ScheduleAllAgesPolicy.shouldExclude(rating: ratings[101], enabled: true))
-        XCTAssertFalse(ScheduleAllAgesPolicy.shouldExclude(rating: ratings[102], enabled: true))
-        XCTAssertFalse(ScheduleAllAgesPolicy.shouldExclude(rating: ratings[103], enabled: true))
-    }
-
-    func testTaizenAgeRatingParserFallsBackToRegionalCertificationWhenMALRatingIsMissing() throws {
-        let data = try JSONSerialization.data(withJSONObject: [
-            "data": [
-                "a0": [
-                    "id": 104,
-                    "ageRating": [
-                        "rating": NSNull(),
-                        "certifications": [
-                            ["region": "US", "rating": "TV-14"]
-                        ]
-                    ]
-                ],
-                "a1": [
-                    "id": 105,
-                    "ageRating": [
-                        "rating": NSNull(),
-                        "certifications": [
-                            ["region": "US", "rating": "TV-MA"]
-                        ]
-                    ]
-                ]
-            ]
-        ])
-
-        let ratings = try TaizenAnimeAgeRatingService.parseRatings(
-            from: data,
-            identifiers: [104, 105]
-        )
-
-        XCTAssertEqual(ratings[104], .age14)
-        XCTAssertEqual(ratings[105], .age17)
+        XCTAssertEqual(flags[101], true)
+        XCTAssertEqual(flags[102], false)
+        XCTAssertNil(flags[103], "mismatched or missing IDs must remain unresolved")
     }
 
     func testJikanAnimeRatingParserMapsAllOfficialMALAgeLabels() throws {
@@ -100,24 +62,6 @@ final class MaturityRatingRegionTests: XCTestCase {
         XCTAssertEqual(MALMetadataService.parseMaturityRating("G - All Ages"), .general)
         XCTAssertEqual(MALMetadataService.parseMaturityRating("PG - Children"), .age10)
         XCTAssertEqual(MALMetadataService.parseMaturityRating("PG-13 - Teens 13 or older"), .teen)
-    }
-
-    func testTaizenAgeRatingParserRejectsMismatchedIDsAndKeepsMissingRatingsUnknown() throws {
-        let data = try JSONSerialization.data(withJSONObject: [
-            "data": [
-                "a0": ["id": 999, "ageRating": ["rating": "All Ages"]],
-                "a1": ["id": 102]
-            ]
-        ])
-
-        let ratings = try TaizenAnimeAgeRatingService.parseRatings(
-            from: data,
-            identifiers: [101, 102]
-        )
-
-        XCTAssertEqual(ratings[101], .unknown)
-        XCTAssertEqual(ratings[102], .unknown)
-        XCTAssertFalse(ScheduleAllAgesPolicy.shouldExclude(rating: ratings[101], enabled: true))
     }
 
     func testIndianCBFCAdultsOnlyIsNotAllAges() {
