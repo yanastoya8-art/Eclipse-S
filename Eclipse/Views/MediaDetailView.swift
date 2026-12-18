@@ -6282,7 +6282,7 @@ struct MediaDetailContentView: View {
             let evidenceBySeason = await withTaskGroup(
                 of: (Int, Set<Int>, Bool, AnimeGratisEpisodeDubResult).self
             ) { group in
-                for (seasonNumber, _) in validSeasons {
+                func loadSeason(_ seasonNumber: Int) async -> (Int, Set<Int>, Bool, AnimeGratisEpisodeDubResult) {
                     let availableNumbers = (episodesBySeason[seasonNumber] ?? []).map(\.number)
                     let titleCandidates = [
                         seasonTitles?[seasonNumber] ?? "",
@@ -6291,28 +6291,39 @@ struct MediaDetailContentView: View {
                         showTitle
                     ].map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
                      .filter { !$0.isEmpty }
-                    group.addTask {
-                        async let english = AnikotoEpisodeDubService.shared.dubEvidence(
-                            titleCandidates: titleCandidates,
-                            episodeNumbers: availableNumbers
-                        )
-                        async let spanish = AnimeGratisEpisodeDubService.shared.dubEvidence(
-                            titleCandidates: titleCandidates,
-                            episodeNumbers: availableNumbers
-                        )
-                        let englishEvidence = await english
-                        let spanishEvidence = await spanish
-                        return (
-                            seasonNumber,
-                            englishEvidence.episodeNumbers,
-                            englishEvidence.succeeded,
-                            spanishEvidence
-                        )
+                    async let english = AnikotoEpisodeDubService.shared.dubEvidence(
+                        titleCandidates: titleCandidates,
+                        episodeNumbers: availableNumbers
+                    )
+                    async let spanish = AnimeGratisEpisodeDubService.shared.dubEvidence(
+                        titleCandidates: titleCandidates,
+                        episodeNumbers: availableNumbers
+                    )
+                    let englishEvidence = await english
+                    let spanishEvidence = await spanish
+                    return (
+                        seasonNumber,
+                        englishEvidence.episodeNumbers,
+                        englishEvidence.succeeded,
+                        spanishEvidence
+                    )
+                }
+
+                // Bound work across seasons as well as within each episode
+                // provider. This prevents a long-running series with many
+                // seasons from multiplying the per-season request window.
+                var nextSeason = validSeasons.keys.sorted().makeIterator()
+                for _ in 0..<min(2, validSeasons.count) {
+                    if let seasonNumber = nextSeason.next() {
+                        group.addTask { await loadSeason(seasonNumber) }
                     }
                 }
                 var values: [Int: (english: Set<Int>, englishSucceeded: Bool, spanish: AnimeGratisEpisodeDubResult)] = [:]
-                for await (seasonNumber, englishNumbers, englishSucceeded, spanishEvidence) in group {
+                while let (seasonNumber, englishNumbers, englishSucceeded, spanishEvidence) = await group.next() {
                     values[seasonNumber] = (englishNumbers, englishSucceeded, spanishEvidence)
+                    if let seasonNumber = nextSeason.next() {
+                        group.addTask { await loadSeason(seasonNumber) }
+                    }
                 }
                 return values
             }
