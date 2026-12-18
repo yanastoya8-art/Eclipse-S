@@ -7739,7 +7739,7 @@ final class AniListService {
         let declarations = uniqueTitles.indices.map { "$search\($0): String" }.joined(separator: ", ")
         let selections = uniqueTitles.indices.map { index in
             """
-            lookup\(index): Page(perPage: 20) {
+            lookup\(index): Page(perPage: 5) {
                 media(search: $search\(index), type: ANIME, sort: SEARCH_MATCH) {
                     id idMal title { romaji english native } episodes status format
                     startDate { year month day } endDate { year month day }
