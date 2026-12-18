@@ -2036,6 +2036,12 @@ struct BrowseMediaView: View {
             // A Browse view can be recreated while its previous instance is
             // still finishing a request. Publish that completed page into the
             // new view instead of leaving it stuck on the older cached batch.
+            // A stale session snapshot must never cancel an active page request.
+            // During pagination, another Browse instance can publish an older
+            // snapshot with a larger count than the currently displayed batch.
+            // Restoring it mid-request makes the newly loaded page disappear and
+            // moves the visible catalogue back to its previous cursor.
+            guard !isLoading, activeBrowseLoadPage == nil else { return }
             let configuration = filterConfigurations[mediaType]
                 ?? Self.defaultConfiguration(for: mediaType)
             guard let cached = sessions[mediaType],
