@@ -2152,7 +2152,7 @@ class TMDBService: ObservableObject {
             queryItems.append(URLQueryItem(name: "vote_average.gte", value: "\(voteAverageGte)"))
         }
 
-        let url = try tmdbURL(path: "/discover/\\(normalizedMediaType)", queryItems: queryItems)
+        let url = try tmdbURL(path: "/discover/\(normalizedMediaType)", queryItems: queryItems)
         let cacheKey = url.absoluteString
         let data: Data
         if let cachedData = await discoverPageCache.data(for: cacheKey) {
