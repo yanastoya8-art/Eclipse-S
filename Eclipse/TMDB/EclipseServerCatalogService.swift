@@ -180,8 +180,16 @@ actor EclipseServerCatalogService {
         else if sortRaw.contains("title") { sort = "TITLE_ROMAJI" }
         else { sort = "POPULARITY_DESC" }
 
+        let minimumRuntimeMinutes = max(
+            0,
+            (filters["minimumRuntimeMinutes"] as? NSNumber)?.intValue
+                ?? (boolSetting("catalogHideUnder20MinuteContent", default: false) ? 20 : 0)
+        )
         var requestBody: [String: Any] = [
-            "minimumRuntime": boolSetting("catalogHideUnder20MinuteContent", default: true),
+            "minimumRuntime": minimumRuntimeMinutes >= 20,
+            "minimumRuntimeMinutes": minimumRuntimeMinutes,
+            "maximumRuntimeMinutes": filters["maximumRuntimeMinutes"] as? Int ?? 0,
+            "minimumVoteCount": filters["minimumVoteCount"] as? Int ?? 1,
             "minimumYear": max(1994, filters["minimumReleaseYear"] as? Int ?? 1994),
             "minimumScore": minimumScore,
             "minimumAge": 13,
