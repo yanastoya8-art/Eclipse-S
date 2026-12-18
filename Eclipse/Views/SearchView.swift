@@ -43,7 +43,7 @@ actor CuevanaCatalogueIndex {
 
     private var cache: [String: CachedAvailability] = [:]
     // Cuevana's current catalogue uses /series/ and /peliculas/ detail routes.
-    private let baseURL = URL(string: "https://cuevan.net/")!
+    private let baseURL = URL(string: "https://www.cuevana.is/")!
     private let cacheLifetime: TimeInterval = 6 * 60 * 60
     private let requestTimeout: TimeInterval = 3
 
@@ -52,7 +52,7 @@ actor CuevanaCatalogueIndex {
         mediaType: String,
         posterPath: String? = nil
     ) async -> Bool {
-        let route = mediaType == "tv" ? "series" : "peliculas"
+        let route = mediaType == "tv" ? "serie" : "pelicula"
         let candidates = Array(Set(titleCandidates
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }))
@@ -141,7 +141,7 @@ actor CuevanaCatalogueIndex {
         )
         request.setValue("text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", forHTTPHeaderField: "Accept")
         request.setValue("es-ES,es;q=0.9,en;q=0.8", forHTTPHeaderField: "Accept-Language")
-        request.setValue("https://cuevan.net/", forHTTPHeaderField: "Referer")
+        request.setValue("https://www.cuevana.is/", forHTTPHeaderField: "Referer")
         return request
     }
 
@@ -152,7 +152,7 @@ actor CuevanaCatalogueIndex {
             guard let http = response as? HTTPURLResponse,
                   (200..<300).contains(http.statusCode),
                   let finalURL = http.url,
-                  finalURL.host?.lowercased() == "cuevan.net" else { return false }
+                  ["www.cuevana.is", "cuevana.is"].contains(finalURL.host?.lowercased() ?? "") else { return false }
             let path = finalURL.path.lowercased()
             return path.hasPrefix("/\(route)/") && path.contains(slug.lowercased())
         } catch {
@@ -166,7 +166,7 @@ actor CuevanaCatalogueIndex {
         queryTitle: String,
         posterPath: String?
     ) -> Bool {
-        let pattern = #"<a\b[^>]*href=["'](?:https?://cuevan\.net)?/(series|peliculas)/[^"']+["'][^>]*>([\s\S]*?)</a>"#
+        let pattern = #"<a\b[^>]*href=["'](?:https?://(?:www\.)?cuevana\.is)?/(serie|pelicula|series|peliculas)/[^"']+["'][^>]*>([\s\S]*?)</a>"#
         guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else {
             return false
         }
@@ -2503,19 +2503,15 @@ struct BrowseMediaView: View {
             // each successful append. Re-arm the sentinel after every append
             // so pagination remains
             // automatic at every depth without a manual "Load More" control.
-            if hasMorePages && results.count >= 12 {
+            if hasMorePages {
+                // Re-key every pagination sentinel. Short filtered pages used
+                // to retain the same view identity, so SwiftUI never re-fired
+                // onAppear after appending the next page.
                 Color.clear
                     .frame(height: 24)
                     .accessibilityHidden(true)
                     .id("browse-search-pagination-\(currentPage)-\(results.count)")
                     .onAppear { loadNextPage() }
-            } else if hasMorePages {
-                Color.clear
-                    .frame(height: 24)
-                    .accessibilityHidden(true)
-                    .onAppear {
-                        if !isLoading { loadNextPage() }
-                    }
             }
 
             if isLoading && !results.isEmpty {
