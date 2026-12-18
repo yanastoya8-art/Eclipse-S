@@ -172,6 +172,7 @@ jobs:
           path: MPVKit
 
       - name: Cache MPVKit build products and downloaded sources
+        if: ${{ !contains(github.event.head_commit.message, '[skip-mpvkit-cache]') }}
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         timeout-minutes: 3
         continue-on-error: true
