@@ -767,13 +767,18 @@ actor EclipseServerCatalogService {
             results = results.filter { result in
                 let genres = (result.genreIds ?? []).compactMap { genreNamesByTMDBID[$0] }.map(normalized)
                 let searchable = normalized([result.displayTitle, result.originalName ?? "", result.overview ?? ""].joined(separator: " "))
-                if !includeGenreKeys.isEmpty || !includeKeywordKeys.isEmpty {
-                    let genreMatch = includeGenreKeys.contains { key in genres.contains { $0 == key || $0.contains(key) || key.contains($0) } }
-                    let keywordMatch = includeKeywordKeys.contains { searchable.contains($0) }
-                    if !genreMatch && !keywordMatch { return false }
+                // Anime genre/theme eligibility is decided by MyDubList-S using
+                // AniList/MAL taxonomy. Do not re-filter it against TMDB genre IDs
+                // or title text here: those taxonomies are not interchangeable.
+                if !isAnime {
+                    if !includeGenreKeys.isEmpty || !includeKeywordKeys.isEmpty {
+                        let genreMatch = includeGenreKeys.contains { key in genres.contains { $0 == key || $0.contains(key) || key.contains($0) } }
+                        let keywordMatch = includeKeywordKeys.contains { searchable.contains($0) }
+                        if !genreMatch && !keywordMatch { return false }
+                    }
+                    if excludeGenreKeys.contains(where: { key in genres.contains { $0 == key || $0.contains(key) || key.contains($0) } }) { return false }
+                    if excludeKeywordKeys.contains(where: searchable.contains) { return false }
                 }
-                if excludeGenreKeys.contains(where: { key in genres.contains { $0 == key || $0.contains(key) || key.contains($0) } }) { return false }
-                if excludeKeywordKeys.contains(where: searchable.contains) { return false }
 
                 // Editorial categories are never eligible, regardless of the
                 // user's ordinary browse genre selection.
