@@ -181,8 +181,10 @@ actor CuevanaCatalogueIndex {
         let range = NSRange(html.startIndex..., in: html)
         for match in regex.matches(in: html, range: range) {
             guard let routeRange = Range(match.range(at: 1), in: html),
-                  String(html[routeRange]).lowercased() == route,
                   let bodyRange = Range(match.range(at: 2), in: html) else { continue }
+            let resultRoute = String(html[routeRange]).lowercased()
+            let acceptedRoutes = route == "serie" ? Set(["serie", "series"]) : Set(["pelicula", "peliculas"])
+            guard acceptedRoutes.contains(resultRoute) else { continue }
             let body = String(html[bodyRange])
             if let expectedPoster, !expectedPoster.isEmpty, body.lowercased().contains(expectedPoster) {
                 return true
@@ -892,7 +894,7 @@ struct SearchView: View {
         errorMessage = nil
 
         pendingSearchTask = Task { [query] in
-            try? await Task.sleep(nanoseconds: 350_000_000)
+            try? await Task.sleep(nanoseconds: 200_000_000)
             guard !Task.isCancelled else { return }
 
             await MainActor.run {
