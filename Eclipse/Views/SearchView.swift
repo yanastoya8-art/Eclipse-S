@@ -42,7 +42,7 @@ actor CuevanaCatalogueIndex {
     }
 
     private var cache: [String: CachedAvailability] = [:]
-    private static let persistentCacheKey = "cuevanaAvailabilityCache.v2"
+    private static let persistentCacheKey = "cuevanaAvailabilityCache.v3"
     private let baseURL = URL(string: "https://cuevan.net/")!
     private let positiveCacheLifetime: TimeInterval = 6 * 60 * 60
     private let negativeCacheLifetime: TimeInterval = 20 * 60
@@ -2479,8 +2479,8 @@ struct BrowseMediaView: View {
     }
 
     private var resultsGrid: some View {
-        // Keep the pagination sentinel eagerly laid out. A nested lazy stack
-        // could leave it unrealized after the first TV/Anime page.
+        // Prefetch from the final visible cards only. Avoid a separate eager
+        // sentinel that can start pagination while the grid is still at the top.
         VStack(spacing: 0) {
             LazyVGrid(columns: gridColumns, spacing: isIPad ? 24 : 16) {
                 ForEach(chronologicallyOrderedResults, id: \.stableIdentity) { result in
