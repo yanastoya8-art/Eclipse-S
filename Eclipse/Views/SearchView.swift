@@ -15,7 +15,7 @@ enum SearchGridLayoutPolicy {
 
 enum BrowsePaginationPolicy {
     static let targetPageSize = 50
-    static let animeTargetPageSize = 30
+    static let animeTargetPageSize = 12
     static let maximumAutoFillBatches = 10
 
     static func shouldAutoFill(
@@ -2801,7 +2801,7 @@ struct BrowseMediaView: View {
                     // bounded three-page window so strict MyDubList title
                     // qualification does not make a Browse batch look empty
                     // or leave only one matching anime visible at a time.
-                    if !hasMoreAfterBatch || accumulatedPageResults.count >= (isAnime ? 30 : 60) {
+                    if !hasMoreAfterBatch || accumulatedPageResults.count >= (isAnime ? 12 : 60) {
                         break
                     }
                     nextPage += 1
@@ -2852,7 +2852,7 @@ struct BrowseMediaView: View {
                          completedBatches: emptyAutoFillBatches,
                          isAnime: browseMediaType.isAnime
                         ) {
-                        // Fill the server's 50-card Browse page progressively.
+                        // Fill the requested Browse page progressively.
                         // Publish every successful batch immediately, then fetch
                         // the next one in the background while results remain
                         // below the target. The server's hasMore flag is the
@@ -3039,7 +3039,7 @@ struct BrowseMediaView: View {
         }
         let providerStartedAt = ProcessInfo.processInfo.systemUptime
         async let providerPageRequest = AnimeMetadataService.shared.fetchAnimeCatalogPageWithMAL(
-            kind, page: page, limit: 30, tmdbService: tmdbService, filters: filters
+            kind, page: page, limit: 12, tmdbService: tmdbService, filters: filters
         )
         guard let providerPage = await providerPageRequest else {
             myDubListRefreshTask?.cancel()
@@ -3047,10 +3047,10 @@ struct BrowseMediaView: View {
         }
         let providerDuration = ProcessInfo.processInfo.systemUptime - providerStartedAt
         var myDubListRefreshDuration: TimeInterval = 0
+        var myDubListSnapshotReady = hasSnapshot
         if let myDubListRefreshTask {
-            let refreshSucceeded = await myDubListRefreshTask.value
+            myDubListSnapshotReady = await myDubListRefreshTask.value
             myDubListRefreshDuration = ProcessInfo.processInfo.systemUptime - myDubListRefreshStartedAt
-            guard refreshSucceeded else { throw URLError(.cannotLoadFromNetwork) }
         }
 
         let qualificationStartedAt = ProcessInfo.processInfo.systemUptime
@@ -3065,7 +3065,7 @@ struct BrowseMediaView: View {
                     hasAnimeIdentity: ($0.animeIdentitySeed?.anilistId ?? 0) > 0
                 )
             }
-            .filter { MyDubListDubFilter.shared.shouldInclude($0) }
+            .filter { !myDubListSnapshotReady || MyDubListDubFilter.shared.shouldInclude($0) }
             .map { $0.withAnimeHint(true) }
         let qualificationDuration = ProcessInfo.processInfo.systemUptime - qualificationStartedAt
         #if DEBUG

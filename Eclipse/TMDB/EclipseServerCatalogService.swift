@@ -178,21 +178,17 @@ actor EclipseServerCatalogService {
             if !MyDubListDubFilter.shared.prepareCachedSnapshot() {
                 _ = await MyDubListDubFilter.shared.refresh()
             }
+            // MyDubList is a qualification source, not a hard availability
+            // dependency. If its dataset is unavailable, dub status is unknown
+            // and must not turn a provider outage into an empty catalogue.
             let myDubListReady = MyDubListDubFilter.shared.isReadyForCurrentSelection()
-            guard myDubListReady else {
-                lastSearchSucceeded = false
-                return EclipseServerBrowseResponse(
-                    results: [], hasMore: false, isPartial: true,
-                    warnings: ["mydublist_unavailable_no_verified_snapshot"]
-                )
-            }
             let sort = (animeFilters["animeSort"] as? String ?? animeFilters["sortBy"] as? String ?? "").lowercased()
             let kind: AniListService.AniListCatalogKind =
                 sort.contains("rating") || sort.contains("score") ? .topRated
                 : (sort.contains("air") ? .airing
                 : (sort.contains("trend") ? .trending : .popular))
             guard let pageResult = await AnimeMetadataService.shared.fetchAnimeCatalogPageWithMAL(
-                kind, page: page, limit: 50, tmdbService: TMDBService.shared,
+                kind, page: page, limit: 12, tmdbService: TMDBService.shared,
                 filters: animeFilters
             ) else {
                 lastSearchSucceeded = false
@@ -204,7 +200,7 @@ actor EclipseServerCatalogService {
                 ageRatingRawValue: animeFilters["browseAgeRating"] as? String
                     ?? animeFilters["ageRatingRawValue"] as? String
             )
-            var eligible = locallyEligible.filter { MyDubListDubFilter.shared.shouldInclude($0) }
+            var eligible = locallyEligible.filter { !myDubListReady || MyDubListDubFilter.shared.shouldInclude($0) }
             // Resolve English-titled poster artwork for the first visible anime cards.
             await withTaskGroup(of: (Int, String?).self) { group in
                 for (index, result) in eligible.prefix(6).enumerated() {
@@ -268,8 +264,8 @@ actor EclipseServerCatalogService {
             lastSearchSucceeded = true
             return EclipseServerBrowseResponse(
                 results: eligible, hasMore: pageResult.hasMore,
-                isPartial: false,
-                warnings: []
+                isPartial: !myDubListReady,
+                warnings: myDubListReady ? [] : ["mydublist_unavailable_dub_eligibility_unknown"]
             )
         case "series", "tv":
             var tvFilters = filters

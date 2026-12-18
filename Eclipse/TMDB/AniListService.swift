@@ -5942,10 +5942,20 @@ final class AniListService {
         let animeList = AniListAnimeCatalogFilterBuilder.applyExactYearSelection(
             combinedAnime, filters: filters
         )
+        // Apply the cached MyDubList title-level dub gate before AniMap/TMDB
+        // identity mapping whenever a complete snapshot is already available.
+        // An unavailable or incomplete snapshot is unknown, not evidence that
+        // a title is undubbed; the browse layer can still display those results.
+        let myDubListReady = MyDubListDubFilter.shared.isReadyForCurrentSelection()
+        let dubQualifiedAnime = myDubListReady
+            ? animeList.filter {
+                MyDubListDubFilter.shared.shouldInclude(anilistID: $0.id, malID: $0.idMal)
+            }
+            : animeList
         let mappingStartedAt = ProcessInfo.processInfo.systemUptime
-        let tmdbMap = await batchMapAniListToTMDB(animeList, tmdbService: tmdbService)
+        let tmdbMap = await batchMapAniListToTMDB(dubQualifiedAnime, tmdbService: tmdbService)
         let mappingDuration = ProcessInfo.processInfo.systemUptime - mappingStartedAt
-        let mappedResults = animeList.compactMap { tmdbMap[$0.id] }
+        let mappedResults = dubQualifiedAnime.compactMap { tmdbMap[$0.id] }
         #if DEBUG
         print("[AniListCatalogPerformance] page=\(pageRequest.page) genres=\(genreSelections.count) raw=\(combinedAnime.count) filtered=\(animeList.count) mapped=\(mappedResults.count) graphQL=\(String(format: "%.2f", graphQLDuration))s tmdbIdentity=\(String(format: "%.2f", mappingDuration))s")
         #endif

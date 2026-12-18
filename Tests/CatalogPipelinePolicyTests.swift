@@ -359,12 +359,12 @@ final class BrowsePaginationPolicyTests: XCTestCase {
         ))
     }
 
-    func testAnimeBrowseStopsAtThirtyResultsWhileOtherBrowseKeepsFifty() {
+    func testAnimeBrowseStopsAtTwelveResultsWhileOtherBrowseKeepsFifty() {
         XCTAssertFalse(BrowsePaginationPolicy.shouldAutoFill(
-            resultCount: 30, hasMore: true, completedBatches: 0, isAnime: true
+            resultCount: 12, hasMore: true, completedBatches: 0, isAnime: true
         ))
         XCTAssertTrue(BrowsePaginationPolicy.shouldAutoFill(
-            resultCount: 29, hasMore: true, completedBatches: 0, isAnime: true
+            resultCount: 11, hasMore: true, completedBatches: 0, isAnime: true
         ))
         XCTAssertFalse(BrowsePaginationPolicy.shouldAutoFill(
             resultCount: 50, hasMore: true, completedBatches: 0
