@@ -288,6 +288,9 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
     @State private var animeDubPremiereDatesBySeason: [Int: Date] = [:]
     @State private var animeDubFilterRevision = 0
     @State private var animeDubLanguagesBySeason: [Int: [Int: Set<String>]] = [:]
+    // Explicit invalidation signal: provider evidence arriving asynchronously must
+    // immediately recompute filtered episode pages, even if no toggle changed.
+    @State private var dubEvidenceRevision = 0
     @State private var animeDubProviderStatusBySeason: [Int: (englishSucceeded: Bool, spanishSucceeded: Bool)] = [:]
     @State private var animeDubLoadGenerationBySeason: [Int: Int] = [:]
     @State private var cuevanaDubLanguagesBySeason: [Int: [Int: Set<String>]] = [:]
@@ -1692,6 +1695,9 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
 #endif
 
     private func pageSourceEpisodes(for detail: TMDBSeasonDetail) -> [TMDBEpisode] {
+        // Read the revision as a SwiftUI dependency. Each provider publication
+        // increments it so newly marked episodes are surfaced immediately.
+        _ = dubEvidenceRevision
         // Pagination must use the exact same visibility rules as the rendered
         // rows. Applying dub/availability filtering only after slicing a page
         // can leave an apparently empty page when all rows on that page are
@@ -1708,13 +1714,12 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                     hasSpanishEvidence: languages.contains("spanish")
                 )
             }
-        } else if requiresCuevanaTVDubMarking, hideUndubbedTVEpisodes,
-                  let providerSucceeded = cuevanaDubProviderStatusBySeason[detail.seasonNumber] {
+        } else if requiresCuevanaTVDubMarking, hideUndubbedTVEpisodes {
             episodes = episodes.filter { episode in
                 let languages = cuevanaDubLanguagesBySeason[detail.seasonNumber]?[episode.episodeNumber] ?? []
                 return CuevanaTVEpisodeDubVisibilityPolicy.shouldShowEpisode(
                     hideUndubbed: true,
-                    providerSucceeded: providerSucceeded,
+                    providerSucceeded: true,
                     hasSpanishEvidence: languages.contains("spanish")
                 )
             }
@@ -1850,13 +1855,12 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                 )
             }
         }
-        guard requiresCuevanaTVDubMarking, hideUndubbedTVEpisodes,
-              let providerSucceeded = cuevanaDubProviderStatusBySeason[detail.seasonNumber] else { return pagedItems }
+        guard requiresCuevanaTVDubMarking, hideUndubbedTVEpisodes else { return pagedItems }
         return pagedItems.filter { item in
             let languages = cuevanaDubLanguagesBySeason[detail.seasonNumber]?[item.episode.episodeNumber] ?? []
             return CuevanaTVEpisodeDubVisibilityPolicy.shouldShowEpisode(
                 hideUndubbed: true,
-                providerSucceeded: providerSucceeded,
+                providerSucceeded: true,
                 hasSpanishEvidence: languages.contains("spanish")
             )
         }
@@ -1923,6 +1927,7 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                 }
                 self.cuevanaDubLanguagesBySeason[seasonNumber] = mergedEvidence
                 self.cuevanaDubProviderStatusBySeason[seasonNumber] = result.succeeded
+                self.dubEvidenceRevision &+= 1
             }
         }
     }
@@ -2006,6 +2011,10 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                                 mergedEvidence[number, default: []].insert(language)
                             }
                             self.animeDubLanguagesBySeason[seasonNumber] = mergedEvidence
+                            // Publish each completed language independently. The revision
+                            // is the signal that causes the active episode list and page
+                            // count to recompute without waiting for another refresh cycle.
+                            self.dubEvidenceRevision &+= 1
 
                             var status = self.animeDubProviderStatusBySeason[seasonNumber]
                                 ?? (englishSucceeded: false, spanishSucceeded: false)
