@@ -53,7 +53,7 @@ actor EclipseServerCatalogService {
 
         let tmdbResults: [TMDBSearchResult]
         do {
-            tmdbResults = try await TMDBService.shared.searchMulti(query: query, maxPages: 2)
+            tmdbResults = try await TMDBService.shared.searchMulti(query: query, maxPages: 1)
         } catch {
             Logger.shared.log(
                 "TMDB multi-search failed queryBytes=\(query.utf8.count): \(error.localizedDescription)",
