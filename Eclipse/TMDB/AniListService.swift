@@ -13433,7 +13433,7 @@ struct AniListEpisode: AniListEpisodeProtocol, Codable {
     let tmdbSeasonNumber: Int?
     let tmdbEpisodeNumber: Int?
     var unitProjection: AnimeEpisodeUnitProjection? = nil
-    /// True only when Aniweeb explicitly reports English dubbed audio.
+    /// True only when Anikoto explicitly reports English dubbed audio.
     var isDubbed: Bool? = nil
     /// True only when AnimeGratis explicitly reports Latino or Castellano audio.
     var isSpanishDubbed: Bool? = nil
