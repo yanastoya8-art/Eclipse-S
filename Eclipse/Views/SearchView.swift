@@ -2489,8 +2489,8 @@ struct BrowseMediaView: View {
                             // Start the next server batch before the user reaches the
                             // absolute end of a 50-title page. This avoids a dead pause
                             // while the final row is on screen and re-arms after each page.
-                            if chronologicallyOrderedResults.count >= 12,
-                               chronologicallyOrderedResults.suffix(12).contains(where: { $0.stableIdentity == result.stableIdentity }) {
+                            if chronologicallyOrderedResults.count >= 6,
+                               chronologicallyOrderedResults.suffix(6).contains(where: { $0.stableIdentity == result.stableIdentity }) {
                                 loadNextPage()
                             }
                         }
@@ -2504,23 +2504,11 @@ struct BrowseMediaView: View {
                 transaction.disablesAnimations = true
             }
 
-            // A trailing lazy sentinel is more reliable than relying only on
-            // the final card's onAppear. SwiftUI can keep that card alive when
-            // a page is appended, leaving Browse stuck until the user scrolls
-            // away and back. The page-based identity re-arms the sentinel after
-            // each successful append. Re-arm the sentinel after every append
-            // so pagination remains
-            // automatic at every depth without a manual "Load More" control.
-            if hasMorePages {
-                // Re-key every pagination sentinel. Short filtered pages used
-                // to retain the same view identity, so SwiftUI never re-fired
-                // onAppear after appending the next page.
-                Color.clear
-                    .frame(height: 24)
-                    .accessibilityHidden(true)
-                    .id("browse-search-pagination-\(currentPage)-\(results.count)")
-                    .onAppear { loadNextPage() }
-            }
+            // The final visible cards above are the sole prefetch trigger.
+            // A separate eager Color.clear sentinel can receive onAppear while
+            // the user is still at the top of a long grid, causing requests to
+            // race through exhausted TMDB pages and briefly replace the grid
+            // with an empty state.
 
             if isLoading && !results.isEmpty {
                 HStack(spacing: 10) {
