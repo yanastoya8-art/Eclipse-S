@@ -183,7 +183,7 @@ actor EclipseServerCatalogService {
         let minimumRuntimeMinutes = max(
             0,
             (filters["minimumRuntimeMinutes"] as? NSNumber)?.intValue
-                ?? (boolSetting("catalogHideUnder20MinuteContent", default: false) ? 20 : 0)
+                ?? (boolSetting("catalogHideUnder20MinuteContent", default: true) ? 20 : 0)
         )
         var requestBody: [String: Any] = [
             "minimumRuntime": minimumRuntimeMinutes >= 20,
