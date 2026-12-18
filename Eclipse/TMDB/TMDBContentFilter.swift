@@ -1808,6 +1808,27 @@ class TMDBContentFilter: ObservableObject {
         runtimeMetadataLock.unlock()
         guard !pending.isEmpty else { return }
 
+        // AniList accepts aliased Media lookups in one GraphQL operation. Runtime
+        // is a strict eligibility gate, so batching preserves the exact same
+        // per-title values while avoiding six concurrent round trips per page.
+        if let runtimes = try? await AniListService.shared.fetchAnimeRuntimeMinutes(
+            anilistIDs: pending.map(\.anilistID)
+        ) {
+            runtimeMetadataLock.lock()
+            for item in pending {
+                runtimeLoadingKeys.remove(item.key)
+                runtimeCheckedKeys.insert(item.key)
+                if let runtime = runtimes[item.anilistID], runtime > 0 {
+                    runtimeMinutesByKey[item.key] = runtime
+                }
+            }
+            runtimeMetadataLock.unlock()
+            return
+        }
+
+        // Keep the previous bounded per-title fallback if AniList rejects or
+        // throttles the batch request; one transient batch failure must not
+        // prevent otherwise resolvable anime from qualifying.
         await withTaskGroup(of: (String, Int?, Bool).self) { group in
             var iterator = pending.makeIterator()
             for _ in 0..<min(6, pending.count) {
