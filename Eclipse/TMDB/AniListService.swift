@@ -5554,6 +5554,23 @@ private actor AniListShallowSnapshotCache {
     }
 }
 
+private actor MyDubListWorkerCursorStore {
+    struct Cursor: Sendable {
+        let providerPage: Int
+        let providerOffset: Int
+    }
+    private var cursors: [String: Cursor] = [:]
+
+    func cursor(for signature: String, requestedPage: Int) -> Cursor {
+        requestedPage <= 1 ? Cursor(providerPage: 1, providerOffset: 0)
+            : (cursors[signature] ?? Cursor(providerPage: 1, providerOffset: 0))
+    }
+
+    func store(_ cursor: Cursor, for signature: String) {
+        cursors[signature] = cursor
+    }
+}
+
 final class AniListService {
     static let shared = AniListService()
 
@@ -5571,6 +5588,7 @@ final class AniListService {
     private let supplementalStructureLookupCacheTTL: TimeInterval = 10 * 60
     private let shallowSnapshotCache = AniListShallowSnapshotCache.shared
     private let animeCacheTTL: TimeInterval = 300
+    private let myDubListWorkerCursorStore = MyDubListWorkerCursorStore()
 
     private final class AniListAnimeWithSeasonsWrapper {
         let value: AniListAnimeWithSeasons
@@ -5839,12 +5857,14 @@ final class AniListService {
         tmdbService: TMDBService,
         filters: [String: Any] = [:]
     ) async throws -> AniListCatalogPageResult {
-        // Anime catalogue qualification is performed by the MyDubList Worker.
-        // The app sends preference values only; it does not re-run the content,
-        // dub, runtime, year, score, or TMDB age-rating filters locally.
+        // The Worker performs every anime catalogue eligibility decision.
+        // This method only serializes the active preferences and decodes the
+        // TMDB-native results; it does not re-filter titles in the app.
         struct MyDubListAnimePage: Decodable {
             let results: [TMDBSearchResult]
             let hasMore: Bool
+            let providerPage: Int
+            let providerOffset: Int
         }
 
         let defaults = ProfileSettingsStore.active
@@ -5862,7 +5882,7 @@ final class AniListService {
         let minimumRating = (filters["voteAverageGte"] as? NSNumber)?.doubleValue
             ?? (filters["minimumRating"] as? NSNumber)?.doubleValue ?? 6.0
         let selectedYears = filters["selectedYears"] as? [Int] ?? []
-        let minimumYear = max(1995, (filters["minimumReleaseYear"] as? Int) ?? selectedYears.min() ?? 1995)
+        let minimumYear = max(1994, (filters["minimumReleaseYear"] as? Int) ?? selectedYears.min() ?? 1994)
         let upcomingOnly = (filters["upcomingOnly"] as? Bool)
             ?? (filters["showsUpcomingOnly"] as? Bool) ?? false
         let fallbackSort: String
@@ -5874,21 +5894,29 @@ final class AniListService {
         }
         let sort = AniListAnimeCatalogFilterBuilder.sort(filters: filters, fallback: fallbackSort)
         let haremMode = (filters["harem"] as? String)
-            ?? (filters["haremMode"] as? String) ?? "any"
+            ?? (filters["haremMode"] as? String) ?? "exclude"
         let isekaiMode = (filters["isekai"] as? String)
-            ?? (filters["isekaiMode"] as? String) ?? "any"
+            ?? (filters["isekaiMode"] as? String) ?? "exclude"
         let countries = (filters["originCountries"] as? [String])
             ?? (filters["selectedCountryCodes"] as? [String]) ?? []
+        let minimumRuntime = (filters["minimumRuntimeMinutes"] as? NSNumber)?.intValue
+            ?? ((defaults.object(forKey: "catalogHideUnder20MinuteContent") as? Bool ?? true) ? 20 : 0)
+        let boolSetting: (String) -> Bool = { key in
+            defaults.object(forKey: key) as? Bool ?? true
+        }
 
         let maximumYearValue: Any = (filters["maximumReleaseYear"] as? Int).map { $0 as Any } ?? NSNull()
-        let requestBody: [String: Any] = [
-            "page": max(1, page),
+        var requestBody: [String: Any] = [
             "sort": sort,
             "minimumYear": minimumYear,
             "maximumYear": maximumYearValue,
             "includeYears": selectedYears,
+            "excludeYears": filters["excludedYears"] as? [Int] ?? [],
             "minimumScore": max(60, Int(ceil(minimumRating * 10))),
-            "minimumRuntime": defaults.bool(forKey: "catalogHideUnder20MinuteContent"),
+            "minimumRuntime": minimumRuntime >= 20,
+            "minimumRuntimeMinutes": minimumRuntime,
+            "maximumRuntimeMinutes": filters["maximumRuntimeMinutes"] as? Int ?? 0,
+            "minimumVoteCount": filters["minimumVoteCount"] as? Int ?? 0,
             "minimumAge": 13,
             "hideAllAges": true,
             "hideBelowPG13": true,
@@ -5896,8 +5924,8 @@ final class AniListService {
             "hideYuri": true,
             "hideYaoi": true,
             "hideUnwantedCategories": true,
-            "hideSpecialsAndOVAs": defaults.bool(forKey: "catalogHideAnimeSpecialsAndOVAs"),
-            "hideUnreleased": defaults.bool(forKey: "catalogHideUnreleasedAnime") && !upcomingOnly,
+            "hideSpecialsAndOVAs": boolSetting("catalogHideAnimeSpecialsAndOVAs"),
+            "hideUnreleased": boolSetting("catalogHideUnreleasedAnime") && !upcomingOnly,
             "upcomingOnly": upcomingOnly,
             "harem": haremMode,
             "isekai": isekaiMode,
@@ -5910,8 +5938,14 @@ final class AniListService {
             "statuses": filters["statuses"] as? [String] ?? []
         ]
 
+        let signatureData = try JSONSerialization.data(withJSONObject: requestBody, options: [.sortedKeys])
+        let signature = signatureData.base64EncodedString()
+        let cursor = await myDubListWorkerCursorStore.cursor(for: signature, requestedPage: page)
+        requestBody["providerPage"] = cursor.providerPage
+        requestBody["providerOffset"] = cursor.providerOffset
+
         let endpoint = URL(string: "https://mydublist-eclipse.yana-stoya8.workers.dev/api/eclipse/anime")!
-        var request = URLRequest(url: endpoint, timeoutInterval: 4.8)
+        var request = URLRequest(url: endpoint, timeoutInterval: 8)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
@@ -5927,10 +5961,16 @@ final class AniListService {
             )
         }
         let serverPage = try JSONDecoder().decode(MyDubListAnimePage.self, from: responseData)
+        await myDubListWorkerCursorStore.store(
+            .init(providerPage: serverPage.providerPage, providerOffset: serverPage.providerOffset),
+            for: signature
+        )
         return AniListCatalogPageResult(
             results: serverPage.results.map { $0.withAnimeHint(true) },
             hasMore: serverPage.hasMore
         )
+    }
+
         let pageRequest = AniListCatalogPageRequest(page: page, requestedPageSize: limit)
         let fallbackSort: String
         let status: String?
