@@ -17887,6 +17887,15 @@ enum AnimeGratisHTTP {
         return pieces.joined(separator: "-")
     }
 
+    private static func attribute(_ name: String, in tag: String) -> String? {
+        let escaped = NSRegularExpression.escapedPattern(for: name)
+        let pattern = #"(?:^|\\s)\\#(escaped)\\s*=\\s*[\"']([^\"']*)[\"']"#
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]),
+              let match = regex.firstMatch(in: tag, range: NSRange(tag.startIndex..., in: tag)),
+              let range = Range(match.range(at: 1), in: tag) else { return nil }
+        return String(tag[range])
+    }
+
     static func episodeBasePath(in html: String) -> String? {
         let pattern = #"href\s*=\s*["'](?:https?://animegratis\.net)?(/anime/[^"'?#]+/episodio-\d+)["']"#
         guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]),
@@ -17954,9 +17963,31 @@ enum AnimeGratisHTTP {
         // labels can appear before or after the episode metadata section, so
         // inspect the normalized page text instead of truncating at a heading.
         var languages = Set<String>()
-        // Accept both Spanish dub variants explicitly. Do not treat generic
-        // "subbed/subtitulado" labels or a page's language selector as dub
-        // evidence unless the episode page identifies Spanish audio itself.
+        // The current AnimeGratis episode player exposes one button per
+        // available audio track: data-lang="lat" (Latino) and data-lang="cast"
+        // (Castellano). These buttons remain present when aria-pressed="false";
+        // that only means the track is not currently selected, not unavailable.
+        let buttonPattern = #"<button\\b[^>]*>"#
+        if let buttonRegex = try? NSRegularExpression(pattern: buttonPattern, options: [.caseInsensitive]) {
+            for match in buttonRegex.matches(in: html, range: NSRange(html.startIndex..., in: html)) {
+                guard let range = Range(match.range, in: html) else { continue }
+                let tag = String(html[range])
+                let language = attribute("data-lang", in: tag)?.lowercased()
+                let label = attribute("data-language-label", in: tag)?
+                    .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "es_ES"))
+                    .lowercased()
+                let isDisabled = attribute("aria-disabled", in: tag)?.lowercased() == "true"
+                    || tag.range(of: #"[\\s]disabled(?:[\\s>])"#, options: .regularExpression) != nil
+                guard !isDisabled else { continue }
+                if language == "lat" || language == "cast"
+                    || label == "latino" || label == "castellano" {
+                    languages.insert("spanish")
+                    break
+                }
+            }
+        }
+
+        // Retain explicit audio labels used by older AnimeGratis templates.
         let spanishAudioPhrases = [
             "audio latino", "audio: latino", "español latino", "espanol latino",
             "latino (lat)", "idioma: latino", "idioma latino",

@@ -359,6 +359,22 @@ final class BrowsePaginationPolicyTests: XCTestCase {
         ))
     }
 
+    func testAnimeGratisEpisodeLanguageButtonsMarkBothSpanishVariants() {
+        let html = """
+        <button class="lang-btn" data-lang="ja" data-language-label="Sub español" aria-pressed="true">SUB</button>
+        <button class="lang-btn" data-lang="cast" data-language-label="Castellano" aria-pressed="false">ES</button>
+        <button class="lang-btn" data-lang="lat" data-language-label="Latino" aria-pressed="false">LAT</button>
+        """
+        XCTAssertTrue(AnimeGratisHTTP.episodeLanguages(in: html).contains("spanish"))
+    }
+
+    func testAnimeGratisSubOnlyEpisodeDoesNotReceiveSpanishDubMark() {
+        let html = """
+        <button class="lang-btn" data-lang="ja" data-language-label="Sub español" aria-pressed="true">SUB</button>
+        """
+        XCTAssertFalse(AnimeGratisHTTP.episodeLanguages(in: html).contains("spanish"))
+    }
+
     func testAnimeBrowseStopsAtTwelveResultsWhileOtherBrowseKeepsFifty() {
         XCTAssertFalse(BrowsePaginationPolicy.shouldAutoFill(
             resultCount: 12, hasMore: true, completedBatches: 0, isAnime: true
