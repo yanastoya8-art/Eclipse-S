@@ -5839,6 +5839,99 @@ final class AniListService {
         tmdbService: TMDBService,
         filters: [String: Any] = [:]
     ) async throws -> AniListCatalogPageResult {
+        // Anime catalogue qualification is performed by the MyDubList Worker.
+        // The app sends preference values only; it does not re-run the content,
+        // dub, runtime, year, score, or TMDB age-rating filters locally.
+        struct MyDubListAnimePage: Decodable {
+            let results: [TMDBSearchResult]
+            let hasMore: Bool
+        }
+
+        let defaults = ProfileSettingsStore.active
+        let selectedKeys = filters["selectedGenreKeys"] as? [String] ?? []
+        let excludedKeys = filters["excludedGenreKeys"] as? [String] ?? []
+        let selectedGenres = AniListAnimeCatalogFilterBuilder.selectedGenres(filters: filters)
+        let selectedTags = (filters["animeKeywords"] as? [String]) ??
+            selectedKeys.filter { $0.lowercased().hasPrefix("keyword-") }
+                .map { String($0.dropFirst("keyword-".count)) }
+        let excludedGenres = (filters["excludedAnimeGenres"] as? [String]) ??
+            excludedKeys.filter { !$0.lowercased().hasPrefix("keyword-") }
+        let excludedTags = (filters["excludedAnimeKeywords"] as? [String]) ??
+            excludedKeys.filter { $0.lowercased().hasPrefix("keyword-") }
+                .map { String($0.dropFirst("keyword-".count)) }
+        let minimumRating = (filters["voteAverageGte"] as? NSNumber)?.doubleValue
+            ?? (filters["minimumRating"] as? NSNumber)?.doubleValue ?? 6.0
+        let selectedYears = filters["selectedYears"] as? [Int] ?? []
+        let minimumYear = max(1995, (filters["minimumReleaseYear"] as? Int) ?? selectedYears.min() ?? 1995)
+        let upcomingOnly = (filters["upcomingOnly"] as? Bool)
+            ?? (filters["showsUpcomingOnly"] as? Bool) ?? false
+        let fallbackSort: String
+        switch kind {
+        case .trending: fallbackSort = "POPULARITY_DESC"
+        case .popular: fallbackSort = "POPULARITY_DESC"
+        case .topRated: fallbackSort = "SCORE_DESC"
+        case .airing: fallbackSort = "POPULARITY_DESC"
+        }
+        let sort = AniListAnimeCatalogFilterBuilder.sort(filters: filters, fallback: fallbackSort)
+        let haremMode = (filters["harem"] as? String)
+            ?? (filters["haremMode"] as? String) ?? "any"
+        let isekaiMode = (filters["isekai"] as? String)
+            ?? (filters["isekaiMode"] as? String) ?? "any"
+        let countries = (filters["originCountries"] as? [String])
+            ?? (filters["selectedCountryCodes"] as? [String]) ?? []
+
+        let requestBody: [String: Any] = [
+            "page": max(1, page),
+            "providerPage": max(1, page),
+            "providerOffset": 0,
+            "sort": sort,
+            "minimumYear": minimumYear,
+            "maximumYear": filters["maximumReleaseYear"] as? Int ?? NSNull(),
+            "includeYears": selectedYears,
+            "minimumScore": max(60, Int(ceil(minimumRating * 10))),
+            "minimumRuntime": defaults.bool(forKey: "catalogHideUnder20MinuteContent") || true,
+            "minimumAge": 13,
+            "hideAllAges": true,
+            "hideBelowPG13": true,
+            "hideHentai": true,
+            "hideYuri": true,
+            "hideYaoi": true,
+            "hideUnwantedCategories": true,
+            "hideSpecialsAndOVAs": defaults.bool(forKey: "catalogHideAnimeSpecialsAndOVAs"),
+            "hideUnreleased": defaults.bool(forKey: "catalogHideUnreleasedAnime") && !upcomingOnly,
+            "upcomingOnly": upcomingOnly,
+            "harem": haremMode,
+            "isekai": isekaiMode,
+            "includeGenres": selectedGenres,
+            "includeTags": selectedTags,
+            "excludeGenres": excludedGenres,
+            "excludeTags": excludedTags,
+            "originCountries": countries,
+            "formats": filters["formats"] as? [String] ?? [],
+            "statuses": filters["statuses"] as? [String] ?? []
+        ]
+
+        let endpoint = URL(string: "https://mydublist-eclipse.yana-stoya8.workers.dev/api/eclipse/anime")!
+        var request = URLRequest(url: endpoint, timeoutInterval: 4.8)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.httpBody = try JSONSerialization.data(withJSONObject: requestBody, options: [.sortedKeys])
+        let (responseData, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            let status = (response as? HTTPURLResponse)?.statusCode ?? -1
+            let detail = String(data: responseData.prefix(1200), encoding: .utf8) ?? ""
+            throw NSError(
+                domain: "MyDubListAnimeAPI",
+                code: status,
+                userInfo: [NSLocalizedDescriptionKey: "MyDubList anime filtering failed (HTTP \(status)): \(detail)"]
+            )
+        }
+        let serverPage = try JSONDecoder().decode(MyDubListAnimePage.self, from: responseData)
+        return AniListCatalogPageResult(
+            results: serverPage.results.map { $0.withAnimeHint(true) },
+            hasMore: serverPage.hasMore
+        )
         let pageRequest = AniListCatalogPageRequest(page: page, requestedPageSize: limit)
         let fallbackSort: String
         let status: String?
