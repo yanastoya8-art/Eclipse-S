@@ -1345,6 +1345,16 @@ private actor AnimeSpecialEntriesDiskCache {
     }
 }
 
+enum AnimeTMDBAnimationPolicy {
+    /// AniList's ANIME type can still be paired with a wrong TMDB title match.
+    /// Require TMDB's Animation genre before a mapped or title-resolved item
+    /// can enter the anime catalogue; this prevents live-action JP/KR dramas
+    /// from being mislabeled as anime by an ambiguous title match.
+    static func accepts(genreIDs: [Int]?) -> Bool {
+        genreIDs?.contains(16) == true
+    }
+}
+
 final class AnimeMetadataService {
     static let shared = AnimeMetadataService()
 
@@ -10712,7 +10722,7 @@ final class AniListService {
                         }
                         guard !results.isEmpty else { continue }
 
-                        let exactMatches = results.filter { normalized($0.name) == candidateKey }
+                        let exactMatches = results.filter {\n                    normalized($0.name) == candidateKey\n                        && AnimeTMDBAnimationPolicy.accepts(genreIDs: $0.genreIds)\n                }
                         if !exactMatches.isEmpty {
 
                             let bestExact = exactMatches.min { a, b in
@@ -10909,7 +10919,7 @@ final class AniListService {
                     let detail = try? await tmdbService.getTVShowDetails(id: mappedTMDBID)
                     mappedResult = detail?.asSearchResult
                 }
-                if let mappedResult, mappedResult.id == mappedTMDBID {
+                if let mappedResult, mappedResult.id == mappedTMDBID, AnimeTMDBAnimationPolicy.accepts(genreIDs: mappedResult.genreIds) {
                     let result = mappedResult
                         .withAnimeHint(true)
                         .withAnimeIdentitySeed(identitySeed)
@@ -11003,6 +11013,7 @@ final class AniListService {
                 }
 
                 let partialMatches = results.filter {
+                    guard AnimeTMDBAnimationPolicy.accepts(genreIDs: $0.genreIds) else { return false }
                     let nameKey = normalized($0.name)
                     return nameKey.contains(candidateKey) || candidateKey.contains(nameKey)
                 }
@@ -11026,12 +11037,11 @@ final class AniListService {
                 }
 
                 if bestMatch == nil {
-                    bestMatch = results.min { a, b in
-                        let aAnim = a.genreIds?.contains(16) == true
-                        let bAnim = b.genreIds?.contains(16) == true
-                        if aAnim != bAnim { return aAnim }
-                        return a.popularity > b.popularity
-                    }
+                    // Never use a non-animation title fallback: a live-action
+                    // drama with the same or a similar title is not an anime match.
+                    bestMatch = results
+                        .filter { AnimeTMDBAnimationPolicy.accepts(genreIDs: $0.genreIds) }
+                        .max { $0.popularity < $1.popularity }
                 }
             }
 
