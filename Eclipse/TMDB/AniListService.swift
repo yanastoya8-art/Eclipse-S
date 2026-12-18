@@ -5880,16 +5880,17 @@ final class AniListService {
         let countries = (filters["originCountries"] as? [String])
             ?? (filters["selectedCountryCodes"] as? [String]) ?? []
 
+        let maximumYearValue: Any = (filters["maximumReleaseYear"] as? Int).map { $0 as Any } ?? NSNull()
         let requestBody: [String: Any] = [
             "page": max(1, page),
             "providerPage": max(1, page),
             "providerOffset": 0,
             "sort": sort,
             "minimumYear": minimumYear,
-            "maximumYear": filters["maximumReleaseYear"] as? Int ?? NSNull(),
+            "maximumYear": maximumYearValue,
             "includeYears": selectedYears,
             "minimumScore": max(60, Int(ceil(minimumRating * 10))),
-            "minimumRuntime": defaults.bool(forKey: "catalogHideUnder20MinuteContent") || true,
+            "minimumRuntime": defaults.bool(forKey: "catalogHideUnder20MinuteContent"),
             "minimumAge": 13,
             "hideAllAges": true,
             "hideBelowPG13": true,
