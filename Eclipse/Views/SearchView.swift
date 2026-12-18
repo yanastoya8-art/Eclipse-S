@@ -42,7 +42,7 @@ actor CuevanaCatalogueIndex {
     }
 
     private var cache: [String: CachedAvailability] = [:]
-    // Cuevana's current catalogue uses /series/ and /peliculas/ detail routes.
+    // Cuevana detail links use singular /serie/ and /pelicula/ routes.
     private let baseURL = URL(string: "https://www.cuevana.is/")!
     private let cacheLifetime: TimeInterval = 6 * 60 * 60
     private let requestTimeout: TimeInterval = 3
