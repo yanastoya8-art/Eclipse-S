@@ -222,6 +222,19 @@ final class BrowseAnimeClassifierTests: XCTestCase {
     }
 }
 
+final class AnimeTMDBAnimationPolicyTests: XCTestCase {
+    func testLiveActionJapaneseAndKoreanDramaGenresCannotEnterAnimeCatalog() {
+        XCTAssertFalse(AnimeTMDBAnimationPolicy.accepts(genreIDs: [18, 10765]))
+        XCTAssertFalse(AnimeTMDBAnimationPolicy.accepts(genreIDs: [18, 35]))
+    }
+
+    func testTMDBAnimationGenreIsRequiredForAnimeIdentityMapping() {
+        XCTAssertTrue(AnimeTMDBAnimationPolicy.accepts(genreIDs: [16, 10759]))
+        XCTAssertFalse(AnimeTMDBAnimationPolicy.accepts(genreIDs: nil))
+        XCTAssertFalse(AnimeTMDBAnimationPolicy.accepts(genreIDs: []))
+    }
+}
+
 final class AniListCatalogPaginationTests: XCTestCase {
     func testAniListContinuationKeepsPagingWhenCurrentPageHasNoTMDBMatches() {
         let page = AniListCatalogPageResult(results: [], hasMore: true)
