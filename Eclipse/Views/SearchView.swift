@@ -2759,7 +2759,15 @@ struct BrowseMediaView: View {
                             sort: sort,
                             minimumRating: minimumRating,
                             page: nextPage,
-                            ageRating: ageRating
+                            ageRating: ageRating,
+                            onPartialResults: { partialResults in
+                                // English/Spanish TMDB results have already passed
+                                // provider-side filters and unsupported metadata checks.
+                                // Publish these verified rows while Cuevana resolves
+                                // foreign-language candidates in the background.
+                                guard serial == requestSerial else { return }
+                                results = deduplicatedServerResults(results + partialResults)
+                            }
                         )
                     } catch is CancellationError {
                         throw CancellationError()
@@ -2967,7 +2975,8 @@ struct BrowseMediaView: View {
         sort: BrowseSort,
         minimumRating: Double,
         page: Int,
-        ageRating: BrowseAgeRating
+        ageRating: BrowseAgeRating,
+        onPartialResults: (@MainActor ([TMDBSearchResult]) -> Void)? = nil
     ) async throws -> BrowsePageResult {
         // Anime Browse is sourced and filtered by the anime metadata provider.
         let selectedGenres = genres.filter { $0.keyword == nil }.map(\.name)
@@ -3115,7 +3124,35 @@ struct BrowseMediaView: View {
                 originalLanguage: nil,
                 excludedOriginalLanguages: ["en", "es"]
             )
-            let (englishPage, spanishPage, otherLanguagePage) = try await (english, spanish, otherLanguages)
+            let (englishPage, spanishPage) = try await (english, spanish)
+            let earlyCombined = Self.sortTMDBBrowseResults(
+                englishPage.results + spanishPage.results,
+                mediaType: mediaType,
+                sortBy: tmdbSortValue
+            )
+            let selectedYearSet = Set(requestedYears)
+            let earlyFiltered = earlyCombined.filter { result in
+                let rawDate = mediaType == "tv"
+                    ? (result.firstAirDate ?? result.releaseDate)
+                    : (result.releaseDate ?? result.firstAirDate)
+                let releaseYear = rawDate.flatMap { Int($0.prefix(4)) }
+                if !selectedYearSet.isEmpty, selectedYearSet.count > 1 {
+                    guard let releaseYear, selectedYearSet.contains(releaseYear) else { return false }
+                }
+                if let releaseYear, excludedYears.contains(releaseYear) { return false }
+                if mediaType == "tv", !BrowseAnimeClassifier.shouldIncludeInTV(result) {
+                    return false
+                }
+                return true
+            }
+            let earlyEligible = await TMDBContentFilter.shared.filterBrowseUnsupportedMetadata(earlyFiltered)
+            if !earlyEligible.isEmpty {
+                await onPartialResults?(earlyEligible)
+            }
+
+            // Do not delay verified English/Spanish rows while checking the
+            // additional foreign-language Cuevana-qualified candidates.
+            let otherLanguagePage = try await otherLanguages
 
             // Cuevana is an additional title-level availability requirement
             // only for foreign-language TV/movies. If its catalogue cannot be
