@@ -937,6 +937,10 @@ class TMDBContentFilter: ObservableObject {
                                     }
                                 }
                             }
+                            // Publish age metadata as soon as these three providers
+                            // finish; do not make age visibility wait for slower
+                            // production/runtime metadata tasks running beside them.
+                            Self.postCatalogMetadataDidResolve()
                         }
                     }
                 }
