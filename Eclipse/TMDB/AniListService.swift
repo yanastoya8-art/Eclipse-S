@@ -1419,78 +1419,26 @@ final class AnimeMetadataService {
     private func enrichAnimeIdentitiesForActiveFilters(
         _ results: [TMDBSearchResult]
     ) async -> [TMDBSearchResult] {
-        // Resolve canonical AniList/MAL identities for every returned catalogue
-        // page so MyDubList can apply its English-or-Spanish title eligibility
-        // rule even when age/special filters are disabled.
-        var enriched = results
-        let candidates = Array(
-            results.enumerated()
-                .filter {
-                    let seed = $0.element.animeIdentitySeed
-                    return seed?.malId == nil || seed?.malId == 0
-                }
-                .prefix(50)
-        )
+        // batchMapAniListToTMDB already attempted the AniMap crosswalk for
+        // every AniList row. Repeating those per-title lookups here adds actor
+        // and disk work, while a per-title AniList fallback incurs one rate-
+        // limited GraphQL request per card. Resolve only missing MAL IDs in
+        // one exact-title batch request instead.
+        let candidates = results.enumerated().filter { _, result in
+            let seed = result.animeIdentitySeed
+            return seed?.malId == nil || seed?.malId == 0
+        }
         guard !candidates.isEmpty else { return results }
 
-        return await withTaskGroup(of: (Int, AnimeMediaIdentitySeed?).self) { group in
-            var iterator = candidates.makeIterator()
-            for _ in 0..<min(12, candidates.count) {
-                guard let (index, result) = iterator.next() else { continue }
-                group.addTask {
-                    if let existing = result.animeIdentitySeed, existing.anilistId > 0 {
-                        // AniMap is the original Soupy-dev identity bridge. Prefer
-                        // its exact MAL crosswalk before falling back to an exact
-                        // AniList title match for MyDubList's MAL-ID dataset.
-                        let mapping = await AniMapMappingService.shared.mappingsResult(
-                            forAniListId: existing.anilistId
-                        )
-                        let malIDs = Set(mapping.mappings
-                            .filter { $0.anilistId == existing.anilistId }
-                            .compactMap(\.malId))
-                        if malIDs.count == 1, let malID = malIDs.first {
-                            return (index, existing.merging(AnimeMediaIdentitySeed(
-                                anilistId: existing.anilistId,
-                                malId: malID,
-                                kitsuId: existing.kitsuId,
-                                format: existing.format,
-                                animeTags: existing.animeTags
-                            )))
-                        }
-                    }
-                    return (index, await AniListService.shared.searchAnimeIdentity(title: result.displayTitle))
-                }
-            }
-            while let (index, seed) = await group.next() {
-                if let seed {
-                    let existing = enriched[index].animeIdentitySeed
-                    enriched[index] = enriched[index].withAnimeIdentitySeed(existing?.merging(seed) ?? seed)
-                }
-                if let (nextIndex, nextResult) = iterator.next() {
-                    group.addTask {
-                        if let existing = nextResult.animeIdentitySeed, existing.anilistId > 0 {
-                            let mapping = await AniMapMappingService.shared.mappingsResult(
-                                forAniListId: existing.anilistId
-                            )
-                            let malIDs = Set(mapping.mappings
-                                .filter { $0.anilistId == existing.anilistId }
-                                .compactMap(\.malId))
-                            if malIDs.count == 1, let malID = malIDs.first {
-                                return (nextIndex, existing.merging(AnimeMediaIdentitySeed(
-                                    anilistId: existing.anilistId,
-                                    malId: malID,
-                                    kitsuId: existing.kitsuId,
-                                    format: existing.format,
-                                    animeTags: existing.animeTags
-                                )))
-                            }
-                        }
-                        return (nextIndex, await AniListService.shared.searchAnimeIdentity(title: nextResult.displayTitle))
-                    }
-                }
-            }
-            return enriched
+        let titles = candidates.map { $0.element.displayTitle }
+        let batchSeeds = await AniListService.shared.searchAnimeIdentities(titles: titles)
+        var enriched = results
+        for (candidateIndex, (resultIndex, result)) in candidates.enumerated() {
+            guard let seed = batchSeeds[candidateIndex] else { continue }
+            let existing = result.animeIdentitySeed
+            enriched[resultIndex] = result.withAnimeIdentitySeed(existing?.merging(seed) ?? seed)
         }
+        return enriched
     }
 
     private func mergeAnimeCatalogueResults(
