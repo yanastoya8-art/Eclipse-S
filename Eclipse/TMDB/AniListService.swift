@@ -1383,12 +1383,14 @@ final class AnimeMetadataService {
             // Fail closed: never fall back to an unfiltered client-side MAL list.
             return nil
         }
-        let enriched = await enrichAnimeIdentitiesForActiveFilters(serverPage.results)
         #if DEBUG
         let elapsed = ProcessInfo.processInfo.systemUptime - startedAt
-        print("[AnimeProviderPerformance] page=\(page) server=\(serverPage.results.count) enriched=\(enriched.count) total=\(String(format: "%.2f", elapsed))s")
+        print("[AnimeProviderPerformance] page=\(page) server=\(serverPage.results.count) total=\(String(format: "%.2f", elapsed))s")
         #endif
-        return AniListCatalogPageResult(results: enriched, hasMore: serverPage.hasMore)
+        // All anime eligibility filters, certification checks, dub qualification,
+        // canonical IDs and AniMap season mappings are supplied by the Worker.
+        // Do not issue client-side identity lookups or re-filter this page.
+        return AniListCatalogPageResult(results: serverPage.results, hasMore: serverPage.hasMore)
     }
 
     func fetchAnimeCatalogWithMAL(
@@ -5908,7 +5910,7 @@ final class AniListService {
         requestBody["providerOffset"] = cursor.providerOffset
 
         let endpoint = URL(string: "https://mydublist-eclipse.yana-stoya8.workers.dev/api/eclipse/anime")!
-        var request = URLRequest(url: endpoint, timeoutInterval: 8)
+        var request = URLRequest(url: endpoint, timeoutInterval: 5)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
