@@ -17889,7 +17889,7 @@ enum AnimeGratisHTTP {
 
     private static func attribute(_ name: String, in tag: String) -> String? {
         let escaped = NSRegularExpression.escapedPattern(for: name)
-        let pattern = #"(?:^|\\s)\\#(escaped)\\s*=\\s*[\"']([^\"']*)[\"']"#
+        let pattern = #"(?:^|\s)\#(escaped)\s*=\s*["']([^"']*)["']"#
         guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]),
               let match = regex.firstMatch(in: tag, range: NSRange(tag.startIndex..., in: tag)),
               let range = Range(match.range(at: 1), in: tag) else { return nil }
@@ -17953,7 +17953,7 @@ enum AnimeGratisHTTP {
         return foundLanguageRange ? dubbed : nil
     }
 
-    /// Fallback for episode pages when a title page does not publish ranges.
+    /// Parse language-track availability from the individual episode page.
     static func episodeLanguages(in html: String) -> Set<String> {
         let plain = html.replacingOccurrences(of: #"<script[\s\S]*?</script>|<style[\s\S]*?</style>|<[^>]+>"#, with: " ", options: .regularExpression)
             .replacingOccurrences(of: "&nbsp;", with: " ")
@@ -17967,7 +17967,7 @@ enum AnimeGratisHTTP {
         // available audio track: data-lang="lat" (Latino) and data-lang="cast"
         // (Castellano). These buttons remain present when aria-pressed="false";
         // that only means the track is not currently selected, not unavailable.
-        let buttonPattern = #"<button\\b[^>]*>"#
+        let buttonPattern = #"<button\b[^>]*>"#
         if let buttonRegex = try? NSRegularExpression(pattern: buttonPattern, options: [.caseInsensitive]) {
             for match in buttonRegex.matches(in: html, range: NSRange(html.startIndex..., in: html)) {
                 guard let range = Range(match.range, in: html) else { continue }
@@ -17977,7 +17977,7 @@ enum AnimeGratisHTTP {
                     .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "es_ES"))
                     .lowercased()
                 let isDisabled = attribute("aria-disabled", in: tag)?.lowercased() == "true"
-                    || tag.range(of: #"[\\s]disabled(?:[\\s>])"#, options: .regularExpression) != nil
+                    || tag.range(of: #"\sdisabled(?:\s|>)"#, options: .regularExpression) != nil
                 guard !isDisabled else { continue }
                 if language == "lat" || language == "cast"
                     || label == "latino" || label == "castellano" {
