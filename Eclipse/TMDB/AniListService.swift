@@ -5922,8 +5922,10 @@ final class AniListService {
             struct PageInfo: Codable { let hasNextPage: Bool }
         }
 
+        let graphQLStartedAt = ProcessInfo.processInfo.systemUptime
         let data = try await executeGraphQLQuery(query, token: nil)
         let decoded = try JSONDecoder().decode(CatalogResponse.self, from: data)
+        let graphQLDuration = ProcessInfo.processInfo.systemUptime - graphQLStartedAt
         var seenIDs = Set<Int>()
         let combinedAnime = genreSelections.flatMap { selection in
             decoded.data[selection.alias]?.media ?? []
@@ -5933,9 +5935,15 @@ final class AniListService {
         let animeList = AniListAnimeCatalogFilterBuilder.applyExactYearSelection(
             combinedAnime, filters: filters
         )
+        let mappingStartedAt = ProcessInfo.processInfo.systemUptime
         let tmdbMap = await batchMapAniListToTMDB(animeList, tmdbService: tmdbService)
+        let mappingDuration = ProcessInfo.processInfo.systemUptime - mappingStartedAt
+        let mappedResults = animeList.compactMap { tmdbMap[$0.id] }
+        #if DEBUG
+        print("[AniListCatalogPerformance] page=\(pageRequest.page) genres=\(genreSelections.count) raw=\(combinedAnime.count) filtered=\(animeList.count) mapped=\(mappedResults.count) graphQL=\(String(format: "%.2f", graphQLDuration))s tmdbIdentity=\(String(format: "%.2f", mappingDuration))s")
+        #endif
         return AniListCatalogPageResult(
-            results: animeList.compactMap { tmdbMap[$0.id] },
+            results: mappedResults,
             hasMore: genreSelections.contains {
                 decoded.data[$0.alias]?.pageInfo.hasNextPage == true
             }
