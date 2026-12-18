@@ -3049,8 +3049,7 @@ struct BrowseMediaView: View {
             "hideYuri": true,
             "hideYaoi": true,
             "hideUnwantedCategories": true,
-            "hideUnofficialProduction": true,
-            "hideUnreleased": !upcomingOnly
+            "hideUnofficialProduction": true
         ]
 
         guard let response = await EclipseServerCatalogService.shared.browse(
