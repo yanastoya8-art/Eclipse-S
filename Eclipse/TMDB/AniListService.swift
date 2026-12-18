@@ -17641,7 +17641,7 @@ enum AnikotoEpisodeDubMarkingPolicy {
 /// undubbed episode in a mixed-language season is never marked by association.
 enum AnikotoEpisodeDubPagePolicy {
     static func hasEnglishDub(in html: String) -> Bool {
-        let metaPattern = #"<meta\\b[^>]*>"#
+        let metaPattern = #"<meta\b[^>]*>"#
         guard let metaRegex = try? NSRegularExpression(pattern: metaPattern, options: [.caseInsensitive]) else {
             return false
         }
@@ -17658,7 +17658,7 @@ enum AnikotoEpisodeDubPagePolicy {
                 evidence.append(content)
             }
         }
-        let titlePattern = #"<title\\b[^>]*>([\\s\\S]*?)</title>"#
+        let titlePattern = #"<title\b[^>]*>([\s\S]*?)</title>"#
         if let titleRegex = try? NSRegularExpression(pattern: titlePattern, options: [.caseInsensitive]),
            let match = titleRegex.firstMatch(in: html, range: NSRange(html.startIndex..., in: html)),
            let range = Range(match.range(at: 1), in: html) {
@@ -17669,12 +17669,12 @@ enum AnikotoEpisodeDubPagePolicy {
             .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "en_US_POSIX"))
             .lowercased()
         guard !metadata.isEmpty else { return false }
-        let negativePattern = #"(?:\\bno\\s+(?:english\\s+)?dub(?:bed)?\\b|\\bwithout\\s+(?:english\\s+)?dub(?:bed)?\\b|\\bsub(?:bed)?\\s+only\\b)"#
+        let negativePattern = #"(?:\bno\s+(?:english\s+)?dub(?:bed)?\b|\bwithout\s+(?:english\s+)?dub(?:bed)?\b|\bsub(?:bed)?\s+only\b)"#
         if let negative = try? NSRegularExpression(pattern: negativePattern, options: [.caseInsensitive]),
            negative.firstMatch(in: metadata, range: NSRange(metadata.startIndex..., in: metadata)) != nil {
             return false
         }
-        let positivePattern = #"\\b(?:english\\s+)?dub(?:bed)?\\b"#
+        let positivePattern = #"\b(?:english\s+)?dub(?:bed)?\b"#
         guard let positive = try? NSRegularExpression(pattern: positivePattern, options: [.caseInsensitive]) else {
             return false
         }
@@ -17683,7 +17683,7 @@ enum AnikotoEpisodeDubPagePolicy {
 
     private static func attribute(_ name: String, in tag: String) -> String? {
         let escaped = NSRegularExpression.escapedPattern(for: name)
-        let pattern = #"(?:^|\\s)\\#(escaped)\\s*=\\s*["']([^"']*)["']"#
+        let pattern = #"(?:^|\s)\#(escaped)\s*=\s*["']([^"']*)["']"#
         guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]),
               let match = regex.firstMatch(in: tag, range: NSRange(tag.startIndex..., in: tag)),
               let range = Range(match.range(at: 1), in: tag) else { return nil }
