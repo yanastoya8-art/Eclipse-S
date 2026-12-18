@@ -1949,7 +1949,6 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                 seenSpanishTitles.insert($0.lowercased()).inserted
             }.prefix(12))
 
-            let aniListIDForLookup = resolvedAniListID ?? 0
             let spanishTitlesForLookup = spanishTitleCandidates
             // Publish each provider as soon as it finishes. Waiting for the
             // slower Spanish site before showing a completed AniWeeb result
@@ -1958,8 +1957,8 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
             for attempt in 0...retryDelays.count {
                 await withTaskGroup(of: (String, Set<Int>, Bool).self) { group in
                     group.addTask {
-                        let result = await AniweebEpisodeDubService.shared.dubEvidence(
-                            anilistID: aniListIDForLookup,
+                        let result = await AnikotoEpisodeDubService.shared.dubEvidence(
+                            titleCandidates: spanishTitlesForLookup,
                             episodeNumbers: episodeNumbers
                         )
                         return ("english", result.episodeNumbers, result.succeeded)
