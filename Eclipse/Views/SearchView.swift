@@ -42,7 +42,7 @@ actor CuevanaCatalogueIndex {
     }
 
     private var cache: [String: CachedAvailability] = [:]
-    private static let persistentCacheKey = "cuevanaAvailabilityCache.v4"
+    private static let persistentCacheKey = "cuevanaAvailabilityCache.v5"
     private let baseURL = URL(string: "https://cuevan.net/")!
     private let positiveCacheLifetime: TimeInterval = 6 * 60 * 60
     private let negativeCacheLifetime: TimeInterval = 20 * 60
