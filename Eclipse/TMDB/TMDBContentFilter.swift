@@ -1619,11 +1619,11 @@ class TMDBContentFilter: ObservableObject {
                 group.addTask {
                     do {
                         if next.0.isMovie {
-                            let detail = try await service.getMovieDetails(id: next.0.id)
-                            return (next.1.anilistId, detail.releaseDates?.filterRating, true)
+                            let ratings = try await service.getMovieReleaseDates(id: next.0.id)
+                            return (next.1.anilistId, ratings.filterRating, true)
                         } else {
-                            let detail = try await service.getTVShowDetails(id: next.0.id)
-                            return (next.1.anilistId, detail.contentRatings?.filterRating, true)
+                            let ratings = try await service.getTVContentRatings(id: next.0.id)
+                            return (next.1.anilistId, ratings.filterRating, true)
                         }
                     } catch {
                         return (next.1.anilistId, nil, false)
@@ -1640,11 +1640,11 @@ class TMDBContentFilter: ObservableObject {
                     group.addTask {
                         do {
                             if next.0.isMovie {
-                                let detail = try await service.getMovieDetails(id: next.0.id)
-                                return (next.1.anilistId, detail.releaseDates?.filterRating, true)
+                                let ratings = try await service.getMovieReleaseDates(id: next.0.id)
+                                return (next.1.anilistId, ratings.filterRating, true)
                             } else {
-                                let detail = try await service.getTVShowDetails(id: next.0.id)
-                                return (next.1.anilistId, detail.contentRatings?.filterRating, true)
+                                let ratings = try await service.getTVContentRatings(id: next.0.id)
+                                return (next.1.anilistId, ratings.filterRating, true)
                             }
                         } catch {
                             return (next.1.anilistId, nil, false)
