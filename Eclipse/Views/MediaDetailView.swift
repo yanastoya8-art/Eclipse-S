@@ -6278,7 +6278,9 @@ struct MediaDetailContentView: View {
             airDate: aniEpisode.airDate,
             runtime: aniEpisode.runtime,
             voteAverage: 0,
-            voteCount: 0
+            voteCount: 0,
+            isEnglishDubbed: aniEpisode.isDubbed,
+            isSpanishDubbed: aniEpisode.isSpanishDubbed
         )
     }
 
