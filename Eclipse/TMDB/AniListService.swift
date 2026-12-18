@@ -7728,6 +7728,111 @@ final class AniListService {
         ).sanitizedForPersistence
     }
 
+    /// Resolves multiple missing MAL crosswalks in one AniList GraphQL request.
+    /// Catalogue mapping already queried AniMap for these rows, so doing one
+    /// supplemental AniList title search per card only adds serial rate-limit
+    /// waits. Aliased Page fields keep each exact-title result independently
+    /// attributable without weakening the exact-match requirement.
+    func searchAnimeIdentities(titles: [String]) async -> [Int: AnimeMediaIdentitySeed] {
+        let normalized: (String) -> String = { value in
+            value.trimmingCharacters(in: .whitespacesAndNewlines)
+                .folding(
+                    options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive],
+                    locale: Locale(identifier: "en_US_POSIX")
+                )
+        }
+        var uniqueTitles: [String] = []
+        var titleIndexes: [String: Int] = [:]
+        var inputToUnique: [Int: Int] = [:]
+        for (inputIndex, rawTitle) in titles.prefix(30).enumerated() {
+            let title = rawTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !title.isEmpty, title.utf8.count <= 200,
+                  !title.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) else {
+                continue
+            }
+            let key = normalized(title)
+            guard !key.isEmpty else { continue }
+            let uniqueIndex: Int
+            if let existing = titleIndexes[key] {
+                uniqueIndex = existing
+            } else {
+                uniqueIndex = uniqueTitles.count
+                titleIndexes[key] = uniqueIndex
+                uniqueTitles.append(title)
+            }
+            inputToUnique[inputIndex] = uniqueIndex
+        }
+        guard !uniqueTitles.isEmpty else { return [:] }
+
+        let declarations = uniqueTitles.indices.map { "$search\($0): String" }.joined(separator: ", ")
+        let selections = uniqueTitles.indices.map { index in
+            """
+            lookup\(index): Page(perPage: 20) {
+                media(search: $search\(index), type: ANIME, sort: SEARCH_MATCH) {
+                    id idMal title { romaji english native } episodes status format
+                    startDate { year month day } endDate { year month day }
+                    averageScore isAdult genres tags { name rank isMediaSpoiler }
+                    nextAiringEpisode { episode airingAt } coverImage { large medium }
+                    relations { edges { relationType node { id type format title { romaji english native } } } }
+                }
+            }
+            """
+        }.joined(separator: "\n")
+        let query = """
+        query (\(declarations)) {
+        \(selections)
+        }
+        """
+
+        struct BatchResponse: Decodable {
+            struct PageData: Decodable { let media: [AniListAnime] }
+            let data: [String: PageData]
+        }
+        let variables = Dictionary(uniqueKeysWithValues: uniqueTitles.enumerated().map {
+            ("search\($0.offset)", $0.element)
+        })
+        guard let data = try? await executeGraphQLQuery(query, token: nil, variables: variables),
+              let response = try? JSONDecoder().decode(BatchResponse.self, from: data) else {
+            return [:]
+        }
+
+        var resolvedByUniqueIndex: [Int: AnimeMediaIdentitySeed] = [:]
+        for index in uniqueTitles.indices {
+            let candidates = (response.data["lookup\(index)"]?.media ?? [])
+                .filter { $0.isAdult != true }
+                .sorted { $0.id < $1.id }
+            let candidateTitles = candidates.map {
+                AniListTitlePicker.titleCandidates(from: $0.title)
+            }
+            guard let selection = AniListTitlePicker.detailSearchSelection(
+                responseCandidateTitles: [candidateTitles],
+                searchedTitles: [uniqueTitles[index]],
+                authoritativeTitles: []
+            ), selection.isExact,
+               selection.candidateIndexes.count == 1,
+               let candidateIndex = selection.candidateIndexes.first,
+               candidates.indices.contains(candidateIndex) else {
+                continue
+            }
+            let anime = candidates[candidateIndex]
+            resolvedByUniqueIndex[index] = AnimeMediaIdentitySeed(
+                anilistId: anime.id,
+                malId: anime.idMal,
+                kitsuId: anime.kitsuId,
+                format: anime.format,
+                animeTags: anime.tags?.map(\.name)
+            ).sanitizedForPersistence
+        }
+
+        var resolved: [Int: AnimeMediaIdentitySeed] = [:]
+        for (inputIndex, uniqueIndex) in inputToUnique {
+            if let seed = resolvedByUniqueIndex[uniqueIndex] {
+                resolved[inputIndex] = seed
+            }
+        }
+        return resolved
+    }
+
 
     /// Returns official animation studios for production filtering. AniList's
     /// studio graph is an independent source from TMDB production companies,
