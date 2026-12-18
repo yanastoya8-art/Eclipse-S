@@ -42,7 +42,7 @@ actor CuevanaCatalogueIndex {
     }
 
     private var cache: [String: CachedAvailability] = [:]
-    private static let persistentCacheKey = "cuevanaAvailabilityCache.v3"
+    private static let persistentCacheKey = "cuevanaAvailabilityCache.v4"
     private let baseURL = URL(string: "https://cuevan.net/")!
     private let positiveCacheLifetime: TimeInterval = 6 * 60 * 60
     private let negativeCacheLifetime: TimeInterval = 20 * 60
@@ -172,41 +172,55 @@ actor CuevanaCatalogueIndex {
         queryTitle: String,
         posterPath: String?
     ) -> Bool {
-        let pattern = #"<a\b[^>]*href=["'](?:https?://(?:www\.)?cuevan\.net)?/(serie|pelicula|series|peliculas)/[^"']+["'][^>]*>([\s\S]*?)</a>"#
+        // Cuevan's current search cards use /series/<slug>/ and
+        // /peliculas/<slug>/ routes. Some cards keep the title in an adjacent
+        // heading rather than inside the anchor, so compare the URL slug too.
+        let pattern = #"<a\b[^>]*href=["'](?:https?://(?:www\.)?cuevan\.net)?/(serie|series|pelicula|peliculas)/([^"'?#]+)["'][^>]*>([\s\S]*?)</a>"#
         guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else {
             return false
         }
+        let expectedRoute = route == "serie" ? Set(["serie", "series"]) : Set(["pelicula", "peliculas"])
         let expectedPoster = posterPath.map { URL(fileURLWithPath: $0).lastPathComponent.lowercased() }
         let queryTokens = Set(normalizedTitle(queryTitle).split(separator: " ").map(String.init))
-        let range = NSRange(html.startIndex..., in: html)
-        for match in regex.matches(in: html, range: range) {
+        guard !queryTokens.isEmpty else { return false }
+
+        for match in regex.matches(in: html, range: NSRange(html.startIndex..., in: html)) {
             guard let routeRange = Range(match.range(at: 1), in: html),
-                  let bodyRange = Range(match.range(at: 2), in: html) else { continue }
-            let resultRoute = String(html[routeRange]).lowercased()
-            let acceptedRoutes = route == "serie" ? Set(["serie", "series"]) : Set(["pelicula", "peliculas"])
-            guard acceptedRoutes.contains(resultRoute) else { continue }
+                  let slugRange = Range(match.range(at: 2), in: html),
+                  let bodyRange = Range(match.range(at: 3), in: html) else { continue }
+            guard expectedRoute.contains(String(html[routeRange]).lowercased()) else { continue }
+
             let body = String(html[bodyRange])
-            if let expectedPoster, !expectedPoster.isEmpty, body.lowercased().contains(expectedPoster) {
+            if let expectedPoster, !expectedPoster.isEmpty,
+               body.lowercased().contains(expectedPoster) {
                 return true
             }
-            let titlePattern = #"<h3\b[^>]*>([\s\S]*?)</h3>"#
+
+            let titlePattern = #"<h[23]\b[^>]*>([\s\S]*?)</h[23]>"#
             let titleRegex = try? NSRegularExpression(pattern: titlePattern, options: [.caseInsensitive])
-            let titleRange = NSRange(body.startIndex..., in: body)
+            let bodyRange = NSRange(body.startIndex..., in: body)
             let cardTitle: String
-            if let titleMatch = titleRegex?.firstMatch(in: body, range: titleRange),
+            if let titleMatch = titleRegex?.firstMatch(in: body, range: bodyRange),
                let valueRange = Range(titleMatch.range(at: 1), in: body) {
                 cardTitle = String(body[valueRange])
             } else {
                 cardTitle = body
             }
-            let plainTitle = cardTitle
-                .replacingOccurrences(of: #"<[^>]+>"#, with: " ", options: .regularExpression)
-                .replacingOccurrences(of: "&amp;", with: "&")
-                .replacingOccurrences(of: "&#39;", with: "'")
-            let resultTokens = Set(normalizedTitle(plainTitle).split(separator: " ").map(String.init))
-            let overlap = queryTokens.intersection(resultTokens).count
-            if !queryTokens.isEmpty && overlap >= min(2, queryTokens.count) {
-                return true
+
+            let slugTitle = String(html[slugRange])
+                .replacingOccurrences(of: "-", with: " ")
+                .replacingOccurrences(of: "_", with: " ")
+            let titleCandidates = [cardTitle, slugTitle]
+            for candidate in titleCandidates {
+                let plainTitle = candidate
+                    .replacingOccurrences(of: #"<[^>]+>"#, with: " ", options: .regularExpression)
+                    .replacingOccurrences(of: "&amp;", with: "&")
+                    .replacingOccurrences(of: "&#39;", with: "'")
+                let resultTokens = Set(normalizedTitle(plainTitle).split(separator: " ").map(String.init))
+                let overlap = queryTokens.intersection(resultTokens).count
+                if overlap >= min(2, queryTokens.count) {
+                    return true
+                }
             }
         }
         return false
