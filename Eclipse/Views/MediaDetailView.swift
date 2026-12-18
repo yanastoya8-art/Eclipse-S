@@ -6284,10 +6284,10 @@ struct MediaDetailContentView: View {
         )
     }
 
-    /// Aniweeb provides English episode evidence; AnimeGratis provides Spanish
+    /// Anikoto provides English episode evidence; AnimeGratis provides Spanish
     /// (Latino and Castellano) episode evidence. Neither source affects title
     /// qualification or removes episodes when a lookup is unavailable.
-    private func startAniweebEpisodeDubLoad(
+    private func startAnikotoEpisodeDubLoad(
         seasonIDsByNumber: [Int: Int],
         routeIdentity: String
     ) {
@@ -6312,8 +6312,8 @@ struct MediaDetailContentView: View {
                     ].map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
                      .filter { !$0.isEmpty }
                     group.addTask {
-                        async let english = AniweebEpisodeDubService.shared.dubEvidence(
-                            anilistID: anilistID,
+                        async let english = AnikotoEpisodeDubService.shared.dubEvidence(
+                            titleCandidates: titleCandidates,
                             episodeNumbers: availableNumbers
                         )
                         async let spanish = AnimeGratisEpisodeDubService.shared.dubEvidence(
@@ -6342,7 +6342,7 @@ struct MediaDetailContentView: View {
                 let markedEpisodes = currentEpisodes.map { episode -> AniListEpisode in
                     var marked = episode
                     let evidence = evidenceBySeason[episode.seasonNumber]
-                    marked.isDubbed = AniweebEpisodeDubMarkingPolicy.markedStatus(
+                    marked.isDubbed = AnikotoEpisodeDubMarkingPolicy.markedStatus(
                         episodeNumber: episode.number,
                         dubbedEpisodeNumbers: evidence?.english ?? []
                     )
@@ -6375,7 +6375,7 @@ struct MediaDetailContentView: View {
                    }) {
                     self.selectedEpisodeForSearch = self.tmdbEpisode(from: updated)
                 }
-                self.refreshDetailContentLayout(reason: "aniweeb-dub-labels")
+                self.refreshDetailContentLayout(reason: "anikoto-dub-labels")
             }
         }
     }
@@ -7745,7 +7745,7 @@ struct MediaDetailContentView: View {
                 let aniweebSeasonIDs = cached.animeSeasonAniListIds.mapValues {
                     cached.animeProviderAliases[$0] ?? $0
                 }
-                self.startAniweebEpisodeDubLoad(
+                self.startAnikotoEpisodeDubLoad(
                     seasonIDsByNumber: aniweebSeasonIDs,
                     routeIdentity: routeIdentity
                 )
@@ -8301,7 +8301,7 @@ struct MediaDetailContentView: View {
                             let aniweebSeasonIDs = seasonAniListIds.mapValues {
                                 canonicalProviderIDByStoredID[$0] ?? $0
                             }
-                            self.startAniweebEpisodeDubLoad(
+                            self.startAnikotoEpisodeDubLoad(
                                 seasonIDsByNumber: aniweebSeasonIDs,
                                 routeIdentity: routeIdentity
                             )
