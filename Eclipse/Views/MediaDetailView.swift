@@ -3473,54 +3473,24 @@ struct MediaDetailContentView: View {
             }
         }
 
-        var rating: MaturityRating?
-        var usesTaizenRating = false
-        var usesTMDBRating = false
-
-        // Jikan (MAL ID) and Taizen (AniList ID) are independent providers.
-        // Start both lookups together instead of waiting for Jikan to fail
-        // before requesting Taizen. This removes a full network round-trip
-        // from the common cold-cache age-rating path.
-        async let jikanLookup: MaturityRating? = {
-            guard let resolvedMALID, resolvedMALID > 0 else { return nil }
-            return try? await JikanAnimeAgeRatingService.shared.rating(malID: resolvedMALID)
-        }()
-        async let taizenLookup: MaturityRating? = {
-            guard let anilistID, anilistID > 0 else { return nil }
-            return try? await TaizenAnimeAgeRatingService.shared.rating(anilistID: anilistID)
-        }()
-        // Do not make the age chip wait for slow anime-specific APIs before
-        // showing an available TMDB certification. Jikan/Taizen still win when
-        // they return, but their network latency no longer delays first display.
+        // TMDB is the primary certification source. If TMDB has no
+        // certification, retain the age-rating value already attached to the
+        // matched anime metadata rather than calling removed legacy providers.
         let tmdbFallbackRating = await tmdbFallbackLookup
         guard !Task.isCancelled,
               animeAgeRatingRequestID == requestID,
               searchResult.stableIdentity == requestIdentity,
               selectedLanguage == requestLanguage else { return }
-        if let tmdbFallbackRating, tmdbFallbackRating != .unknown {
-            animeAgeCertification = tmdbFallbackRating
-            animeAgeRatingUsesTMDB = true
-        }
-
-        let (jikanRating, taizenRating) = await (jikanLookup, taizenLookup)
-
-        // Preserve the established source preference: Jikan first, then
-        // Taizen, then TMDB. An unknown value is treated as no result.
-        if let jikanRating, jikanRating != .unknown {
-            rating = jikanRating
-        } else if let taizenRating, taizenRating != .unknown {
-            rating = taizenRating
-            usesTaizenRating = true
-        } else {
-            rating = tmdbFallbackRating ?? jikanRating ?? taizenRating
-            usesTMDBRating = tmdbFallbackRating.map { $0 != .unknown } ?? false
-        }
+        let rating = (tmdbFallbackRating != nil && tmdbFallbackRating != .unknown)
+            ? tmdbFallbackRating
+            : searchResult.ageRating
+        let usesTMDBRating = tmdbFallbackRating != nil && tmdbFallbackRating != .unknown
         guard !Task.isCancelled,
               animeAgeRatingRequestID == requestID,
               searchResult.stableIdentity == requestIdentity,
               selectedLanguage == requestLanguage else { return }
         animeAgeCertification = rating
-        animeAgeRatingUsesTaizen = usesTaizenRating
+        animeAgeRatingUsesTaizen = false
         animeAgeRatingUsesTMDB = usesTMDBRating
     }
 
