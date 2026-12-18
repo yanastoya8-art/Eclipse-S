@@ -2312,9 +2312,13 @@ struct TMDBEpisode: Codable, Identifiable {
     let runtime: Int?
     let voteAverage: Double
     let voteCount: Int
+    // Optional anime dub evidence is carried through the shared episode model
+    // so the UI can render both providers independently.
+    var isEnglishDubbed: Bool? = nil
+    var isSpanishDubbed: Bool? = nil
 
     enum CodingKeys: String, CodingKey {
-        case id, name, overview, runtime
+        case id, name, overview, runtime, isEnglishDubbed, isSpanishDubbed
         case stillPath = "still_path"
         case stillURL
         case episodeNumber = "episode_number"
