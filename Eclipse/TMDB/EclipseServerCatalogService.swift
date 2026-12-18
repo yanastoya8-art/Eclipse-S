@@ -175,13 +175,14 @@ actor EclipseServerCatalogService {
             }
             if animeFilters["minimumReleaseYear"] == nil { animeFilters["minimumReleaseYear"] = 1994 }
 
-            if !MyDubListDubFilter.shared.prepareCachedSnapshot() {
-                _ = await MyDubListDubFilter.shared.refresh()
+            let hasMyDubListSnapshot = MyDubListDubFilter.shared.prepareCachedSnapshot()
+            if !hasMyDubListSnapshot {
+                // Refresh asynchronously; browse should not block on a cold
+                // dub dataset. Unknown status is not a negative eligibility result.
+                Task { _ = await MyDubListDubFilter.shared.refresh() }
             }
-            // MyDubList is a qualification source, not a hard availability
-            // dependency. If its dataset is unavailable, dub status is unknown
-            // and must not turn a provider outage into an empty catalogue.
-            let myDubListReady = MyDubListDubFilter.shared.isReadyForCurrentSelection()
+            let myDubListReady = hasMyDubListSnapshot
+                || MyDubListDubFilter.shared.isReadyForCurrentSelection()
             let sort = (animeFilters["animeSort"] as? String ?? animeFilters["sortBy"] as? String ?? "").lowercased()
             let kind: AniListService.AniListCatalogKind =
                 sort.contains("rating") || sort.contains("score") ? .topRated

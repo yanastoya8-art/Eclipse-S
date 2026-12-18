@@ -3046,12 +3046,14 @@ struct BrowseMediaView: View {
             throw URLError(.cannotLoadFromNetwork)
         }
         let providerDuration = ProcessInfo.processInfo.systemUptime - providerStartedAt
-        var myDubListRefreshDuration: TimeInterval = 0
-        var myDubListSnapshotReady = hasSnapshot
-        if let myDubListRefreshTask {
-            myDubListSnapshotReady = await myDubListRefreshTask.value
-            myDubListRefreshDuration = ProcessInfo.processInfo.systemUptime - myDubListRefreshStartedAt
-        }
+        // Never hold the first page open for a cold MyDubList download.
+        // Use the cached snapshot if present; otherwise the dub verdict is
+        // unknown for this page while the refresh continues in the background.
+        let myDubListSnapshotReady = hasSnapshot
+            || MyDubListDubFilter.shared.isReadyForCurrentSelection()
+        let myDubListRefreshDuration: TimeInterval = myDubListSnapshotReady && !hasSnapshot
+            ? ProcessInfo.processInfo.systemUptime - myDubListRefreshStartedAt
+            : 0
 
         let qualificationStartedAt = ProcessInfo.processInfo.systemUptime
         // AniList is the anime identity authority, but AniMap can resolve a
