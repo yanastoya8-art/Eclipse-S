@@ -18185,8 +18185,11 @@ enum CuevanaTVEpisodeDubVisibilityPolicy {
 }
 
 enum AnimeEpisodeDubVisibilityPolicy {
-    /// Positive evidence from either provider is sufficient. When a provider
-    /// is unavailable, unknown episodes stay visible rather than being hidden.
+    /// Positive evidence from either provider is sufficient. If at least one
+    /// provider completed successfully, an episode with no English or Spanish
+    /// evidence is undubbed for the active hide filter. Only fail open when
+    /// both providers failed, because then no reliable episode-level result
+    /// was obtained at all.
     static func shouldShowEpisode(
         hideUndubbed: Bool,
         hasEnglishEvidence: Bool,
@@ -18196,6 +18199,6 @@ enum AnimeEpisodeDubVisibilityPolicy {
     ) -> Bool {
         guard hideUndubbed else { return true }
         if hasEnglishEvidence || hasSpanishEvidence { return true }
-        return !(englishProviderSucceeded && spanishProviderSucceeded)
+        return !(englishProviderSucceeded || spanishProviderSucceeded)
     }
 }
