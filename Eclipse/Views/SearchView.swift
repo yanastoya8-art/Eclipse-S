@@ -43,7 +43,7 @@ actor CuevanaCatalogueIndex {
 
     private var cache: [String: CachedAvailability] = [:]
     private static let persistentCacheKey = "cuevanaAvailabilityCache.v2"
-    private let baseURL = URL(string: "https://www.cuevana.is/")!
+    private let baseURL = URL(string: "https://cuevan.net/")!
     private let positiveCacheLifetime: TimeInterval = 6 * 60 * 60
     private let negativeCacheLifetime: TimeInterval = 20 * 60
     private let requestTimeout: TimeInterval = 3
@@ -147,7 +147,7 @@ actor CuevanaCatalogueIndex {
         )
         request.setValue("text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", forHTTPHeaderField: "Accept")
         request.setValue("es-ES,es;q=0.9,en;q=0.8", forHTTPHeaderField: "Accept-Language")
-        request.setValue("https://www.cuevana.is/", forHTTPHeaderField: "Referer")
+        request.setValue("https://cuevan.net/", forHTTPHeaderField: "Referer")
         return request
     }
 
@@ -158,7 +158,7 @@ actor CuevanaCatalogueIndex {
             guard let http = response as? HTTPURLResponse,
                   (200..<300).contains(http.statusCode),
                   let finalURL = http.url,
-                  ["www.cuevana.is", "cuevana.is"].contains(finalURL.host?.lowercased() ?? "") else { return false }
+                  ["www.cuevan.net", "cuevan.net"].contains(finalURL.host?.lowercased() ?? "") else { return false }
             let path = finalURL.path.lowercased()
             return path.hasPrefix("/\(route)/") && path.contains(slug.lowercased())
         } catch {
@@ -172,7 +172,7 @@ actor CuevanaCatalogueIndex {
         queryTitle: String,
         posterPath: String?
     ) -> Bool {
-        let pattern = #"<a\b[^>]*href=["'](?:https?://(?:www\.)?cuevana\.is)?/(serie|pelicula|series|peliculas)/[^"']+["'][^>]*>([\s\S]*?)</a>"#
+        let pattern = #"<a\b[^>]*href=["'](?:https?://(?:www\.)?cuevan\.net)?/(serie|pelicula|series|peliculas)/[^"']+["'][^>]*>([\s\S]*?)</a>"#
         guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else {
             return false
         }
