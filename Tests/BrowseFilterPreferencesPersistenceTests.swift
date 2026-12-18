@@ -87,4 +87,80 @@ final class BrowseFilterPreferencesPersistenceTests: XCTestCase {
         XCTAssertEqual(restored.configurationsByMediaType["anime"], configuration)
         XCTAssertEqual(Set(restored.configurationsByMediaType.keys), Set(["movie", "tv", "anime"]))
     }
+    func testHaremKeywordFilterIsSentThroughAniListTagIncludeAndExclude() {
+        let included = AniListAnimeCatalogFilterBuilder.arguments(
+            filters: ["animeKeywords": ["Harem"]],
+            defaults: UserDefaults(suiteName: "harem-include-test")!
+        )
+        XCTAssertTrue(included.contains("tag_in: [\\"Harem\\"]"))
+
+        let excluded = AniListAnimeCatalogFilterBuilder.arguments(
+            filters: ["excludedAnimeKeywords": ["Harem"]],
+            defaults: UserDefaults(suiteName: "harem-exclude-test")!
+        )
+        XCTAssertTrue(excluded.contains("tag_not_in:"))
+        XCTAssertTrue(excluded.contains("\\"Harem\\""))
+    }
+
+    func testAnimeGenreFilteringUsesGenreMetadataNotTagMetadata() {
+        XCTAssertTrue(AnimeBrowseMetadataFilterPolicy.includes(
+            selectedGenres: ["Fantasy"],
+            excludedGenres: [],
+            selectedTags: [],
+            excludedTags: [],
+            metadataGenres: ["Fantasy", "Adventure"],
+            metadataTags: ["Isekai", "Magic"]
+        ))
+        XCTAssertFalse(AnimeBrowseMetadataFilterPolicy.includes(
+            selectedGenres: ["Romance"],
+            excludedGenres: [],
+            selectedTags: [],
+            excludedTags: [],
+            metadataGenres: ["Fantasy"],
+            metadataTags: ["Romance"]
+        ))
+        XCTAssertTrue(AnimeBrowseMetadataFilterPolicy.includes(
+            selectedGenres: ["Fantasy"],
+            excludedGenres: [],
+            selectedTags: [],
+            excludedTags: [],
+            metadataGenres: nil,
+            metadataTags: ["Magic"]
+        ), "Missing genre metadata must defer to AniList's provider-side filter")
+    }
+
+    func testAnimeBrowseRejectsNonAnimeAndNonAnimationTMDBMappings() {
+        XCTAssertTrue(AnimeBrowseEligibilityPolicy.includes(
+            mediaType: "tv", genreIDs: [16, 18], hasAnimeIdentity: true
+        ))
+        XCTAssertFalse(AnimeBrowseEligibilityPolicy.includes(
+            mediaType: "tv", genreIDs: [18, 10765], hasAnimeIdentity: true
+        ))
+        XCTAssertFalse(AnimeBrowseEligibilityPolicy.includes(
+            mediaType: "movie", genreIDs: [16], hasAnimeIdentity: true
+        ))
+        XCTAssertFalse(AnimeBrowseEligibilityPolicy.includes(
+            mediaType: "tv", genreIDs: [16], hasAnimeIdentity: false
+        ))
+    }
+
+    func testAnimeAgeRatingUsesTMDBFirstAndAniListOnlyAsAdultFallback() {
+        XCTAssertEqual(
+            AnimeAgeRatingResolutionPolicy.resolvedRating(tmdbRating: .general, aniListIsAdult: true),
+            .general,
+            "TMDB remains authoritative even if AniList marks the title adult"
+        )
+        XCTAssertEqual(
+            AnimeAgeRatingResolutionPolicy.resolvedRating(tmdbRating: .unknown, aniListIsAdult: true),
+            .adult
+        )
+        XCTAssertEqual(
+            AnimeAgeRatingResolutionPolicy.resolvedRating(tmdbRating: nil, aniListIsAdult: false),
+            .unknown
+        )
+        XCTAssertFalse(AnimeAgeRatingResolutionPolicy.shouldInclude(.general))
+        XCTAssertFalse(AnimeAgeRatingResolutionPolicy.shouldInclude(.age10))
+        XCTAssertFalse(AnimeAgeRatingResolutionPolicy.shouldInclude(.unknown))
+        XCTAssertTrue(AnimeAgeRatingResolutionPolicy.shouldInclude(.teen))
+    }
 }
