@@ -8261,7 +8261,7 @@ struct MediaDetailContentView: View {
                                 if let kitsuId = season.kitsuId, kitsuId > 0 {
                                     seasonKitsuIds[season.seasonNumber] = kitsuId
                                 }
-                                // Render episodes immediately. Aniweeb labels
+                                // Render episodes immediately. Anikoto labels
                                 // are loaded asynchronously after first paint.
                                 allEpisodes.append(contentsOf: season.episodes)
                                 canonicalEpisodeContexts.append(contentsOf: season.episodes.map { episode in
