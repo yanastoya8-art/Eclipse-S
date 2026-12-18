@@ -74,10 +74,14 @@ actor EclipseServerCatalogService {
         if wantsSeries { results.append(contentsOf: tvResults) }
 
         if wantsAnime {
-            // Refresh MyDubList while the single AniList identity batch runs.
-            let snapshotTask = Task {
-                if MyDubListDubFilter.shared.prepareCachedSnapshot() { return true }
-                return await MyDubListDubFilter.shared.refresh()
+            // Use the last verified MyDubList snapshot immediately. A cold
+            // refresh runs in the background while AniList resolves identities;
+            // it must not hold the search result grid open for a second request.
+            let hasSnapshot = MyDubListDubFilter.shared.prepareCachedSnapshot()
+            if !hasSnapshot {
+                Task(priority: .utility) {
+                    _ = await MyDubListDubFilter.shared.refresh()
+                }
             }
             let identities = await AniListService.shared.searchAnimeIdentities(
                 titles: tvResults.map(\.displayTitle)
@@ -86,14 +90,17 @@ actor EclipseServerCatalogService {
                 guard index < identities.count, let seed = identities[index] else { return nil }
                 return candidate.withAnimeHint(true).withAnimeIdentitySeed(seed)
             }
-            let snapshotReady = await snapshotTask.value
+            let snapshotReady = hasSnapshot || MyDubListDubFilter.shared.isReadyForCurrentSelection()
             if snapshotReady {
                 results.append(contentsOf: animeCandidates.filter {
                     MyDubListDubFilter.shared.shouldInclude($0)
                 })
             } else {
-                failedMediaTypes.append("anime")
-                warnings.append("search_failed:anime_mydublist")
+                // Unknown dub status is not a negative result. Show the
+                // provider-matched candidates for this cold search and let the
+                // completed snapshot qualify subsequent requests.
+                results.append(contentsOf: animeCandidates)
+                warnings.append("search_partial:anime_dub_eligibility_unknown")
             }
         }
 
@@ -112,7 +119,7 @@ actor EclipseServerCatalogService {
         return EclipseServerSearchResponse(
             results: unique.values.sorted { $0.popularity > $1.popularity },
             succeeded: succeeded,
-            isPartial: !failedMediaTypes.isEmpty,
+            isPartial: !failedMediaTypes.isEmpty || !warnings.isEmpty,
             warnings: warnings,
             failedMediaTypes: failedMediaTypes.sorted()
         )
@@ -175,24 +182,21 @@ actor EclipseServerCatalogService {
             }
             if animeFilters["minimumReleaseYear"] == nil { animeFilters["minimumReleaseYear"] = 1994 }
 
-            if !MyDubListDubFilter.shared.prepareCachedSnapshot() {
-                _ = await MyDubListDubFilter.shared.refresh()
+            let hasMyDubListSnapshot = MyDubListDubFilter.shared.prepareCachedSnapshot()
+            if !hasMyDubListSnapshot {
+                // Refresh asynchronously; browse should not block on a cold
+                // dub dataset. Unknown status is not a negative eligibility result.
+                Task { _ = await MyDubListDubFilter.shared.refresh() }
             }
-            let myDubListReady = MyDubListDubFilter.shared.isReadyForCurrentSelection()
-            guard myDubListReady else {
-                lastSearchSucceeded = false
-                return EclipseServerBrowseResponse(
-                    results: [], hasMore: false, isPartial: true,
-                    warnings: ["mydublist_unavailable_no_verified_snapshot"]
-                )
-            }
+            let myDubListReady = hasMyDubListSnapshot
+                || MyDubListDubFilter.shared.isReadyForCurrentSelection()
             let sort = (animeFilters["animeSort"] as? String ?? animeFilters["sortBy"] as? String ?? "").lowercased()
             let kind: AniListService.AniListCatalogKind =
                 sort.contains("rating") || sort.contains("score") ? .topRated
                 : (sort.contains("air") ? .airing
                 : (sort.contains("trend") ? .trending : .popular))
             guard let pageResult = await AnimeMetadataService.shared.fetchAnimeCatalogPageWithMAL(
-                kind, page: page, limit: 50, tmdbService: TMDBService.shared,
+                kind, page: page, limit: 12, tmdbService: TMDBService.shared,
                 filters: animeFilters
             ) else {
                 lastSearchSucceeded = false
@@ -204,7 +208,7 @@ actor EclipseServerCatalogService {
                 ageRatingRawValue: animeFilters["browseAgeRating"] as? String
                     ?? animeFilters["ageRatingRawValue"] as? String
             )
-            var eligible = locallyEligible.filter { MyDubListDubFilter.shared.shouldInclude($0) }
+            var eligible = locallyEligible.filter { !myDubListReady || MyDubListDubFilter.shared.shouldInclude($0) }
             // Resolve English-titled poster artwork for the first visible anime cards.
             await withTaskGroup(of: (Int, String?).self) { group in
                 for (index, result) in eligible.prefix(6).enumerated() {
@@ -268,8 +272,8 @@ actor EclipseServerCatalogService {
             lastSearchSucceeded = true
             return EclipseServerBrowseResponse(
                 results: eligible, hasMore: pageResult.hasMore,
-                isPartial: false,
-                warnings: []
+                isPartial: !myDubListReady,
+                warnings: myDubListReady ? [] : ["mydublist_unavailable_dub_eligibility_unknown"]
             )
         case "series", "tv":
             var tvFilters = filters

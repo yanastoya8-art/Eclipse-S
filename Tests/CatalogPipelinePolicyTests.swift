@@ -359,12 +359,28 @@ final class BrowsePaginationPolicyTests: XCTestCase {
         ))
     }
 
-    func testAnimeBrowseStopsAtThirtyResultsWhileOtherBrowseKeepsFifty() {
+    func testAnimeGratisEpisodeLanguageButtonsMarkBothSpanishVariants() {
+        let html = """
+        <button class="lang-btn" data-lang="ja" data-language-label="Sub español" aria-pressed="true">SUB</button>
+        <button class="lang-btn" data-lang="cast" data-language-label="Castellano" aria-pressed="false">ES</button>
+        <button class="lang-btn" data-lang="lat" data-language-label="Latino" aria-pressed="false">LAT</button>
+        """
+        XCTAssertTrue(AnimeGratisHTTP.episodeLanguages(in: html).contains("spanish"))
+    }
+
+    func testAnimeGratisSubOnlyEpisodeDoesNotReceiveSpanishDubMark() {
+        let html = """
+        <button class="lang-btn" data-lang="ja" data-language-label="Sub español" aria-pressed="true">SUB</button>
+        """
+        XCTAssertFalse(AnimeGratisHTTP.episodeLanguages(in: html).contains("spanish"))
+    }
+
+    func testAnimeBrowseStopsAtTwelveResultsWhileOtherBrowseKeepsFifty() {
         XCTAssertFalse(BrowsePaginationPolicy.shouldAutoFill(
-            resultCount: 30, hasMore: true, completedBatches: 0, isAnime: true
+            resultCount: 12, hasMore: true, completedBatches: 0, isAnime: true
         ))
         XCTAssertTrue(BrowsePaginationPolicy.shouldAutoFill(
-            resultCount: 29, hasMore: true, completedBatches: 0, isAnime: true
+            resultCount: 11, hasMore: true, completedBatches: 0, isAnime: true
         ))
         XCTAssertFalse(BrowsePaginationPolicy.shouldAutoFill(
             resultCount: 50, hasMore: true, completedBatches: 0
@@ -416,6 +432,37 @@ final class TaizenAnimeAgeRatingTests: XCTestCase {
         let data = Data(#"{"data":{"a0":{"id":16498,"ageRating":{"rating":null,"certifications":[{"region":"US","rating":"TV-14"}]}}}}"#.utf8)
         let ratings = try TaizenAnimeAgeRatingService.parseRatings(from: data, identifiers: [16498])
         XCTAssertEqual(ratings[16498], .age14)
+    }
+}
+
+final class TMDBAnimeAgeCertificationEndpointTests: XCTestCase {
+    func testTVContentRatingsEndpointDecodesTeenCertification() throws {
+        let data = Data(#"{"id":123,"results":[{"iso_3166_1":"US","rating":"TV-14"}]}"#.utf8)
+        let ratings = try JSONDecoder().decode(TMDBContentRatings.self, from: data)
+        XCTAssertEqual(ratings.filterRating, .age14)
+    }
+
+    func testMovieReleaseDatesEndpointRecognizesExplicitAllAgesCertification() throws {
+        let data = Data(#"{"id":456,"results":[{"iso_3166_1":"US","release_dates":[{"certification":"G","iso_639_1":"en","note":"","release_date":"2026-01-01T00:00:00.000Z","type":3}]}]}"#.utf8)
+        let ratings = try JSONDecoder().decode(TMDBReleaseDates.self, from: data)
+        XCTAssertEqual(ratings.filterRating, .general)
+    }
+}
+
+final class AnikotoEpisodeDubPagePolicyTests: XCTestCase {
+    func testEpisodeMetadataWithEnglishSubAndDubMarksEpisode() {
+        let html = #"<meta name="description" content="Watch Solo Leveling Episode 1 online with English SUB, DUB.">"#
+        XCTAssertTrue(AnikotoEpisodeDubPagePolicy.hasEnglishDub(in: html))
+    }
+
+    func testSubOnlyEpisodeMetadataDoesNotMarkEnglishDub() {
+        let html = #"<meta name="description" content="Watch this episode with English SUB only.">"#
+        XCTAssertFalse(AnikotoEpisodeDubPagePolicy.hasEnglishDub(in: html))
+    }
+
+    func testSeriesWideDubBadgeIsNotUsedAsEpisodeEvidence() {
+        let html = #"<div class="series-sub-dub">SUB/DUB</div>"#
+        XCTAssertFalse(AnikotoEpisodeDubPagePolicy.hasEnglishDub(in: html))
     }
 }
 

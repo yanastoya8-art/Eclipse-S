@@ -1125,6 +1125,52 @@ class TMDBService: ObservableObject {
         }
     }
 
+    /// Fetch only the certification payload instead of downloading the complete
+    /// movie detail object for Browse age filtering.
+    func getMovieReleaseDates(id: Int, forceRefresh: Bool = false) async throws -> TMDBReleaseDates {
+        guard RemoteMediaNumericBoundary.positiveIdentifier(id) != nil else {
+            throw TMDBError.invalidURL
+        }
+        let cacheKey = "animeAgeMovieReleaseDates_v1_\(id)"
+        if !forceRefresh, let cached: TMDBReleaseDates = detailCache.get(key: cacheKey) {
+            return cached
+        }
+        guard let url = URL(string: "\(baseURL)/movie/\(id)/release_dates?api_key=\(apiKey)") else {
+            throw TMDBError.invalidURL
+        }
+        do {
+            let (data, _) = try await throttledData(from: url)
+            let ratings = try JSONDecoder().decode(TMDBReleaseDates.self, from: data)
+            detailCache.set(key: cacheKey, value: ratings)
+            return ratings
+        } catch {
+            throw TMDBError.wrapping(error)
+        }
+    }
+
+    /// Fetch only TV content certifications. The dedicated endpoint is much
+    /// smaller than /tv/{id}?append_to_response=content_ratings,external_ids.
+    func getTVContentRatings(id: Int, forceRefresh: Bool = false) async throws -> TMDBContentRatings {
+        guard RemoteMediaNumericBoundary.positiveIdentifier(id) != nil else {
+            throw TMDBError.invalidURL
+        }
+        let cacheKey = "animeAgeTVContentRatings_v1_\(id)"
+        if !forceRefresh, let cached: TMDBContentRatings = detailCache.get(key: cacheKey) {
+            return cached
+        }
+        guard let url = URL(string: "\(baseURL)/tv/\(id)/content_ratings?api_key=\(apiKey)") else {
+            throw TMDBError.invalidURL
+        }
+        do {
+            let (data, _) = try await throttledData(from: url)
+            let ratings = try JSONDecoder().decode(TMDBContentRatings.self, from: data)
+            detailCache.set(key: cacheKey, value: ratings)
+            return ratings
+        } catch {
+            throw TMDBError.wrapping(error)
+        }
+    }
+
     func getTVShowWithSeasons(
         id: Int,
         forSchedule: Bool = false,

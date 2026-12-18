@@ -92,14 +92,14 @@ final class BrowseFilterPreferencesPersistenceTests: XCTestCase {
             filters: ["animeKeywords": ["Harem"]],
             defaults: UserDefaults(suiteName: "harem-include-test")!
         )
-        XCTAssertTrue(included.contains("tag_in: [\\"Harem\\"]"))
+        XCTAssertTrue(included.contains(#"tag_in: ["Harem"]"#))
 
         let excluded = AniListAnimeCatalogFilterBuilder.arguments(
             filters: ["excludedAnimeKeywords": ["Harem"]],
             defaults: UserDefaults(suiteName: "harem-exclude-test")!
         )
         XCTAssertTrue(excluded.contains("tag_not_in:"))
-        XCTAssertTrue(excluded.contains("\\"Harem\\""))
+        XCTAssertTrue(excluded.contains(#""Harem""#))
     }
 
     func testAniListBrowseTaxonomyParserSeparatesGenresFromTagsAndValidatesIDs() throws {

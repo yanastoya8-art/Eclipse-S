@@ -15,7 +15,7 @@ enum SearchGridLayoutPolicy {
 
 enum BrowsePaginationPolicy {
     static let targetPageSize = 50
-    static let animeTargetPageSize = 30
+    static let animeTargetPageSize = 12
     static let maximumAutoFillBatches = 10
 
     static func shouldAutoFill(
@@ -42,11 +42,11 @@ actor CuevanaCatalogueIndex {
     }
 
     private var cache: [String: CachedAvailability] = [:]
-    private static let persistentCacheKey = "cuevanaAvailabilityCache.v4"
+    private static let persistentCacheKey = "cuevanaAvailabilityCache.v5"
     private let baseURL = URL(string: "https://cuevan.net/")!
     private let positiveCacheLifetime: TimeInterval = 6 * 60 * 60
     private let negativeCacheLifetime: TimeInterval = 20 * 60
-    private let requestTimeout: TimeInterval = 3
+    private let requestTimeout: TimeInterval = 5
     private let maximumCacheEntries = 1_000
 
     init() {
@@ -113,29 +113,47 @@ actor CuevanaCatalogueIndex {
         ) else { return false }
         components.queryItems = [URLQueryItem(name: "q", value: title)]
         guard let searchURL = components.url else { return false }
-        let request = Self.browserRequest(for: searchURL, timeout: requestTimeout)
-
-        do {
-            let (data, response) = try await URLSession.shared.data(for: request)
-            guard let http = response as? HTTPURLResponse,
-                  (200..<300).contains(http.statusCode),
-                  data.count <= 4 * 1_024 * 1_024,
-                  let html = String(data: data, encoding: .utf8) else {
+        // Cuevan's search endpoint sometimes responds with a temporary
+        // anti-bot/interstitial page. Retry that response once and never cache
+        // it as a negative title match.
+        for attempt in 0..<2 {
+            let request = Self.browserRequest(for: searchURL, timeout: requestTimeout)
+            do {
+                let (data, response) = try await URLSession.shared.data(for: request)
+                guard let http = response as? HTTPURLResponse,
+                      (200..<300).contains(http.statusCode),
+                      data.count <= 4 * 1_024 * 1_024,
+                      let html = String(data: data, encoding: .utf8) else {
+                    if attempt == 0 { try? await Task.sleep(nanoseconds: 300_000_000) }
+                    continue
+                }
+                let available = Self.searchResultsContainMatch(
+                    html,
+                    route: route,
+                    queryTitle: title,
+                    posterPath: posterPath
+                )
+                if available {
+                    storeAvailability(true, for: key)
+                    return true
+                }
+                let isInterstitial = html.localizedCaseInsensitiveContains("señal interceptada")
+                    || html.localizedCaseInsensitiveContains("captcha")
+                    || html.localizedCaseInsensitiveContains("cloudflare")
+                if isInterstitial {
+                    if attempt == 0 { try? await Task.sleep(nanoseconds: 300_000_000) }
+                    continue
+                }
+                storeAvailability(false, for: key)
                 return false
+            } catch {
+                if Task.isCancelled { return false }
+                if attempt == 0 { try? await Task.sleep(nanoseconds: 300_000_000) }
             }
-            let available = Self.searchResultsContainMatch(
-                html,
-                route: route,
-                queryTitle: title,
-                posterPath: posterPath
-            )
-            storeAvailability(available, for: key)
-            return available
-        } catch {
-            // A timeout/network failure is not proof that the title is absent.
-            // Do not cache failures; a later browse attempt can retry.
-            return false
         }
+        // A timeout, blocked response, or transport failure is not proof that
+        // the title is absent. Leave the cache untouched so a later browse can retry.
+        return false
     }
 
     private static func browserRequest(for url: URL, timeout: TimeInterval) -> URLRequest {
@@ -2801,7 +2819,7 @@ struct BrowseMediaView: View {
                     // bounded three-page window so strict MyDubList title
                     // qualification does not make a Browse batch look empty
                     // or leave only one matching anime visible at a time.
-                    if !hasMoreAfterBatch || accumulatedPageResults.count >= (isAnime ? 30 : 60) {
+                    if !hasMoreAfterBatch || accumulatedPageResults.count >= (isAnime ? 12 : 60) {
                         break
                     }
                     nextPage += 1
@@ -2852,7 +2870,7 @@ struct BrowseMediaView: View {
                          completedBatches: emptyAutoFillBatches,
                          isAnime: browseMediaType.isAnime
                         ) {
-                        // Fill the server's 50-card Browse page progressively.
+                        // Fill the requested Browse page progressively.
                         // Publish every successful batch immediately, then fetch
                         // the next one in the background while results remain
                         // below the target. The server's hasMore flag is the
@@ -3039,19 +3057,21 @@ struct BrowseMediaView: View {
         }
         let providerStartedAt = ProcessInfo.processInfo.systemUptime
         async let providerPageRequest = AnimeMetadataService.shared.fetchAnimeCatalogPageWithMAL(
-            kind, page: page, limit: 30, tmdbService: tmdbService, filters: filters
+            kind, page: page, limit: 12, tmdbService: tmdbService, filters: filters
         )
         guard let providerPage = await providerPageRequest else {
             myDubListRefreshTask?.cancel()
             throw URLError(.cannotLoadFromNetwork)
         }
         let providerDuration = ProcessInfo.processInfo.systemUptime - providerStartedAt
-        var myDubListRefreshDuration: TimeInterval = 0
-        if let myDubListRefreshTask {
-            let refreshSucceeded = await myDubListRefreshTask.value
-            myDubListRefreshDuration = ProcessInfo.processInfo.systemUptime - myDubListRefreshStartedAt
-            guard refreshSucceeded else { throw URLError(.cannotLoadFromNetwork) }
-        }
+        // Never hold the first page open for a cold MyDubList download.
+        // Use the cached snapshot if present; otherwise the dub verdict is
+        // unknown for this page while the refresh continues in the background.
+        let myDubListSnapshotReady = hasSnapshot
+            || MyDubListDubFilter.shared.isReadyForCurrentSelection()
+        let myDubListRefreshDuration: TimeInterval = myDubListSnapshotReady && !hasSnapshot
+            ? ProcessInfo.processInfo.systemUptime - myDubListRefreshStartedAt
+            : 0
 
         let qualificationStartedAt = ProcessInfo.processInfo.systemUptime
         // AniList is the anime identity authority, but AniMap can resolve a
@@ -3065,7 +3085,7 @@ struct BrowseMediaView: View {
                     hasAnimeIdentity: ($0.animeIdentitySeed?.anilistId ?? 0) > 0
                 )
             }
-            .filter { MyDubListDubFilter.shared.shouldInclude($0) }
+            .filter { !myDubListSnapshotReady || MyDubListDubFilter.shared.shouldInclude($0) }
             .map { $0.withAnimeHint(true) }
         let qualificationDuration = ProcessInfo.processInfo.systemUptime - qualificationStartedAt
         #if DEBUG
