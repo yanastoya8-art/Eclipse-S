@@ -300,17 +300,18 @@ actor EclipseServerCatalogService {
             // If the live screen supplies any one of them, treat that as the
             // complete current selection and do not back-fill sibling fields
             // from saved preferences (which could resurrect stale genres).
-            let liveGenrePreferenceKeys: Set<String> = [
-                "selectedGenreKeys", "excludedGenreKeys",
-                "animeGenres", "animeKeywords",
-                "excludedAnimeGenres", "excludedAnimeKeywords"
+            let liveIncludeGenreKeys: Set<String> = [
+                "selectedGenreKeys", "animeGenres", "animeKeywords"
             ]
-            let hasLiveGenrePreferences = liveGenrePreferenceKeys.contains {
-                animeFilters[$0] != nil
-            }
+            let liveExcludeGenreKeys: Set<String> = [
+                "excludedGenreKeys", "excludedAnimeGenres", "excludedAnimeKeywords"
+            ]
+            let hasLiveIncludeGenres = liveIncludeGenreKeys.contains { animeFilters[$0] != nil }
+            let hasLiveExcludeGenres = liveExcludeGenreKeys.contains { animeFilters[$0] != nil }
             for (key, value) in savedAnimeFilters {
                 if animeFilters[key] != nil { continue }
-                if hasLiveGenrePreferences && liveGenrePreferenceKeys.contains(key) { continue }
+                if hasLiveIncludeGenres && liveIncludeGenreKeys.contains(key) { continue }
+                if hasLiveExcludeGenres && liveExcludeGenreKeys.contains(key) { continue }
                 animeFilters[key] = value
             }
             let selectedGenreKeys = animeFilters["selectedGenreKeys"] as? [String] ?? []
