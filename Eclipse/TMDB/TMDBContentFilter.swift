@@ -19,6 +19,66 @@ enum CatalogRuntimeFilterPolicy {
     }
 }
 
+enum AnimeBrowseEligibilityPolicy {
+    static func includes(mediaType: String, genreIDs: [Int]?, hasAnimeIdentity: Bool) -> Bool {
+        mediaType.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "tv"
+            && hasAnimeIdentity
+            && genreIDs?.contains(16) == true
+    }
+}
+
+enum AnimeAgeRatingResolutionPolicy {
+    /// TMDB is authoritative. AniList is consulted only when TMDB has no
+    /// usable certification; AniList's adult flag can only supply an 18+ fallback.
+    static func resolvedRating(tmdbRating: MaturityRating?, aniListIsAdult: Bool?) -> MaturityRating {
+        if let tmdbRating, tmdbRating != .unknown { return tmdbRating }
+        return aniListIsAdult == true ? .adult : .unknown
+    }
+
+    static func shouldInclude(_ rating: MaturityRating?) -> Bool {
+        guard let rating, rating != .unknown else { return false }
+        return rating >= .teen
+    }
+}
+
+enum AnimeBrowseMetadataFilterPolicy {
+    private static func normalized(_ values: [String]?) -> Set<String> {
+        Set((values ?? []).map {
+            $0.trimmingCharacters(in: .whitespacesAndNewlines)
+                .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+                .lowercased()
+        }.filter { !$0.isEmpty })
+    }
+
+    static func includes(
+        selectedGenres: [String],
+        excludedGenres: [String],
+        selectedTags: [String],
+        excludedTags: [String],
+        metadataGenres: [String]?,
+        metadataTags: [String]?
+    ) -> Bool {
+        let genres = normalized(metadataGenres)
+        let selectedGenreSet = normalized(selectedGenres)
+        let excludedGenreSet = normalized(excludedGenres)
+        if !genres.isEmpty {
+            if !selectedGenreSet.isEmpty && genres.isDisjoint(with: selectedGenreSet) { return false }
+            if !excludedGenreSet.isDisjoint(with: genres) { return false }
+        }
+
+        let tags = normalized(metadataTags)
+        let selectedTagSet = normalized(selectedTags)
+        let excludedTagSet = normalized(excludedTags)
+        if !tags.isEmpty {
+            if !selectedTagSet.isEmpty && tags.isDisjoint(with: selectedTagSet) { return false }
+            if !excludedTagSet.isDisjoint(with: tags) { return false }
+        }
+        // If a provider omits either metadata family, trust its provider-side
+        // filter rather than accidentally rejecting the entire page.
+        return true
+    }
+}
+
 /// The server is the sole authority for deciding which catalogue metadata
 /// fields need a device-side completion check. Missing markers are not a
 /// reason for the app to start speculative metadata lookups.
@@ -654,6 +714,7 @@ class TMDBContentFilter: ObservableObject {
     }
 
     private var animeAgeRatingsByID: [Int: MaturityRating] = [:]
+    private var animeTMDBAgeRatingsByID: [Int: MaturityRating] = [:]
     // MAL-only schedule rows use a negative sourceMediaId, not an AniList ID.
     // Keep their resolved rating by stable schedule-entry ID so they still
     // participate in the All Ages calendar filter.
@@ -893,53 +954,44 @@ class TMDBContentFilter: ObservableObject {
                     }
                     if !animeRows.isEmpty {
                         group.addTask {
-                            // Resolve the two anime-native sources concurrently.
-                            // AniList's adult flag is definitive only when true;
-                            // a false flag is not an age certification, so MAL
-                            // supplies the age band and TMDB remains the final fallback.
                             let identities = animeRows.compactMap { row -> (TMDBSearchResult, AnimeMediaIdentitySeed)? in
                                 guard let identity = row.animeIdentitySeed else { return nil }
                                 return (row, identity)
                             }
-                            async let aniListFlagsTask = (try? await AniListService.shared.fetchAnimeAdultFlags(
-                                anilistIDs: identities.map { $0.1.anilistId }
-                            )) ?? [:]
-                            async let malRatingsTask = JikanAnimeAgeRatingService.shared.ratings(
-                                malIDs: identities.compactMap { $0.1.malId }
-                            )
-                            let aniListFlags = await aniListFlagsTask
-                            let malRatings = await malRatingsTask
 
-                            var unresolved: [(TMDBSearchResult, AnimeMediaIdentitySeed)] = []
-                            for (row, identity) in identities {
-                                if aniListFlags[identity.anilistId] == true {
-                                    self.storeAnimeAgeRating(.adult, for: identity.anilistId)
-                                } else if let malID = identity.malId,
-                                          let rating = malRatings[malID], rating != .unknown {
+                            // TMDB is the only age-certification provider. Resolve
+                            // its TV content ratings first; do not use MAL/Jikan or
+                            // another dub catalogue as an age-rating source.
+                            let tmdbRatings = await self.resolveAnimeTMDBAgeRatings(for: identities)
+                            let unresolved = identities.filter {
+                                tmdbRatings[$0.1.anilistId] == nil
+                                    || tmdbRatings[$0.1.anilistId] == .unknown
+                            }
+                            for (_, identity) in identities {
+                                if let rating = tmdbRatings[identity.anilistId], rating != .unknown {
                                     self.storeAnimeAgeRating(rating, for: identity.anilistId)
-                                } else {
-                                    unresolved.append((row, identity))
                                 }
                             }
 
-                            // TMDB certifications are queried only for titles
-                            // still missing a usable AniList/MAL classification.
+                            // AniList is a narrow fallback only: isAdult=true
+                            // yields 18+, while false/missing is not an age
+                            // certificate and therefore remains unknown/fail-closed.
                             if !unresolved.isEmpty {
-                                await TMDBMaturityRatingStore.shared.resolve(
-                                    unresolved.map { (isMovie: $0.0.isMovie, id: $0.0.id) }
-                                )
-                                for (row, identity) in unresolved {
-                                    if let rating = TMDBMaturityRatingStore.shared.rating(
-                                        isMovie: row.isMovie,
-                                        id: row.id
-                                    ), rating != .unknown {
-                                        self.storeAnimeAgeRating(rating, for: identity.anilistId)
-                                    }
+                                let flags = (try? await AniListService.shared.fetchAnimeAdultFlags(
+                                    anilistIDs: unresolved.map { $0.1.anilistId }
+                                )) ?? [:]
+                                for (_, identity) in unresolved {
+                                    let rating = AnimeAgeRatingResolutionPolicy.resolvedRating(
+                                        tmdbRating: nil,
+                                        aniListIsAdult: flags[identity.anilistId]
+                                    )
+                                    self.storeAnimeAgeRating(rating, for: identity.anilistId)
                                 }
                             }
-                            // Publish age metadata as soon as these three providers
-                            // finish; do not make age visibility wait for slower
-                            // production/runtime metadata tasks running beside them.
+
+                            // Publish age metadata immediately after the two
+                            // permitted providers finish, independent of other
+                            // production/runtime metadata tasks.
                             Self.postCatalogMetadataDidResolve()
                         }
                     }
@@ -1042,21 +1094,21 @@ class TMDBContentFilter: ObservableObject {
         let selectedAge = BrowseAgeRating(rawValue: ageRatingRawValue ?? "all") ?? .all
 
         return results.filter { result in
-            guard Self.isAnimeResult(result) else { return true }
+            guard AnimeBrowseEligibilityPolicy.includes(
+                mediaType: result.mediaType,
+                genreIDs: result.genreIds,
+                hasAnimeIdentity: result.animeIdentitySeed != nil
+            ) else { return false }
             guard !shouldExcludeAnimeSpecialOrOVA(result, defaults: defaults),
                   shouldIncludeAnimeCategoryFilters(result) else { return false }
 
-            let suppliedAgeRating = result.ageRating.map {
-                MaturityRating.ratingForFiltering(certification: $0)
+            // Only the TMDB-first / AniList-fallback resolver may populate this
+            // cache. Unknown ratings fail closed under the standing PG-13+ rule.
+            let resolvedAgeRating = cachedAnimeAgeRating(for: result)
+            guard AnimeAgeRatingResolutionPolicy.shouldInclude(resolvedAgeRating) else {
+                return false
             }
-            let resolvedAgeRating = suppliedAgeRating.flatMap { $0 == .unknown ? nil : $0 }
-                ?? cachedAnimeAgeRating(for: result)
-            // Anime with an unknown age rating or an All-Ages/child rating is
-            // not eligible for this catalogue. Resolve the rating first; do
-            // not silently treat missing metadata as an acceptable rating.
-            guard let rating = resolvedAgeRating,
-                  rating != .unknown,
-                  rating >= .teen else { return false }
+            guard let rating = resolvedAgeRating else { return false }
             if defaults.bool(forKey: "catalogHideAllAgesAnime") && rating == .general { return false }
             if defaults.bool(forKey: "catalogHideBelowPG13Anime") && rating < .teen { return false }
             if !selectedAge.includes(rating, hasExplicitContent: result.adult == true) { return false }
@@ -1543,6 +1595,63 @@ class TMDBContentFilter: ObservableObject {
     static func hasExplicitAnimeMetadata(_ result: TMDBSearchResult) -> Bool {
         let metadataText = [result.displayTitle, result.overview ?? ""].joined(separator: " ")
         return containsBlockedCatalogText(metadataText, blockedTerms: adultAnimeMetadataDenylist)
+    }
+
+    private func resolveAnimeTMDBAgeRatings(
+        for identities: [(TMDBSearchResult, AnimeMediaIdentitySeed)]
+    ) async -> [Int: MaturityRating] {
+        animeEligibilityLock.lock()
+        var resolved = animeTMDBAgeRatingsByID
+        let pending = identities.filter {
+            resolved[$0.1.anilistId] == nil
+        }
+        animeEligibilityLock.unlock()
+        guard !pending.isEmpty else { return resolved }
+
+        // Bound concurrency to six TMDB detail requests to avoid burst
+        // throttling while still resolving a 30-title Browse page efficiently.
+        let service = TMDBService.shared
+        let fetched = await withTaskGroup(of: (Int, MaturityRating?).self) { group in
+            var iterator = pending.makeIterator()
+            for _ in 0..<min(6, pending.count) {
+                guard let next = iterator.next() else { break }
+                group.addTask {
+                    do {
+                        let detail = try await service.getTVShowDetails(id: next.0.id)
+                        return (
+                            next.1.anilistId,
+                            detail.contentRatings?.filterRating
+                        )
+                    } catch {
+                        return (next.1.anilistId, nil)
+                    }
+                }
+            }
+
+            var values: [Int: MaturityRating] = [:]
+            while let (id, rating) = await group.next() {
+                if let rating, rating != .unknown {
+                    values[id] = rating
+                }
+                if let next = iterator.next() {
+                    group.addTask {
+                        do {
+                            let detail = try await service.getTVShowDetails(id: next.0.id)
+                            return (next.1.anilistId, detail.contentRatings?.filterRating)
+                        } catch {
+                            return (next.1.anilistId, nil)
+                        }
+                    }
+                }
+            }
+            return values
+        }
+
+        animeEligibilityLock.lock()
+        animeTMDBAgeRatingsByID.merge(fetched) { _, new in new }
+        resolved = animeTMDBAgeRatingsByID
+        animeEligibilityLock.unlock()
+        return resolved
     }
 
     private func storeAnimeAgeRating(_ rating: MaturityRating, for id: Int) {
