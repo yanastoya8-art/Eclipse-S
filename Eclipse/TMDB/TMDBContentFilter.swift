@@ -1765,9 +1765,10 @@ class TMDBContentFilter: ObservableObject {
         let hideAllAges = defaults.bool(forKey: "catalogHideAllAgesAnime")
         guard hideBelowPG13 || hideAllAges else { return true }
         // Anime age classifications are resolved from TMDB, with AniList as the only fallback.
+        // Both the minimum-age and hide-All-Ages policies require a
+        // resolved certification. Unknown is never equivalent to a safe age.
         guard let rating = cachedAnimeAgeRating(for: result), rating != .unknown else {
-            // The existing minimum-age filter fails closed for missing ratings.
-            return !hideBelowPG13
+            return false
         }
         if hideAllAges && rating == .general { return false }
         return !hideBelowPG13 || rating >= .teen
@@ -2176,9 +2177,9 @@ class TMDBContentFilter: ObservableObject {
             // AniList/TMDB age-rating gate on those same rows: missing
             // cross-provider rating metadata must not hide verified English
             // dubs and non-catalogue rows retain app-side checks.
-            if result.catalogSource != .aniKoto {
-                guard shouldIncludeAnimeAgeRating(result, defaults: defaults) else { return false }
-            }
+            // All anime sources use the same TMDB-first, AniList-fallback
+            // rating cache. No provider-specific catalogue may bypass it.
+            guard shouldIncludeAnimeAgeRating(result, defaults: defaults) else { return false }
         } else {
             let hideBelowMinimum = result.isMovie
                 ? Self.ageFilterEnabled("catalogHideBelowPG13Movies", defaults: defaults)
