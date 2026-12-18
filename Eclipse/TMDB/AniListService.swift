@@ -7810,6 +7810,32 @@ final class AniListService {
     /// studio graph is an independent source from TMDB production companies,
     /// which are frequently absent on anime titles discovered directly by
     /// AniList.
+    /// Resolves main-season episode runtime for a Browse page in one GraphQL
+    /// request instead of issuing one request per anime card.
+    func fetchAnimeRuntimeMinutes(anilistIDs: [Int]) async throws -> [Int: Int] {
+        let identifiers = Array(Set(anilistIDs.filter { (1...1_000_000_000).contains($0) })).sorted()
+        guard !identifiers.isEmpty else { return [:] }
+        let selections = identifiers.enumerated().map { index, id in
+            "a\(index): Media(id: \(id), type: ANIME) { id duration }"
+        }.joined(separator: "\n")
+        let query = "query {\n\(selections)\n}"
+        let data = try await executeGraphQLQuery(query, token: nil)
+        guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              (root["errors"] as? [Any])?.isEmpty != false,
+              let payload = root["data"] as? [String: Any] else {
+            throw URLError(.cannotParseResponse)
+        }
+        var runtimes: [Int: Int] = [:]
+        for (index, id) in identifiers.enumerated() {
+            guard let media = payload["a\(index)"] as? [String: Any],
+                  (media["id"] as? Int) == id,
+                  let duration = media["duration"] as? Int,
+                  (1...1_000).contains(duration) else { continue }
+            runtimes[id] = duration
+        }
+        return runtimes
+    }
+
     func fetchAnimeRuntimeMinutes(anilistID: Int) async throws -> Int? {
         guard (1...1_000_000_000).contains(anilistID) else { throw AniListReadGateError.cooldown }
         let query = """
