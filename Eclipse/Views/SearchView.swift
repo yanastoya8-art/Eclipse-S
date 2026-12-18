@@ -1478,6 +1478,7 @@ private struct BrowseGenre: Identifiable, Hashable {
         // AniList classifies Isekai as a tag rather than a genre. The keyword
         // initializer routes include/exclude selections to tag_in/tag_not_in.
         BrowseGenre(keyword: "Isekai", name: "Isekai"),
+        BrowseGenre(keyword: "Harem", name: "Harem"),
         BrowseGenre(animeGenre: "Josei"),
         BrowseGenre(animeGenre: "Mahou Shoujo"),
         BrowseGenre(animeGenre: "Mythology"),
@@ -3383,25 +3384,23 @@ struct BrowseMediaView: View {
             }
 
             let forbiddenAnimeTags: Set<String> = ["hentai", "yuri", "yaoi"]
-            let selectedAnimeTags = Set(
-                (genres.map(\.name) + genres.compactMap(\.keyword))
-                    .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
-                    .filter { !$0.isEmpty }
-            )
-            let excludedAnimeTags = Set(
-                (excludedGenres.map(\.name) + excludedGenres.compactMap(\.keyword))
-                    .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
-                    .filter { !$0.isEmpty }
-            )
+            let selectedAnimeGenres = genres.filter { $0.keyword == nil }.map(\.name)
+            let excludedAnimeGenres = excludedGenres.filter { $0.keyword == nil }.map(\.name)
+            let selectedAnimeTags = genres.compactMap(\.keyword)
+            let excludedAnimeTags = excludedGenres.compactMap(\.keyword)
             let tagFilteredResults = taggedResults.filter { result in
-                let tags = (result.animeTags ?? []).map { $0.lowercased() }
-                let hasTagMetadata = !tags.isEmpty
-                if hasTagMetadata && tags.contains(where: forbiddenAnimeTags.contains) { return false }
-                if hasTagMetadata && !selectedAnimeTags.isEmpty
-                    && !tags.contains(where: selectedAnimeTags.contains) {
-                    return false
+                guard AnimeBrowseMetadataFilterPolicy.includes(
+                    selectedGenres: selectedAnimeGenres,
+                    excludedGenres: excludedAnimeGenres,
+                    selectedTags: selectedAnimeTags,
+                    excludedTags: excludedAnimeTags,
+                    metadataGenres: result.genreNames,
+                    metadataTags: result.animeTags
+                ) else { return false }
+                let tags = (result.animeTags ?? []).map {
+                    $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
                 }
-                if hasTagMetadata && tags.contains(where: excludedAnimeTags.contains) { return false }
+                if !tags.isEmpty && tags.contains(where: forbiddenAnimeTags.contains) { return false }
                 return MyDubListDubFilter.shared.shouldInclude(result)
             }
             let animeRatingStartedAt = Date()
