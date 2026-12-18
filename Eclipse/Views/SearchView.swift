@@ -198,9 +198,9 @@ actor CuevanaCatalogueIndex {
 
             let titlePattern = #"<h[23]\b[^>]*>([\s\S]*?)</h[23]>"#
             let titleRegex = try? NSRegularExpression(pattern: titlePattern, options: [.caseInsensitive])
-            let bodyRange = NSRange(body.startIndex..., in: body)
+            let bodySearchRange = NSRange(body.startIndex..., in: body)
             let cardTitle: String
-            if let titleMatch = titleRegex?.firstMatch(in: body, range: bodyRange),
+            if let titleMatch = titleRegex?.firstMatch(in: body, range: bodySearchRange),
                let valueRange = Range(titleMatch.range(at: 1), in: body) {
                 cardTitle = String(body[valueRange])
             } else {
