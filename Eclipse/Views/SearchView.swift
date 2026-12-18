@@ -3053,7 +3053,8 @@ struct BrowseMediaView: View {
         sort: BrowseSort,
         minimumRating: Double,
         page: Int,
-        ageRating: BrowseAgeRating
+        ageRating: BrowseAgeRating,
+        onPartialResults: (([TMDBSearchResult]) async -> Void)? = nil
     ) async throws -> BrowsePageResult {
         let browsePageStartedAt = Date()
         var cuevanaDuration: TimeInterval = 0
