@@ -15,7 +15,7 @@ enum SearchGridLayoutPolicy {
 
 enum BrowsePaginationPolicy {
     static let targetPageSize = 50
-    static let animeTargetPageSize = 12
+    static let animeTargetPageSize = 30
     static let maximumAutoFillBatches = 10
 
     static func shouldAutoFill(
@@ -2819,7 +2819,7 @@ struct BrowseMediaView: View {
                     // bounded three-page window so strict MyDubList title
                     // qualification does not make a Browse batch look empty
                     // or leave only one matching anime visible at a time.
-                    if !hasMoreAfterBatch || accumulatedPageResults.count >= (isAnime ? 12 : 60) {
+                    if !hasMoreAfterBatch || accumulatedPageResults.count >= (isAnime ? 30 : 60) {
                         break
                     }
                     nextPage += 1
@@ -3007,7 +3007,12 @@ struct BrowseMediaView: View {
         ageRating: BrowseAgeRating,
         onPartialResults: (@MainActor ([TMDBSearchResult]) -> Void)? = nil
     ) async throws -> BrowsePageResult {
-        // Anime Browse is sourced and filtered by the anime metadata provider.
+        // The MyDubList Eclipse Worker is the single authority for anime
+        // catalogue eligibility. Do not fetch AniList/MAL pages or apply
+        // genre, tag, dub, rating, year, runtime, age, or production filters
+        // on-device. Browse preferences are serialized and sent on every
+        // page request; the Worker returns canonical TMDB rows plus AniList
+        // identity/AniMap season metadata for the existing detail pipeline.
         let selectedGenres = genres.filter { $0.keyword == nil }.map(\.name)
         let excludedGenreNames = excludedGenres.filter { $0.keyword == nil }.map(\.name)
         let selectedKeywords = genres.compactMap(\.keyword)
@@ -3033,66 +3038,30 @@ struct BrowseMediaView: View {
             "originCountries": countries,
             "minimumReleaseYear": 1994,
             "minimumRating": max(6.0, minimumRating),
-            "browseAgeRating": ageRating.rawValue,
             "upcomingOnly": upcomingOnly,
             "animeSort": providerSort,
-            "minimumRuntimeMinutes": 20
+            "minimumRuntimeMinutes": 20,
+            "minimumAge": 13,
+            "hideAllAges": true,
+            "hideBelowPG13": true,
+            "hideUnknownCertification": true,
+            "hideHentai": true,
+            "hideYuri": true,
+            "hideYaoi": true,
+            "hideUnwantedCategories": true,
+            "hideUnofficialProduction": true,
+            "hideUnreleased": !upcomingOnly
         ]
 
-        let kind: AniListService.AniListCatalogKind
-        switch sort {
-        case .rank: kind = .topRated
-        case .newest, .oldest, .title: kind = .popular
-        case .popularity: kind = .trending
-        }
-
-        // MyDubList is the title-level English/Spanish qualification gate only.
-        // Refresh its snapshot concurrently with the anime provider request so
-        // a cold launch does not pay for two serial network round trips.
-        let animeBrowseStartedAt = ProcessInfo.processInfo.systemUptime
-        let hasSnapshot = MyDubListDubFilter.shared.prepareCachedSnapshot()
-        let myDubListRefreshStartedAt = ProcessInfo.processInfo.systemUptime
-        let myDubListRefreshTask: Task<Bool, Never>? = hasSnapshot ? nil : Task {
-            await MyDubListDubFilter.shared.refresh()
-        }
-        let providerStartedAt = ProcessInfo.processInfo.systemUptime
-        async let providerPageRequest = AnimeMetadataService.shared.fetchAnimeCatalogPageWithMAL(
-            kind, page: page, limit: 12, tmdbService: tmdbService, filters: filters
-        )
-        guard let providerPage = await providerPageRequest else {
-            myDubListRefreshTask?.cancel()
+        guard let response = await EclipseServerCatalogService.shared.browse(
+            mediaType: "anime", page: page, filters: filters
+        ) else {
             throw URLError(.cannotLoadFromNetwork)
         }
-        let providerDuration = ProcessInfo.processInfo.systemUptime - providerStartedAt
-        // Never hold the first page open for a cold MyDubList download.
-        // Use the cached snapshot if present; otherwise the dub verdict is
-        // unknown for this page while the refresh continues in the background.
-        let myDubListSnapshotReady = hasSnapshot
-            || MyDubListDubFilter.shared.isReadyForCurrentSelection()
-        let myDubListRefreshDuration: TimeInterval = myDubListSnapshotReady && !hasSnapshot
-            ? ProcessInfo.processInfo.systemUptime - myDubListRefreshStartedAt
-            : 0
-
-        let qualificationStartedAt = ProcessInfo.processInfo.systemUptime
-        // AniList is the anime identity authority, but AniMap can resolve a
-        // TMDB target with a stale or incorrect media mapping. Require a real
-        // AniList ID and TMDB's Animation genre for every card before display.
-        let qualified = providerPage.results
-            .filter {
-                AnimeBrowseEligibilityPolicy.includes(
-                    mediaType: $0.mediaType,
-                    genreIDs: $0.genreIds,
-                    hasAnimeIdentity: ($0.animeIdentitySeed?.anilistId ?? 0) > 0
-                )
-            }
-            .filter { !myDubListSnapshotReady || MyDubListDubFilter.shared.shouldInclude($0) }
-            .map { $0.withAnimeHint(true) }
-        let qualificationDuration = ProcessInfo.processInfo.systemUptime - qualificationStartedAt
-        #if DEBUG
-        let totalDuration = ProcessInfo.processInfo.systemUptime - animeBrowseStartedAt
-        print("[AnimeBrowsePerformance] page=\(page) providerResults=\(providerPage.results.count) qualified=\(qualified.count) total=\(String(format: "%.2f", totalDuration))s provider=\(String(format: "%.2f", providerDuration))s myDubListRefresh=\(String(format: "%.2f", myDubListRefreshDuration))s qualification=\(String(format: "%.2f", qualificationDuration))s cacheSnapshot=\(hasSnapshot)")
-        #endif
-        return BrowsePageResult(results: qualified, hasMore: providerPage.hasMore)
+        guard !response.isPartial else {
+            throw URLError(.cannotParseResponse)
+        }
+        return BrowsePageResult(results: response.results, hasMore: response.hasMore)
     }
 
     private func fetchDiscoverPage(
