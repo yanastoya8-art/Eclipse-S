@@ -28,6 +28,13 @@ struct EpisodeCell: View {
     var englishDubColor: Color = .blue
     var spanishDubColor: Color = .orange
 
+    private var resolvedDubLanguages: Set<String> {
+        var languages = dubLanguages
+        if episode.isEnglishDubbed == true { languages.insert("english") }
+        if episode.isSpanishDubbed == true { languages.insert("spanish") }
+        return languages
+    }
+
     /// Dub status belongs in the language badges, never in the episode title.
     /// Strip only known provider-added presentation prefixes.
     private var displayEpisodeTitle: String {
@@ -42,9 +49,9 @@ struct EpisodeCell: View {
 
     @ViewBuilder
     private var dubLanguageBadges: some View {
-        if (isAnimeContent || showsSpanishDubBadge) && !dubLanguages.isEmpty {
+        if (isAnimeContent || showsSpanishDubBadge) && !resolvedDubLanguages.isEmpty {
             HStack(spacing: 4) {
-                if dubLanguages.contains("english") {
+                if resolvedDubLanguages.contains("english") {
                     Text("EN")
                         .font(.system(size: 9, weight: .bold))
                         .foregroundColor(.white)
@@ -52,7 +59,7 @@ struct EpisodeCell: View {
                         .padding(.vertical, 3)
                         .background(englishDubColor, in: Capsule())
                 }
-                if dubLanguages.contains("spanish") {
+                if resolvedDubLanguages.contains("spanish") {
                     Text("ES")
                         .font(.system(size: 9, weight: .bold))
                         .foregroundColor(.white)
