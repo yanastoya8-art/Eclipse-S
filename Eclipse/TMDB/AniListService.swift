@@ -5746,38 +5746,18 @@ final class AniListService {
     ) async throws -> [AniListCatalogKind: [TMDBSearchResult]] {
         guard !kinds.isEmpty else { return [:] }
 
-        Task(priority: .utility) {
-            try? await Task.sleep(nanoseconds: 2_000_000_000)
-            guard !Task.isCancelled else { return }
-            await AniMapMappingService.shared.prepareGlobalIndexIfNeeded()
-        }
-
-        do {
-            let result = try await fetchAnimeCatalogsFromAniList(
-                kinds: kinds,
+        var result: [AniListCatalogKind: [TMDBSearchResult]] = [:]
+        for kind in AniListCatalogKind.allCases where kinds.contains(kind) {
+            let page = try await fetchAnimeCatalogPage(
+                kind,
+                page: 1,
                 limit: limit,
-                tmdbService: tmdbService
+                tmdbService: tmdbService,
+                filters: [:]
             )
-            AnimeProviderHealthCenter.shared.recordAniListSuccess()
-            return result
-        } catch {
-            if Task.isCancelled || error is CancellationError {
-                throw CancellationError()
-            }
-            let reason = AnimeProviderHealthCenter.shared.recordAniListFailure(error)
-            guard AnimeProviderHealthCenter.shared.shouldUseMALFallback(for: reason) else { throw error }
-            AnimeProviderHealthCenter.shared.notifyMALFallbackIfNeeded(reason: "catalogs-\(reason.rawValue)")
-            do {
-                let fallback = try await MALMetadataService.shared.fetchAllAnimeCatalogs(
-                    limit: limit,
-                    tmdbService: tmdbService
-                )
-                return fallback.filter { kinds.contains($0.key) }
-            } catch {
-                AnimeProviderHealthCenter.shared.recordMALFailure(error)
-                throw error
-            }
+            result[kind] = page.results
         }
+        return result
     }
 
     private func fetchAnimeCatalogsFromAniList(
