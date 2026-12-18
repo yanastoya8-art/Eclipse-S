@@ -10722,7 +10722,10 @@ final class AniListService {
                         }
                         guard !results.isEmpty else { continue }
 
-                        let exactMatches = results.filter {\n                    normalized($0.name) == candidateKey\n                        && AnimeTMDBAnimationPolicy.accepts(genreIDs: $0.genreIds)\n                }
+                        let exactMatches = results.filter {
+                    normalized($0.name) == candidateKey
+                        && AnimeTMDBAnimationPolicy.accepts(genreIDs: $0.genreIds)
+                }
                         if !exactMatches.isEmpty {
 
                             let bestExact = exactMatches.min { a, b in
