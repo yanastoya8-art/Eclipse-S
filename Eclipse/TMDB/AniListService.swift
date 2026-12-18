@@ -17998,7 +17998,7 @@ enum CuevanaTVHTTP {
     }
 
     static func seriesURL(in searchHTML: String, candidates: [String]) -> URL? {
-        let pattern = #"<a\b[^>]*href=["'](?:https?://cuevan\.net)?(/series/[^"']+)["'][^>]*>([\s\S]*?)</a>"#
+        let pattern = #"<a\b[^>]*href=["'](?:https?://(?:www\.)?cuevan\.net)?(/series/[^"']+)["'][^>]*>([\s\S]*?)</a>"#
         guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return nil }
         let baseURL = URL(string: "https://cuevan.net/")!
         for match in regex.matches(in: searchHTML, range: NSRange(searchHTML.startIndex..., in: searchHTML)) {
@@ -18026,7 +18026,7 @@ enum CuevanaTVHTTP {
                 return !candidateTokens.isEmpty
                     && candidateTokens.intersection(titleTokens(title)).count >= min(2, candidateTokens.count)
             }
-            if matches, url.host?.lowercased() == "cuevan.net" {
+            if matches, ["cuevan.net", "www.cuevan.net"].contains(url.host?.lowercased() ?? "") {
                 return url
             }
         }
@@ -18112,7 +18112,7 @@ actor CuevanaTVEpisodeDubService {
                     group.addTask {
                         let slug = AnimeGratisHTTP.slug(title)
                         if !slug.isEmpty,
-                           let directURL = URL(string: "https://cuevan.net/series/\\(slug)/") {
+                           let directURL = URL(string: "https://cuevan.net/series/\(slug)/") {
                             let (directHTML, directOK) = await CuevanaTVHTTP.fetch(directURL)
                             if directOK, let directHTML,
                                CuevanaTVHTTP.matchesTitle(in: directHTML, candidates: candidates) {
