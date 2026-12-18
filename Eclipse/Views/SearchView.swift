@@ -3059,6 +3059,7 @@ struct BrowseMediaView: View {
         var cuevanaDuration: TimeInterval = 0
         var animeIdentityDuration: TimeInterval = 0
         var animeRatingDuration: TimeInterval = 0
+        var earlyEligibleResults: [TMDBSearchResult] = []
         if isAnime {
             return try await fetchAnimeProviderBrowsePage(
                 genres: genres, excludedGenres: excludedGenres, years: years,
@@ -3145,9 +3146,9 @@ struct BrowseMediaView: View {
                 }
                 return true
             }
-            let earlyEligible = await TMDBContentFilter.shared.filterBrowseUnsupportedMetadata(earlyFiltered)
-            if !earlyEligible.isEmpty {
-                await onPartialResults?(earlyEligible)
+            earlyEligibleResults = await TMDBContentFilter.shared.filterBrowseUnsupportedMetadata(earlyFiltered)
+            if !earlyEligibleResults.isEmpty {
+                await onPartialResults?(earlyEligibleResults)
             }
 
             // Do not delay verified English/Spanish rows while checking the
@@ -3390,7 +3391,12 @@ struct BrowseMediaView: View {
         // certification filters. The app only resolves fields TMDB cannot
         // filter at discovery time: synopsis and verified production records.
         let unsupportedMetadataStartedAt = Date()
-        pageResults = await TMDBContentFilter.shared.filterBrowseUnsupportedMetadata(pageResults)
+        let earlyEligibleKeys = Set(earlyEligibleResults.map { "\($0.mediaType):\($0.id)" })
+        let notYetResolved = pageResults.filter {
+            !earlyEligibleKeys.contains("\($0.mediaType):\($0.id)")
+        }
+        let verifiedRemaining = await TMDBContentFilter.shared.filterBrowseUnsupportedMetadata(notYetResolved)
+        pageResults = deduplicatedServerResults(earlyEligibleResults + verifiedRemaining)
         let unsupportedMetadataDuration = Date().timeIntervalSince(unsupportedMetadataStartedAt)
         #if DEBUG
         print("[BrowsePerformance] type=\(mediaType) anime=\(isAnime) page=\(page) results=\(pageResults.count) total=\(String(format: "%.2f", Date().timeIntervalSince(browsePageStartedAt)))s cuevana=\(String(format: "%.2f", cuevanaDuration))s animeIdentity=\(String(format: "%.2f", animeIdentityDuration))s animeRatings=\(String(format: "%.2f", animeRatingDuration))s unsupportedMetadata=\(String(format: "%.2f", unsupportedMetadataDuration))s")
