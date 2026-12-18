@@ -3356,7 +3356,7 @@ struct BrowseMediaView: View {
         pageResults = await TMDBContentFilter.shared.filterBrowseUnsupportedMetadata(pageResults)
         let unsupportedMetadataDuration = Date().timeIntervalSince(unsupportedMetadataStartedAt)
         #if DEBUG
-        print("[BrowsePerformance] type=\(mediaType) anime=\(isAnime) page=\(page) results=\(pageResults.count) total=\(String(format: \"%.2f\", Date().timeIntervalSince(browsePageStartedAt)))s cuevana=\(String(format: \"%.2f\", cuevanaDuration))s animeIdentity=\(String(format: \"%.2f\", animeIdentityDuration))s animeRatings=\(String(format: \"%.2f\", animeRatingDuration))s unsupportedMetadata=\(String(format: \"%.2f\", unsupportedMetadataDuration))s")
+        print("[BrowsePerformance] type=\(mediaType) anime=\(isAnime) page=\(page) results=\(pageResults.count) total=\(String(format: "%.2f", Date().timeIntervalSince(browsePageStartedAt)))s cuevana=\(String(format: "%.2f", cuevanaDuration))s animeIdentity=\(String(format: "%.2f", animeIdentityDuration))s animeRatings=\(String(format: "%.2f", animeRatingDuration))s unsupportedMetadata=\(String(format: "%.2f", unsupportedMetadataDuration))s")
         #endif
         return BrowsePageResult(results: pageResults, hasMore: discovered.hasMore)
     }
