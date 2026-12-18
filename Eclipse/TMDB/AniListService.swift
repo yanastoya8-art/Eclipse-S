@@ -5863,6 +5863,10 @@ final class AniListService {
         let boolSetting: (String) -> Bool = { key in
             defaults.object(forKey: key) as? Bool ?? true
         }
+        let statuses = filters["statuses"] as? [String] ?? {
+            if kind == .airing { return ["RELEASING"] }
+            return []
+        }()
 
         let maximumYearValue: Any = (filters["maximumReleaseYear"] as? Int).map { $0 as Any } ?? NSNull()
         var requestBody: [String: Any] = [
@@ -5894,7 +5898,7 @@ final class AniListService {
             "excludeTags": excludedTags,
             "originCountries": countries,
             "formats": filters["formats"] as? [String] ?? [],
-            "statuses": filters["statuses"] as? [String] ?? []
+            "statuses": statuses
         ]
 
         let signatureData = try JSONSerialization.data(withJSONObject: requestBody, options: [.sortedKeys])
