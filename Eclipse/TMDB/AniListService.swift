@@ -10759,6 +10759,7 @@ final class AniListService {
                         }
 
                         let partialMatches = results.filter {
+                            guard AnimeTMDBAnimationPolicy.accepts(genreIDs: $0.genreIds) else { return false }
                             let nameKey = normalized($0.name)
                             return nameKey.contains(candidateKey) || candidateKey.contains(nameKey)
                         }
@@ -10794,18 +10795,12 @@ final class AniListService {
                         }
 
                         if bestMatch == nil {
-                            let best = results.min { a, b in
-                                let aHasAnimation = a.genreIds?.contains(16) == true
-                                let bHasAnimation = b.genreIds?.contains(16) == true
-                                if aHasAnimation != bHasAnimation { return aHasAnimation }
-
-                                let aHasPoster = a.posterPath != nil
-                                let bHasPoster = b.posterPath != nil
-                                if aHasPoster != bHasPoster { return aHasPoster }
-
-                                return a.popularity > b.popularity
-                            }
-                            bestMatch = best
+                            // A title fallback is valid only when TMDB confirms
+                            // the Animation genre; never fall back to a live-action
+                            // Japanese or Korean drama with a similar title.
+                            bestMatch = results
+                                .filter { AnimeTMDBAnimationPolicy.accepts(genreIDs: $0.genreIds) }
+                                .max { $0.popularity < $1.popularity }
                         }
                     }
 
