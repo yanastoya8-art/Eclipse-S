@@ -10866,6 +10866,22 @@ final class AniListService {
                 format: anime.format
             )
 
+            // Resolve the persistent TMDB identity cache before querying AniMap.
+            // Most repeat catalogue visits can then avoid a provider lookup and a
+            // TMDB detail request for every title on the page.
+            if let cached = await AnimeTMDBMatchCache.shared.lookup(cacheKey) {
+                let seededResult = cached.result?.withAnimeIdentitySeed(identitySeed)
+                    .withAnimeArtworkURL(anime.coverImage?.preferredURL())
+                    .withAnimeTags(anime.tags?.map(\.name))
+                    .mergingAnimeMetadata(
+                        genres: anime.genres ?? [],
+                        tags: anime.tags?.map(\.name) ?? [],
+                        studios: anime.detailStudioNames,
+                        ageRating: nil
+                    )
+                return (anime.id, seededResult, nil)
+            }
+
             // AniMap is the preferred identity bridge. Only accept a direct
             // TMDB target when all relevant rows agree on one ID; otherwise
             // continue to the existing title/year TMDB fallback below.
@@ -10941,19 +10957,6 @@ final class AniListService {
                         AnimeTMDBMatchCacheRecord(key: cacheKey, result: result)
                     )
                 }
-            }
-
-            if let cached = await AnimeTMDBMatchCache.shared.lookup(cacheKey) {
-                let seededResult = cached.result?.withAnimeIdentitySeed(identitySeed)
-                    .withAnimeArtworkURL(anime.coverImage?.preferredURL())
-                    .withAnimeTags(anime.tags?.map(\.name))
-                    .mergingAnimeMetadata(
-                        genres: anime.genres ?? [],
-                        tags: anime.tags?.map(\.name) ?? [],
-                        studios: anime.detailStudioNames,
-                        ageRating: nil
-                    )
-                return (anime.id, seededResult, nil)
             }
 
             var bestMatch: TMDBTVShow?
