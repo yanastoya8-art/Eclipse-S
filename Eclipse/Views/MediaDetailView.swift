@@ -3419,6 +3419,19 @@ struct MediaDetailContentView: View {
         // Never let an older metadata request publish into the new detail.
         let requestIdentity = searchResult.stableIdentity
         let requestLanguage = selectedLanguage
+
+        // Resolve TMDB certification at the same time as AniList identity.
+        // Publish this fast fallback as soon as it arrives, then let the more
+        // specific anime sources replace it if they return a rating.
+        async let tmdbFallbackLookup: MaturityRating? = {
+            await tmdbMaturityRatingStore.resolve([
+                (isMovie: searchResult.isMovie, id: searchResult.id)
+            ])
+            return tmdbMaturityRatingStore.rating(
+                isMovie: searchResult.isMovie,
+                id: searchResult.id
+            )
+        }()
         let seededIdentity = searchResult.animeIdentitySeed
         var resolvedMALID = ratingMALID ?? seededIdentity?.malId
         let seededID = [
@@ -3476,6 +3489,19 @@ struct MediaDetailContentView: View {
             guard let anilistID, anilistID > 0 else { return nil }
             return try? await TaizenAnimeAgeRatingService.shared.rating(anilistID: anilistID)
         }()
+        // Do not make the age chip wait for slow anime-specific APIs before
+        // showing an available TMDB certification. Jikan/Taizen still win when
+        // they return, but their network latency no longer delays first display.
+        let tmdbFallbackRating = await tmdbFallbackLookup
+        guard !Task.isCancelled,
+              animeAgeRatingRequestID == requestID,
+              searchResult.stableIdentity == requestIdentity,
+              selectedLanguage == requestLanguage else { return }
+        if let tmdbFallbackRating, tmdbFallbackRating != .unknown {
+            animeAgeCertification = tmdbFallbackRating
+            animeAgeRatingUsesTMDB = true
+        }
+
         let (jikanRating, taizenRating) = await (jikanLookup, taizenLookup)
 
         // Preserve the established source preference: Jikan first, then
@@ -3486,21 +3512,8 @@ struct MediaDetailContentView: View {
             rating = taizenRating
             usesTaizenRating = true
         } else {
-            rating = jikanRating ?? taizenRating
-        }
-
-        // TMDB's official TV/movie content certification is the final
-        // fallback. The detail task already resolves this store independently;
-        // awaiting it here ensures the anime age chip can use it immediately.
-        if rating == nil || rating == .unknown {
-            await tmdbMaturityRatingStore.resolve([
-                (isMovie: searchResult.isMovie, id: searchResult.id)
-            ])
-            rating = tmdbMaturityRatingStore.rating(
-                isMovie: searchResult.isMovie,
-                id: searchResult.id
-            )
-            usesTMDBRating = rating.map { $0 != .unknown } ?? false
+            rating = tmdbFallbackRating ?? jikanRating ?? taizenRating
+            usesTMDBRating = tmdbFallbackRating.map { $0 != .unknown } ?? false
         }
         guard !Task.isCancelled,
               animeAgeRatingRequestID == requestID,
