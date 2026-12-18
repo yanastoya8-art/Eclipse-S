@@ -18185,20 +18185,14 @@ enum CuevanaTVEpisodeDubVisibilityPolicy {
 }
 
 enum AnimeEpisodeDubVisibilityPolicy {
-    /// Positive evidence from either provider is sufficient. If at least one
-    /// provider completed successfully, an episode with no English or Spanish
-    /// evidence is undubbed for the active hide filter. Only fail open when
-    /// both providers failed, because then no reliable episode-level result
-    /// was obtained at all.
+    /// An episode is considered dubbed only when AniKoto/AniWeeb or the
+    /// Spanish episode provider supplies positive episode-level evidence.
+    /// Missing provider data never becomes an implicit dub marker.
     static func shouldShowEpisode(
         hideUndubbed: Bool,
         hasEnglishEvidence: Bool,
-        hasSpanishEvidence: Bool,
-        englishProviderSucceeded: Bool,
-        spanishProviderSucceeded: Bool
+        hasSpanishEvidence: Bool
     ) -> Bool {
-        guard hideUndubbed else { return true }
-        if hasEnglishEvidence || hasSpanishEvidence { return true }
-        return !(englishProviderSucceeded || spanishProviderSucceeded)
+        !hideUndubbed || hasEnglishEvidence || hasSpanishEvidence
     }
 }
