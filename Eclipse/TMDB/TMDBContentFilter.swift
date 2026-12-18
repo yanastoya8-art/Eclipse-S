@@ -953,10 +953,18 @@ class TMDBContentFilter: ObservableObject {
             }
         }
 
-        try? await Task.sleep(nanoseconds: 2_000_000_000)
-        // Freeze eligibility at the two-second deadline. Lookups may continue
-        // warming caches, but a result that missed this window stays excluded
-        // until a fresh server response starts a new completion attempt.
+        let hasUnresolvedAnimeEligibilityMetadata = requiresAnimeAgeRating && pendingRows.contains { result in
+            guard Self.isAnimeResult(result) else { return false }
+            let ageMissing = cachedAnimeAgeRating(for: result).map { $0 == .unknown } ?? true
+            let runtimeMissing = cachedRuntimeMinutes(for: Self.runtimeCacheKey(for: result)) == nil
+            return ageMissing || runtimeMissing
+        }
+        if hasUnresolvedAnimeEligibilityMetadata {
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+        }
+        // Freeze eligibility at the two-second deadline only when required
+        // anime age/runtime metadata was missing. Cached pages skip the fixed
+        // wait entirely; unresolved rows remain excluded until a fresh response.
         let expiredKeys = pendingRows
             .filter { !shouldIncludeServerPendingMetadata($0, allowUnresolved: false) }
             .map { Self.runtimeCacheKey(for: $0) }
