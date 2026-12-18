@@ -180,9 +180,10 @@ actor EclipseServerCatalogService {
             ["voteAverageGte", "minimumRating"], fallback: 6
         ))) * 10))
         let requestedFormats = strings(filters["formats"]).map { $0.uppercased() }
+        let includeAnimeMovies = filters["includeMovies"] as? Bool ?? false
         let excludeAnimeMovies = (filters["excludeAnimeMovies"] as? Bool)
             ?? (filters["hideAnimeMovies"] as? Bool)
-            ?? (requestedFormats.contains("TV") && !requestedFormats.contains("MOVIE"))
+            ?? !includeAnimeMovies
         let upcomingOnly = (filters["upcomingOnly"] as? Bool)
             ?? (filters["showsUpcomingOnly"] as? Bool) ?? false
         let sortRaw = (filters["animeSort"] as? String ?? filters["sortBy"] as? String ?? "")
@@ -228,6 +229,7 @@ actor EclipseServerCatalogService {
             "originCountries": strings(filters["originCountries"]).isEmpty
                 ? strings(filters["selectedCountryCodes"]) : strings(filters["originCountries"]),
             "formats": requestedFormats,
+            "includeMovies": includeAnimeMovies,
             "excludeMovies": excludeAnimeMovies,
             "statuses": upcomingOnly ? ["NOT_YET_RELEASED"] : strings(filters["statuses"]),
             "sort": sort
