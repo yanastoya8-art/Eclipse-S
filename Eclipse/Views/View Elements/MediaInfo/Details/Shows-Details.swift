@@ -1699,8 +1699,7 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
         var episodes = visibleEpisodes(for: detail)
         guard specialEpisodeContext == nil else { return episodes }
 
-        if isAnime, hideUndubbedEpisodes,
-           let status = animeDubProviderStatusBySeason[detail.seasonNumber] {
+        if isAnime, hideUndubbedEpisodes {
             episodes = episodes.filter { episode in
                 let languages = animeDubLanguagesBySeason[detail.seasonNumber]?[episode.episodeNumber] ?? []
                 return AnimeEpisodeDubVisibilityPolicy.shouldShowEpisode(
@@ -1841,8 +1840,7 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
         }
         guard specialEpisodeContext == nil else { return pagedItems }
         if isAnime {
-            guard hideUndubbedEpisodes,
-                  let status = animeDubProviderStatusBySeason[detail.seasonNumber] else { return pagedItems }
+            guard hideUndubbedEpisodes else { return pagedItems }
             return pagedItems.filter { item in
                 let languages = animeDubLanguagesBySeason[detail.seasonNumber]?[item.episode.episodeNumber] ?? []
                 return AnimeEpisodeDubVisibilityPolicy.shouldShowEpisode(
