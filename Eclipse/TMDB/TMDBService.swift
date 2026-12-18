@@ -1131,11 +1131,11 @@ class TMDBService: ObservableObject {
         guard RemoteMediaNumericBoundary.positiveIdentifier(id) != nil else {
             throw TMDBError.invalidURL
         }
-        let cacheKey = "animeAgeMovieReleaseDates_v1_\\(id)"
+        let cacheKey = "animeAgeMovieReleaseDates_v1_\(id)"
         if !forceRefresh, let cached: TMDBReleaseDates = detailCache.get(key: cacheKey) {
             return cached
         }
-        guard let url = URL(string: "\\(baseURL)/movie/\\(id)/release_dates?api_key=\\(apiKey)") else {
+        guard let url = URL(string: "\(baseURL)/movie/\(id)/release_dates?api_key=\(apiKey)") else {
             throw TMDBError.invalidURL
         }
         do {
@@ -1154,11 +1154,11 @@ class TMDBService: ObservableObject {
         guard RemoteMediaNumericBoundary.positiveIdentifier(id) != nil else {
             throw TMDBError.invalidURL
         }
-        let cacheKey = "animeAgeTVContentRatings_v1_\\(id)"
+        let cacheKey = "animeAgeTVContentRatings_v1_\(id)"
         if !forceRefresh, let cached: TMDBContentRatings = detailCache.get(key: cacheKey) {
             return cached
         }
-        guard let url = URL(string: "\\(baseURL)/tv/\\(id)/content_ratings?api_key=\\(apiKey)") else {
+        guard let url = URL(string: "\(baseURL)/tv/\(id)/content_ratings?api_key=\(apiKey)") else {
             throw TMDBError.invalidURL
         }
         do {
