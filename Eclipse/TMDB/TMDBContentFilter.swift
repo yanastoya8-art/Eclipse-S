@@ -1756,7 +1756,7 @@ class TMDBContentFilter: ObservableObject {
         let hideBelowPG13 = defaults.bool(forKey: "catalogHideBelowPG13Anime")
         let hideAllAges = defaults.bool(forKey: "catalogHideAllAgesAnime")
         guard hideBelowPG13 || hideAllAges else { return true }
-        // Anime age classifications come only from AniList, MAL, and TMDB fallback.
+        // Anime age classifications are resolved from TMDB, with AniList as the only fallback.
         guard let rating = cachedAnimeAgeRating(for: result), rating != .unknown else {
             // The existing minimum-age filter fails closed for missing ratings.
             return !hideBelowPG13
