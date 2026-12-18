@@ -179,6 +179,10 @@ actor EclipseServerCatalogService {
         let minimumScore = Int(ceil(max(0, min(10, firstNumber(
             ["voteAverageGte", "minimumRating"], fallback: 6
         ))) * 10))
+        let requestedFormats = strings(filters["formats"]).map { $0.uppercased() }
+        let excludeAnimeMovies = (filters["excludeAnimeMovies"] as? Bool)
+            ?? (filters["hideAnimeMovies"] as? Bool)
+            ?? (requestedFormats.contains("TV") && !requestedFormats.contains("MOVIE"))
         let upcomingOnly = (filters["upcomingOnly"] as? Bool)
             ?? (filters["showsUpcomingOnly"] as? Bool) ?? false
         let sortRaw = (filters["animeSort"] as? String ?? filters["sortBy"] as? String ?? "")
@@ -223,7 +227,8 @@ actor EclipseServerCatalogService {
             "excludeYears": filters["excludedYears"] as? [Int] ?? [],
             "originCountries": strings(filters["originCountries"]).isEmpty
                 ? strings(filters["selectedCountryCodes"]) : strings(filters["originCountries"]),
-            "formats": strings(filters["formats"]),
+            "formats": requestedFormats,
+            "excludeMovies": excludeAnimeMovies,
             "statuses": upcomingOnly ? ["NOT_YET_RELEASED"] : strings(filters["statuses"]),
             "sort": sort
         ]
@@ -291,10 +296,22 @@ actor EclipseServerCatalogService {
                 }
                 return (configurations["anime"] ?? configurations["Anime"]) as? [String: Any] ?? [:]
             }
+            // Genre preferences have several legacy/current representations.
+            // If the live screen supplies any one of them, treat that as the
+            // complete current selection and do not back-fill sibling fields
+            // from saved preferences (which could resurrect stale genres).
+            let liveGenrePreferenceKeys: Set<String> = [
+                "selectedGenreKeys", "excludedGenreKeys",
+                "animeGenres", "animeKeywords",
+                "excludedAnimeGenres", "excludedAnimeKeywords"
+            ]
+            let hasLiveGenrePreferences = liveGenrePreferenceKeys.contains {
+                animeFilters[$0] != nil
+            }
             for (key, value) in savedAnimeFilters {
-                // An explicitly empty live selection means "no filter";
-                // saved preferences are only a fallback for omitted fields.
-                if animeFilters[key] == nil { animeFilters[key] = value }
+                if animeFilters[key] != nil { continue }
+                if hasLiveGenrePreferences && liveGenrePreferenceKeys.contains(key) { continue }
+                animeFilters[key] = value
             }
             let selectedGenreKeys = animeFilters["selectedGenreKeys"] as? [String] ?? []
             let excludedGenreKeys = animeFilters["excludedGenreKeys"] as? [String] ?? []
