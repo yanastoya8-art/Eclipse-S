@@ -62,7 +62,7 @@ actor CuevanaCatalogueIndex {
         cache[key] = CachedAvailability(isAvailable: isAvailable, expiresAt: Date().addingTimeInterval(lifetime))
         if cache.count > maximumCacheEntries {
             let oldestKeys = cache.sorted { $0.value.expiresAt < $1.value.expiresAt }
-                .prefix(cache.count - maximumCacheEntries).map(\\.key)
+                .prefix(cache.count - maximumCacheEntries).map(\.key)
             for key in oldestKeys { cache.removeValue(forKey: key) }
         }
         if let data = try? JSONEncoder().encode(cache) {
