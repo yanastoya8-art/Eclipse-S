@@ -102,6 +102,23 @@ final class BrowseFilterPreferencesPersistenceTests: XCTestCase {
         XCTAssertTrue(excluded.contains("\\"Harem\\""))
     }
 
+    func testAnimeIdentitySeedMergesFreshGenresAndTagsInsteadOfKeepingStalePartialData() {
+        let cached = AnimeMediaIdentitySeed(
+            anilistId: 101,
+            malId: 202,
+            animeTags: ["Isekai"]
+        )
+        let refreshed = AnimeMediaIdentitySeed(
+            anilistId: 101,
+            malId: 202,
+            animeGenres: ["Fantasy", "Adventure"],
+            animeTags: ["Harem"]
+        )
+        let merged = cached.merging(refreshed)
+        XCTAssertEqual(Set(merged.animeGenres ?? []), Set(["Fantasy", "Adventure"]))
+        XCTAssertEqual(Set(merged.animeTags ?? []), Set(["Isekai", "Harem"]))
+    }
+
     func testAnimeGenreFilteringUsesGenreMetadataNotTagMetadata() {
         XCTAssertTrue(AnimeBrowseMetadataFilterPolicy.includes(
             selectedGenres: ["Fantasy"],
@@ -136,9 +153,9 @@ final class BrowseFilterPreferencesPersistenceTests: XCTestCase {
         XCTAssertFalse(AnimeBrowseEligibilityPolicy.includes(
             mediaType: "tv", genreIDs: [18, 10765], hasAnimeIdentity: true
         ))
-        XCTAssertFalse(AnimeBrowseEligibilityPolicy.includes(
+        XCTAssertTrue(AnimeBrowseEligibilityPolicy.includes(
             mediaType: "movie", genreIDs: [16], hasAnimeIdentity: true
-        ))
+        ), "Verified AniList anime movies are valid anime results")
         XCTAssertFalse(AnimeBrowseEligibilityPolicy.includes(
             mediaType: "tv", genreIDs: [16], hasAnimeIdentity: false
         ))

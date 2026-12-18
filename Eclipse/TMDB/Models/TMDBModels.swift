@@ -205,6 +205,7 @@ struct AnimeMediaIdentitySeed: Codable, Equatable, Sendable {
     let malId: Int?
     let kitsuId: Int?
     let format: String?
+    let animeGenres: [String]?
     let animeTags: [String]?
 
     init(
@@ -212,18 +213,20 @@ struct AnimeMediaIdentitySeed: Codable, Equatable, Sendable {
         malId: Int? = nil,
         kitsuId: Int? = nil,
         format: String? = nil,
+        animeGenres: [String]? = nil,
         animeTags: [String]? = nil
     ) {
         self.anilistId = anilistId
         self.malId = malId
         self.kitsuId = kitsuId
         self.format = format
+        self.animeGenres = Self.sanitizedAnimeTags(animeGenres)
         self.animeTags = Self.sanitizedAnimeTags(animeTags)
     }
 
-    /// Merge AniList and MAL identity evidence for a title that appears in
-    /// both catalogues. Prefer a positive AniList ID while retaining the MAL
-    /// ID so either provider can satisfy the selected dub-language filter.
+    /// Merge identity and taxonomy evidence from AniList/MAL lookups. Keep
+    /// both existing and newly fetched genres/tags so a partial cached seed
+    /// cannot mask richer metadata returned by the page-level refresh.
     func merging(_ other: AnimeMediaIdentitySeed?) -> AnimeMediaIdentitySeed {
         guard let other else { return self }
         return AnimeMediaIdentitySeed(
@@ -231,7 +234,8 @@ struct AnimeMediaIdentitySeed: Codable, Equatable, Sendable {
             malId: malId ?? other.malId,
             kitsuId: kitsuId ?? other.kitsuId,
             format: format ?? other.format,
-            animeTags: animeTags ?? other.animeTags
+            animeGenres: (animeGenres ?? []) + (other.animeGenres ?? []),
+            animeTags: (animeTags ?? []) + (other.animeTags ?? [])
         )
     }
 
@@ -274,6 +278,7 @@ struct AnimeMediaIdentitySeed: Codable, Equatable, Sendable {
             malId: safeMAL,
             kitsuId: safeKitsu,
             format: safeFormat,
+            animeGenres: animeGenres,
             animeTags: animeTags
         )
     }
@@ -1605,7 +1610,10 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
     }
 
     func withAnimeIdentitySeed(_ seed: AnimeMediaIdentitySeed?) -> TMDBSearchResult {
-        TMDBSearchResult(
+        let safeSeed = seed?.sanitizedForPersistence
+        let mergedGenres = Array(Set((genreNames ?? []) + (safeSeed?.animeGenres ?? []))).sorted()
+        let mergedTags = Array(Set((animeTags ?? []) + (safeSeed?.animeTags ?? []))).sorted()
+        return TMDBSearchResult(
             id: id,
             mediaType: mediaType,
             title: title,
@@ -1623,16 +1631,16 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             popularity: popularity,
             adult: adult,
             genreIds: genreIds,
-            genreNames: genreNames,
+            genreNames: mergedGenres.isEmpty ? nil : mergedGenres,
             originalLanguage: originalLanguage,
             originCountry: originCountry,
             voteCount: voteCount,
             minimumVoteAverage: minimumVoteAverage,
             isAnimeHint: isAnimeHint,
-            animeIdentitySeed: seed?.sanitizedForPersistence,
+            animeIdentitySeed: safeSeed,
             animeArtworkURL: animeArtworkURL,
             animeLogoURL: animeLogoURL,
-            animeTags: animeTags ?? seed?.animeTags,
+            animeTags: mergedTags.isEmpty ? nil : mergedTags,
             tvMazePosterURL: tvMazePosterURL,
             fanartTVPosterURL: fanartTVPosterURL,
             titlelessPosterURL: titlelessPosterURL,

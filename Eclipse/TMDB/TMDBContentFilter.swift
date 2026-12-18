@@ -21,7 +21,7 @@ enum CatalogRuntimeFilterPolicy {
 
 enum AnimeBrowseEligibilityPolicy {
     static func includes(mediaType: String, genreIDs: [Int]?, hasAnimeIdentity: Bool) -> Bool {
-        mediaType.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "tv"
+        ["tv", "movie"].contains(mediaType.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
             && hasAnimeIdentity
             && genreIDs?.contains(16) == true
     }
@@ -1097,7 +1097,7 @@ class TMDBContentFilter: ObservableObject {
             guard AnimeBrowseEligibilityPolicy.includes(
                 mediaType: result.mediaType,
                 genreIDs: result.genreIds,
-                hasAnimeIdentity: result.animeIdentitySeed != nil
+                hasAnimeIdentity: (result.animeIdentitySeed?.anilistId ?? 0) > 0
             ) else { return false }
             guard !shouldExcludeAnimeSpecialOrOVA(result, defaults: defaults),
                   shouldIncludeAnimeCategoryFilters(result) else { return false }
@@ -1608,38 +1608,46 @@ class TMDBContentFilter: ObservableObject {
         animeEligibilityLock.unlock()
         guard !pending.isEmpty else { return resolved }
 
-        // Bound concurrency to six TMDB detail requests to avoid burst
-        // throttling while still resolving a 30-title Browse page efficiently.
+        // Resolve TMDB's native certification for both anime TV and movies.
+        // A successful detail response with no certificate is cached as
+        // unknown; a transport failure is not cached and may be retried.
         let service = TMDBService.shared
-        let fetched = await withTaskGroup(of: (Int, MaturityRating?).self) { group in
+        let fetched = await withTaskGroup(of: (Int, MaturityRating?, Bool).self) { group in
             var iterator = pending.makeIterator()
             for _ in 0..<min(6, pending.count) {
                 guard let next = iterator.next() else { break }
                 group.addTask {
                     do {
-                        let detail = try await service.getTVShowDetails(id: next.0.id)
-                        return (
-                            next.1.anilistId,
-                            detail.contentRatings?.filterRating
-                        )
+                        if next.0.isMovie {
+                            let detail = try await service.getMovieDetails(id: next.0.id)
+                            return (next.1.anilistId, detail.releaseDates?.filterRating, true)
+                        } else {
+                            let detail = try await service.getTVShowDetails(id: next.0.id)
+                            return (next.1.anilistId, detail.contentRatings?.filterRating, true)
+                        }
                     } catch {
-                        return (next.1.anilistId, nil)
+                        return (next.1.anilistId, nil, false)
                     }
                 }
             }
 
             var values: [Int: MaturityRating] = [:]
-            while let (id, rating) = await group.next() {
-                if let rating, rating != .unknown {
-                    values[id] = rating
+            while let (id, rating, succeeded) = await group.next() {
+                if succeeded {
+                    values[id] = rating ?? .unknown
                 }
                 if let next = iterator.next() {
                     group.addTask {
                         do {
-                            let detail = try await service.getTVShowDetails(id: next.0.id)
-                            return (next.1.anilistId, detail.contentRatings?.filterRating)
+                            if next.0.isMovie {
+                                let detail = try await service.getMovieDetails(id: next.0.id)
+                                return (next.1.anilistId, detail.releaseDates?.filterRating, true)
+                            } else {
+                                let detail = try await service.getTVShowDetails(id: next.0.id)
+                                return (next.1.anilistId, detail.contentRatings?.filterRating, true)
+                            }
                         } catch {
-                            return (next.1.anilistId, nil)
+                            return (next.1.anilistId, nil, false)
                         }
                     }
                 }

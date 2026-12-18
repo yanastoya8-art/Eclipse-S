@@ -3054,7 +3054,17 @@ struct BrowseMediaView: View {
         }
 
         let qualificationStartedAt = ProcessInfo.processInfo.systemUptime
+        // AniList is the anime identity authority, but AniMap can resolve a
+        // TMDB target with a stale or incorrect media mapping. Require a real
+        // AniList ID and TMDB's Animation genre for every card before display.
         let qualified = providerPage.results
+            .filter {
+                AnimeBrowseEligibilityPolicy.includes(
+                    mediaType: $0.mediaType,
+                    genreIDs: $0.genreIds,
+                    hasAnimeIdentity: ($0.animeIdentitySeed?.anilistId ?? 0) > 0
+                )
+            }
             .filter { MyDubListDubFilter.shared.shouldInclude($0) }
             .map { $0.withAnimeHint(true) }
         let qualificationDuration = ProcessInfo.processInfo.systemUptime - qualificationStartedAt

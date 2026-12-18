@@ -11672,13 +11672,13 @@ struct AniListAnimeScheduleMetadata: Sendable {
             let tags = (anime.tags ?? [])
                 .filter { $0.isMediaSpoiler != true }
                 .map(\.name)
-            let tagNames = Array(Set(genres + tags)).sorted()
             result[pair.key] = AnimeMediaIdentitySeed(
                 anilistId: anime.id,
                 malId: anime.idMal,
                 kitsuId: anime.kitsuId,
                 format: anime.format,
-                animeTags: tagNames
+                animeGenres: genres,
+                animeTags: tags
             )
         }
     }
