@@ -18205,8 +18205,11 @@ actor CuevanaTVEpisodeDubService {
 }
 
 enum CuevanaTVEpisodeDubVisibilityPolicy {
+    /// A positive episode-level Cuevana marker is the visibility signal.
+    /// Provider completion/failure must not reveal unmarked episodes while the
+    /// hide toggle is enabled; a late marker immediately makes its episode visible.
     static func shouldShowEpisode(hideUndubbed: Bool, providerSucceeded: Bool, hasSpanishEvidence: Bool) -> Bool {
-        !hideUndubbed || !providerSucceeded || hasSpanishEvidence
+        !hideUndubbed || hasSpanishEvidence
     }
 }
 
