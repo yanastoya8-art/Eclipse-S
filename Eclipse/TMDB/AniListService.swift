@@ -7834,9 +7834,42 @@ final class AniListService {
         return flags
     }
 
+    /// Parse taxonomy data from a direct AniList refresh. This intentionally
+    /// bypasses the shallow node cache, which can contain identity-only snapshots
+    /// without genres/tags and caused Browse filters to behave inconsistently.
+    static func parseAnimeBrowseIdentitySeeds(
+        from data: Data,
+        identifiers: [Int]
+    ) throws -> [Int: AnimeMediaIdentitySeed] {
+        guard data.count <= 2 * 1_024 * 1_024,
+              let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              (root["errors"] as? [Any])?.isEmpty != false,
+              let payload = root["data"] as? [String: Any] else {
+            throw URLError(.cannotParseResponse)
+        }
+        var seeds: [Int: AnimeMediaIdentitySeed] = [:]
+        for (index, id) in identifiers.enumerated() {
+            guard (1...1_000_000_000).contains(id),
+                  let media = payload["a\(index)"] as? [String: Any],
+                  (media["id"] as? Int) == id else { continue }
+            let genres = media["genres"] as? [String] ?? []
+            let tags = (media["tags"] as? [[String: Any]] ?? [])
+                .filter { $0["isMediaSpoiler"] as? Bool != true }
+                .compactMap { $0["name"] as? String }
+            seeds[id] = AnimeMediaIdentitySeed(
+                anilistId: id,
+                malId: media["idMal"] as? Int,
+                format: media["format"] as? String,
+                animeGenres: genres,
+                animeTags: tags
+            )
+        }
+        return seeds
+    }
+
     /// AniList's adult flag is a fast, page-batched signal. A true value is a
     /// definitive adult classification; false is not an age certificate and
-    /// must fall through to MAL or TMDB.
+    /// remains unknown when TMDB has no usable certification.
     func fetchAnimeAdultFlags(anilistIDs: [Int]) async throws -> [Int: Bool] {
         let identifiers = Array(Set(anilistIDs.filter { (1...1_000_000_000).contains($0) })).sorted()
         guard !identifiers.isEmpty else { return [:] }
@@ -11660,26 +11693,34 @@ struct AniListAnimeScheduleMetadata: Sendable {
     let isAdult: Bool?
 }
 
-    /// Fetch complete Browse identity and tag metadata for already-resolved
-    /// AniList IDs. This fills missing MAL crosswalks as well as genre/tag data.
+    /// Fetch complete Browse taxonomy for already-resolved AniList IDs.
+    /// Use a fresh, page-batched GraphQL request instead of the shallow node
+    /// cache: cached identity-only records can omit genres/tags and make local
+    /// include/exclude filters appear to randomly stop working.
     func fetchAnimeBrowseIdentitySeeds(anilistIDs: [Int]) async -> [Int: AnimeMediaIdentitySeed] {
         let ids = Array(Set(anilistIDs.filter { (1...1_000_000_000).contains($0) })).sorted()
         guard !ids.isEmpty else { return [:] }
-        let nodes = await batchFetchAniListNodes(ids: ids)
-        return nodes.reduce(into: [Int: AnimeMediaIdentitySeed]()) { result, pair in
-            let anime = pair.value
-            let genres = anime.genres ?? []
-            let tags = (anime.tags ?? [])
-                .filter { $0.isMediaSpoiler != true }
-                .map(\.name)
-            result[pair.key] = AnimeMediaIdentitySeed(
-                anilistId: anime.id,
-                malId: anime.idMal,
-                kitsuId: anime.kitsuId,
-                format: anime.format,
-                animeGenres: genres,
-                animeTags: tags
+        let selections = ids.enumerated().map { index, id in
+            """
+            a\(index): Media(id: \(id), type: ANIME) {
+                id
+                idMal
+                format
+                genres
+                tags { name rank isMediaSpoiler }
+            }
+            """
+        }.joined(separator: "\n")
+        let query = "query {\n\(selections)\n}"
+        do {
+            let data = try await executeGraphQLQuery(query, token: nil, maxRetries: 1)
+            return try Self.parseAnimeBrowseIdentitySeeds(from: data, identifiers: ids)
+        } catch {
+            Logger.shared.log(
+                "AniList: direct Browse taxonomy refresh failed: \(error.localizedDescription)",
+                type: "Anime"
             )
+            return [:]
         }
     }
 

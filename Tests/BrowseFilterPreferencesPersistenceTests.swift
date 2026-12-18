@@ -102,6 +102,35 @@ final class BrowseFilterPreferencesPersistenceTests: XCTestCase {
         XCTAssertTrue(excluded.contains("\\"Harem\\""))
     }
 
+    func testAniListBrowseTaxonomyParserSeparatesGenresFromTagsAndValidatesIDs() throws {
+        let data = try JSONSerialization.data(withJSONObject: [
+            "data": [
+                "a0": [
+                    "id": 101,
+                    "idMal": 202,
+                    "format": "TV",
+                    "genres": ["Fantasy", "Adventure"],
+                    "tags": [
+                        ["name": "Harem", "rank": 90, "isMediaSpoiler": false],
+                        ["name": "Spoiler Tag", "rank": 40, "isMediaSpoiler": true]
+                    ]
+                ],
+                "a1": [
+                    "id": 999,
+                    "genres": ["Romance"],
+                    "tags": []
+                ]
+            ]
+        ])
+        let seeds = try AniListService.parseAnimeBrowseIdentitySeeds(
+            from: data,
+            identifiers: [101, 102]
+        )
+        XCTAssertEqual(Set(seeds[101]?.animeGenres ?? []), Set(["Fantasy", "Adventure"]))
+        XCTAssertEqual(seeds[101]?.animeTags, ["Harem"])
+        XCTAssertNil(seeds[102], "A mismatched AniList ID must not attach metadata to another title")
+    }
+
     func testAnimeIdentitySeedMergesFreshGenresAndTagsInsteadOfKeepingStalePartialData() {
         let cached = AnimeMediaIdentitySeed(
             anilistId: 101,
