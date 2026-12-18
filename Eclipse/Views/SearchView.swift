@@ -36,16 +36,39 @@ enum BrowsePaginationPolicy {
 actor CuevanaCatalogueIndex {
     static let shared = CuevanaCatalogueIndex()
 
-    private struct CachedAvailability {
+    private struct CachedAvailability: Codable {
         let isAvailable: Bool
         let expiresAt: Date
     }
 
     private var cache: [String: CachedAvailability] = [:]
-    // Cuevana detail links use singular /serie/ and /pelicula/ routes.
+    private static let persistentCacheKey = "cuevanaAvailabilityCache.v2"
     private let baseURL = URL(string: "https://www.cuevana.is/")!
-    private let cacheLifetime: TimeInterval = 6 * 60 * 60
+    private let positiveCacheLifetime: TimeInterval = 6 * 60 * 60
+    private let negativeCacheLifetime: TimeInterval = 20 * 60
     private let requestTimeout: TimeInterval = 3
+    private let maximumCacheEntries = 1_000
+
+    init() {
+        if let data = UserDefaults.standard.data(forKey: Self.persistentCacheKey),
+           let restored = try? JSONDecoder().decode([String: CachedAvailability].self, from: data) {
+            let now = Date()
+            cache = restored.filter { $0.value.expiresAt > now }
+        }
+    }
+
+    private func storeAvailability(_ isAvailable: Bool, for key: String) {
+        let lifetime = isAvailable ? positiveCacheLifetime : negativeCacheLifetime
+        cache[key] = CachedAvailability(isAvailable: isAvailable, expiresAt: Date().addingTimeInterval(lifetime))
+        if cache.count > maximumCacheEntries {
+            let oldestKeys = cache.sorted { $0.value.expiresAt < $1.value.expiresAt }
+                .prefix(cache.count - maximumCacheEntries).map(\\.key)
+            for key in oldestKeys { cache.removeValue(forKey: key) }
+        }
+        if let data = try? JSONEncoder().encode(cache) {
+            UserDefaults.standard.set(data, forKey: Self.persistentCacheKey)
+        }
+    }
 
     func contains(
         titleCandidates: [String],
@@ -53,23 +76,21 @@ actor CuevanaCatalogueIndex {
         posterPath: String? = nil
     ) async -> Bool {
         let route = mediaType == "tv" ? "serie" : "pelicula"
-        let candidates = Array(Set(titleCandidates
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }))
-        guard !candidates.isEmpty else { return false }
-
-        return await withTaskGroup(of: Bool.self, returning: Bool.self) { group in
-            for title in candidates {
-                group.addTask {
-                    await self.isAvailable(title: title, route: route, posterPath: posterPath)
-                }
-            }
-            for await available in group where available {
-                group.cancelAll()
+        var seen = Set<String>()
+        let candidates = titleCandidates.compactMap { rawValue -> String? in
+            let value = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            let key = Self.slug(value)
+            guard !key.isEmpty, seen.insert(key).inserted else { return nil }
+            return value
+        }
+        // Try the preferred title and one meaningful alternate sequentially.
+        // Cross-title concurrency is bounded by the caller below.
+        for title in candidates.prefix(2) {
+            if await isAvailable(title: title, route: route, posterPath: posterPath) {
                 return true
             }
-            return false
         }
+        return false
     }
 
     private func isAvailable(title: String, route: String, posterPath: String?) async -> Bool {
@@ -80,21 +101,9 @@ actor CuevanaCatalogueIndex {
             return cached.isAvailable
         }
 
-        // Try direct routes first. Movie slugs commonly append "-online".
-        let directSlugs = route == "series" ? [slug] : [slug, "\(slug)-online"]
-        for candidate in directSlugs {
-            guard let detailURL = URL(string: "\(route)/\(candidate)/", relativeTo: baseURL)?.absoluteURL else {
-                continue
-            }
-            if await Self.directPageExists(detailURL, route: route, slug: candidate) {
-                cache[key] = CachedAvailability(
-                    isAvailable: true,
-                    expiresAt: Date().addingTimeInterval(cacheLifetime)
-                )
-                return true
-            }
-        }
-
+        // Cuevana detail routes commonly contain provider IDs and localized
+        // slugs, so constructing a path from a TMDB title adds failed network
+        // round-trips. Use the provider's title resolver directly.
         // Cuevana localizes many detail slugs into Spanish, so deriving a path
         // from TMDB's English/original title misses real catalogue entries.
         // Its public search endpoint resolves aliases to canonical detail links.
@@ -120,10 +129,7 @@ actor CuevanaCatalogueIndex {
                 queryTitle: title,
                 posterPath: posterPath
             )
-            cache[key] = CachedAvailability(
-                isAvailable: available,
-                expiresAt: Date().addingTimeInterval(cacheLifetime)
-            )
+            storeAvailability(available, for: key)
             return available
         } catch {
             // A timeout/network failure is not proof that the title is absent.
@@ -3124,19 +3130,37 @@ struct BrowseMediaView: View {
             }
             let cuevanaPosterPaths = otherLanguagePage.results.map(\.posterPath)
             let matchedIndices = await withTaskGroup(of: Int.self, returning: Set<Int>.self) { group in
-                for (index, candidates) in candidateSets.enumerated() {
+                // A rolling window prevents dozens of foreign-title checks from
+                // competing for connections and causing provider throttling.
+                let concurrencyLimit = 4
+                var nextIndex = 0
+                for _ in 0..<min(concurrencyLimit, candidateSets.count) {
+                    let index = nextIndex
+                    nextIndex += 1
                     group.addTask {
                         let found = await CuevanaCatalogueIndex.shared.contains(
-                            titleCandidates: candidates,
+                            titleCandidates: candidateSets[index],
                             mediaType: mediaType,
                             posterPath: cuevanaPosterPaths[index]
                         )
                         return found ? index : -1
                     }
                 }
+
                 var matches = Set<Int>()
-                for await index in group where index >= 0 {
-                    matches.insert(index)
+                while let index = await group.next() {
+                    if index >= 0 { matches.insert(index) }
+                    guard nextIndex < candidateSets.count else { continue }
+                    let scheduledIndex = nextIndex
+                    nextIndex += 1
+                    group.addTask {
+                        let found = await CuevanaCatalogueIndex.shared.contains(
+                            titleCandidates: candidateSets[scheduledIndex],
+                            mediaType: mediaType,
+                            posterPath: cuevanaPosterPaths[scheduledIndex]
+                        )
+                        return found ? scheduledIndex : -1
+                    }
                 }
                 return matches
             }
