@@ -3046,6 +3046,10 @@ struct BrowseMediaView: View {
         page: Int,
         ageRating: BrowseAgeRating
     ) async throws -> BrowsePageResult {
+        let browsePageStartedAt = Date()
+        var cuevanaDuration: TimeInterval = 0
+        var animeIdentityDuration: TimeInterval = 0
+        var animeRatingDuration: TimeInterval = 0
         if isAnime {
             return try await fetchAnimeProviderBrowsePage(
                 genres: genres, excludedGenres: excludedGenres, years: years,
@@ -3117,9 +3121,8 @@ struct BrowseMediaView: View {
             // only for foreign-language TV/movies. If its catalogue cannot be
             // fetched, fail this page rather than silently showing unverified
             // foreign titles or treating a site outage as "not available".
-            // Probe each foreign title's direct Cuevana detail URL in parallel.
-            // The individual requests time out quickly; the whole Cuevana stage
-            // therefore does not serialize dozens of catalogue-page downloads.
+            // Resolve foreign titles through Cuevana search. The bounded task
+            // window and persistent availability cache limit duplicate work.
             let candidateSets = otherLanguagePage.results.map { result in
                 [
                     result.title ?? "",
@@ -3129,6 +3132,7 @@ struct BrowseMediaView: View {
                 ]
             }
             let cuevanaPosterPaths = otherLanguagePage.results.map(\.posterPath)
+            let cuevanaStartedAt = Date()
             let matchedIndices = await withTaskGroup(of: Int.self, returning: Set<Int>.self) { group in
                 // A rolling window prevents dozens of foreign-title checks from
                 // competing for connections and causing provider throttling.
@@ -3164,6 +3168,7 @@ struct BrowseMediaView: View {
                 }
                 return matches
             }
+            cuevanaDuration = Date().timeIntervalSince(cuevanaStartedAt)
             let cuevanaMatches = otherLanguagePage.results.enumerated().compactMap {
                 matchedIndices.contains($0.offset) ? $0.element : nil
             }
@@ -3284,6 +3289,7 @@ struct BrowseMediaView: View {
                 )
             }
 
+            let animeIdentityStartedAt = Date()
             let identifiedResults = await withTaskGroup(of: TMDBSearchResult?.self) { group in
                 var iterator = pageResults.makeIterator()
                 for _ in 0..<min(4, pageResults.count) {
@@ -3301,6 +3307,7 @@ struct BrowseMediaView: View {
                 return collected
             }
 
+            animeIdentityDuration = Date().timeIntervalSince(animeIdentityStartedAt)
             let identifiedAniListIDs = Array(Set(
                 identifiedResults.compactMap { $0.animeIdentitySeed?.anilistId }
             )).sorted()
@@ -3335,15 +3342,22 @@ struct BrowseMediaView: View {
                 if hasTagMetadata && tags.contains(where: excludedAnimeTags.contains) { return false }
                 return MyDubListDubFilter.shared.shouldInclude(result)
             }
+            let animeRatingStartedAt = Date()
             pageResults = await TMDBContentFilter.shared.filterAnimeBrowseResultsResolvingRatings(
                 tagFilteredResults
             )
+            animeRatingDuration = Date().timeIntervalSince(animeRatingStartedAt)
         }
 
         // TMDB has already applied genre/year/country/rating/runtime/
         // certification filters. The app only resolves fields TMDB cannot
         // filter at discovery time: synopsis and verified production records.
+        let unsupportedMetadataStartedAt = Date()
         pageResults = await TMDBContentFilter.shared.filterBrowseUnsupportedMetadata(pageResults)
+        let unsupportedMetadataDuration = Date().timeIntervalSince(unsupportedMetadataStartedAt)
+        #if DEBUG
+        print("[BrowsePerformance] type=\(mediaType) anime=\(isAnime) page=\(page) results=\(pageResults.count) total=\(String(format: \"%.2f\", Date().timeIntervalSince(browsePageStartedAt)))s cuevana=\(String(format: \"%.2f\", cuevanaDuration))s animeIdentity=\(String(format: \"%.2f\", animeIdentityDuration))s animeRatings=\(String(format: \"%.2f\", animeRatingDuration))s unsupportedMetadata=\(String(format: \"%.2f\", unsupportedMetadataDuration))s")
+        #endif
         return BrowsePageResult(results: pageResults, hasMore: discovered.hasMore)
     }
 
