@@ -347,6 +347,39 @@ enum TMDBDiscoverFilterPolicy {
     }
 }
 
+/// Short-lived cache for exact TMDB Discover requests. The complete URL
+/// includes every filter, sort option, page, language, and credential context,
+/// so results from different filter combinations can never be mixed.
+private actor TMDBDiscoverPageCache {
+    private struct Entry {
+        let data: Data
+        let expiresAt: Date
+    }
+
+    private var entries: [String: Entry] = [:]
+    private let lifetime: TimeInterval = 120
+    private let maximumEntries = 160
+
+    func data(for key: String) -> Data? {
+        guard let entry = entries[key] else { return nil }
+        guard entry.expiresAt > Date() else {
+            entries.removeValue(forKey: key)
+            return nil
+        }
+        return entry.data
+    }
+
+    func store(_ data: Data, for key: String) {
+        entries[key] = Entry(data: data, expiresAt: Date().addingTimeInterval(lifetime))
+        if entries.count > maximumEntries {
+            let oldestKeys = entries.sorted { $0.value.expiresAt < $1.value.expiresAt }
+                .prefix(entries.count - maximumEntries)
+                .map(\\.key)
+            for key in oldestKeys { entries.removeValue(forKey: key) }
+        }
+    }
+}
+
 private struct TVMazeShowLookupResponse: Decodable {
     struct Artwork: Decodable {
         let original: String?
@@ -370,6 +403,7 @@ class TMDBService: ObservableObject {
     private let baseURL = tmdbBaseURL
 
     private let rateLimiter = TMDBRateLimiter(maxConcurrent: 4, minInterval: 0.05)
+    private let discoverPageCache = TMDBDiscoverPageCache()
 
     private let storedDetailCache = TMDBDetailCache()
     private var detailCache: TMDBDetailCache {
@@ -2118,8 +2152,16 @@ class TMDBService: ObservableObject {
             queryItems.append(URLQueryItem(name: "vote_average.gte", value: "\(voteAverageGte)"))
         }
 
-        let url = try tmdbURL(path: "/discover/\(normalizedMediaType)", queryItems: queryItems)
-        let (data, _) = try await throttledData(from: url)
+        let url = try tmdbURL(path: "/discover/\\(normalizedMediaType)", queryItems: queryItems)
+        let cacheKey = url.absoluteString
+        let data: Data
+        if let cachedData = await discoverPageCache.data(for: cacheKey) {
+            data = cachedData
+        } else {
+            let (freshData, _) = try await throttledData(from: url)
+            data = freshData
+            await discoverPageCache.store(freshData, for: cacheKey)
+        }
 
         if normalizedMediaType == "tv" {
             let response = try decodeTMDBListResponse(TMDBTVSearchResponse.self, from: data, endpoint: url.path)
