@@ -17863,7 +17863,7 @@ actor AnikotoEpisodeDubService {
             return AnimeEpisodeDubProviderResult(episodeNumbers: [], succeeded: false)
         }
 
-        let key = candidates.map(AnikotoEpisodeDubHTTP.normalized).joined(separator: "|")
+        let key = "episode-page-v2:" + candidates.map(AnikotoEpisodeDubHTTP.normalized).joined(separator: "|")
             + ":" + validNumbers.sorted().map(String.init).joined(separator: ",")
         if let cached = cache[key], cached.expiresAt > Date() { return cached.result }
         if let task = inFlight[key] { return await task.value }
