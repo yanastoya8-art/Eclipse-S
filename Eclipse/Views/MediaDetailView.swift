@@ -3492,7 +3492,7 @@ struct MediaDetailContentView: View {
         if hasValidTMDBRating {
             rating = tmdbFallbackRating
         } else {
-            rating = searchResult.ageRating
+            rating = searchResult.ageRating.map { MaturityRating.classify(certification: $0) }
         }
         let usesTMDBRating = hasValidTMDBRating
         guard !Task.isCancelled,
