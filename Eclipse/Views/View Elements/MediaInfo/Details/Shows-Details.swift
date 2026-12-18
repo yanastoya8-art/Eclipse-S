@@ -1692,11 +1692,37 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
 #endif
 
     private func pageSourceEpisodes(for detail: TMDBSeasonDetail) -> [TMDBEpisode] {
-        // Pagination must use the same air-date-filtered source as the rendered
-        // episode rows. Using the unfiltered provider list here makes page
-        // boundaries drift whenever future episodes are hidden, which can
-        // produce missing rows or apparently empty pages for both TMDB and AniList.
-        visibleEpisodes(for: detail)
+        // Pagination must use the exact same visibility rules as the rendered
+        // rows. Applying dub/availability filtering only after slicing a page
+        // can leave an apparently empty page when all rows on that page are
+        // hidden, even though later pages contain eligible episodes.
+        var episodes = visibleEpisodes(for: detail)
+        guard specialEpisodeContext == nil else { return episodes }
+
+        if isAnime, hideUndubbedEpisodes,
+           let status = animeDubProviderStatusBySeason[detail.seasonNumber] {
+            episodes = episodes.filter { episode in
+                let languages = animeDubLanguagesBySeason[detail.seasonNumber]?[episode.episodeNumber] ?? []
+                return AnimeEpisodeDubVisibilityPolicy.shouldShowEpisode(
+                    hideUndubbed: true,
+                    hasEnglishEvidence: languages.contains("english"),
+                    hasSpanishEvidence: languages.contains("spanish"),
+                    englishProviderSucceeded: status.englishSucceeded,
+                    spanishProviderSucceeded: status.spanishSucceeded
+                )
+            }
+        } else if requiresCuevanaTVDubMarking, hideUndubbedTVEpisodes,
+                  let providerSucceeded = cuevanaDubProviderStatusBySeason[detail.seasonNumber] {
+            episodes = episodes.filter { episode in
+                let languages = cuevanaDubLanguagesBySeason[detail.seasonNumber]?[episode.episodeNumber] ?? []
+                return CuevanaTVEpisodeDubVisibilityPolicy.shouldShowEpisode(
+                    hideUndubbed: true,
+                    providerSucceeded: providerSucceeded,
+                    hasSpanishEvidence: languages.contains("spanish")
+                )
+            }
+        }
+        return episodes
     }
 
     private func episodePages(for detail: TMDBSeasonDetail) -> [EpisodePage] {
