@@ -1376,40 +1376,19 @@ final class AnimeMetadataService {
         tmdbService: TMDBService,
         filters: [String: Any] = [:]
     ) async -> AniListCatalogPageResult? {
-        let totalStartedAt = ProcessInfo.processInfo.systemUptime
-        let providerStartedAt = ProcessInfo.processInfo.systemUptime
-        let providerConstraints = AniListAnimeCatalogFilterBuilder.arguments(filters: filters)
-        let aniListPage = try? await aniListService.fetchAnimeCatalogPage(
+        let startedAt = ProcessInfo.processInfo.systemUptime
+        guard let serverPage = try? await aniListService.fetchAnimeCatalogPage(
             kind, page: page, limit: limit, tmdbService: tmdbService, filters: filters
-        )
-        let providerDuration = ProcessInfo.processInfo.systemUptime - providerStartedAt
-        // MAL's public ranking endpoint cannot express the active provider filters.
-        // Only use it as an unfiltered fallback when AniList is unavailable.
-        let malPage: AniListCatalogPageResult?
-        if aniListPage == nil && providerConstraints.isEmpty {
-            malPage = try? await MALMetadataService.shared.fetchAnimeCatalogPage(
-                kind, page: page, limit: limit, tmdbService: tmdbService
-            )
-        } else {
-            malPage = nil
+        ) else {
+            // Fail closed: never fall back to an unfiltered client-side MAL list.
+            return nil
         }
-        guard aniListPage != nil || malPage != nil else { return nil }
-
-        let merged = mergeAnimeCatalogueResults(aniListPage?.results ?? [], malPage?.results ?? [])
-        let identityStartedAt = ProcessInfo.processInfo.systemUptime
-        let enriched = await enrichAnimeIdentitiesForActiveFilters(merged)
-        let identityDuration = ProcessInfo.processInfo.systemUptime - identityStartedAt
+        let enriched = await enrichAnimeIdentitiesForActiveFilters(serverPage.results)
         #if DEBUG
-        let totalDuration = ProcessInfo.processInfo.systemUptime - totalStartedAt
-        print("[AnimeProviderPerformance] page=\(page) aniList=\(aniListPage?.results.count ?? 0) mal=\(malPage?.results.count ?? 0) merged=\(merged.count) enriched=\(enriched.count) total=\(String(format: "%.2f", totalDuration))s provider=\(String(format: "%.2f", providerDuration))s identityBatch=\(String(format: "%.2f", identityDuration))s")
+        let elapsed = ProcessInfo.processInfo.systemUptime - startedAt
+        print("[AnimeProviderPerformance] page=\(page) server=\(serverPage.results.count) enriched=\(enriched.count) total=\(String(format: "%.2f", elapsed))s")
         #endif
-        return AniListCatalogPageResult(
-            results: enriched,
-            hasMore: AniListCatalogPageResult.shouldContinue(
-                aniListHasNextPage: aniListPage?.hasMore ?? false,
-                malHasNextPage: malPage?.hasMore ?? false
-            )
-        )
+        return AniListCatalogPageResult(results: enriched, hasMore: serverPage.hasMore)
     }
 
     func fetchAnimeCatalogWithMAL(
