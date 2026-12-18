@@ -3463,24 +3463,30 @@ struct MediaDetailContentView: View {
         var rating: MaturityRating?
         var usesTaizenRating = false
         var usesTMDBRating = false
-        if let resolvedMALID, resolvedMALID > 0 {
-            let jikanRating = try? await JikanAnimeAgeRatingService.shared.rating(malID: resolvedMALID)
-            if let jikanRating, jikanRating != .unknown {
-                rating = jikanRating
-            } else if let anilistID, anilistID > 0 {
-                // Jikan can return HTTP 200 with a missing/unrecognized rating.
-                // Treat .unknown like a failed lookup so Taizen's independent
-                // native ageRating field can resolve the classification.
-                let taizenRating = try? await TaizenAnimeAgeRatingService.shared.rating(anilistID: anilistID)
-                rating = taizenRating
-                usesTaizenRating = taizenRating.map { $0 != .unknown } ?? false
-            } else {
-                rating = jikanRating
-            }
-        } else if let anilistID, anilistID > 0 {
-            let taizenRating = try? await TaizenAnimeAgeRatingService.shared.rating(anilistID: anilistID)
+
+        // Jikan (MAL ID) and Taizen (AniList ID) are independent providers.
+        // Start both lookups together instead of waiting for Jikan to fail
+        // before requesting Taizen. This removes a full network round-trip
+        // from the common cold-cache age-rating path.
+        async let jikanLookup: MaturityRating? = {
+            guard let resolvedMALID, resolvedMALID > 0 else { return nil }
+            return try? await JikanAnimeAgeRatingService.shared.rating(malID: resolvedMALID)
+        }()
+        async let taizenLookup: MaturityRating? = {
+            guard let anilistID, anilistID > 0 else { return nil }
+            return try? await TaizenAnimeAgeRatingService.shared.rating(anilistID: anilistID)
+        }()
+        let (jikanRating, taizenRating) = await (jikanLookup, taizenLookup)
+
+        // Preserve the established source preference: Jikan first, then
+        // Taizen, then TMDB. An unknown value is treated as no result.
+        if let jikanRating, jikanRating != .unknown {
+            rating = jikanRating
+        } else if let taizenRating, taizenRating != .unknown {
             rating = taizenRating
-            usesTaizenRating = taizenRating.map { $0 != .unknown } ?? false
+            usesTaizenRating = true
+        } else {
+            rating = jikanRating ?? taizenRating
         }
 
         // TMDB's official TV/movie content certification is the final
