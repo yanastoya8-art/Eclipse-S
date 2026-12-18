@@ -40,53 +40,63 @@ actor EclipseServerCatalogService {
             )
         }
 
-        // Search independent providers at the same time. The previous flow
-        // awaited movie, TV and anime lanes serially, making the total wait the
-        // sum of all provider latencies instead of the slowest provider.
+        // TMDB multi-search indexes movies and series together. Query it once
+        // instead of repeating nearly identical movie/TV searches and searching
+        // TV a third time for anime. AniList qualifies the fetched TV candidates
+        // in one batch request.
+        let wantsMovies = uniqueTypes.contains("movie")
+        let wantsSeries = uniqueTypes.contains("series")
+        let wantsAnime = uniqueTypes.contains("anime")
         var results: [TMDBSearchResult] = []
         var failedMediaTypes: [String] = []
         var warnings: [String] = []
 
-        await withTaskGroup(of: (String, [TMDBSearchResult], Bool).self) { group in
-            for mediaType in uniqueTypes {
-                group.addTask {
-                    do {
-                        switch mediaType {
-                        case "movie":
-                            let values = try await TMDBService.shared.searchMovies(query: query)
-                                .map(\.asSearchResult)
-                            return (mediaType, values, false)
-                        case "series":
-                            let values = try await TMDBService.shared.searchTVShows(query: query)
-                                .map(\.asSearchResult)
-                            return (mediaType, values, false)
-                        case "anime":
-                            let values = try await Self.searchAnimeCandidates(query: query)
-                            return (mediaType, values, false)
-                        default:
-                            return (mediaType, [], false)
-                        }
-                    } catch {
-                        Logger.shared.log(
-                            "Search failed for \(mediaType): \(error.localizedDescription)",
-                            type: "Catalog"
-                        )
-                        return (mediaType, [], true)
-                    }
-                }
-            }
+        let tmdbResults: [TMDBSearchResult]
+        do {
+            tmdbResults = try await TMDBService.shared.searchMulti(query: query, maxPages: 2)
+        } catch {
+            Logger.shared.log(
+                "TMDB multi-search failed queryBytes=\(query.utf8.count): \(error.localizedDescription)",
+                type: "Catalog"
+            )
+            let failed = uniqueTypes
+            lastSearchSucceeded = false
+            return EclipseServerSearchResponse(
+                results: [], succeeded: false, isPartial: false,
+                warnings: failed.map { "search_failed:\($0)" },
+                failedMediaTypes: failed
+            )
+        }
 
-            for await (mediaType, values, failed) in group {
-                results.append(contentsOf: values)
-                if failed {
-                    failedMediaTypes.append(mediaType)
-                    warnings.append("search_failed:\(mediaType)")
-                }
+        let movieResults = tmdbResults.filter { $0.mediaType.lowercased() == "movie" }
+        let tvResults = tmdbResults.filter { $0.mediaType.lowercased() == "tv" }
+        if wantsMovies { results.append(contentsOf: movieResults) }
+        if wantsSeries { results.append(contentsOf: tvResults) }
+
+        if wantsAnime {
+            // Refresh MyDubList while the single AniList identity batch runs.
+            let snapshotTask = Task {
+                if MyDubListDubFilter.shared.prepareCachedSnapshot() { return true }
+                return await MyDubListDubFilter.shared.refresh()
+            }
+            let identities = await AniListService.shared.searchAnimeIdentities(
+                titles: tvResults.map(\.displayTitle)
+            )
+            let animeCandidates = tvResults.enumerated().compactMap { index, candidate -> TMDBSearchResult? in
+                guard index < identities.count, let seed = identities[index] else { return nil }
+                return candidate.withAnimeHint(true).withAnimeIdentitySeed(seed)
+            }
+            let snapshotReady = await snapshotTask.value
+            if snapshotReady {
+                results.append(contentsOf: animeCandidates.filter {
+                    MyDubListDubFilter.shared.shouldInclude($0)
+                })
+            } else {
+                failedMediaTypes.append("anime")
+                warnings.append("search_failed:anime_mydublist")
             }
         }
 
-        // Stable identity deduplication keeps a title returned by both the
-        // generic TV and anime lanes from appearing twice.
         var unique: [String: TMDBSearchResult] = [:]
         for result in results {
             if let existing = unique[result.stableIdentity] {
@@ -106,32 +116,6 @@ actor EclipseServerCatalogService {
             warnings: warnings,
             failedMediaTypes: failedMediaTypes.sorted()
         )
-    }
-
-    /// The anime search lane shares its TMDB title lookup with the normal TV
-    /// search lane, but resolves anime identities in one AniList GraphQL batch
-    /// instead of one request per candidate. MyDubList refresh runs alongside
-    /// the TMDB request and remains the title-level dub eligibility authority.
-    private static func searchAnimeCandidates(query: String) async throws -> [TMDBSearchResult] {
-        let snapshotTask = Task {
-            if !MyDubListDubFilter.shared.prepareCachedSnapshot() {
-                await MyDubListDubFilter.shared.refresh()
-            }
-        }
-        let shows = try await TMDBService.shared.searchTVShows(query: query)
-        await snapshotTask.value
-
-        let candidates = shows.map { $0.asSearchResult.withAnimeHint(true) }
-        guard !candidates.isEmpty else { return [] }
-
-        let identities = await AniListService.shared.searchAnimeIdentities(
-            titles: candidates.map(\.displayTitle)
-        )
-        let enriched = candidates.enumerated().map { index, candidate in
-            guard let seed = identities[index] else { return candidate }
-            return candidate.withAnimeIdentitySeed(seed)
-        }
-        return enriched.filter { MyDubListDubFilter.shared.shouldInclude($0) }
     }
 
     func browse(mediaType: String, page: Int, filters: [String: Any]) async -> EclipseServerBrowseResponse? {
