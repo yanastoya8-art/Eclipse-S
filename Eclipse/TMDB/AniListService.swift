@@ -17885,11 +17885,11 @@ actor AnikotoEpisodeDubService {
                         let number = orderedNumbers[nextIndex]
                         nextIndex += 1
                         group.addTask {
-                            guard let url = URL(string: "https://anikoto.cz/watch/\\(watchSlug)/ep-\\(number)") else {
+                            guard let url = URL(string: "https://anikoto.cz/watch/\(watchSlug)/ep-\(number)") else {
                                 return (number, false, false)
                             }
                             let (html, succeeded) = await AnikotoEpisodeDubHTTP.fetchHTML(
-                                url, referer: "https://anikoto.cz/watch/\\(watchSlug)"
+                                url, referer: "https://anikoto.cz/watch/\(watchSlug)"
                             )
                             guard succeeded, let html else { return (number, false, false) }
                             return (number, true, AnikotoEpisodeDubPagePolicy.hasEnglishDub(in: html))
@@ -17902,11 +17902,11 @@ actor AnikotoEpisodeDubService {
                         let number = orderedNumbers[nextIndex]
                         nextIndex += 1
                         group.addTask {
-                            guard let url = URL(string: "https://anikoto.cz/watch/\\(watchSlug)/ep-\\(number)") else {
+                            guard let url = URL(string: "https://anikoto.cz/watch/\(watchSlug)/ep-\(number)") else {
                                 return (number, false, false)
                             }
                             let (html, succeeded) = await AnikotoEpisodeDubHTTP.fetchHTML(
-                                url, referer: "https://anikoto.cz/watch/\\(watchSlug)"
+                                url, referer: "https://anikoto.cz/watch/\(watchSlug)"
                             )
                             guard succeeded, let html else { return (number, false, false) }
                             return (number, true, AnikotoEpisodeDubPagePolicy.hasEnglishDub(in: html))
