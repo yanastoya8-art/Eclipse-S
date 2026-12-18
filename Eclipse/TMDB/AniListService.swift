@@ -7820,9 +7820,9 @@ final class AniListService {
         let identifiers = Array(Set(anilistIDs.filter { (1...1_000_000_000).contains($0) })).sorted()
         guard !identifiers.isEmpty else { return [:] }
         let selections = identifiers.enumerated().map { index, id in
-            "a\\(index): Media(id: \\(id), type: ANIME) { id isAdult }"
-        }.joined(separator: "\\n")
-        let query = "query {\\n\\(selections)\\n}"
+            "a\(index): Media(id: \(id), type: ANIME) { id isAdult }"
+        }.joined(separator: "\n")
+        let query = "query {\n\(selections)\n}"
         let data = try await executeGraphQLQuery(query, token: nil)
         guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
               (root["errors"] as? [Any])?.isEmpty != false,
@@ -7831,7 +7831,7 @@ final class AniListService {
         }
         var flags: [Int: Bool] = [:]
         for (index, id) in identifiers.enumerated() {
-            guard let media = payload["a\\(index)"] as? [String: Any],
+            guard let media = payload["a\(index)"] as? [String: Any],
                   (media["id"] as? Int) == id,
                   let isAdult = media["isAdult"] as? Bool else { continue }
             flags[id] = isAdult
