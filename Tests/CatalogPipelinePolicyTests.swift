@@ -435,6 +435,23 @@ final class TaizenAnimeAgeRatingTests: XCTestCase {
     }
 }
 
+final class AnikotoEpisodeDubPagePolicyTests: XCTestCase {
+    func testEpisodeMetadataWithEnglishSubAndDubMarksEpisode() {
+        let html = #"<meta name="description" content="Watch Solo Leveling Episode 1 online with English SUB, DUB.">"#
+        XCTAssertTrue(AnikotoEpisodeDubPagePolicy.hasEnglishDub(in: html))
+    }
+
+    func testSubOnlyEpisodeMetadataDoesNotMarkEnglishDub() {
+        let html = #"<meta name="description" content="Watch this episode with English SUB only.">"#
+        XCTAssertFalse(AnikotoEpisodeDubPagePolicy.hasEnglishDub(in: html))
+    }
+
+    func testSeriesWideDubBadgeIsNotUsedAsEpisodeEvidence() {
+        let html = #"<div class="series-sub-dub">SUB/DUB</div>"#
+        XCTAssertFalse(AnikotoEpisodeDubPagePolicy.hasEnglishDub(in: html))
+    }
+}
+
 final class VerifiedCatalogSourceDecodingTests: XCTestCase {
     func testAnikotoProviderLabelDecodesAsEnglishDubSource() throws {
         let data = Data("\"Anikoto\"".utf8)
