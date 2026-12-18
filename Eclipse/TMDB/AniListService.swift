@@ -17916,8 +17916,9 @@ actor AnikotoEpisodeDubService {
                 }
                 let successfulChecks = episodeResults.filter { $0.1 }.count
                 guard successfulChecks > 0 else { continue }
-                let dubbedNumbers = Set(episodeResults.compactMap { number, succeeded, hasDub in
-                    succeeded && hasDub ? number : nil
+                let dubbedNumbers = Set(episodeResults.compactMap { result -> Int? in
+                    guard result.1, result.2 else { return nil }
+                    return result.0
                 })
                 return AnimeEpisodeDubProviderResult(
                     episodeNumbers: dubbedNumbers,
