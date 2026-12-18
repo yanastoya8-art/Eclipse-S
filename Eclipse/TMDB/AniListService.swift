@@ -17807,20 +17807,29 @@ struct AnimeGratisEpisodeDubResult: Sendable {
 
 enum AnimeGratisHTTP {
     static func fetch(_ url: URL) async -> (String?, Bool) {
-        var request = URLRequest(url: url)
-        request.timeoutInterval = 4
-        request.setValue("text/html,application/xhtml+xml", forHTTPHeaderField: "Accept")
-        request.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Version/17.0 Mobile/15E148 Safari/604.1", forHTTPHeaderField: "User-Agent")
-        do {
-            let (data, response) = try await URLSession.shared.data(for: request)
-            guard let http = response as? HTTPURLResponse,
-                  (200..<300).contains(http.statusCode),
-                  data.count <= 5 * 1_024 * 1_024,
-                  let html = String(data: data, encoding: .utf8) else { return (nil, false) }
-            return (html, true)
-        } catch {
-            return (nil, false)
+        // Retry transient timeouts/rate limits once, but keep the retry bounded.
+        // This is especially important when an entire season is being checked.
+        for attempt in 0..<2 {
+            var request = URLRequest(url: url)
+            request.timeoutInterval = 6
+            request.setValue("text/html,application/xhtml+xml", forHTTPHeaderField: "Accept")
+            request.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Version/17.0 Mobile/15E148 Safari/604.1", forHTTPHeaderField: "User-Agent")
+            do {
+                let (data, response) = try await URLSession.shared.data(for: request)
+                guard let http = response as? HTTPURLResponse,
+                      (200..<300).contains(http.statusCode),
+                      data.count <= 5 * 1_024 * 1_024,
+                      let html = String(data: data, encoding: .utf8) else {
+                    if attempt == 0 { try? await Task.sleep(nanoseconds: 250_000_000) }
+                    continue
+                }
+                return (html, true)
+            } catch {
+                if Task.isCancelled { return (nil, false) }
+                if attempt == 0 { try? await Task.sleep(nanoseconds: 250_000_000) }
+            }
         }
+        return (nil, false)
     }
 
     static func slug(_ title: String) -> String {
@@ -17896,14 +17905,17 @@ enum AnimeGratisHTTP {
         // labels can appear before or after the episode metadata section, so
         // inspect the normalized page text instead of truncating at a heading.
         var languages = Set<String>()
-        if plain.contains("audio latino")
-            || plain.contains("latino (lat)")
-            || plain.contains("audio castellano")
-            || plain.contains("castellano (es)")
-            || plain.contains("idioma: latino")
-            || plain.contains("idioma latino")
-            || plain.contains("idioma: castellano")
-            || plain.contains("idioma castellano") {
+        // Accept both Spanish dub variants explicitly. Do not treat generic
+        // "subbed/subtitulado" labels or a page's language selector as dub
+        // evidence unless the episode page identifies Spanish audio itself.
+        let spanishAudioPhrases = [
+            "audio latino", "audio: latino", "español latino", "espanol latino",
+            "latino (lat)", "idioma: latino", "idioma latino",
+            "audio castellano", "audio: castellano", "español castellano",
+            "espanol castellano", "castellano (es)", "idioma: castellano",
+            "idioma castellano"
+        ]
+        if spanishAudioPhrases.contains(where: plain.contains) {
             languages.insert("spanish")
         }
         return languages
@@ -17988,7 +18000,13 @@ actor AnimeGratisEpisodeDubService {
             // concurrent pass instead of serial batches that could take a
             // multiple of the provider timeout for a full cour.
             let results = await withTaskGroup(of: (Int, Bool, Set<String>).self) { group in
-                for number in orderedNumbers {
+                // Keep the whole episode inventory check concurrent without
+                // flooding AnimeGratis with hundreds of simultaneous requests.
+                let maximumConcurrentEpisodeRequests = 6
+                var nextIndex = 0
+                for _ in 0..<min(maximumConcurrentEpisodeRequests, orderedNumbers.count) {
+                    let number = orderedNumbers[nextIndex]
+                    nextIndex += 1
                     group.addTask {
                         guard let url = URL(string: "https://animegratis.net\(episodeBase)/episodio-\(number)") else {
                             return (number, false, Set<String>())
@@ -17998,7 +18016,19 @@ actor AnimeGratisEpisodeDubService {
                     }
                 }
                 var collected: [(Int, Bool, Set<String>)] = []
-                for await result in group { collected.append(result) }
+                while let result = await group.next() {
+                    collected.append(result)
+                    guard nextIndex < orderedNumbers.count else { continue }
+                    let number = orderedNumbers[nextIndex]
+                    nextIndex += 1
+                    group.addTask {
+                        guard let url = URL(string: "https://animegratis.net\(episodeBase)/episodio-\(number)") else {
+                            return (number, false, Set<String>())
+                        }
+                        let (html, ok) = await AnimeGratisHTTP.fetch(url)
+                        return (number, ok, html.map(AnimeGratisHTTP.episodeLanguages(in:)) ?? [])
+                    }
+                }
                 return collected
             }
             for (number, succeeded, languages) in results {
