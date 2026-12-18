@@ -15,6 +15,13 @@ struct EclipseServerBrowseResponse {
     let warnings: [String]
 }
 
+private struct MyDubListWorkerAnimeResponse: Decodable {
+    let results: [TMDBSearchResult]
+    let hasMore: Bool
+    let providerPage: Int
+    let providerOffset: Int
+}
+
 actor EclipseServerCatalogService {
     static let shared = EclipseServerCatalogService()
 
@@ -22,6 +29,7 @@ actor EclipseServerCatalogService {
     static let providerBaseURL = URL(string: "https://catalogue-api-production-2d437ab5.up.railway.app")!
     private let baseURL = EclipseServerCatalogService.providerBaseURL
     private var lastSearchSucceeded = false
+    private var animeWorkerCursors: [String: (providerPage: Int, providerOffset: Int)] = [:]
 
     private init() {}
 
@@ -125,6 +133,128 @@ actor EclipseServerCatalogService {
         )
     }
 
+    private func fetchAnimeBrowsePage(
+        filters: [String: Any],
+        page: Int
+    ) async -> EclipseServerBrowseResponse? {
+        let defaults = ProfileSettingsStore.active
+        func strings(_ value: Any?) -> [String] {
+            (value as? [String] ?? []).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+        }
+        func boolSetting(_ key: String, default defaultValue: Bool) -> Bool {
+            defaults.object(forKey: key) as? Bool ?? defaultValue
+        }
+        func firstNumber(_ keys: [String], fallback: Double) -> Double {
+            for key in keys {
+                if let value = filters[key] as? NSNumber { return value.doubleValue }
+            }
+            return fallback
+        }
+        let selectedKeys = strings(filters["selectedGenreKeys"])
+        let excludedKeys = strings(filters["excludedGenreKeys"])
+        let includeGenres = strings(filters["animeGenres"]).isEmpty
+            ? selectedKeys.filter { !$0.lowercased().hasPrefix("keyword-") }
+            : strings(filters["animeGenres"])
+        let includeTags = strings(filters["animeKeywords"]).isEmpty
+            ? selectedKeys.filter { $0.lowercased().hasPrefix("keyword-") }
+                .map { String($0.dropFirst("keyword-".count)) }
+            : strings(filters["animeKeywords"])
+        let excludeGenres = strings(filters["excludedAnimeGenres"]).isEmpty
+            ? excludedKeys.filter { !$0.lowercased().hasPrefix("keyword-") }
+            : strings(filters["excludedAnimeGenres"])
+        let excludeTags = strings(filters["excludedAnimeKeywords"]).isEmpty
+            ? excludedKeys.filter { $0.lowercased().hasPrefix("keyword-") }
+                .map { String($0.dropFirst("keyword-".count)) }
+            : strings(filters["excludedAnimeKeywords"])
+        let minimumScore = Int(ceil(max(0, min(10, firstNumber(
+            ["voteAverageGte", "minimumRating"], fallback: 6
+        ))) * 10))
+        let upcomingOnly = (filters["upcomingOnly"] as? Bool)
+            ?? (filters["showsUpcomingOnly"] as? Bool) ?? false
+        let sortRaw = (filters["animeSort"] as? String ?? filters["sortBy"] as? String ?? "")
+            .lowercased()
+        let sort: String
+        if sortRaw.contains("score") || sortRaw.contains("rating") { sort = "SCORE_DESC" }
+        else if sortRaw.contains("date") || sortRaw.contains("newest") { sort = "START_DATE_DESC" }
+        else if sortRaw.contains("title") { sort = "TITLE_ROMAJI" }
+        else { sort = "POPULARITY_DESC" }
+
+        var requestBody: [String: Any] = [
+            "minimumRuntime": boolSetting("catalogHideUnder20MinuteContent", default: true),
+            "minimumYear": max(1994, filters["minimumReleaseYear"] as? Int ?? 1994),
+            "minimumScore": minimumScore,
+            "minimumAge": 13,
+            "hideAllAges": true,
+            "hideBelowPG13": true,
+            "hideHentai": boolSetting("catalogHideHentai", default: true),
+            "hideYuri": boolSetting("catalogHideYuri", default: true),
+            "hideYaoi": boolSetting("catalogHideYaoi", default: true),
+            "hideUnwantedCategories": true,
+            "hideSpecialsAndOVAs": boolSetting("catalogHideAnimeSpecialsAndOVAs", default: true),
+            "hideUnreleased": upcomingOnly ? false : boolSetting("catalogHideUnreleasedAnime", default: true),
+            "upcomingOnly": upcomingOnly,
+            "harem": (filters["harem"] as? String ?? "exclude").lowercased(),
+            "isekai": (filters["isekai"] as? String ?? "exclude").lowercased(),
+            "includeGenres": includeGenres,
+            "includeTags": includeTags,
+            "excludeGenres": excludeGenres,
+            "excludeTags": excludeTags,
+            "includeYears": filters["selectedYears"] as? [Int] ?? [],
+            "excludeYears": filters["excludedYears"] as? [Int] ?? [],
+            "originCountries": strings(filters["originCountries"]).isEmpty
+                ? strings(filters["selectedCountryCodes"]) : strings(filters["originCountries"]),
+            "formats": strings(filters["formats"]),
+            "statuses": upcomingOnly ? ["NOT_YET_RELEASED"] : strings(filters["statuses"]),
+            "sort": sort
+        ]
+        if let maximumYear = filters["maximumReleaseYear"] as? Int {
+            requestBody["maximumYear"] = maximumYear
+        }
+
+        guard let signatureData = try? JSONSerialization.data(
+            withJSONObject: requestBody,
+            options: [.sortedKeys]
+        ) else { return nil }
+        let signature = signatureData.base64EncodedString()
+        let cursor = page <= 1
+            ? (providerPage: 1, providerOffset: 0)
+            : (animeWorkerCursors[signature] ?? (providerPage: 1, providerOffset: 0))
+        requestBody["providerPage"] = cursor.providerPage
+        requestBody["providerOffset"] = cursor.providerOffset
+
+        guard let url = URL(string: "https://mydublist-eclipse.yana-stoya8.workers.dev/api/eclipse/anime") else {
+            return nil
+        }
+        var request = URLRequest(url: url, timeoutInterval: 8)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("Eclipse/1.0", forHTTPHeaderField: "User-Agent")
+        do {
+            request.httpBody = try JSONSerialization.data(withJSONObject: requestBody)
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
+                let status = (response as? HTTPURLResponse)?.statusCode ?? -1
+                Logger.shared.log("MyDubList anime Worker failed HTTP \(status)", type: "Catalog")
+                return nil
+            }
+            let decoded = try JSONDecoder().decode(MyDubListWorkerAnimeResponse.self, from: data)
+            animeWorkerCursors[signature] = (
+                providerPage: decoded.providerPage,
+                providerOffset: decoded.providerOffset
+            )
+            return EclipseServerBrowseResponse(
+                results: decoded.results,
+                hasMore: decoded.hasMore,
+                isPartial: false,
+                warnings: []
+            )
+        } catch {
+            Logger.shared.log("MyDubList anime Worker request failed: \(error.localizedDescription)", type: "Catalog")
+            return nil
+        }
+    }
+
     func browse(mediaType: String, page: Int, filters: [String: Any]) async -> EclipseServerBrowseResponse? {
         let normalizedType = mediaType.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         switch normalizedType {
@@ -182,49 +312,25 @@ actor EclipseServerCatalogService {
             }
             if animeFilters["minimumReleaseYear"] == nil { animeFilters["minimumReleaseYear"] = 1994 }
 
-            let hasMyDubListSnapshot = MyDubListDubFilter.shared.prepareCachedSnapshot()
-            if !hasMyDubListSnapshot {
-                // Refresh asynchronously; browse should not block on a cold
-                // dub dataset. Unknown status is not a negative eligibility result.
-                Task { _ = await MyDubListDubFilter.shared.refresh() }
-            }
-            let myDubListReady = hasMyDubListSnapshot
-                || MyDubListDubFilter.shared.isReadyForCurrentSelection()
-            let sort = (animeFilters["animeSort"] as? String ?? animeFilters["sortBy"] as? String ?? "").lowercased()
-            let kind: AniListService.AniListCatalogKind =
-                sort.contains("rating") || sort.contains("score") ? .topRated
-                : (sort.contains("air") ? .airing
-                : (sort.contains("trend") ? .trending : .popular))
-            guard let pageResult = await AnimeMetadataService.shared.fetchAnimeCatalogPageWithMAL(
-                kind, page: page, limit: 12, tmdbService: TMDBService.shared,
-                filters: animeFilters
-            ) else {
+            guard let pageResult = await fetchAnimeBrowsePage(filters: animeFilters, page: page) else {
                 lastSearchSucceeded = false
-                return EclipseServerBrowseResponse(results: [], hasMore: false, isPartial: true, warnings: ["anime_discovery_unavailable"])
+                return EclipseServerBrowseResponse(
+                    results: [], hasMore: false, isPartial: true,
+                    warnings: ["mydublist_anime_worker_unavailable"]
+                )
             }
-            let locallyEligible = TMDBContentFilter.shared.filterAnimeBrowseResults(
-                pageResult.results,
-                allowUpcomingContent: animeFilters["upcomingOnly"] as? Bool == true,
-                ageRatingRawValue: animeFilters["browseAgeRating"] as? String
-                    ?? animeFilters["ageRatingRawValue"] as? String
-            )
-            var eligible = locallyEligible.filter { !myDubListReady || MyDubListDubFilter.shared.shouldInclude($0) }
-            // Resolve English-titled poster artwork for the first visible anime cards.
-            await withTaskGroup(of: (Int, String?).self) { group in
-                for (index, result) in eligible.prefix(6).enumerated() {
-                    group.addTask {
-                        let poster = await TMDBService.shared.getEnglishFullHDTitlePoster(id: result.id, mediaType: result.isMovie ? "movie" : "tv")
-                        return (index, poster?.url)
-                    }
-                }
-                for await (index, posterURL) in group {
-                    if let posterURL { eligible[index] = eligible[index].withFanartTVPosterURL(posterURL) }
-                }
-            }
-            // Warm Fanart logos and 4K titleless hero backgrounds for visible
-            // AniMap-crosswalked anime cards, alongside their TMDB detail cache.
+            var eligible = pageResult.results
+
+            // All catalogue eligibility decisions (dub language, genre/theme,
+            // year, score, runtime, content exclusions, official production and
+            // TMDB PG-13+ certification) are already applied by the Worker.
+            // Keep artwork/detail enrichment asynchronous so it cannot delay
+            // the 30-result browse response.
             for result in eligible.prefix(6) {
                 Task(priority: .utility) {
+                    _ = await TMDBService.shared.getEnglishFullHDTitlePoster(
+                        id: result.id, mediaType: result.isMovie ? "movie" : "tv"
+                    )
                     if result.isMovie {
                         guard let detail = try? await TMDBService.shared.getMovieDetails(id: result.id) else { return }
                         async let logo = FanartTVLogoService.shared.logoURL(imdbID: detail.imdbId)
@@ -257,23 +363,13 @@ actor EclipseServerCatalogService {
                 }
             }
 
-            // Warm canonical AniList episode/detail snapshots for the first
-            // visible titles so opening a card can reuse already-resolved data.
-            for result in eligible.filter({ !$0.isMovie }).prefix(4) {
-                Task(priority: .utility) {
-                    _ = await AniListService.shared.prefetchAnimeDetailSnapshot(
-                        tmdbShowId: result.id,
-                        seedAniListId: result.animeIdentitySeed?.anilistId,
-                        seedMALId: result.animeIdentitySeed?.malId,
-                        allowStaleSnapshot: true
-                    )
-                }
-            }
+            // AniMap identity seeds are returned by the Worker. Keep the
+            // existing season/episode mapping path, but do not re-run catalogue
+            // filtering in the app.
             lastSearchSucceeded = true
             return EclipseServerBrowseResponse(
                 results: eligible, hasMore: pageResult.hasMore,
-                isPartial: !myDubListReady,
-                warnings: myDubListReady ? [] : ["mydublist_unavailable_dub_eligibility_unknown"]
+                isPartial: false, warnings: []
             )
         case "series", "tv":
             var tvFilters = filters
