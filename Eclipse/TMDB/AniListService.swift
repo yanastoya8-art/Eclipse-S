@@ -10851,7 +10851,7 @@ final class AniListService {
         let langCode = self.preferredLanguageCode
         // Bump the match-cache namespace when the lookup strategy changes so
         // old first-page-only misses do not keep hiding valid anime results.
-        let cacheLanguage = self.tmdbMatchCacheLanguage + "|animap-first-v1"
+        let cacheLanguage = self.tmdbMatchCacheLanguage + "|animap-animation-only-v2"
 
         guard let matches = try? await TrackerImportWork.map(animeList, operation: { anime -> (Int, TMDBSearchResult?, AnimeTMDBMatchCacheRecord?) in
             try Task.checkCancellation()
