@@ -46,7 +46,7 @@ actor CuevanaCatalogueIndex {
     private let baseURL = URL(string: "https://cuevan.net/")!
     private let positiveCacheLifetime: TimeInterval = 6 * 60 * 60
     private let negativeCacheLifetime: TimeInterval = 20 * 60
-    private let requestTimeout: TimeInterval = 3
+    private let requestTimeout: TimeInterval = 7
     private let maximumCacheEntries = 1_000
 
     init() {
@@ -113,29 +113,47 @@ actor CuevanaCatalogueIndex {
         ) else { return false }
         components.queryItems = [URLQueryItem(name: "q", value: title)]
         guard let searchURL = components.url else { return false }
-        let request = Self.browserRequest(for: searchURL, timeout: requestTimeout)
-
-        do {
-            let (data, response) = try await URLSession.shared.data(for: request)
-            guard let http = response as? HTTPURLResponse,
-                  (200..<300).contains(http.statusCode),
-                  data.count <= 4 * 1_024 * 1_024,
-                  let html = String(data: data, encoding: .utf8) else {
+        // Cuevan's search endpoint sometimes responds with a temporary
+        // anti-bot/interstitial page. Retry that response once and never cache
+        // it as a negative title match.
+        for attempt in 0..<2 {
+            let request = Self.browserRequest(for: searchURL, timeout: requestTimeout)
+            do {
+                let (data, response) = try await URLSession.shared.data(for: request)
+                guard let http = response as? HTTPURLResponse,
+                      (200..<300).contains(http.statusCode),
+                      data.count <= 4 * 1_024 * 1_024,
+                      let html = String(data: data, encoding: .utf8) else {
+                    if attempt == 0 { try? await Task.sleep(nanoseconds: 300_000_000) }
+                    continue
+                }
+                let available = Self.searchResultsContainMatch(
+                    html,
+                    route: route,
+                    queryTitle: title,
+                    posterPath: posterPath
+                )
+                if available {
+                    storeAvailability(true, for: key)
+                    return true
+                }
+                let isInterstitial = html.localizedCaseInsensitiveContains("señal interceptada")
+                    || html.localizedCaseInsensitiveContains("captcha")
+                    || html.localizedCaseInsensitiveContains("cloudflare")
+                if isInterstitial {
+                    if attempt == 0 { try? await Task.sleep(nanoseconds: 300_000_000) }
+                    continue
+                }
+                storeAvailability(false, for: key)
                 return false
+            } catch {
+                if Task.isCancelled { return false }
+                if attempt == 0 { try? await Task.sleep(nanoseconds: 300_000_000) }
             }
-            let available = Self.searchResultsContainMatch(
-                html,
-                route: route,
-                queryTitle: title,
-                posterPath: posterPath
-            )
-            storeAvailability(available, for: key)
-            return available
-        } catch {
-            // A timeout/network failure is not proof that the title is absent.
-            // Do not cache failures; a later browse attempt can retry.
-            return false
         }
+        // A timeout, blocked response, or transport failure is not proof that
+        // the title is absent. Leave the cache untouched so a later browse can retry.
+        return false
     }
 
     private static func browserRequest(for url: URL, timeout: TimeInterval) -> URLRequest {
