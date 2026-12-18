@@ -7816,27 +7816,36 @@ final class AniListService {
     /// in one GraphQL request. A true flag is a definitive 18+ signal; false
     /// is deliberately not treated as an age certification and falls through
     /// to MAL or TMDB for a real age band.
-    func fetchAnimeAdultFlags(anilistIDs: [Int]) async throws -> [Int: Bool] {
-        let identifiers = Array(Set(anilistIDs.filter { (1...1_000_000_000).contains($0) })).sorted()
-        guard !identifiers.isEmpty else { return [:] }
-        let selections = identifiers.enumerated().map { index, id in
-            "a\(index): Media(id: \(id), type: ANIME) { id isAdult }"
-        }.joined(separator: "\n")
-        let query = "query {\n\(selections)\n}"
-        let data = try await executeGraphQLQuery(query, token: nil)
-        guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+    static func parseAnimeAdultFlags(from data: Data, identifiers: [Int]) throws -> [Int: Bool] {
+        guard data.count <= 1 * 1_024 * 1_024,
+              let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
               (root["errors"] as? [Any])?.isEmpty != false,
               let payload = root["data"] as? [String: Any] else {
             throw URLError(.cannotParseResponse)
         }
         var flags: [Int: Bool] = [:]
         for (index, id) in identifiers.enumerated() {
-            guard let media = payload["a\(index)"] as? [String: Any],
+            guard (1...1_000_000_000).contains(id),
+                  let media = payload["a\\(index)"] as? [String: Any],
                   (media["id"] as? Int) == id,
                   let isAdult = media["isAdult"] as? Bool else { continue }
             flags[id] = isAdult
         }
         return flags
+    }
+
+    /// AniList's adult flag is a fast, page-batched signal. A true value is a
+    /// definitive adult classification; false is not an age certificate and
+    /// must fall through to MAL or TMDB.
+    func fetchAnimeAdultFlags(anilistIDs: [Int]) async throws -> [Int: Bool] {
+        let identifiers = Array(Set(anilistIDs.filter { (1...1_000_000_000).contains($0) })).sorted()
+        guard !identifiers.isEmpty else { return [:] }
+        let selections = identifiers.enumerated().map { index, id in
+            "a\\(index): Media(id: \\(id), type: ANIME) { id isAdult }"
+        }.joined(separator: "\\n")
+        let query = "query {\\n\\(selections)\\n}"
+        let data = try await executeGraphQLQuery(query, token: nil)
+        return try Self.parseAnimeAdultFlags(from: data, identifiers: identifiers)
     }
 
     func fetchAnimeRuntimeMinutes(anilistIDs: [Int]) async throws -> [Int: Int] {
