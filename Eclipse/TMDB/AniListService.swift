@@ -5883,8 +5883,6 @@ final class AniListService {
         let maximumYearValue: Any = (filters["maximumReleaseYear"] as? Int).map { $0 as Any } ?? NSNull()
         let requestBody: [String: Any] = [
             "page": max(1, page),
-            "providerPage": max(1, page),
-            "providerOffset": 0,
             "sort": sort,
             "minimumYear": minimumYear,
             "maximumYear": maximumYearValue,
