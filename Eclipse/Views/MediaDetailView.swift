@@ -6302,7 +6302,7 @@ struct MediaDetailContentView: View {
             let evidenceBySeason = await withTaskGroup(
                 of: (Int, Set<Int>, Bool, AnimeGratisEpisodeDubResult).self
             ) { group in
-                for (seasonNumber, anilistID) in validSeasons {
+                for (seasonNumber, _) in validSeasons {
                     let availableNumbers = (episodesBySeason[seasonNumber] ?? []).map(\.number)
                     let titleCandidates = [
                         seasonTitles?[seasonNumber] ?? "",
@@ -7041,9 +7041,12 @@ struct MediaDetailContentView: View {
             )
             let navigationSeed = exactAnimeNavigationSeedAniListId
                 ?? searchResult.animeIdentitySeed?.anilistId
-            let detailSeedAniListID = navigationSeed.flatMap { seed in
-                seed < 0 || prefetchedSeedHasRegularMapping || searchResult.isProviderOwnedAnime ? seed : nil
-            }
+            // Keep the catalogue's exact anime identity seed even when the
+            // prefetch did not finish resolving its regular AniMap row. The
+            // detail resolver itself must get the opportunity to query AniMap;
+            // dropping this seed silently sends Library/detail opens through
+            // title-based TMDB fallback ordering.
+            let detailSeedAniListID = navigationSeed
 
             if let fresh = await AniListService.shared.cachedAnimeDetailsForImmediateReveal(
                 title: detail.name,
