@@ -10870,7 +10870,16 @@ final class AniListService {
             // Most repeat catalogue visits can then avoid a provider lookup and a
             // TMDB detail request for every title on the page.
             if let cached = await AnimeTMDBMatchCache.shared.lookup(cacheKey) {
-                let seededResult = cached.result?.withAnimeIdentitySeed(identitySeed)
+                let currentIdentity = AnimeMediaIdentitySeed(
+                    anilistId: anime.id,
+                    malId: anime.idMal,
+                    kitsuId: anime.kitsuId,
+                    format: anime.format,
+                    animeTags: anime.tags?.map(\.name)
+                )
+                let cachedIdentity = cached.result?.animeIdentitySeed?.merging(currentIdentity)
+                    ?? currentIdentity
+                let seededResult = cached.result?.withAnimeIdentitySeed(cachedIdentity)
                     .withAnimeArtworkURL(anime.coverImage?.preferredURL())
                     .withAnimeTags(anime.tags?.map(\.name))
                     .mergingAnimeMetadata(
