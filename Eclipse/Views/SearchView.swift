@@ -3020,10 +3020,13 @@ struct BrowseMediaView: View {
         // MyDubList is the title-level English/Spanish qualification gate only.
         // Refresh its snapshot concurrently with the anime provider request so
         // a cold launch does not pay for two serial network round trips.
+        let animeBrowseStartedAt = ProcessInfo.processInfo.systemUptime
         let hasSnapshot = MyDubListDubFilter.shared.prepareCachedSnapshot()
+        let myDubListRefreshStartedAt = ProcessInfo.processInfo.systemUptime
         let myDubListRefreshTask: Task<Bool, Never>? = hasSnapshot ? nil : Task {
             await MyDubListDubFilter.shared.refresh()
         }
+        let providerStartedAt = ProcessInfo.processInfo.systemUptime
         async let providerPageRequest = AnimeMetadataService.shared.fetchAnimeCatalogPageWithMAL(
             kind, page: page, limit: 30, tmdbService: tmdbService, filters: filters
         )
@@ -3031,13 +3034,23 @@ struct BrowseMediaView: View {
             myDubListRefreshTask?.cancel()
             throw URLError(.cannotLoadFromNetwork)
         }
-        if let myDubListRefreshTask, !(await myDubListRefreshTask.value) {
-            throw URLError(.cannotLoadFromNetwork)
+        let providerDuration = ProcessInfo.processInfo.systemUptime - providerStartedAt
+        var myDubListRefreshDuration: TimeInterval = 0
+        if let myDubListRefreshTask {
+            let refreshSucceeded = await myDubListRefreshTask.value
+            myDubListRefreshDuration = ProcessInfo.processInfo.systemUptime - myDubListRefreshStartedAt
+            guard refreshSucceeded else { throw URLError(.cannotLoadFromNetwork) }
         }
 
+        let qualificationStartedAt = ProcessInfo.processInfo.systemUptime
         let qualified = providerPage.results
             .filter { MyDubListDubFilter.shared.shouldInclude($0) }
             .map { $0.withAnimeHint(true) }
+        let qualificationDuration = ProcessInfo.processInfo.systemUptime - qualificationStartedAt
+        #if DEBUG
+        let totalDuration = ProcessInfo.processInfo.systemUptime - animeBrowseStartedAt
+        print("[AnimeBrowsePerformance] page=\(page) providerResults=\(providerPage.results.count) qualified=\(qualified.count) total=\(String(format: "%.2f", totalDuration))s provider=\(String(format: "%.2f", providerDuration))s myDubListRefresh=\(String(format: "%.2f", myDubListRefreshDuration))s qualification=\(String(format: "%.2f", qualificationDuration))s cacheSnapshot=\(hasSnapshot)")
+        #endif
         return BrowsePageResult(results: qualified, hasMore: providerPage.hasMore)
     }
 
