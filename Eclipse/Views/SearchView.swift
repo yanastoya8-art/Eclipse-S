@@ -1710,10 +1710,10 @@ struct BrowseMediaView: View {
             selectedGenres = []
             excludedGenres = []
         case .anime:
-            // Do not silently hide whole anime genres in the default view.
-            // Users can add genre/keyword exclusions from the Browse filters.
+            // Harem is excluded by default to preserve the standing content
+            // preference, but remains user-controllable through Include/Exclude.
             selectedGenres = []
-            excludedGenres = []
+            excludedGenres = ["keyword-harem"]
         }
 
         let defaultMinimumRating: Double
@@ -1768,9 +1768,9 @@ struct BrowseMediaView: View {
                "tmdb-10762", "keyword-isekai", "keyword-slice of life",
                "keyword-harem", "keyword-music"
            ]) {
-            // Remove the previous app-imposed exclusions without resetting
-            // unrelated user filter choices.
-            migrated.excludedGenreKeys = []
+            // Remove the previous broad app-imposed exclusions while retaining
+            // the user's standing Harem exclusion.
+            migrated.excludedGenreKeys = ["keyword-harem"]
         }
         return migrated
     }
