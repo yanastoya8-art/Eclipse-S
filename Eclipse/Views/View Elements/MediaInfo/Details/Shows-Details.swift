@@ -1692,8 +1692,11 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
 #endif
 
     private func pageSourceEpisodes(for detail: TMDBSeasonDetail) -> [TMDBEpisode] {
-        // Page the complete TMDB/AniList season response.
-        detail.episodes
+        // Pagination must use the same air-date-filtered source as the rendered
+        // episode rows. Using the unfiltered provider list here makes page
+        // boundaries drift whenever future episodes are hidden, which can
+        // produce missing rows or apparently empty pages for both TMDB and AniList.
+        visibleEpisodes(for: detail)
     }
 
     private func episodePages(for detail: TMDBSeasonDetail) -> [EpisodePage] {
