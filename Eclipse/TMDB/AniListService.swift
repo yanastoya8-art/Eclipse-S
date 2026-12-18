@@ -17459,117 +17459,223 @@ enum AnimeMALMetadataValidation {
 #endif
 
 
-enum AniweebEpisodeDubMarkingPolicy {
-    /// Return a positive marker only for an exact episode number explicitly
-    /// reported as dubbed. Missing/empty Aniweeb data leaves the episode unmarked.
+enum AnikotoEpisodeDubMarkingPolicy {
+    /// Mark only episodes explicitly identified by Anikoto as English dubbed.
     static func markedStatus(episodeNumber: Int, dubbedEpisodeNumbers: Set<Int>) -> Bool? {
         guard episodeNumber > 0, dubbedEpisodeNumbers.contains(episodeNumber) else { return nil }
         return true
     }
 }
 
-/// Aniweeb is used strictly for per-episode detail-page labels. It is never a
-/// catalogue eligibility provider; an empty or failed response leaves every
-/// episode unmarked rather than removing the anime.
+/// Shared shape for per-episode English provider evidence. A successful empty
+/// result means the provider checked the episode list and found no English dub.
 struct AnimeEpisodeDubProviderResult: Sendable {
     let episodeNumbers: Set<Int>
     let succeeded: Bool
 }
 
-/// Aniweeb is strictly an English per-episode marker. Its missing data never
-/// affects whether an anime qualifies for the catalogue.
-actor AniweebEpisodeDubService {
-    static let shared = AniweebEpisodeDubService()
+private enum AnikotoEpisodeDubHTTP {
+    private static let baseURL = URL(string: "https://anikoto.cz")!
+
+    static func fetchHTML(_ url: URL, referer: String? = nil) async -> (String?, Bool) {
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 7
+        request.setValue("text/html,application/xhtml+xml,application/json", forHTTPHeaderField: "Accept")
+        request.setValue(
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+            forHTTPHeaderField: "User-Agent"
+        )
+        if let referer {
+            request.setValue(referer, forHTTPHeaderField: "Referer")
+        }
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse,
+                  (200..<300).contains(http.statusCode),
+                  data.count <= 5 * 1_024 * 1_024,
+                  let html = String(data: data, encoding: .utf8) else { return (nil, false) }
+            return (html, true)
+        } catch {
+            return (nil, false)
+        }
+    }
+
+    static func searchURL(for title: String) -> URL? {
+        var components = URLComponents(url: baseURL.appendingPathComponent("filter"), resolvingAgainstBaseURL: false)
+        components?.queryItems = [URLQueryItem(name: "keyword", value: title)]
+        return components?.url
+    }
+
+    static func normalized(_ value: String) -> String {
+        value.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+            .lowercased()
+            .components(separatedBy: CharacterSet.alphanumerics.inverted)
+            .filter { !$0.isEmpty }
+            .joined()
+    }
+
+    static func attribute(_ name: String, in tag: String) -> String? {
+        let escaped = NSRegularExpression.escapedPattern(for: name)
+        let pattern = #"(?:^|\s)\#(escaped)\s*=\s*["']([^"']*)["']"#
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]),
+              let match = regex.firstMatch(in: tag, range: NSRange(tag.startIndex..., in: tag)),
+              let range = Range(match.range(at: 1), in: tag) else { return nil }
+        return String(tag[range])
+    }
+
+    static func matchingWatchSlug(in html: String, title: String) -> String? {
+        let target = normalized(title)
+        let targetTokens = Set(title.lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted).filter { $0.count > 1 })
+        guard !target.isEmpty, !targetTokens.isEmpty,
+              let regex = try? NSRegularExpression(pattern: #"<a\b[^>]*>"#, options: [.caseInsensitive]) else { return nil }
+
+        var best: (slug: String, score: Double)?
+        for match in regex.matches(in: html, range: NSRange(html.startIndex..., in: html)) {
+            guard let tagRange = Range(match.range, in: html) else { continue }
+            let tag = String(html[tagRange])
+            guard let rawHref = attribute("href", in: tag),
+                  let url = URL(string: rawHref, relativeTo: baseURL),
+                  url.path.contains("/watch/") else { continue }
+
+            let components = url.path.split(separator: "/")
+            guard let watchIndex = components.firstIndex(of: "watch"),
+                  components.count > watchIndex + 1 else { continue }
+            let slug = String(components[watchIndex + 1])
+                .replacingOccurrences(of: #"\/ep-[^/]+$"#, with: "", options: .regularExpression)
+            let slugTokens = Set(slug.lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted).filter { $0.count > 1 })
+            guard !slugTokens.isEmpty else { continue }
+
+            let overlap = targetTokens.intersection(slugTokens).count
+            var score = Double(overlap) / Double(targetTokens.count)
+            let nearbyStart = html.index(tagRange.lowerBound, offsetBy: -min(900, html.distance(from: html.startIndex, to: tagRange.lowerBound)))
+            let nearbyEnd = html.index(tagRange.upperBound, offsetBy: min(500, html.distance(from: tagRange.upperBound, to: html.endIndex)))
+            let nearby = String(html[nearbyStart..<nearbyEnd])
+            let plainNearby = nearby.replacingOccurrences(of: #"<[^>]+>"#, with: " ", options: .regularExpression)
+            let nearbyNormalized = normalized(plainNearby)
+            if nearbyNormalized.contains(target) { score = max(score, 0.98) }
+            if slug.lowercased().hasPrefix(title.lowercased().replacingOccurrences(of: " ", with: "-")) {
+                score = max(score, 0.95)
+            }
+            if score >= 0.5, best == nil || score > best!.score {
+                best = (slug, score)
+            }
+        }
+        return best?.slug
+    }
+
+    static func numericSeriesID(in html: String) -> String? {
+        let pattern = #"data-id\s*=\s*["']([0-9]{1,12})["']"#
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]),
+              let match = regex.firstMatch(in: html, range: NSRange(html.startIndex..., in: html)),
+              let range = Range(match.range(at: 1), in: html) else { return nil }
+        return String(html[range])
+    }
+
+    static func dubbedEpisodeNumbers(in html: String) -> (Set<Int>, Int) {
+        guard let regex = try? NSRegularExpression(pattern: #"<a\b[^>]*>"#, options: [.caseInsensitive]) else {
+            return ([], 0)
+        }
+        var dubbed = Set<Int>()
+        var parsedEpisodeCount = 0
+        for match in regex.matches(in: html, range: NSRange(html.startIndex..., in: html)) {
+            guard let range = Range(match.range, in: html) else { continue }
+            let tag = String(html[range])
+            let classes = attribute("class", in: tag)?.lowercased() ?? ""
+            guard attribute("data-ids", in: tag) != nil || classes.split(whereSeparator: \.isWhitespace).contains("ep-item") else {
+                continue
+            }
+            guard let rawNumber = attribute("data-num", in: tag),
+                  let number = Int(rawNumber.trimmingCharacters(in: .whitespacesAndNewlines)),
+                  (1...10_000).contains(number) else { continue }
+            parsedEpisodeCount += 1
+            if attribute("data-dub", in: tag) == "1" {
+                dubbed.insert(number)
+            }
+        }
+        return (dubbed, parsedEpisodeCount)
+    }
+
+    static func episodeListHTML(seriesID: String, watchSlug: String) async -> (String?, Bool) {
+        guard let url = URL(string: "https://anikoto.cz/ajax/episode/list/\(seriesID)") else {
+            return (nil, false)
+        }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 7
+        request.setValue("application/json, text/javascript, */*; q=0.01", forHTTPHeaderField: "Accept")
+        request.setValue("XMLHttpRequest", forHTTPHeaderField: "X-Requested-With")
+        request.setValue(
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+            forHTTPHeaderField: "User-Agent"
+        )
+        request.setValue("https://anikoto.cz/watch/\(watchSlug)", forHTTPHeaderField: "Referer")
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse,
+                  (200..<300).contains(http.statusCode),
+                  data.count <= 5 * 1_024 * 1_024,
+                  let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let html = root["result"] as? String else { return (nil, false) }
+            return (html, true)
+        } catch {
+            return (nil, false)
+        }
+    }
+}
+
+/// Anikoto is used only for English per-episode badges. Its series-level
+/// SUB/DUB label is deliberately ignored; only each episode's data-dub="1"
+/// attribute can produce an English badge. Missing provider data never
+/// disqualifies or hides an anime.
+actor AnikotoEpisodeDubService {
+    static let shared = AnikotoEpisodeDubService()
     private var cache: [String: (expiresAt: Date, result: AnimeEpisodeDubProviderResult)] = [:]
     private var inFlight: [String: Task<AnimeEpisodeDubProviderResult, Never>] = [:]
 
-    func dubbedEpisodeNumbers(anilistID: Int) async -> Set<Int> {
-        await dubEvidence(anilistID: anilistID).episodeNumbers
-    }
-
-    func dubEvidence(anilistID: Int, episodeNumbers: [Int] = []) async -> AnimeEpisodeDubProviderResult {
-        let validNumbers = Array(Set(episodeNumbers.filter { $0 > 0 && $0 <= 10_000 })).sorted()
-        guard anilistID > 0 else {
+    func dubEvidence(titleCandidates: [String], episodeNumbers: [Int]) async -> AnimeEpisodeDubProviderResult {
+        let validNumbers = Set(episodeNumbers.filter { (1...10_000).contains($0) })
+        let candidates = titleCandidates.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        guard !validNumbers.isEmpty, !candidates.isEmpty else {
             return AnimeEpisodeDubProviderResult(episodeNumbers: [], succeeded: false)
         }
-        let cacheKey = "\(anilistID):" + validNumbers.map(String.init).joined(separator: ",")
-        if let cached = cache[cacheKey], cached.expiresAt > Date() { return cached.result }
-        if let task = inFlight[cacheKey] { return await task.value }
+
+        let key = candidates.map(AnikotoEpisodeDubHTTP.normalized).joined(separator: "|")
+            + ":" + validNumbers.sorted().map(String.init).joined(separator: ",")
+        if let cached = cache[key], cached.expiresAt > Date() { return cached.result }
+        if let task = inFlight[key] { return await task.value }
 
         let task = Task<AnimeEpisodeDubProviderResult, Never> {
-            var primaryResult: AnimeEpisodeDubProviderResult?
-            if let url = URL(string: "https://api.aniweeb.net/episodes/\(anilistID)") {
-                var request = URLRequest(url: url)
-                request.timeoutInterval = 6
-                request.setValue("application/json", forHTTPHeaderField: "Accept")
-                if let (data, response) = try? await URLSession.shared.data(for: request),
-                   let http = response as? HTTPURLResponse,
-                   (200..<300).contains(http.statusCode),
-                   data.count <= 4 * 1_024 * 1_024,
-                   let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                   let episodes = root["episodes"] as? [[String: Any]],
-                   !episodes.isEmpty {
-                    let numbers = Set(episodes.compactMap { row -> Int? in
-                        let number = (row["number"] as? NSNumber)?.intValue
-                            ?? (row["number"] as? String).flatMap(Int.init)
-                            ?? (row["episode"] as? NSNumber)?.intValue
-                            ?? (row["episode"] as? String).flatMap(Int.init)
-                        guard let number, number > 0 else { return nil }
-                        let explicitDub = (row["dub"] as? Bool) == true
-                            || (row["dubbed"] as? Bool) == true
-                            || (row["isDubbed"] as? Bool) == true
-                            || ["true", "1", "yes"].contains((row["dub"] as? String)?.lowercased() ?? "")
-                            || ["true", "1", "yes"].contains((row["dubbed"] as? String)?.lowercased() ?? "")
-                        return explicitDub ? number : nil
-                    })
-                    primaryResult = AnimeEpisodeDubProviderResult(episodeNumbers: numbers, succeeded: true)
-                }
-            }
+            for title in candidates {
+                guard let searchURL = AnikotoEpisodeDubHTTP.searchURL(for: title) else { continue }
+                let (searchHTML, searchSucceeded) = await AnikotoEpisodeDubHTTP.fetchHTML(searchURL)
+                guard searchSucceeded, let searchHTML,
+                      let watchSlug = AnikotoEpisodeDubHTTP.matchingWatchSlug(in: searchHTML, title: title),
+                      let watchURL = URL(string: "https://anikoto.cz/watch/\(watchSlug)") else { continue }
 
-            // Some Aniweeb deployments return an empty /episodes inventory even
-            // though the per-episode server endpoint has English dub sources.
-            // Verify those episodes directly instead of silently losing every
-            // EN badge for that season.
-            if let primaryResult, primaryResult.succeeded {
-                return primaryResult
-            }
-            guard !validNumbers.isEmpty else {
-                return primaryResult ?? AnimeEpisodeDubProviderResult(episodeNumbers: [], succeeded: false)
-            }
+                let (watchHTML, watchSucceeded) = await AnikotoEpisodeDubHTTP.fetchHTML(watchURL)
+                guard watchSucceeded, let watchHTML,
+                      let seriesID = AnikotoEpisodeDubHTTP.numericSeriesID(in: watchHTML) else { continue }
 
-            let checks = await withTaskGroup(of: (Int, Bool, Bool).self) { group in
-                for number in validNumbers {
-                    group.addTask {
-                        guard let url = URL(string: "https://api.aniweeb.net/servers/ani/\(anilistID)/\(number)?track=dub") else {
-                            return (number, false, false)
-                        }
-                        var request = URLRequest(url: url)
-                        request.timeoutInterval = 4
-                        request.setValue("application/json", forHTTPHeaderField: "Accept")
-                        guard let (data, response) = try? await URLSession.shared.data(for: request),
-                              let http = response as? HTTPURLResponse,
-                              (200..<300).contains(http.statusCode),
-                              data.count <= 1 * 1_024 * 1_024,
-                              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                              let servers = root["servers"] as? [[String: Any]] else {
-                            return (number, false, false)
-                        }
-                        return (number, true, !servers.isEmpty)
-                    }
-                }
-                var collected: [(Int, Bool, Bool)] = []
-                for await result in group { collected.append(result) }
-                return collected
+                let (episodeHTML, episodeListSucceeded) = await AnikotoEpisodeDubHTTP.episodeListHTML(
+                    seriesID: seriesID,
+                    watchSlug: watchSlug
+                )
+                guard episodeListSucceeded, let episodeHTML else { continue }
+                let (dubbedNumbers, parsedEpisodeCount) = AnikotoEpisodeDubHTTP.dubbedEpisodeNumbers(in: episodeHTML)
+                guard parsedEpisodeCount > 0 else { continue }
+
+                return AnimeEpisodeDubProviderResult(
+                    episodeNumbers: dubbedNumbers.intersection(validNumbers),
+                    succeeded: true
+                )
             }
-            let succeeded = checks.count == validNumbers.count && checks.allSatisfy { $0.1 }
-            let dubbed = Set(checks.compactMap { check in check.2 ? check.0 : nil })
-            return AnimeEpisodeDubProviderResult(episodeNumbers: dubbed, succeeded: succeeded)
+            return AnimeEpisodeDubProviderResult(episodeNumbers: [], succeeded: false)
         }
 
-        inFlight[cacheKey] = task
+        inFlight[key] = task
         let result = await task.value
-        inFlight[cacheKey] = nil
-        cache[cacheKey] = (Date().addingTimeInterval(result.succeeded ? 6 * 60 * 60 : 4), result)
+        inFlight[key] = nil
+        cache[key] = (Date().addingTimeInterval(result.succeeded ? 6 * 60 * 60 : 4), result)
         return result
     }
 }
@@ -17740,12 +17846,8 @@ actor AnimeGratisEpisodeDubService {
             }
             for (_, html) in candidatePages {
                 guard let html else { continue }
-                let episodeRanges = AnimeGratisHTTP.spanishEpisodeNumbers(
-                    in: html,
-                    availableEpisodes: validNumbers
-                )
                 let discoveredEpisodeBase = AnimeGratisHTTP.episodeBasePath(in: html)
-                guard episodeRanges != nil || discoveredEpisodeBase != nil else { continue }
+                guard discoveredEpisodeBase != nil else { continue }
                 resolvedPage = html
                 episodeBase = discoveredEpisodeBase
                 break
@@ -17753,13 +17855,6 @@ actor AnimeGratisEpisodeDubService {
 
             guard let resolvedPage else {
                 return AnimeGratisEpisodeDubResult(spanishEpisodeNumbers: [], succeeded: false)
-            }
-
-            if let rangedEvidence = AnimeGratisHTTP.spanishEpisodeNumbers(
-                in: resolvedPage,
-                availableEpisodes: validNumbers
-            ) {
-                return AnimeGratisEpisodeDubResult(spanishEpisodeNumbers: rangedEvidence, succeeded: true)
             }
 
             guard let episodeBase else {
