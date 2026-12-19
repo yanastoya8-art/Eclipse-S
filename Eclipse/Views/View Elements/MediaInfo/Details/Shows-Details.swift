@@ -280,29 +280,6 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
     @State private var hydratedAnimeEpisodePageKeys = Set<String>()
     @State private var episodeClassificationsBySeason: [Int: AnimeEpisodeClassifications] = [:]
     @State private var episodeClassificationProviderIDs: [Int: Int] = [:]
-    @State private var animeDubEpisodeCountsBySeason: [Int: [String: Set<Int>]] = [:]
-    @State private var animeDubCheckedEpisodesBySeason: [Int: [String: Set<Int>]] = [:]
-    @State private var animeDubCompleteLanguagesBySeason: [Int: Set<String>] = [:]
-    @State private var animeDubEvidenceLanguagesBySeason: [Int: Set<String>] = [:]
-    @State private var animeDubEpisodeMetadataFailuresBySeason: [Int: String] = [:]
-    @State private var animeDubPremiereDatesBySeason: [Int: Date] = [:]
-    @State private var animeDubFilterRevision = 0
-    @State private var animeDubLanguagesBySeason: [Int: [Int: Set<String>]] = [:]
-    // Explicit invalidation signal: provider evidence arriving asynchronously must
-    // immediately recompute filtered episode pages, even if no toggle changed.
-    @State private var dubEvidenceRevision = 0
-    @State private var animeDubProviderStatusBySeason: [Int: (englishSucceeded: Bool, spanishSucceeded: Bool)] = [:]
-    @State private var animeDubLoadGenerationBySeason: [Int: Int] = [:]
-    @State private var cuevanaDubLanguagesBySeason: [Int: [Int: Set<String>]] = [:]
-    @State private var cuevanaDubProviderStatusBySeason: [Int: Bool] = [:]
-    @State private var cuevanaDubLoadGenerationBySeason: [Int: Int] = [:]
-    @State private var showingEpisodeDubSettings = false
-
-    @AppStorage("animeHideUndubbedEpisodes") private var hideUndubbedEpisodes = false
-    @AppStorage("animeEnglishDubMarkerColorData") private var englishDubMarkerColorData = Data()
-    @AppStorage("animeSpanishDubMarkerColorData") private var spanishDubMarkerColorData = Data()
-    @AppStorage("tvHideUndubbedEpisodes") private var hideUndubbedTVEpisodes = false
-    @AppStorage("tvSpanishDubMarkerColorData") private var tvSpanishDubMarkerColorData = Data()
 
     @StateObject private var serviceManager = ServiceManager.shared
     @StateObject private var stremioManager = StremioAddonManager.shared
@@ -702,9 +679,6 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
 
                             Spacer()
 
-                            if isAnime || requiresCuevanaTVDubMarking {
-                                episodeDubSettingsButton
-                            }
                             if let activeSeasonDetail {
                                 episodePageMenu(for: activeSeasonDetail)
                             }
@@ -750,9 +724,6 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
 #endif
         .onAppear {
             if let tvShow = tvShow, let selectedSeason = selectedSeason {
-                if let seasonDetail, seasonDetail.seasonNumber == selectedSeason.seasonNumber {
-                    loadEpisodeDubEvidence(for: seasonDetail, season: selectedSeason)
-                }
                 if !defersInitialSeasonLoad {
                     ensureSeasonDetailsLoaded(tvShowId: tvShow.id, season: selectedSeason, reason: "appear")
                 }
@@ -762,27 +733,6 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                         self.romajiTitle = romaji
                     }
                 }
-            }
-        }
-        .task(id: episodeDubEvidenceLookupKey) {
-            guard let selectedSeason,
-                  let seasonDetail,
-                  seasonDetail.seasonNumber == selectedSeason.seasonNumber else { return }
-            loadEpisodeDubEvidence(for: seasonDetail, season: selectedSeason)
-
-            // Dub indexes can be populated gradually after the first response.
-            // Recheck this season while its detail page remains active so late
-            // episode markers appear without requiring the user to reopen it.
-            for delay in [4, 6, 10] {
-                do {
-                    try await Task.sleep(nanoseconds: UInt64(delay) * 1_000_000_000)
-                } catch {
-                    return
-                }
-                guard !Task.isCancelled,
-                      self.selectedSeason?.seasonNumber == selectedSeason.seasonNumber,
-                      self.seasonDetail?.seasonNumber == selectedSeason.seasonNumber else { return }
-                self.loadEpisodeDubEvidence(for: seasonDetail, season: selectedSeason)
             }
         }
         .onChangeComp(of: defersInitialSeasonLoad) { _, isDeferred in
@@ -1064,9 +1014,6 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
 
             Spacer()
 
-            if isAnime || requiresCuevanaTVDubMarking {
-                episodeDubSettingsButton
-            }
             if let activeSeasonDetail {
                 episodePageMenu(for: activeSeasonDetail)
             }
@@ -1448,14 +1395,12 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                 onDownload: episodeDownloadAction(for: episode, playbackContext: playbackContext),
                 playbackContext: playbackContext,
                 isAnimeContent: isAnime,
-                showsSpanishDubBadge: !isAnime && requiresCuevanaTVDubMarking,
+                showsSpanishDubBadge: false,
                 episodeClassification: classification(for: episode),
                 showsWatchProgress: false,
-                dubLanguages: dubLanguages(for: episode),
-                englishDubColor: Self.color(from: englishDubMarkerColorData) ?? .blue,
-                spanishDubColor: isAnime
-                    ? (Self.color(from: spanishDubMarkerColorData) ?? .orange)
-                    : (Self.color(from: tvSpanishDubMarkerColorData) ?? .orange)
+                dubLanguages: [],
+                englishDubColor: .blue,
+                spanishDubColor: .orange
             )
             .accessibilityIdentifier("mediaDetail.episode.s\(episode.seasonNumber).e\(episode.episodeNumber)")
         } else {
@@ -1695,36 +1640,7 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
 #endif
 
     private func pageSourceEpisodes(for detail: TMDBSeasonDetail) -> [TMDBEpisode] {
-        // Read the revision as a SwiftUI dependency. Each provider publication
-        // increments it so newly marked episodes are surfaced immediately.
-        _ = dubEvidenceRevision
-        // Pagination must use the exact same visibility rules as the rendered
-        // rows. Applying dub/availability filtering only after slicing a page
-        // can leave an apparently empty page when all rows on that page are
-        // hidden, even though later pages contain eligible episodes.
-        var episodes = visibleEpisodes(for: detail)
-        guard specialEpisodeContext == nil else { return episodes }
-
-        if isAnime, hideUndubbedEpisodes {
-            episodes = episodes.filter { episode in
-                let languages = animeDubLanguagesBySeason[detail.seasonNumber]?[episode.episodeNumber] ?? []
-                return AnimeEpisodeDubVisibilityPolicy.shouldShowEpisode(
-                    hideUndubbed: true,
-                    hasEnglishEvidence: languages.contains("english"),
-                    hasSpanishEvidence: languages.contains("spanish")
-                )
-            }
-        } else if requiresCuevanaTVDubMarking, hideUndubbedTVEpisodes {
-            episodes = episodes.filter { episode in
-                let languages = cuevanaDubLanguagesBySeason[detail.seasonNumber]?[episode.episodeNumber] ?? []
-                return CuevanaTVEpisodeDubVisibilityPolicy.shouldShowEpisode(
-                    hideUndubbed: true,
-                    providerSucceeded: true,
-                    hasSpanishEvidence: languages.contains("spanish")
-                )
-            }
-        }
-        return episodes
+        return visibleEpisodes(for: detail)
     }
 
     private func episodePages(for detail: TMDBSeasonDetail) -> [EpisodePage] {
@@ -1843,27 +1759,7 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
         } else {
             pagedItems = items
         }
-        guard specialEpisodeContext == nil else { return pagedItems }
-        if isAnime {
-            guard hideUndubbedEpisodes else { return pagedItems }
-            return pagedItems.filter { item in
-                let languages = animeDubLanguagesBySeason[detail.seasonNumber]?[item.episode.episodeNumber] ?? []
-                return AnimeEpisodeDubVisibilityPolicy.shouldShowEpisode(
-                    hideUndubbed: true,
-                    hasEnglishEvidence: languages.contains("english"),
-                    hasSpanishEvidence: languages.contains("spanish")
-                )
-            }
-        }
-        guard requiresCuevanaTVDubMarking, hideUndubbedTVEpisodes else { return pagedItems }
-        return pagedItems.filter { item in
-            let languages = cuevanaDubLanguagesBySeason[detail.seasonNumber]?[item.episode.episodeNumber] ?? []
-            return CuevanaTVEpisodeDubVisibilityPolicy.shouldShowEpisode(
-                hideUndubbed: true,
-                providerSucceeded: true,
-                hasSpanishEvidence: languages.contains("spanish")
-            )
-        }
+        return pagedItems
     }
 
     private func dubLanguages(for episode: TMDBEpisode) -> Set<String> {
