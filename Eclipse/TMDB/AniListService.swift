@@ -3031,6 +3031,8 @@ enum AniListAnimeCatalogFilterBuilder {
         }
 
         if defaults.bool(forKey: "catalogHideAnimeSpecialsAndOVAs") {
+            // Exclude only SPECIAL and OVA. ONA is a distinct format and
+            // must remain eligible for the MyDubList-backed anime catalogue.
             clauses.append("format_not_in: [SPECIAL, OVA]")
         }
         // AniList can enforce the 20-minute minimum directly on the provider.
