@@ -3097,12 +3097,12 @@ struct BrowseMediaView: View {
         // does not run a second client-side filter or make parallel TMDB/Cuevana
         // discovery requests that could disagree with the server's result set.
         let filters: [String: Any] = [
-            "selectedGenreKeys": genres.map(\\.id),
-            "excludedGenreKeys": excludedGenres.map(\\.id),
+            "includedGenreNames": genres.map(\\.name),
+            "excludedGenreNames": excludedGenres.map(\\.name),
             "selectedYears": years,
             "excludedYears": excludedYears.sorted(),
             "originCountries": originCountries,
-            "sortBy": sort.rawValue,
+            "sortBy": sort.tmdbValue(for: mediaType == "tv" ? .tv : .movie),
             "minimumRating": minimumRating,
             "minimumReleaseYear": 1994,
             "minimumRuntimeMinutes": 20,
