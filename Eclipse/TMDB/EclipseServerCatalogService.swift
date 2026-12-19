@@ -534,19 +534,17 @@ actor EclipseServerCatalogService {
             }
         }
 
-        let includedGenres = genreNames(
-            strings(filters["includedGenreNames"]).isEmpty
-                ? strings(filters["selectedGenreKeys"])
-                : strings(filters["includedGenreNames"])
-        )
-        let excludedGenres = genreNames(
-            strings(filters["excludedGenreNames"]).isEmpty
-                ? strings(filters["excludedGenreKeys"])
-                : strings(filters["excludedGenreNames"])
-        )
-        let countries = strings(filters["originCountries"]).isEmpty
-            ? strings(filters["selectedCountryCodes"])
-            : strings(filters["originCountries"])
+        let includedGenreValues = filters["includedGenreNames"] != nil
+            ? strings(filters["includedGenreNames"])
+            : strings(filters["selectedGenreKeys"])
+        let excludedGenreValues = filters["excludedGenreNames"] != nil
+            ? strings(filters["excludedGenreNames"])
+            : strings(filters["excludedGenreKeys"])
+        let includedGenres = genreNames(includedGenreValues)
+        let excludedGenres = genreNames(excludedGenreValues)
+        let countries = filters["originCountries"] != nil
+            ? strings(filters["originCountries"])
+            : strings(filters["selectedCountryCodes"])
         let excludedCountries = strings(filters["excludedCountries"]).isEmpty
             ? strings(filters["excludedCountryCodes"])
             : strings(filters["excludedCountries"])
