@@ -2819,7 +2819,7 @@ struct BrowseMediaView: View {
                     // bounded three-page window so strict MyDubList title
                     // qualification does not make a Browse batch look empty
                     // or leave only one matching anime visible at a time.
-                    if !hasMoreAfterBatch || accumulatedPageResults.count >= (isAnime ? 30 : 60) {
+                    if !hasMoreAfterBatch || accumulatedPageResults.count >= 30 {
                         break
                     }
                     nextPage += 1
