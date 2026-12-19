@@ -572,6 +572,9 @@ actor EclipseServerCatalogService {
             default: return 99
             }
         }()
+        let hideAllAges = isMovie
+            ? (defaults.object(forKey: "catalogHideAllAgesMovies") as? Bool ?? true)
+            : (defaults.object(forKey: "catalogHideAllAgesSeries") as? Bool ?? true)
 
         var query: [URLQueryItem] = [
             URLQueryItem(name: "page", value: String(max(1, page))),
@@ -581,6 +584,7 @@ actor EclipseServerCatalogService {
             URLQueryItem(name: "minRuntime", value: String(max(0, minimumRuntime))),
             URLQueryItem(name: "minAgeRating", value: String(minimumAge)),
             URLQueryItem(name: "maxAgeRating", value: String(maximumAge)),
+            URLQueryItem(name: "hideAllAges", value: hideAllAges ? "1" : "0"),
             URLQueryItem(name: "certificationCountry", value: "US"),
             URLQueryItem(name: "sort_by", value: (filters["sortBy"] as? String)
                 ?? (filters["sortRawValue"] as? String) ?? "popularity.desc")
