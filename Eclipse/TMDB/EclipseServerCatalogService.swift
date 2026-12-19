@@ -559,9 +559,20 @@ actor EclipseServerCatalogService {
         )
         let upcoming = (filters["upcomingOnly"] as? Bool)
             ?? (filters["showsUpcomingOnly"] as? Bool) ?? false
-        let minimumAge = isMovie
+        let globalMinimumAge = isMovie
             ? (defaults.bool(forKey: "catalogHideBelowPG13Movies") ? 13 : 0)
             : ((defaults.object(forKey: "catalogHideBelowTV14Shows") as? Bool ?? true) ? 14 : 0)
+        let selectedAge = filters["browseAgeRating"] as? String ?? "all"
+        let minimumAge = selectedAge == "adult" ? max(18, globalMinimumAge) : globalMinimumAge
+        let maximumAge: Int = {
+            switch selectedAge {
+            case "general": return 0
+            case "teen": return 14
+            case "mature": return 17
+            case "adult", "all": return 99
+            default: return 99
+            }
+        }()
 
         var query: [URLQueryItem] = [
             URLQueryItem(name: "page", value: String(max(1, page))),
@@ -570,6 +581,7 @@ actor EclipseServerCatalogService {
             URLQueryItem(name: "minVotes", value: String(number(["minimumVoteCount"], default: 1))),
             URLQueryItem(name: "minRuntime", value: String(max(0, minimumRuntime))),
             URLQueryItem(name: "minAgeRating", value: String(minimumAge)),
+            URLQueryItem(name: "maxAgeRating", value: String(maximumAge)),
             URLQueryItem(name: "certificationCountry", value: "US"),
             URLQueryItem(name: "sort_by", value: (filters["sortBy"] as? String)
                 ?? (filters["sortRawValue"] as? String) ?? "popularity.desc")
