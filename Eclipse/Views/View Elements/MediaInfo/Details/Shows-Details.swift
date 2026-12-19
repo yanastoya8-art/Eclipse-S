@@ -291,6 +291,7 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
     @AppStorage("animeEnglishDubMarkerColorData") private var englishDubMarkerColorData = Data()
     @AppStorage("animeSpanishDubMarkerColorData") private var spanishDubMarkerColorData = Data()
     @AppStorage("tvHideUndubbedEpisodes") private var hideUndubbedTVEpisodes = false
+    @AppStorage("mediaDetail.hideEpisodesWithUnknownAirDates") private var hideEpisodesWithUnknownAirDates = false
     @AppStorage("tvSpanishDubMarkerColorData") private var tvSpanishDubMarkerColorData = Data()
 
     @State private var showingNoServicesAlert = false
@@ -471,6 +472,8 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
         .accessibilityLabel("Episode dub settings")
         .popover(isPresented: $showingEpisodeDubSettings) {
             VStack(alignment: .leading, spacing: 16) {
+                Toggle("Hide episodes with unknown air dates", isOn: $hideEpisodesWithUnknownAirDates)
+                    .accessibilityIdentifier("mediaDetail.hideEpisodesWithUnknownAirDates")
                 if isAnime {
                     Toggle("Hide undubbed episodes", isOn: $hideUndubbedEpisodes)
                         .accessibilityIdentifier("mediaDetail.hideUndubbedEpisodes")
@@ -497,12 +500,9 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
     }
 
     // The active TMDB or AniList season payload is the canonical episode list.
-    // For mapped anime, TMDB may omit dates on later episodes even though the
-    // AniList mapping has authoritative per-episode dates. Resolve those dates
-    // before applying the visibility preference.
+    // For mapped anime, resolve missing TMDB dates from AniList before applying
+    // either the unknown-date or unreleased-episode visibility preferences.
     private func visibleEpisodes(for detail: TMDBSeasonDetail) -> [TMDBEpisode] {
-        guard !showUnairedEpisodes else { return detail.episodes }
-        let today = currentAirDateString()
         let mapped = detail.episodes.map { episode -> TMDBEpisode in
             guard isAnime,
                   Self.validatedAirDateString(episode.airDate) == nil,
@@ -522,7 +522,14 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                 voteCount: episode.voteCount
             )
         }
-        return Self.visibleEpisodes(mapped, showUnairedEpisodes: false, today: today)
+        let datedEpisodes = hideEpisodesWithUnknownAirDates
+            ? mapped.filter { Self.validatedAirDateString($0.airDate) != nil }
+            : mapped
+        return Self.visibleEpisodes(
+            datedEpisodes,
+            showUnairedEpisodes: showUnairedEpisodes,
+            today: currentAirDateString()
+        )
     }
 
     // Hide episodes with a known future date. Keep genuinely unknown dates
