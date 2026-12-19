@@ -3040,7 +3040,6 @@ struct BrowseMediaView: View {
             "minimumRating": max(6.0, minimumRating),
             "upcomingOnly": upcomingOnly,
             "animeSort": providerSort,
-            "minimumRuntimeMinutes": 20,
             "minimumAge": 13,
             "hideAllAges": true,
             "hideBelowPG13": true,
