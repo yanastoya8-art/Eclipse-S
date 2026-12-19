@@ -479,18 +479,24 @@ final class MaturityRatingRegionTests: XCTestCase {
         )
     }
 
-    func testBrowseAgeRatingUsesSharedMaturityTiersAndFailsClosedForUnknowns() {
+    func testBrowseAgeRatingUsesMinimumAgeTiersAndFailsClosedForUnknowns() {
         XCTAssertEqual(BrowseAgeRating.general.title, "All Ages (G / U)")
-        XCTAssertEqual(BrowseAgeRating.teen.title, "Up to 14 (PG-13 / TV-14)")
-        XCTAssertEqual(BrowseAgeRating.mature.title, "Up to 17 (R / TV-MA)")
+        XCTAssertEqual(BrowseAgeRating.teen.title, "13+ and above (PG-13 / TV-14)")
+        XCTAssertEqual(BrowseAgeRating.mature.title, "15+ and above (R / TV-MA)")
         XCTAssertEqual(BrowseAgeRating.adult.title, "18+ Only")
         XCTAssertTrue(BrowseAgeRating.general.includes(.general))
         XCTAssertFalse(BrowseAgeRating.general.includes(.teen))
-        XCTAssertTrue(BrowseAgeRating.teen.includes(.general))
+        XCTAssertFalse(BrowseAgeRating.teen.includes(.general))
         XCTAssertTrue(BrowseAgeRating.teen.includes(.teen))
-        XCTAssertFalse(BrowseAgeRating.teen.includes(.mature))
+        XCTAssertTrue(BrowseAgeRating.teen.includes(.age14))
+        XCTAssertTrue(BrowseAgeRating.teen.includes(.mature))
+        XCTAssertTrue(BrowseAgeRating.teen.includes(.age17))
+        XCTAssertTrue(BrowseAgeRating.teen.includes(
+            MaturityRating.classify(certification: "TV-MA", region: "US")
+        ), "A 13+ minimum must not exclude House of the Dragon's TV-MA rating.")
+        XCTAssertTrue(BrowseAgeRating.teen.includes(.adult))
         XCTAssertTrue(BrowseAgeRating.mature.includes(.mature))
-        XCTAssertFalse(BrowseAgeRating.mature.includes(.adult))
+        XCTAssertTrue(BrowseAgeRating.mature.includes(.adult))
         XCTAssertTrue(BrowseAgeRating.adult.includes(.adult))
         XCTAssertFalse(BrowseAgeRating.adult.includes(.mature))
         XCTAssertFalse(BrowseAgeRating.teen.includes(.unknown))

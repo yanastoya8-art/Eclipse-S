@@ -1165,9 +1165,9 @@ enum BrowseAgeRating: String, Codable, CaseIterable, Identifiable {
         case .general:
             return "All Ages (G / U)"
         case .teen:
-            return "Up to 14 (PG-13 / TV-14)"
+            return "13+ and above (PG-13 / TV-14)"
         case .mature:
-            return "Up to 17 (R / TV-MA)"
+            return "15+ and above (R / TV-MA)"
         case .adult:
             return "18+ Only"
         }
@@ -1187,11 +1187,11 @@ enum BrowseAgeRating: String, Codable, CaseIterable, Identifiable {
         case .general:
             return rating == .general
         case .teen:
-            return rating <= .teen
+            return rating >= .teen
         case .mature:
-            return rating <= .mature
+            return rating >= .mature
         case .adult:
-            return rating == .adult
+            return rating >= .adult
         }
     }
 }
