@@ -3040,7 +3040,6 @@ struct BrowseMediaView: View {
             "minimumRating": max(6.0, minimumRating),
             "upcomingOnly": upcomingOnly,
             "animeSort": providerSort,
-            "minimumRuntimeMinutes": 20,
             "minimumAge": 13,
             "hideAllAges": true,
             "hideBelowPG13": true,
@@ -3078,260 +3077,49 @@ struct BrowseMediaView: View {
         ageRating: BrowseAgeRating,
         onPartialResults: (([TMDBSearchResult]) async -> Void)? = nil
     ) async throws -> BrowsePageResult {
-        let browsePageStartedAt = Date()
-        var cuevanaDuration: TimeInterval = 0
-        var animeIdentityDuration: TimeInterval = 0
-        var animeRatingDuration: TimeInterval = 0
-        var earlyEligibleResults: [TMDBSearchResult] = []
         if isAnime {
             return try await fetchAnimeProviderBrowsePage(
-                genres: genres, excludedGenres: excludedGenres, years: years,
-                upcomingOnly: upcomingOnly, excludedYears: excludedYears,
-                originCountries: originCountries, sort: sort,
-                minimumRating: minimumRating, page: page, ageRating: ageRating
+                genres: genres,
+                excludedGenres: excludedGenres,
+                years: years,
+                upcomingOnly: upcomingOnly,
+                excludedYears: excludedYears,
+                originCountries: originCountries,
+                sort: sort,
+                minimumRating: minimumRating,
+                page: page,
+                ageRating: ageRating
             )
         }
 
-        // TMDB applies every discovery filter it supports. Only filters that
-        // cannot be represented by a single discover request (for example,
-        // selecting multiple individual years) are completed locally below.
-        let directGenreIDs = genres.compactMap(\.tmdbGenreID)
-        let directExcludedGenreIDs = excludedGenres.compactMap(\.tmdbGenreID)
-        let requestedYears = years
-        let effectiveCountries = originCountries
-        let countriesForTMDB = effectiveCountries
-        let requiredGenreIDs: [Int] = []
-        let tmdbSortValue = sort.tmdbValue(for: mediaType == "tv" ? .tv : .movie)
-        let voteCountFloor = upcomingOnly
-            ? nil
-            : BrowseDiscoverRatingPolicy.minimumVoteCount(
+        // Every TV/movie eligibility preference is sent to TMDB-S. Eclipse
+        // does not run a second client-side filter or make parallel TMDB/Cuevana
+        // discovery requests that could disagree with the server's result set.
+        let filters: [String: Any] = [
+            "includedGenreNames": genres.map(\.name),
+            "excludedGenreNames": excludedGenres.map(\.name),
+            "selectedYears": years,
+            "excludedYears": excludedYears.sorted(),
+            "originCountries": originCountries,
+            "sortBy": sort.tmdbValue(for: mediaType == "tv" ? .tv : .movie),
+            "minimumRating": minimumRating,
+            "minimumReleaseYear": 1994,
+            "minimumVoteCount": BrowseDiscoverRatingPolicy.minimumVoteCount(
                 isRankSort: sort == .rank,
                 minimumRating: minimumRating
-            )
-        let ratingFloor: Double? = upcomingOnly || minimumRating <= 0 ? nil : minimumRating
-        func discoverFromTMDB(
-            originalLanguage: String?,
-            excludedOriginalLanguages: [String] = []
-        ) async throws -> (results: [TMDBSearchResult], hasMore: Bool) {
-            try await tmdbService.discoverMedia(
-                mediaType: mediaType,
-                genreIds: Array(Set(directGenreIDs)).sorted(),
-                requiredGenreIds: requiredGenreIDs,
-                excludedGenreIds: Array(Set(directExcludedGenreIDs)).sorted(),
-                year: requestedYears.count == 1 ? requestedYears.first : nil,
-                dateGte: upcomingOnly ? Self.todayDateString() : "1994-01-01",
-                originCountries: countriesForTMDB,
-                originalLanguage: originalLanguage,
-                excludedOriginalLanguages: excludedOriginalLanguages,
-                withType: mediaType == "tv" ? "2|4" : nil,
-                // TMDB owns all supported filters, including runtime and one
-                // original language per request. English and Spanish are
-                // unioned from two TMDB requests rather than filtered locally.
-                minimumRuntimeMinutes: 20,
-                certificationCountry: isAnime ? nil : "US",
-                certificationGte: isAnime ? nil : Self.minimumTMDBCertification(mediaType: mediaType),
-                certificationLte: isAnime ? nil : (mediaType == "tv" ? "TV-MA" : "NC-17"),
-                sortBy: tmdbSortValue,
-                minimumVoteCount: voteCountFloor,
-                voteAverageGte: ratingFloor,
-                page: page
-            )
+            ),
+            "browseAgeRating": ageRating.rawValue,
+            "upcomingOnly": upcomingOnly
+        ]
+        guard let response = await EclipseServerCatalogService.shared.browse(
+            mediaType: mediaType,
+            page: page,
+            filters: filters
+        ), !response.isPartial else {
+            throw URLError(.cannotLoadFromNetwork)
         }
-
-        let discovered: (results: [TMDBSearchResult], hasMore: Bool)
-        if !isAnime && !upcomingOnly {
-            // Keep the native English/Spanish discovery requests and the
-            // non-English/non-Spanish Cuevana-qualified request concurrent.
-            async let english = discoverFromTMDB(originalLanguage: "en")
-            async let spanish = discoverFromTMDB(originalLanguage: "es")
-            async let otherLanguages = discoverFromTMDB(
-                originalLanguage: nil,
-                excludedOriginalLanguages: ["en", "es"]
-            )
-            let (englishPage, spanishPage) = try await (english, spanish)
-            let earlyCombined = Self.sortTMDBBrowseResults(
-                englishPage.results + spanishPage.results,
-                mediaType: mediaType,
-                sortBy: tmdbSortValue
-            )
-            let selectedYearSet = Set(requestedYears)
-            let earlyFiltered = earlyCombined.filter { result in
-                let rawDate = mediaType == "tv"
-                    ? (result.firstAirDate ?? result.releaseDate)
-                    : (result.releaseDate ?? result.firstAirDate)
-                let releaseYear = rawDate.flatMap { Int($0.prefix(4)) }
-                if !selectedYearSet.isEmpty, selectedYearSet.count > 1 {
-                    guard let releaseYear, selectedYearSet.contains(releaseYear) else { return false }
-                }
-                if let releaseYear, excludedYears.contains(releaseYear) { return false }
-                if mediaType == "tv", !BrowseAnimeClassifier.shouldIncludeInTV(result) {
-                    return false
-                }
-                return true
-            }
-            earlyEligibleResults = await TMDBContentFilter.shared.filterBrowseUnsupportedMetadata(earlyFiltered)
-            if !earlyEligibleResults.isEmpty {
-                await onPartialResults?(earlyEligibleResults)
-            }
-
-            // Do not delay verified English/Spanish rows while checking the
-            // additional foreign-language Cuevana-qualified candidates.
-            let otherLanguagePage = try await otherLanguages
-
-            // Cuevana is an additional title-level availability requirement
-            // only for foreign-language TV/movies. If its catalogue cannot be
-            // fetched, fail this page rather than silently showing unverified
-            // foreign titles or treating a site outage as "not available".
-            // Resolve foreign titles through Cuevana search. The bounded task
-            // window and persistent availability cache limit duplicate work.
-            let candidateSets = otherLanguagePage.results.map { result in
-                [
-                    result.title ?? "",
-                    result.name ?? "",
-                    result.originalName ?? "",
-                    result.displayTitle
-                ]
-            }
-            let cuevanaPosterPaths = otherLanguagePage.results.map(\.posterPath)
-            let cuevanaStartedAt = Date()
-            let matchedIndices = await withTaskGroup(of: Int.self, returning: Set<Int>.self) { group in
-                // A rolling window prevents dozens of foreign-title checks from
-                // competing for connections and causing provider throttling.
-                let concurrencyLimit = 4
-                var nextIndex = 0
-                for _ in 0..<min(concurrencyLimit, candidateSets.count) {
-                    let index = nextIndex
-                    nextIndex += 1
-                    group.addTask {
-                        let found = await CuevanaCatalogueIndex.shared.contains(
-                            titleCandidates: candidateSets[index],
-                            mediaType: mediaType,
-                            posterPath: cuevanaPosterPaths[index]
-                        )
-                        return found ? index : -1
-                    }
-                }
-
-                var matches = Set<Int>()
-                while let index = await group.next() {
-                    if index >= 0 { matches.insert(index) }
-                    guard nextIndex < candidateSets.count else { continue }
-                    let scheduledIndex = nextIndex
-                    nextIndex += 1
-                    group.addTask {
-                        let found = await CuevanaCatalogueIndex.shared.contains(
-                            titleCandidates: candidateSets[scheduledIndex],
-                            mediaType: mediaType,
-                            posterPath: cuevanaPosterPaths[scheduledIndex]
-                        )
-                        return found ? scheduledIndex : -1
-                    }
-                }
-                return matches
-            }
-            cuevanaDuration = Date().timeIntervalSince(cuevanaStartedAt)
-            let cuevanaMatches = otherLanguagePage.results.enumerated().compactMap {
-                matchedIndices.contains($0.offset) ? $0.element : nil
-            }
-
-            let combined = Self.sortTMDBBrowseResults(
-                englishPage.results + spanishPage.results + cuevanaMatches,
-                mediaType: mediaType,
-                sortBy: tmdbSortValue
-            )
-            discovered = (
-                combined,
-                englishPage.hasMore || spanishPage.hasMore || otherLanguagePage.hasMore
-            )
-        } else {
-            discovered = try await discoverFromTMDB(originalLanguage: nil)
-        }
-
-        let selectedYearSet = Set(requestedYears)
-        var pageResults = discovered.results.filter { result in
-            let rawDate = mediaType == "tv"
-                ? (result.firstAirDate ?? result.releaseDate)
-                : (result.releaseDate ?? result.firstAirDate)
-            let releaseYear = rawDate.flatMap { Int($0.prefix(4)) }
-            if !selectedYearSet.isEmpty, selectedYearSet.count > 1 {
-                guard let releaseYear, selectedYearSet.contains(releaseYear) else { return false }
-            }
-            if let releaseYear, excludedYears.contains(releaseYear) { return false }
-            if !isAnime, mediaType == "tv", !BrowseAnimeClassifier.shouldIncludeInTV(result) {
-                return false
-            }
-            return true
-        }
-
-        // TMDB has already applied genre/year/country/rating/runtime/
-        // certification filters. The app only resolves fields TMDB cannot
-        // filter at discovery time: synopsis and verified production records.
-        let unsupportedMetadataStartedAt = Date()
-        let earlyEligibleKeys = Set(earlyEligibleResults.map { "\($0.mediaType):\($0.id)" })
-        let notYetResolved = pageResults.filter {
-            !earlyEligibleKeys.contains("\($0.mediaType):\($0.id)")
-        }
-        let verifiedRemaining = await TMDBContentFilter.shared.filterBrowseUnsupportedMetadata(notYetResolved)
-        pageResults = deduplicatedServerResults(earlyEligibleResults + verifiedRemaining)
-        let unsupportedMetadataDuration = Date().timeIntervalSince(unsupportedMetadataStartedAt)
-        #if DEBUG
-        print("[BrowsePerformance] type=\(mediaType) anime=\(isAnime) page=\(page) results=\(pageResults.count) total=\(String(format: "%.2f", Date().timeIntervalSince(browsePageStartedAt)))s cuevana=\(String(format: "%.2f", cuevanaDuration))s animeIdentity=\(String(format: "%.2f", animeIdentityDuration))s animeRatings=\(String(format: "%.2f", animeRatingDuration))s unsupportedMetadata=\(String(format: "%.2f", unsupportedMetadataDuration))s")
-        #endif
-        return BrowsePageResult(results: pageResults, hasMore: discovered.hasMore)
+        return BrowsePageResult(results: response.results, hasMore: response.hasMore)
     }
-
-    private static func sortTMDBBrowseResults(
-        _ results: [TMDBSearchResult],
-        mediaType: String,
-        sortBy: String
-    ) -> [TMDBSearchResult] {
-        var seen = Set<String>()
-        let unique = results.filter { result in
-            seen.insert("\(result.mediaType.lowercased()):\(result.id)").inserted
-        }
-        let components = sortBy.split(separator: ".", maxSplits: 1).map(String.init)
-        let field = components.first ?? "popularity"
-        let ascending = components.last?.lowercased() == "asc"
-        return unique.sorted { lhs, rhs in
-            let comparison: ComparisonResult
-            switch field {
-            case "vote_average":
-                let left = lhs.voteAverage ?? -1
-                let right = rhs.voteAverage ?? -1
-                comparison = left == right ? .orderedSame : (left < right ? .orderedAscending : .orderedDescending)
-            case "vote_count":
-                let left = lhs.voteCount ?? -1
-                let right = rhs.voteCount ?? -1
-                comparison = left == right ? .orderedSame : (left < right ? .orderedAscending : .orderedDescending)
-            case "primary_release_date", "first_air_date":
-                let left = mediaType == "tv" ? (lhs.firstAirDate ?? "") : (lhs.releaseDate ?? "")
-                let right = mediaType == "tv" ? (rhs.firstAirDate ?? "") : (rhs.releaseDate ?? "")
-                comparison = left.compare(right, options: .numeric)
-            case "title", "original_title", "name", "original_name":
-                comparison = lhs.displayTitle.localizedStandardCompare(rhs.displayTitle)
-            default:
-                comparison = lhs.popularity == rhs.popularity
-                    ? .orderedSame
-                    : (lhs.popularity < rhs.popularity ? .orderedAscending : .orderedDescending)
-            }
-            if comparison == .orderedSame { return lhs.id < rhs.id }
-            return ascending ? comparison == .orderedAscending : comparison == .orderedDescending
-        }
-    }
-
-    private static func minimumTMDBCertification(mediaType: String) -> String {
-        mediaType == "tv" ? "TV-14" : "PG-13"
-    }
-
-    private static func todayDateString() -> String {
-        let formatter = DateFormatter()
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.timeZone = .current
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "yyyy-MM-dd"
-        return formatter.string(from: Date())
-    }
-
 
     private func deduplicatedServerResults(_ fetched: [TMDBSearchResult]) -> [TMDBSearchResult] {
         var seen = Set<String>()
