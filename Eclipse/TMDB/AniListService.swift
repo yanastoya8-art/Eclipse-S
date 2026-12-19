@@ -11860,7 +11860,7 @@ struct AniListAnimeScheduleMetadata: Sendable {
         // proxy credential/configuration outage disable public catalogue reads.
         // Mutations remain unsupported; authenticated reads retain the bearer
         // token when one is explicitly supplied.
-        let request: URLRequest
+        var request: URLRequest
         if AniListGraphQLDocumentPolicy.isReadOnly(query) {
             request = directRequest
         } else if token != nil {
