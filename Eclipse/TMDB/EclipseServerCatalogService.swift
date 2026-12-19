@@ -633,20 +633,43 @@ actor EclipseServerCatalogService {
             request.httpMethod = "GET"
             request.setValue("application/json", forHTTPHeaderField: "Accept")
             request.setValue("Eclipse/1.0", forHTTPHeaderField: "User-Agent")
-            let (data, response) = try await URLSession.shared.data(for: request)
-            guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
-                let status = (response as? HTTPURLResponse)?.statusCode ?? -1
-                let responseText = String(data: data, encoding: .utf8)?
-                    .replacingOccurrences(of: "\\n", with: " ")
-                    .prefix(700) ?? ""
-                Logger.shared.log(
-                    "TMDB-S browse failed HTTP \(status): \(responseText)",
-                    type: "Catalog"
-                )
-                lastSearchSucceeded = false
-                return nil
+
+            // TMDB-S deliberately bounds each Worker invocation. Sparse filters
+            // can therefore return a resumable partial page; repeat the same
+            // logical page until the Worker fills it or exhausts its source.
+            var root: [String: Any]?
+            var finalData = Data()
+            var scanAttempts = 0
+            while scanAttempts < 50 {
+                let (data, response) = try await URLSession.shared.data(for: request)
+                finalData = data
+                guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
+                    let status = (response as? HTTPURLResponse)?.statusCode ?? -1
+                    let responseText = String(data: data, encoding: .utf8)?
+                        .replacingOccurrences(of: "\\n", with: " ")
+                        .prefix(700) ?? ""
+                    Logger.shared.log(
+                        "TMDB-S browse failed HTTP \(status): \(responseText)",
+                        type: "Catalog"
+                    )
+                    lastSearchSucceeded = false
+                    return nil
+                }
+                guard let decoded = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                    Logger.shared.log("TMDB-S returned an invalid browse response", type: "Catalog")
+                    lastSearchSucceeded = false
+                    return nil
+                }
+                root = decoded
+                guard decoded["partial"] as? Bool == true else { break }
+                scanAttempts += 1
+                if scanAttempts < 50 && !Task.isCancelled {
+                    try await Task.sleep(nanoseconds: 250_000_000)
+                } else {
+                    break
+                }
             }
-            guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+            guard let root,
                   let resultsData = try? JSONSerialization.data(withJSONObject: root["results"] ?? []),
                   let results = try? JSONDecoder().decode([TMDBSearchResult].self, from: resultsData) else {
                 Logger.shared.log("TMDB-S returned an invalid browse response", type: "Catalog")
@@ -654,11 +677,12 @@ actor EclipseServerCatalogService {
                 return nil
             }
             let totalPages = (root["total_pages"] as? NSNumber)?.intValue ?? page
+            let hasMore = (root["has_more"] as? Bool) ?? (page < totalPages)
             lastSearchSucceeded = true
             return EclipseServerBrowseResponse(
                 results: results,
-                hasMore: page < totalPages,
-                isPartial: false,
+                hasMore: hasMore,
+                isPartial: (root["partial"] as? Bool) ?? false,
                 warnings: []
             )
         } catch {
