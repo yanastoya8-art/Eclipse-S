@@ -271,6 +271,28 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
     @State private var downloadFillerPreparationTask: Task<Void, Never>?
     @State private var downloadAllSkipFiller = false
 #endif
+    @State private var animeDubEpisodeCountsBySeason: [Int: [String: Set<Int>]] = [:]
+    @State private var animeDubCheckedEpisodesBySeason: [Int: [String: Set<Int>]] = [:]
+    @State private var animeDubCompleteLanguagesBySeason: [Int: Set<String>] = [:]
+    @State private var animeDubEvidenceLanguagesBySeason: [Int: Set<String>] = [:]
+    @State private var animeDubEpisodeMetadataFailuresBySeason: [Int: String] = [:]
+    @State private var animeDubPremiereDatesBySeason: [Int: Date] = [:]
+    @State private var animeDubFilterRevision = 0
+    @State private var animeDubLanguagesBySeason: [Int: [Int: Set<String>]] = [:]
+    @State private var dubEvidenceRevision = 0
+    @State private var animeDubProviderStatusBySeason: [Int: (englishSucceeded: Bool, spanishSucceeded: Bool)] = [:]
+    @State private var animeDubLoadGenerationBySeason: [Int: Int] = [:]
+    @State private var cuevanaDubLanguagesBySeason: [Int: [Int: Set<String>]] = [:]
+    @State private var cuevanaDubProviderStatusBySeason: [Int: Bool] = [:]
+    @State private var cuevanaDubLoadGenerationBySeason: [Int: Int] = [:]
+    @State private var showingEpisodeDubSettings = false
+
+    @AppStorage("animeHideUndubbedEpisodes") private var hideUndubbedEpisodes = false
+    @AppStorage("animeEnglishDubMarkerColorData") private var englishDubMarkerColorData = Data()
+    @AppStorage("animeSpanishDubMarkerColorData") private var spanishDubMarkerColorData = Data()
+    @AppStorage("tvHideUndubbedEpisodes") private var hideUndubbedTVEpisodes = false
+    @AppStorage("tvSpanishDubMarkerColorData") private var tvSpanishDubMarkerColorData = Data()
+
     @State private var showingNoServicesAlert = false
     @State private var romajiTitle: String?
     @State private var currentSeasonTitle: String?
@@ -1772,60 +1794,7 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
     }
 
     private func loadEpisodeDubEvidence(for detail: TMDBSeasonDetail, season: TMDBSeason) {
-        if isAnime {
-            loadAnimeDubEvidence(for: detail, season: season)
-            return
-        }
-        guard requiresCuevanaTVDubMarking, specialEpisodeContext == nil,
-              let tvShow else { return }
-
-        let seasonNumber = season.seasonNumber
-        let generation = (cuevanaDubLoadGenerationBySeason[seasonNumber] ?? 0) + 1
-        cuevanaDubLoadGenerationBySeason[seasonNumber] = generation
-        let showID = tvShow.id
-        let titleCandidates = [tvShow.name, tvShow.originalName]
-            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-        let episodeNumbers = detail.episodes.map(\.episodeNumber).filter { $0 > 0 }
-
-        Task(priority: .utility) {
-            // Cuevana commonly uses Spanish-localized series names. Add TMDB's
-            // Spanish-region alternate titles so the provider can find the right
-            // series even when the app is displaying the English/original title.
-            var providerTitleCandidates = titleCandidates
-            if let alternatives = try? await tmdbService.getTVShowAlternativeTitles(id: showID) {
-                let spanishTitles = alternatives.results
-                    .filter { ["ES", "MX", "AR", "CU"].contains($0.iso31661.uppercased()) }
-                    .map(\.title)
-                providerTitleCandidates.append(contentsOf: spanishTitles)
-            }
-            var seenTitleKeys = Set<String>()
-            providerTitleCandidates = Array(providerTitleCandidates.filter {
-                seenTitleKeys.insert($0.lowercased()).inserted
-            }.prefix(8))
-            let result = await CuevanaTVEpisodeDubService.shared.dubEvidence(
-                titleCandidates: providerTitleCandidates,
-                seasonNumber: seasonNumber,
-                episodeNumbers: episodeNumbers
-            )
-            var evidence: [Int: Set<String>] = [:]
-            for number in result.episodeNumbers {
-                evidence[number, default: []].insert("spanish")
-            }
-
-            await MainActor.run {
-                guard generation == self.cuevanaDubLoadGenerationBySeason[seasonNumber],
-                      self.tvShow?.id == showID,
-                      self.selectedSeason?.seasonNumber == seasonNumber else { return }
-                var mergedEvidence = self.cuevanaDubLanguagesBySeason[seasonNumber] ?? [:]
-                for (episodeNumber, languages) in evidence {
-                    mergedEvidence[episodeNumber, default: []].formUnion(languages)
-                }
-                self.cuevanaDubLanguagesBySeason[seasonNumber] = mergedEvidence
-                self.cuevanaDubProviderStatusBySeason[seasonNumber] = result.succeeded
-                self.dubEvidenceRevision &+= 1
-            }
-        }
+        // Per-episode dub providers are intentionally no longer queried.
     }
 
     private func loadAnimeDubEvidence(for detail: TMDBSeasonDetail, season: TMDBSeason) {
