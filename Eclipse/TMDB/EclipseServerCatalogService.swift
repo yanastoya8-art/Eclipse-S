@@ -553,14 +553,15 @@ actor EclipseServerCatalogService {
         let languages = strings(filters["originalLanguages"]).isEmpty
             ? (strings(filters["languageCodes"]).isEmpty ? ["en", "es"] : strings(filters["languageCodes"]))
             : strings(filters["originalLanguages"])
+        let runtimeFilterEnabled = defaults.object(forKey: "catalogHideUnder20MinuteContent") as? Bool ?? true
         let minimumRuntime = number(
             ["minimumRuntimeMinutes"],
-            default: defaults.bool(forKey: "catalogHideUnder20MinuteContent") ? 20 : 0
+            default: runtimeFilterEnabled ? 20 : 0
         )
         let upcoming = (filters["upcomingOnly"] as? Bool)
             ?? (filters["showsUpcomingOnly"] as? Bool) ?? false
         let globalMinimumAge = isMovie
-            ? (defaults.bool(forKey: "catalogHideBelowPG13Movies") ? 13 : 0)
+            ? ((defaults.object(forKey: "catalogHideBelowPG13Movies") as? Bool ?? true) ? 13 : 0)
             : ((defaults.object(forKey: "catalogHideBelowTV14Shows") as? Bool ?? true) ? 14 : 0)
         let selectedAge = filters["browseAgeRating"] as? String ?? "all"
         let minimumAge = selectedAge == "adult" ? max(18, globalMinimumAge) : globalMinimumAge
