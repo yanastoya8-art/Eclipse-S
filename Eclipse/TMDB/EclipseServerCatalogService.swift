@@ -543,18 +543,21 @@ actor EclipseServerCatalogService {
             ?? (filters["showsUpcomingOnly"] as? Bool) ?? false
         let globalMinimumAge = isMovie
             ? ((defaults.object(forKey: "catalogHideBelowPG13Movies") as? Bool ?? true) ? 13 : 0)
-            : ((defaults.object(forKey: "catalogHideBelowTV14Shows") as? Bool ?? true) ? 14 : 0)
+            : ((defaults.object(forKey: "catalogHideBelowTV14Shows") as? Bool ?? true) ? 13 : 0)
         let selectedAge = filters["browseAgeRating"] as? String ?? "all"
-        let minimumAge = selectedAge == "adult" ? max(18, globalMinimumAge) : globalMinimumAge
-        let maximumAge: Int = {
+        // Browse age selections are lower bounds, never upper bounds.
+        // "13+" must include 14+, 15+, TV-MA and other older audiences.
+        let minimumAge: Int = {
             switch selectedAge {
             case "general": return 0
-            case "teen": return 14
-            case "mature": return 17
-            case "adult", "all": return 99
-            default: return 99
+            case "teen": return max(13, globalMinimumAge)
+            case "mature": return max(15, globalMinimumAge)
+            case "adult": return max(18, globalMinimumAge)
+            case "all": return globalMinimumAge
+            default: return globalMinimumAge
             }
         }()
+        let maximumAge: Int = selectedAge == "general" ? 0 : 99
         let hideAllAges = isMovie
             ? (defaults.object(forKey: "catalogHideAllAgesMovies") as? Bool ?? true)
             : (defaults.object(forKey: "catalogHideAllAgesSeries") as? Bool ?? true)
