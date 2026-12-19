@@ -497,16 +497,37 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
     }
 
     // The active TMDB or AniList season payload is the canonical episode list.
+    // For mapped anime, TMDB may omit dates on later episodes even though the
+    // AniList mapping has authoritative per-episode dates. Resolve those dates
+    // before applying the visibility preference.
     private func visibleEpisodes(for detail: TMDBSeasonDetail) -> [TMDBEpisode] {
-        Self.visibleEpisodes(
-            detail.episodes,
-            showUnairedEpisodes: showUnairedEpisodes,
-            today: currentAirDateString()
-        )
+        guard !showUnairedEpisodes else { return detail.episodes }
+        let today = currentAirDateString()
+        let mapped = detail.episodes.map { episode -> TMDBEpisode in
+            guard isAnime,
+                  Self.validatedAirDateString(episode.airDate) == nil,
+                  let mappedDate = animeEpisodeContextIndex
+                    .episode(seasonNumber: detail.seasonNumber, episodeNumber: episode.episodeNumber)?
+                    .airDate else { return episode }
+            return TMDBEpisode(
+                id: episode.id,
+                name: episode.name,
+                overview: episode.overview,
+                stillPath: episode.stillPath,
+                episodeNumber: episode.episodeNumber,
+                seasonNumber: episode.seasonNumber,
+                airDate: mappedDate,
+                runtime: episode.runtime,
+                voteAverage: episode.voteAverage,
+                voteCount: episode.voteCount
+            )
+        }
+        return Self.visibleEpisodes(mapped, showUnairedEpisodes: false, today: today)
     }
 
-    // Hide only episodes with a valid, known future air date. Unknown dates
-    // remain visible so incomplete provider metadata cannot hide an episode.
+    // Hide episodes with a known future date. Keep genuinely unknown dates
+    // visible: absence of metadata alone is not proof that an episode is
+    // unreleased. The instance method above first fills mapped-anime gaps.
     nonisolated static func visibleEpisodes(_ episodes: [TMDBEpisode], showUnairedEpisodes: Bool, today: String) -> [TMDBEpisode] {
         guard !showUnairedEpisodes else { return episodes }
         return episodes.filter { episode in
