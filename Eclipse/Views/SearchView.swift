@@ -3096,8 +3096,8 @@ struct BrowseMediaView: View {
         // does not run a second client-side filter or make parallel TMDB/Cuevana
         // discovery requests that could disagree with the server's result set.
         let filters: [String: Any] = [
-            "includedGenreNames": genres.map(\\.name),
-            "excludedGenreNames": excludedGenres.map(\\.name),
+            "includedGenreNames": genres.map(\.name),
+            "excludedGenreNames": excludedGenres.map(\.name),
             "selectedYears": years,
             "excludedYears": excludedYears.sorted(),
             "originCountries": originCountries,
