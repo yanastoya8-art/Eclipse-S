@@ -638,11 +638,9 @@ actor EclipseServerCatalogService {
             // can therefore return a resumable partial page; repeat the same
             // logical page until the Worker fills it or exhausts its source.
             var root: [String: Any]?
-            var finalData = Data()
             var scanAttempts = 0
             while scanAttempts < 50 {
                 let (data, response) = try await URLSession.shared.data(for: request)
-                finalData = data
                 guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
                     let status = (response as? HTTPURLResponse)?.statusCode ?? -1
                     let responseText = String(data: data, encoding: .utf8)?
