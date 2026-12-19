@@ -491,6 +491,9 @@ final class MaturityRatingRegionTests: XCTestCase {
         XCTAssertTrue(BrowseAgeRating.teen.includes(.age14))
         XCTAssertTrue(BrowseAgeRating.teen.includes(.mature))
         XCTAssertTrue(BrowseAgeRating.teen.includes(.age17))
+        XCTAssertTrue(BrowseAgeRating.teen.includes(
+            MaturityRating.classify(certification: "TV-MA", region: "US")
+        ), "A 13+ minimum must not exclude House of the Dragon's TV-MA rating.")
         XCTAssertTrue(BrowseAgeRating.teen.includes(.adult))
         XCTAssertTrue(BrowseAgeRating.mature.includes(.mature))
         XCTAssertTrue(BrowseAgeRating.mature.includes(.adult))
