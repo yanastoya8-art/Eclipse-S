@@ -82,15 +82,9 @@ actor EclipseServerCatalogService {
         if wantsSeries { results.append(contentsOf: tvResults) }
 
         if wantsAnime {
-            // Use the last verified MyDubList snapshot immediately. A cold
-            // refresh runs in the background while AniList resolves identities;
-            // it must not hold the search result grid open for a second request.
-            let hasSnapshot = MyDubListDubFilter.shared.prepareCachedSnapshot()
-            if !hasSnapshot {
-                Task(priority: .utility) {
-                    _ = await MyDubListDubFilter.shared.refresh()
-                }
-            }
+            // Search identity enrichment is descriptive only. Anime eligibility
+            // belongs to MyDubList-S; never download a local dub index or filter
+            // provider results against a client-side snapshot.
             let identities = await AniListService.shared.searchAnimeIdentities(
                 titles: tvResults.map(\.displayTitle)
             )
@@ -98,18 +92,7 @@ actor EclipseServerCatalogService {
                 guard index < identities.count, let seed = identities[index] else { return nil }
                 return candidate.withAnimeHint(true).withAnimeIdentitySeed(seed)
             }
-            let snapshotReady = hasSnapshot || MyDubListDubFilter.shared.isReadyForCurrentSelection()
-            if snapshotReady {
-                results.append(contentsOf: animeCandidates.filter {
-                    MyDubListDubFilter.shared.shouldInclude($0)
-                })
-            } else {
-                // Unknown dub status is not a negative result. Show the
-                // provider-matched candidates for this cold search and let the
-                // completed snapshot qualify subsequent requests.
-                results.append(contentsOf: animeCandidates)
-                warnings.append("search_partial:anime_dub_eligibility_unknown")
-            }
+            results.append(contentsOf: animeCandidates)
         }
 
         var unique: [String: TMDBSearchResult] = [:]
