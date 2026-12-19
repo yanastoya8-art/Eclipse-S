@@ -636,7 +636,13 @@ actor EclipseServerCatalogService {
             let (data, response) = try await URLSession.shared.data(for: request)
             guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
                 let status = (response as? HTTPURLResponse)?.statusCode ?? -1
-                Logger.shared.log("TMDB-S browse failed HTTP \(status)", type: "Catalog")
+                let responseText = String(data: data, encoding: .utf8)?
+                    .replacingOccurrences(of: "\\n", with: " ")
+                    .prefix(700) ?? ""
+                Logger.shared.log(
+                    "TMDB-S browse failed HTTP \(status): \(responseText)",
+                    type: "Catalog"
+                )
                 lastSearchSucceeded = false
                 return nil
             }
