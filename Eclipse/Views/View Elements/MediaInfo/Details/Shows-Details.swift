@@ -845,7 +845,7 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                 seasonTitleOverride: activeSeasonTitle,
                 originalTitle: getOriginalTitle(for: selectedEpisodeForSearch),
                 isMovie: featureMovieID != nil,
-                isAnimeContent: isAnime,
+                isAnimeContent: false,
                 selectedEpisode: featureMovieID == nil ? selectedEpisodeForSearch : nil,
                 tmdbId: featureMovieID ?? tvShow?.id ?? 0,
                 mediaYear: featureMovieID == nil ? sourceMatchingYear : selectedEpisodeForSearch?.airDate.flatMap { Int($0.prefix(4)) },
