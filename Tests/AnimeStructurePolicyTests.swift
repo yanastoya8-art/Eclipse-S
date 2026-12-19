@@ -6598,6 +6598,10 @@ final class AnimeOpenEndedActualInventoryTests: XCTestCase {
     func testAnimeSpecialAndOVAFormatPolicyIsSharedAndConservative() {
         XCTAssertTrue(AnimeSpecialFormatPolicy.shouldExclude(format: "SPECIAL", enabled: true))
         XCTAssertTrue(AnimeSpecialFormatPolicy.shouldExclude(format: " ova ", enabled: true))
+        // ONA is a distinct AniList format and must remain visible when only
+        // the OVA/SPECIAL exclusion is enabled.
+        XCTAssertFalse(AnimeSpecialFormatPolicy.shouldExclude(format: "ONA", enabled: true))
+        XCTAssertFalse(AnimeSpecialFormatPolicy.shouldExclude(format: " ona ", enabled: true))
         XCTAssertFalse(AnimeSpecialFormatPolicy.shouldExclude(format: "TV", enabled: true))
         XCTAssertFalse(AnimeSpecialFormatPolicy.shouldExclude(format: nil, enabled: true))
         XCTAssertFalse(AnimeSpecialFormatPolicy.shouldExclude(format: "OVA", enabled: false))
