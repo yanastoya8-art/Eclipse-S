@@ -2543,11 +2543,29 @@ struct BrowseMediaView: View {
                 transaction.disablesAnimations = true
             }
 
-            // The final visible cards above are the sole prefetch trigger.
-            // A separate eager Color.clear sentinel can receive onAppear while
-            // the user is still at the top of a long grid, causing requests to
-            // race through exhausted TMDB pages and briefly replace the grid
-            // with an empty state.
+            // The final visible cards above automatically request the next
+            // page while scrolling. Keep an explicit fallback as well: SwiftUI
+            // can skip an onAppear callback when a lazy grid is restored from a
+            // cached Browse session or its final cards were already visible
+            // before the loading gate reopened.
+            if hasMorePages && !isLoading && !results.isEmpty {
+                Button {
+                    loadNextPage()
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "arrow.down.circle")
+                        Text("Load more")
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 13)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.bordered)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .accessibilityIdentifier("browse.loadMore")
+            }
 
             if isLoading && !results.isEmpty {
                 HStack(spacing: 10) {
