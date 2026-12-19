@@ -3104,7 +3104,6 @@ struct BrowseMediaView: View {
             "sortBy": sort.tmdbValue(for: mediaType == "tv" ? .tv : .movie),
             "minimumRating": minimumRating,
             "minimumReleaseYear": 1994,
-            "minimumRuntimeMinutes": 20,
             "minimumVoteCount": BrowseDiscoverRatingPolicy.minimumVoteCount(
                 isRankSort: sort == .rank,
                 minimumRating: minimumRating
