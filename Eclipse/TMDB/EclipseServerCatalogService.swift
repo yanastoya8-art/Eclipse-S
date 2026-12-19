@@ -629,7 +629,7 @@ actor EclipseServerCatalogService {
         }
 
         do {
-            var request = URLRequest(url: url, timeoutInterval: 35)
+            var request = URLRequest(url: url, timeoutInterval: 90)
             request.httpMethod = "GET"
             request.setValue("application/json", forHTTPHeaderField: "Accept")
             request.setValue("Eclipse/1.0", forHTTPHeaderField: "User-Agent")
