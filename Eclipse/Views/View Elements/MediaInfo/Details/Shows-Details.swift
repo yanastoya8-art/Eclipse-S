@@ -187,46 +187,6 @@ struct AnimeEpisodeContextIndex {
     }
 }
 
-enum AnimeDubEpisodeMetadataLoadingPolicy {
-    static func shouldLoadMetadata(
-        isAnime: Bool,
-        hasSelectedLanguages: Bool,
-        hasProviderIdentity: Bool
-    ) -> Bool {
-        isAnime && hasSelectedLanguages && hasProviderIdentity
-    }
-
-    static func shouldShowLoading(
-        isAnime: Bool,
-        hasSelectedLanguages: Bool,
-        hasResolvedCounts: Bool,
-        hasFailure: Bool = false
-    ) -> Bool {
-        isAnime && hasSelectedLanguages && !hasResolvedCounts && !hasFailure
-    }
-
-    static func shouldShowFailure(
-        isAnime: Bool,
-        hasSelectedLanguages: Bool,
-        hasFailure: Bool
-    ) -> Bool {
-        isAnime && hasSelectedLanguages && hasFailure
-    }
-
-    static func hasUsableProviderResponse(
-        taizenSucceeded: Bool,
-        anidubSucceeded: Bool,
-        selectedLanguages: Set<String>
-    ) -> Bool {
-        guard !selectedLanguages.isEmpty else { return true }
-        if selectedLanguages.contains(MyDubListLanguage.english.rawValue) {
-            return taizenSucceeded
-        }
-        return taizenSucceeded
-            || (selectedLanguages.contains(MyDubListLanguage.spanish.rawValue) && anidubSucceeded)
-    }
-}
-
 struct TVShowSeasonsSection<InsertedContent: View>: View {
     let tvShow: TMDBTVShowWithSeasons?
     let isAnime: Bool
@@ -271,28 +231,9 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
     @State private var downloadFillerPreparationTask: Task<Void, Never>?
     @State private var downloadAllSkipFiller = false
 #endif
-    @State private var animeDubEpisodeCountsBySeason: [Int: [String: Set<Int>]] = [:]
-    @State private var animeDubCheckedEpisodesBySeason: [Int: [String: Set<Int>]] = [:]
-    @State private var animeDubCompleteLanguagesBySeason: [Int: Set<String>] = [:]
-    @State private var animeDubEvidenceLanguagesBySeason: [Int: Set<String>] = [:]
-    @State private var animeDubEpisodeMetadataFailuresBySeason: [Int: String] = [:]
-    @State private var animeDubPremiereDatesBySeason: [Int: Date] = [:]
-    @State private var animeDubFilterRevision = 0
-    @State private var animeDubLanguagesBySeason: [Int: [Int: Set<String>]] = [:]
-    @State private var dubEvidenceRevision = 0
-    @State private var animeDubProviderStatusBySeason: [Int: (englishSucceeded: Bool, spanishSucceeded: Bool)] = [:]
-    @State private var animeDubLoadGenerationBySeason: [Int: Int] = [:]
-    @State private var cuevanaDubLanguagesBySeason: [Int: [Int: Set<String>]] = [:]
-    @State private var cuevanaDubProviderStatusBySeason: [Int: Bool] = [:]
-    @State private var cuevanaDubLoadGenerationBySeason: [Int: Int] = [:]
     @State private var showingEpisodeDubSettings = false
 
-    @AppStorage("animeHideUndubbedEpisodes") private var hideUndubbedEpisodes = false
-    @AppStorage("animeEnglishDubMarkerColorData") private var englishDubMarkerColorData = Data()
-    @AppStorage("animeSpanishDubMarkerColorData") private var spanishDubMarkerColorData = Data()
-    @AppStorage("tvHideUndubbedEpisodes") private var hideUndubbedTVEpisodes = false
     @AppStorage("mediaDetail.hideEpisodesWithUnknownAirDates") private var hideEpisodesWithUnknownAirDates = false
-    @AppStorage("tvSpanishDubMarkerColorData") private var tvSpanishDubMarkerColorData = Data()
 
     @State private var showingNoServicesAlert = false
     @State private var romajiTitle: String?
@@ -393,73 +334,6 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
     }
 
     private let episodePageSize = 100
-
-    private var englishDubMarkerColor: Binding<Color> {
-        Binding(
-            get: { Self.color(from: englishDubMarkerColorData) ?? .blue },
-            set: { englishDubMarkerColorData = Self.archivedColorData($0) ?? englishDubMarkerColorData }
-        )
-    }
-
-    private var spanishDubMarkerColor: Binding<Color> {
-        Binding(
-            get: { Self.color(from: spanishDubMarkerColorData) ?? .orange },
-            set: { spanishDubMarkerColorData = Self.archivedColorData($0) ?? spanishDubMarkerColorData }
-        )
-    }
-
-    private var tvSpanishDubMarkerColor: Binding<Color> {
-        Binding(
-            get: { Self.color(from: tvSpanishDubMarkerColorData) ?? .orange },
-            set: { tvSpanishDubMarkerColorData = Self.archivedColorData($0) ?? tvSpanishDubMarkerColorData }
-        )
-    }
-
-    private var episodeDubEvidenceLookupKey: String {
-        guard let selectedSeason,
-              let seasonDetail,
-              selectedSeason.seasonNumber == seasonDetail.seasonNumber else { return "" }
-        let episodeKey = seasonDetail.episodes
-            .map(\.episodeNumber)
-            .sorted()
-            .map(String.init)
-            .joined(separator: ",")
-        return [
-            String(tvShow?.id ?? 0),
-            String(isAnime),
-            String(selectedSeason.id),
-            String(selectedSeason.seasonNumber),
-            String(animeSeasonAniListIds[selectedSeason.seasonNumber] ?? 0),
-            animeSeasonTitles?[selectedSeason.seasonNumber] ?? "",
-            animeSeasonRomajiTitles[selectedSeason.seasonNumber] ?? "",
-            romajiTitle ?? "",
-            tvShow?.name ?? "",
-            episodeKey
-        ].joined(separator: "|")
-    }
-
-    private var requiresCuevanaTVDubMarking: Bool {
-        guard !isAnime else { return false }
-        return CuevanaTVOriginCountryPolicy.requiresCuevana(originCountries: tvShow?.originCountry)
-    }
-
-    private static func color(from data: Data) -> Color? {
-        guard !data.isEmpty, let color = try? PortableColorArchive.color(from: data) else { return nil }
-#if os(macOS)
-        return Color(nsColor: color)
-#else
-        return Color(uiColor: color)
-#endif
-    }
-
-    private static func archivedColorData(_ color: Color) -> Data? {
-#if os(macOS)
-        let platformColor = NSColor(color)
-#else
-        let platformColor = UIColor(color)
-#endif
-        return try? PortableColorArchive.data(for: platformColor)
-    }
 
     private var episodeVisibilitySettingsButton: some View {
         Button {
@@ -786,36 +660,7 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
         .onChangeComp(of: activeSeasonDetail?.id) { _, _ in
             revealSelectedEpisodePageIfNeeded()
         }
-        .onChangeComp(of: tvShow?.id) { _, _ in
-            cuevanaDubLanguagesBySeason.removeAll()
-            cuevanaDubProviderStatusBySeason.removeAll()
-            cuevanaDubLoadGenerationBySeason.removeAll()
-        }
-        .onReceive(NotificationCenter.default.publisher(for: MyDubListDubFilter.didRefreshNotification)) { _ in
-            // Invalidate stale counts synchronously with the language change so
-            // the previous filter can never briefly render the wrong episode list.
-            animeDubEpisodeCountsBySeason.removeAll()
-            animeDubCheckedEpisodesBySeason.removeAll()
-            animeDubCompleteLanguagesBySeason.removeAll()
-            animeDubEvidenceLanguagesBySeason.removeAll()
-            animeDubEpisodeMetadataFailuresBySeason.removeAll()
-            animeDubPremiereDatesBySeason.removeAll()
-            animeDubFilterRevision += 1
-        }
         .onReceive(NotificationCenter.default.publisher(for: .activeProfileDidChange)) { _ in
-            animeDubEpisodeCountsBySeason.removeAll()
-            animeDubCheckedEpisodesBySeason.removeAll()
-            animeDubCompleteLanguagesBySeason.removeAll()
-            animeDubEvidenceLanguagesBySeason.removeAll()
-            animeDubEpisodeMetadataFailuresBySeason.removeAll()
-            animeDubPremiereDatesBySeason.removeAll()
-            animeDubLanguagesBySeason.removeAll()
-            animeDubProviderStatusBySeason.removeAll()
-            animeDubLoadGenerationBySeason.removeAll()
-            cuevanaDubLanguagesBySeason.removeAll()
-            cuevanaDubProviderStatusBySeason.removeAll()
-            cuevanaDubLoadGenerationBySeason.removeAll()
-            animeDubFilterRevision += 1
             seasonLoadGeneration += 1
             seasonLoadTask?.cancel()
             seasonLoadTask = nil
@@ -1269,21 +1114,7 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
     }
 
     private var selectedSeasonPremiereLabel: String? {
-        let originalLanguage = tvShow?.originalLanguage?.lowercased() ?? ""
-        let requiresDubPremiere = !originalLanguage.hasPrefix("en") && !originalLanguage.hasPrefix("es")
-        let premiereDate = requiresDubPremiere
-            ? animeDubPremiereDatesBySeason[selectedSeason?.seasonNumber ?? -1]
-            : nil
-        if let premiereDate {
-            let formatter = DateFormatter()
-            formatter.locale = Locale.current
-            formatter.timeZone = TimeZone.current
-            formatter.dateStyle = .medium
-            formatter.timeStyle = .none
-            return formatter.string(from: premiereDate)
-        }
-        guard !requiresDubPremiere,
-              let raw = selectedSeason?.airDate ?? activeSeasonDetail?.airDate,
+        guard let raw = selectedSeason?.airDate ?? activeSeasonDetail?.airDate,
               raw.count >= 10 else { return nil }
         let formatter = DateFormatter()
         formatter.locale = Locale.current
@@ -1452,9 +1283,8 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
     private var selectedSeasonIsUpcoming: Bool {
         let firstAirDate = Self.validatedAirDateString(selectedSeason?.airDate ?? activeSeasonDetail?.airDate)
         if let firstAirDate { return firstAirDate > currentAirDateString() }
-        // TMDB commonly creates a season record before announcing its first
-        // episode. A zero-episode season with no date is still unaired: show
-        // TBA and do not start per-episode dub verification.
+        // TMDB can create a season record before announcing its first
+        // episode. A zero-episode season with no date is still unaired: show TBA.
         return selectedSeason?.episodeCount == 0
     }
 
