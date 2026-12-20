@@ -235,9 +235,10 @@ actor EclipseServerCatalogService {
         guard let url = URL(string: "https://mydublist-eclipse.yana-stoya8.workers.dev/api/eclipse/anime") else {
             return nil
         }
-        var request = URLRequest(url: url, timeoutInterval: 8)
+        var request = URLRequest(url: url, timeoutInterval: 120)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("Eclipse/1.0", forHTTPHeaderField: "User-Agent")
         do {
             request.httpBody = try JSONSerialization.data(withJSONObject: requestBody)
