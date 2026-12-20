@@ -7748,7 +7748,7 @@ struct MediaDetailContentView: View {
                         budget: nil,
                         revenue: nil,
                         imdbId: nil,
-                        originalLanguage: searchResult.originalLanguage,
+                        originalLanguage: detail.originalLanguage ?? searchResult.originalLanguage,
                         originalTitle: searchResult.originalName,
                         adult: searchResult.adult ?? false,
                         voteCount: searchResult.voteCount ?? 0,
