@@ -7891,23 +7891,22 @@ struct MediaDetailContentView: View {
                         ? true
                         : prefetchExactAnimeSnapshotIfNeeded(knownTMDBShowDetail: detail)
 
-                    let asianAnimationCountries: Set<String> = ["JP", "CN", "KR", "TW"]
-                    let asianAnimationLanguages: Set<String> = ["ja", "zh", "ko"]
-                    let isAsianAnimation = detail.originCountry?.contains(where: { asianAnimationCountries.contains($0) }) ?? false
-                    let isAsianAnimationLanguage = searchResult.originalLanguage.map {
-                        asianAnimationLanguages.contains($0.lowercased())
-                    } ?? false
+                    let isAsianAnimation = detail.originCountry?.contains(where: {
+                        ["JP", "CN", "KR", "TW"].contains($0.uppercased())
+                    }) ?? false
                     let isAnimation = detail.genres.contains { $0.id == 16 }
                     let hasExactAnimeIdentity = hasExactAnimeNavigationContext
-                    // Search cards can carry an anime hint even when TMDB's
-                    // detail response omits origin-country metadata. Original
-                    // Asian language plus TMDB animation genre is also enough.
-                    let metadataDetectedAsAnime = searchResult.isAnime
-                        || searchResult.isAnimeHint == true
-                        || hasExactAnimeIdentity
-                        || (isAnimation && (isAsianAnimation || isAsianAnimationLanguage))
                     let prefetchedSeedHasRegularMapping = await animeSnapshotTask
-                    let detectedAsAnime = metadataDetectedAsAnime || prefetchedSeedHasRegularMapping
+                    let detectedAsAnime = AnimeDetailDetectionPolicy.shouldTreatAsAnime(
+                        isAnime: searchResult.isAnime,
+                        isAnimeHint: searchResult.isAnimeHint == true,
+                        hasExactAnimeIdentity: hasExactAnimeIdentity,
+                        hasRegularAniMapSnapshot: prefetchedSeedHasRegularMapping,
+                        originCountries: detail.originCountry,
+                        originalLanguage: searchResult.originalLanguage,
+                        genreIDs: detail.genres.map(\\.id)
+                    )
+                    Logger.shared.log("MediaDetailView: \\(detail.name) - isAsianAnimation=\\(isAsianAnimation) isAnimation=\\(isAnimation) mappedAnimeSnapshot=\\(prefetchedSeedHasRegularMapping) detectedAsAnime=\\(detectedAsAnime) originCountry=\\(detail.originCountry ?? []) genres=\\(detail.genres.map { $0.id })", type: "AniList")
                     if detectedAsAnime {
                         await MainActor.run {
                             guard !Task.isCancelled, self.searchResult.stableIdentity == routeIdentity else { return }
