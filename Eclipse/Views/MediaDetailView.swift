@@ -7914,7 +7914,10 @@ struct MediaDetailContentView: View {
                         }
                     }
                     let performanceModeEnabled = PerformanceModeSettings.isEnabled
-                    let skipAniListTraversal = PerformanceModeSettings.skipsAniListTraversalForAnimeDetails
+                    // Anime details must resolve AniList/MAL season identity before
+                    // constructing the episode list. Skipping traversal silently
+                    // exposes TMDB's often-flattened anime season structure.
+                    let skipAniListTraversal = false
                     Logger.shared.log("MediaDetailView: \(detail.name) - isAsianAnimation=\(isAsianAnimation) isAnimation=\(isAnimation) mappedAnimeSnapshot=\(prefetchedSeedHasRegularMapping) detectedAsAnime=\(detectedAsAnime) originCountry=\(detail.originCountry ?? []) genres=\(detail.genres.map { $0.id })", type: "AniList")
 
                     let initialSeasonWarmTask: Task<Void, Never>? = {
