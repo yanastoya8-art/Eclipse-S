@@ -28,6 +28,20 @@ actor EclipseServerCatalogService {
     // Retained only for non-catalogue metadata proxies (AniList, Fanart and TVMaze).
     static let providerBaseURL = URL(string: "https://catalogue-api-production-2d437ab5.up.railway.app")!
     private let baseURL = EclipseServerCatalogService.providerBaseURL
+
+    // Browse must always reach TMDB-S over the network. A cache-only URLSession
+    // policy can surface NSURLErrorCannotLoadFromNetwork (-2000) when no cached
+    // response exists, even while the Worker is healthy. Keep this transport
+    // isolated from shared URLCache/session configuration.
+    private static let tmdbBrowseSession: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.urlCache = nil
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        configuration.timeoutIntervalForRequest = 90
+        configuration.timeoutIntervalForResource = 120
+        return URLSession(configuration: configuration)
+    }()
+
     private var lastSearchSucceeded = false
     private var animeWorkerCursors: [String: (providerPage: Int, providerOffset: Int)] = [:]
 
@@ -615,9 +629,15 @@ actor EclipseServerCatalogService {
         }
 
         do {
-            var request = URLRequest(url: url, timeoutInterval: 90)
+            var request = URLRequest(
+                url: url,
+                cachePolicy: .reloadIgnoringLocalCacheData,
+                timeoutInterval: 90
+            )
             request.httpMethod = "GET"
             request.setValue("application/json", forHTTPHeaderField: "Accept")
+            request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
+            request.setValue("no-cache", forHTTPHeaderField: "Pragma")
             request.setValue("Eclipse/1.0", forHTTPHeaderField: "User-Agent")
 
             // TMDB-S deliberately bounds each Worker invocation. Sparse filters
@@ -626,7 +646,7 @@ actor EclipseServerCatalogService {
             var root: [String: Any]?
             var scanAttempts = 0
             while scanAttempts < 50 {
-                let (data, response) = try await URLSession.shared.data(for: request)
+                let (data, response) = try await Self.tmdbBrowseSession.data(for: request)
                 guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
                     let status = (response as? HTTPURLResponse)?.statusCode ?? -1
                     let responseText = String(data: data, encoding: .utf8)?
