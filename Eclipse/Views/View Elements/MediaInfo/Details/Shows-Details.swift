@@ -1793,15 +1793,6 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
         return pagedItems
     }
 
-    private func dubLanguages(for episode: TMDBEpisode) -> Set<String> {
-        guard specialEpisodeContext == nil else { return [] }
-        if isAnime {
-            return animeDubLanguagesBySeason[episode.seasonNumber]?[episode.episodeNumber] ?? []
-        }
-        guard requiresCuevanaTVDubMarking else { return [] }
-        return cuevanaDubLanguagesBySeason[episode.seasonNumber]?[episode.episodeNumber] ?? []
-    }
-
     private func revealSelectedEpisodePageIfNeeded() {
         guard let detail = activeSeasonDetail,
               let selectedEpisodeForSearch,
@@ -2075,7 +2066,6 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                         self.seasonLoadTask = nil
                         if self.specialEpisodeContext == nil {
                             self.selectedEpisodeForSearch = self.preferredEpisodeAfterSeasonLoad(detail)
-                            self.loadEpisodeDubEvidence(for: detail, season: season)
                         }
                     }
                 }
