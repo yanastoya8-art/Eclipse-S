@@ -7904,7 +7904,7 @@ struct MediaDetailContentView: View {
                         hasRegularAniMapSnapshot: prefetchedSeedHasRegularMapping,
                         originCountries: detail.originCountry,
                         originalLanguage: searchResult.originalLanguage,
-                        genreIDs: detail.genres.map(\\.id)
+                        genreIDs: detail.genres.map(\.id)
                     )
                     if detectedAsAnime {
                         await MainActor.run {
@@ -7915,7 +7915,7 @@ struct MediaDetailContentView: View {
                     }
                     let performanceModeEnabled = PerformanceModeSettings.isEnabled
                     let skipAniListTraversal = PerformanceModeSettings.skipsAniListTraversalForAnimeDetails
-                    Logger.shared.log("MediaDetailView: \(detail.name) - isAsianAnimation=\(isAsianAnimation) isAsianAnimationLanguage=\(isAsianAnimationLanguage) isAnimation=\(isAnimation) metadataDetectedAsAnime=\(metadataDetectedAsAnime) mappedAnimeSnapshot=\(prefetchedSeedHasRegularMapping) detectedAsAnime=\(detectedAsAnime) originCountry=\(detail.originCountry ?? []) genres=\(detail.genres.map { $0.id })", type: "AniList")
+                    Logger.shared.log("MediaDetailView: \(detail.name) - isAsianAnimation=\(isAsianAnimation) isAnimation=\(isAnimation) mappedAnimeSnapshot=\(prefetchedSeedHasRegularMapping) detectedAsAnime=\(detectedAsAnime) originCountry=\(detail.originCountry ?? []) genres=\(detail.genres.map { $0.id })", type: "AniList")
 
                     let initialSeasonWarmTask: Task<Void, Never>? = {
                         let seedID = exactAnimeNavigationSeedAniListId
