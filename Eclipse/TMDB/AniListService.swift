@@ -3102,6 +3102,33 @@ struct AnimeStructureCoverageSegment: Equatable {
     let episodeCount: Int?
 }
 
+enum AnimeDetailDetectionPolicy {
+    private static let asianAnimationCountries: Set<String> = ["JP", "CN", "KR", "TW"]
+    private static let asianAnimationLanguages: Set<String> = ["ja", "zh", "ko"]
+
+    static func shouldTreatAsAnime(
+        isAnime: Bool,
+        isAnimeHint: Bool,
+        hasExactAnimeIdentity: Bool,
+        hasRegularAniMapSnapshot: Bool,
+        originCountries: [String]?,
+        originalLanguage: String?,
+        genreIDs: [Int]
+    ) -> Bool {
+        if isAnime || isAnimeHint || hasExactAnimeIdentity || hasRegularAniMapSnapshot {
+            return true
+        }
+        guard genreIDs.contains(16) else { return false }
+        let hasAsianOrigin = originCountries?.contains {
+            asianAnimationCountries.contains($0.uppercased())
+        } ?? false
+        let hasAsianOriginalLanguage = originalLanguage.map {
+            asianAnimationLanguages.contains($0.lowercased())
+        } ?? false
+        return hasAsianOrigin || hasAsianOriginalLanguage
+    }
+}
+
 struct AnimeStructureCourPlacementCandidate {
     let id: Int
     let mappedTMDBSeason: Int?

@@ -71,6 +71,86 @@ private final class AnimeFillerURLProtocol: URLProtocol {
 }
 
 final class AnimeStructurePolicyTests: XCTestCase {
+    func testAnimeDetailDetectionUsesSearchHintWithoutTMDBOriginCountry() {
+        XCTAssertTrue(AnimeDetailDetectionPolicy.shouldTreatAsAnime(
+            isAnime: false,
+            isAnimeHint: true,
+            hasExactAnimeIdentity: false,
+            hasRegularAniMapSnapshot: false,
+            originCountries: nil,
+            originalLanguage: nil,
+            genreIDs: [16]
+        ))
+    }
+
+    func testAnimeDetailDetectionUsesAsianOriginalLanguageWithAnimationGenre() {
+        XCTAssertTrue(AnimeDetailDetectionPolicy.shouldTreatAsAnime(
+            isAnime: false,
+            isAnimeHint: false,
+            hasExactAnimeIdentity: false,
+            hasRegularAniMapSnapshot: false,
+            originCountries: nil,
+            originalLanguage: "ja",
+            genreIDs: [16]
+        ))
+        XCTAssertFalse(AnimeDetailDetectionPolicy.shouldTreatAsAnime(
+            isAnime: false,
+            isAnimeHint: false,
+            hasExactAnimeIdentity: false,
+            hasRegularAniMapSnapshot: false,
+            originCountries: nil,
+            originalLanguage: "ja",
+            genreIDs: [18]
+        ))
+    }
+
+    func testAnimeDetailDetectionTrustsExactIdentityAndVerifiedAniMapSnapshot() {
+        for (exactIdentity, mappedSnapshot) in [(true, false), (false, true)] {
+            XCTAssertTrue(AnimeDetailDetectionPolicy.shouldTreatAsAnime(
+                isAnime: false,
+                isAnimeHint: false,
+                hasExactAnimeIdentity: exactIdentity,
+                hasRegularAniMapSnapshot: mappedSnapshot,
+                originCountries: nil,
+                originalLanguage: nil,
+                genreIDs: []
+            ))
+        }
+    }
+
+    func testKemonojihenSingleCourMapsToItsTMDBSeasonWithoutFlattening() throws {
+        // Kemono Jihen (AniList 114085) is a single 12-episode TV season.
+        let segments = [AnimeStructureCoverageSegment(mappedTMDBSeason: 1, episodeCount: 12)]
+        let start = try XCTUnwrap(AnimeSeasonEpisodeHydrationPolicy.exactMappedSeasonStart(
+            index: 0,
+            segments: segments,
+            tmdbSeasonEpisodeCounts: [1: 12]
+        ))
+        XCTAssertEqual(start, 1)
+        let hydrated = AnimeSeasonEpisodeHydrationPolicy.episodes(
+            count: 12,
+            displaySeasonNumber: 1,
+            startingAt: start,
+            tmdbEpisodes: [1: TMDBEpisode(
+                id: 101,
+                name: "Kabane",
+                overview: nil,
+                stillPath: nil,
+                episodeNumber: 1,
+                seasonNumber: 1,
+                airDate: "2021-01-10",
+                runtime: 24,
+                voteAverage: 0,
+                voteCount: 0
+            )],
+            tmdbCoordinates: [:],
+            allowsTMDBCoordinates: true
+        )
+        XCTAssertEqual(hydrated.first?.tmdbSeasonNumber, 1)
+        XCTAssertEqual(hydrated.first?.tmdbEpisodeNumber, 1)
+        XCTAssertEqual(hydrated.first?.title, "Kabane")
+    }
+
     func testAnimeDubFilterOnlySupportsEnglishAndSpanish() {
         XCTAssertEqual(
             MyDubListDubFilter.supportedLanguages,

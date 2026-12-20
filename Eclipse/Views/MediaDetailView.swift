@@ -7748,7 +7748,7 @@ struct MediaDetailContentView: View {
                         budget: nil,
                         revenue: nil,
                         imdbId: nil,
-                        originalLanguage: searchResult.originalLanguage,
+                        originalLanguage: detail.originalLanguage ?? searchResult.originalLanguage,
                         originalTitle: searchResult.originalName,
                         adult: searchResult.adult ?? false,
                         voteCount: searchResult.voteCount ?? 0,
@@ -7891,11 +7891,21 @@ struct MediaDetailContentView: View {
                         ? true
                         : prefetchExactAnimeSnapshotIfNeeded(knownTMDBShowDetail: detail)
 
-                    let asianAnimationCountries: Set<String> = ["JP", "CN", "KR", "TW"]
-                    let isAsianAnimation = detail.originCountry?.contains(where: { asianAnimationCountries.contains($0) }) ?? false
+                    let isAsianAnimation = detail.originCountry?.contains(where: {
+                        ["JP", "CN", "KR", "TW"].contains($0.uppercased())
+                    }) ?? false
                     let isAnimation = detail.genres.contains { $0.id == 16 }
                     let hasExactAnimeIdentity = hasExactAnimeNavigationContext
-                    let detectedAsAnime = searchResult.isAnime || hasExactAnimeIdentity || (isAsianAnimation && isAnimation)
+                    let prefetchedSeedHasRegularMapping = await animeSnapshotTask
+                    let detectedAsAnime = AnimeDetailDetectionPolicy.shouldTreatAsAnime(
+                        isAnime: searchResult.isAnime,
+                        isAnimeHint: searchResult.isAnimeHint == true,
+                        hasExactAnimeIdentity: hasExactAnimeIdentity,
+                        hasRegularAniMapSnapshot: prefetchedSeedHasRegularMapping,
+                        originCountries: detail.originCountry,
+                        originalLanguage: searchResult.originalLanguage,
+                        genreIDs: detail.genres.map(\.id)
+                    )
                     if detectedAsAnime {
                         await MainActor.run {
                             guard !Task.isCancelled, self.searchResult.stableIdentity == routeIdentity else { return }
@@ -7904,8 +7914,11 @@ struct MediaDetailContentView: View {
                         }
                     }
                     let performanceModeEnabled = PerformanceModeSettings.isEnabled
-                    let skipAniListTraversal = PerformanceModeSettings.skipsAniListTraversalForAnimeDetails
-                    Logger.shared.log("MediaDetailView: \(detail.name) - isAsianAnimation=\(isAsianAnimation) isAnimation=\(isAnimation) detectedAsAnime=\(detectedAsAnime) originCountry=\(detail.originCountry ?? []) genres=\(detail.genres.map { $0.id })", type: "AniList")
+                    // Anime details must resolve AniList/MAL season identity before
+                    // constructing the episode list. Skipping traversal silently
+                    // exposes TMDB's often-flattened anime season structure.
+                    let skipAniListTraversal = false
+                    Logger.shared.log("MediaDetailView: \(detail.name) - isAsianAnimation=\(isAsianAnimation) isAnimation=\(isAnimation) mappedAnimeSnapshot=\(prefetchedSeedHasRegularMapping) detectedAsAnime=\(detectedAsAnime) originCountry=\(detail.originCountry ?? []) genres=\(detail.genres.map { $0.id })", type: "AniList")
 
                     let initialSeasonWarmTask: Task<Void, Never>? = {
                         let seedID = exactAnimeNavigationSeedAniListId
@@ -7926,7 +7939,7 @@ struct MediaDetailContentView: View {
                     }()
 
                     defer { initialSeasonWarmTask?.cancel() }
-                    let prefetchedSeedHasRegularMapping = await animeSnapshotTask
+
                     if detectedAsAnime {
                         let elapsedMs = Int(
                             ((ProcessInfo.processInfo.systemUptime - detailLoadStartedAt) * 1_000).rounded()
