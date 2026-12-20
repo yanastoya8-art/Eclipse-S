@@ -7906,7 +7906,6 @@ struct MediaDetailContentView: View {
                         originalLanguage: searchResult.originalLanguage,
                         genreIDs: detail.genres.map(\\.id)
                     )
-                    Logger.shared.log("MediaDetailView: \\(detail.name) - isAsianAnimation=\\(isAsianAnimation) isAnimation=\\(isAnimation) mappedAnimeSnapshot=\\(prefetchedSeedHasRegularMapping) detectedAsAnime=\\(detectedAsAnime) originCountry=\\(detail.originCountry ?? []) genres=\\(detail.genres.map { $0.id })", type: "AniList")
                     if detectedAsAnime {
                         await MainActor.run {
                             guard !Task.isCancelled, self.searchResult.stableIdentity == routeIdentity else { return }
