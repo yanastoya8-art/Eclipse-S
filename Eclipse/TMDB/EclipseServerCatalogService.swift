@@ -674,12 +674,48 @@ actor EclipseServerCatalogService {
                 }
             }
             guard let root,
-                  let resultsData = try? JSONSerialization.data(withJSONObject: root["results"] ?? []),
-                  let results = try? JSONDecoder().decode([TMDBSearchResult].self, from: resultsData) else {
-                Logger.shared.log("TMDB-S returned an invalid browse response", type: "Catalog")
+                  let rawResults = root["results"] as? [Any] else {
+                let responseKeys = root?.keys.sorted().joined(separator: ",") ?? "no JSON object"
+                Logger.shared.log(
+                    "TMDB-S returned an invalid browse envelope (expected results array; keys: \(responseKeys))",
+                    type: "Catalog"
+                )
                 lastSearchSucceeded = false
                 return nil
             }
+
+            // A single malformed catalogue row must not invalidate an otherwise
+            // usable page. Decode rows independently and retain every valid title.
+            // This also makes the failing row count visible in diagnostics rather
+            // than presenting a generic "invalid browse response" for the whole page.
+            var results: [TMDBSearchResult] = []
+            results.reserveCapacity(rawResults.count)
+            var rejectedRows = 0
+            let decoder = JSONDecoder()
+            for rawResult in rawResults {
+                guard JSONSerialization.isValidJSONObject(rawResult),
+                      let rowData = try? JSONSerialization.data(withJSONObject: rawResult),
+                      let result = try? decoder.decode(TMDBSearchResult.self, from: rowData) else {
+                    rejectedRows += 1
+                    continue
+                }
+                results.append(result)
+            }
+            if rejectedRows > 0 {
+                Logger.shared.log(
+                    "TMDB-S browse skipped \(rejectedRows) malformed result row(s); kept \(results.count)",
+                    type: "Catalog"
+                )
+            }
+            guard rawResults.isEmpty || !results.isEmpty else {
+                Logger.shared.log(
+                    "TMDB-S browse response contained \(rawResults.count) rows but none matched the app response model",
+                    type: "Catalog"
+                )
+                lastSearchSucceeded = false
+                return nil
+            }
+
             let totalPages = (root["total_pages"] as? NSNumber)?.intValue ?? page
             let hasMore = (root["has_more"] as? Bool) ?? (page < totalPages)
             lastSearchSucceeded = true
