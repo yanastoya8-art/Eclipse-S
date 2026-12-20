@@ -71,6 +71,53 @@ private final class AnimeFillerURLProtocol: URLProtocol {
 }
 
 final class AnimeStructurePolicyTests: XCTestCase {
+    func testAnimeDetailDetectionUsesSearchHintWithoutTMDBOriginCountry() {
+        XCTAssertTrue(AnimeDetailDetectionPolicy.shouldTreatAsAnime(
+            isAnime: false,
+            isAnimeHint: true,
+            hasExactAnimeIdentity: false,
+            hasRegularAniMapSnapshot: false,
+            originCountries: nil,
+            originalLanguage: nil,
+            genreIDs: [16]
+        ))
+    }
+
+    func testAnimeDetailDetectionUsesAsianOriginalLanguageWithAnimationGenre() {
+        XCTAssertTrue(AnimeDetailDetectionPolicy.shouldTreatAsAnime(
+            isAnime: false,
+            isAnimeHint: false,
+            hasExactAnimeIdentity: false,
+            hasRegularAniMapSnapshot: false,
+            originCountries: nil,
+            originalLanguage: "ja",
+            genreIDs: [16]
+        ))
+        XCTAssertFalse(AnimeDetailDetectionPolicy.shouldTreatAsAnime(
+            isAnime: false,
+            isAnimeHint: false,
+            hasExactAnimeIdentity: false,
+            hasRegularAniMapSnapshot: false,
+            originCountries: nil,
+            originalLanguage: "ja",
+            genreIDs: [18]
+        ))
+    }
+
+    func testAnimeDetailDetectionTrustsExactIdentityAndVerifiedAniMapSnapshot() {
+        for (exactIdentity, mappedSnapshot) in [(true, false), (false, true)] {
+            XCTAssertTrue(AnimeDetailDetectionPolicy.shouldTreatAsAnime(
+                isAnime: false,
+                isAnimeHint: false,
+                hasExactAnimeIdentity: exactIdentity,
+                hasRegularAniMapSnapshot: mappedSnapshot,
+                originCountries: nil,
+                originalLanguage: nil,
+                genreIDs: []
+            ))
+        }
+    }
+
     func testAnimeDubFilterOnlySupportsEnglishAndSpanish() {
         XCTAssertEqual(
             MyDubListDubFilter.supportedLanguages,
