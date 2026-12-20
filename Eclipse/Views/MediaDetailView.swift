@@ -6259,118 +6259,12 @@ struct MediaDetailContentView: View {
             runtime: aniEpisode.runtime,
             voteAverage: 0,
             voteCount: 0,
-            isEnglishDubbed: aniEpisode.isDubbed,
-            isSpanishDubbed: aniEpisode.isSpanishDubbed
         )
     }
 
     /// Anikoto provides English episode evidence; AnimeGratis provides Spanish
     /// (Latino and Castellano) episode evidence. Neither source affects title
     /// qualification or removes episodes when a lookup is unavailable.
-    private func startAnikotoEpisodeDubLoad(
-        seasonIDsByNumber: [Int: Int],
-        routeIdentity: String
-    ) {
-        let validSeasons = seasonIDsByNumber.filter { $0.key > 0 && $0.value > 0 }
-        guard !validSeasons.isEmpty else { return }
-        let episodesBySeason = Dictionary(grouping: anilistEpisodes ?? [], by: \.seasonNumber)
-        let showTitle = searchResult.displayTitle
-        let seasonTitles = animeSeasonTitles
-        let seasonRomajiTitles = animeSeasonRomajiTitles
-        let originalTitle = searchResult.originalName
-        Task(priority: .utility) {
-            let evidenceBySeason = await withTaskGroup(
-                of: (Int, Set<Int>, Bool, AnimeGratisEpisodeDubResult).self
-            ) { group in
-                func loadSeason(_ seasonNumber: Int) async -> (Int, Set<Int>, Bool, AnimeGratisEpisodeDubResult) {
-                    let availableNumbers = (episodesBySeason[seasonNumber] ?? []).map(\.number)
-                    let titleCandidates = [
-                        seasonTitles?[seasonNumber] ?? "",
-                        seasonRomajiTitles[seasonNumber] ?? "",
-                        originalTitle ?? "",
-                        showTitle
-                    ].map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-                     .filter { !$0.isEmpty }
-                    async let english = AnikotoEpisodeDubService.shared.dubEvidence(
-                        titleCandidates: titleCandidates,
-                        episodeNumbers: availableNumbers
-                    )
-                    async let spanish = AnimeGratisEpisodeDubService.shared.dubEvidence(
-                        titleCandidates: titleCandidates,
-                        episodeNumbers: availableNumbers
-                    )
-                    let englishEvidence = await english
-                    let spanishEvidence = await spanish
-                    return (
-                        seasonNumber,
-                        englishEvidence.episodeNumbers,
-                        englishEvidence.succeeded,
-                        spanishEvidence
-                    )
-                }
-
-                // Bound work across seasons as well as within each episode
-                // provider. This prevents a long-running series with many
-                // seasons from multiplying the per-season request window.
-                var nextSeason = validSeasons.keys.sorted().makeIterator()
-                for _ in 0..<min(2, validSeasons.count) {
-                    if let seasonNumber = nextSeason.next() {
-                        group.addTask { await loadSeason(seasonNumber) }
-                    }
-                }
-                var values: [Int: (english: Set<Int>, englishSucceeded: Bool, spanish: AnimeGratisEpisodeDubResult)] = [:]
-                while let (seasonNumber, englishNumbers, englishSucceeded, spanishEvidence) = await group.next() {
-                    values[seasonNumber] = (englishNumbers, englishSucceeded, spanishEvidence)
-                    if let seasonNumber = nextSeason.next() {
-                        group.addTask { await loadSeason(seasonNumber) }
-                    }
-                }
-                return values
-            }
-            await MainActor.run {
-                guard self.searchResult.stableIdentity == routeIdentity,
-                      let currentEpisodes = self.anilistEpisodes else { return }
-                let markedEpisodes = currentEpisodes.map { episode -> AniListEpisode in
-                    var marked = episode
-                    let evidence = evidenceBySeason[episode.seasonNumber]
-                    marked.isDubbed = AnikotoEpisodeDubMarkingPolicy.markedStatus(
-                        episodeNumber: episode.number,
-                        dubbedEpisodeNumbers: evidence?.english ?? []
-                    )
-                    marked.isSpanishDubbed = evidence?.spanish.spanishEpisodeNumbers.contains(episode.number) == true
-                    marked.englishDubMarkingCompleted = evidence?.englishSucceeded == true
-                    marked.spanishDubMarkingCompleted = evidence?.spanish.succeeded == true
-                    return marked
-                }
-                self.anilistEpisodes = markedEpisodes
-                if let currentSeason = self.seasonDetail {
-                    let updatedSeasonEpisodes = markedEpisodes
-                        .filter { $0.seasonNumber == currentSeason.seasonNumber }
-                        .sorted(by: self.episodeSort)
-                        .map(self.tmdbEpisode(from:))
-                    self.seasonDetail = TMDBSeasonDetail(
-                        id: currentSeason.id,
-                        name: currentSeason.name,
-                        overview: currentSeason.overview,
-                        posterPath: currentSeason.posterPath,
-                        posterURL: currentSeason.posterURL,
-                        heroURL: currentSeason.heroURL,
-                        seasonNumber: currentSeason.seasonNumber,
-                        airDate: currentSeason.airDate,
-                        episodes: updatedSeasonEpisodes
-                    )
-                }
-                if let selected = self.selectedEpisodeForSearch,
-                   let updated = markedEpisodes.first(where: {
-                       $0.seasonNumber == selected.seasonNumber && $0.number == selected.episodeNumber
-                   }) {
-                    self.selectedEpisodeForSearch = self.tmdbEpisode(from: updated)
-                }
-                self.refreshDetailContentLayout(reason: "anikoto-dub-labels")
-            }
-        }
-    }
-
     private func episodeSort(_ lhs: AniListEpisode, _ rhs: AniListEpisode) -> Bool {
         if lhs.seasonNumber == rhs.seasonNumber {
             return lhs.number < rhs.number
@@ -7736,13 +7630,6 @@ struct MediaDetailContentView: View {
                 self.animeSeasonAniListIds = cached.animeSeasonAniListIds
                 self.animeSeasonKitsuIds = cached.animeSeasonKitsuIds
                 self.animeProviderAliases = cached.animeProviderAliases
-                let aniweebSeasonIDs = cached.animeSeasonAniListIds.mapValues {
-                    cached.animeProviderAliases[$0] ?? $0
-                }
-                self.startAnikotoEpisodeDubLoad(
-                    seasonIDsByNumber: aniweebSeasonIDs,
-                    routeIdentity: routeIdentity
-                )
                 self.animeSpecialEntries = cached.animeSpecialEntries
                 self.castMembers = cached.castMembers
                 if let requestedSpecialID = catalogRouteProviderIDs.first(where: { id in
@@ -8292,13 +8179,6 @@ struct MediaDetailContentView: View {
                                 specials: resolvedAnimeSpecials
                             )
                             self.animeProviderAliases = canonicalProviderIDByStoredID
-                            let aniweebSeasonIDs = seasonAniListIds.mapValues {
-                                canonicalProviderIDByStoredID[$0] ?? $0
-                            }
-                            self.startAnikotoEpisodeDubLoad(
-                                seasonIDsByNumber: aniweebSeasonIDs,
-                                routeIdentity: routeIdentity
-                            )
                             let regularSeasonByAniListID = animeData.seasons.reduce(
                                 into: [Int: Int]()
                             ) { result, season in

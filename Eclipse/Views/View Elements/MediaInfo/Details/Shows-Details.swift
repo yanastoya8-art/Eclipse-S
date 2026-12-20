@@ -461,7 +461,7 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
         return try? PortableColorArchive.data(for: platformColor)
     }
 
-    private var episodeDubSettingsButton: some View {
+    private var episodeVisibilitySettingsButton: some View {
         Button {
             showingEpisodeDubSettings = true
         } label: {
@@ -469,33 +469,12 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                 .font(.title3)
                 .foregroundColor(.white)
         }
-        .accessibilityLabel("Episode dub settings")
+        .accessibilityLabel("Episode visibility settings")
         .popover(isPresented: $showingEpisodeDubSettings) {
-            VStack(alignment: .leading, spacing: 16) {
-                Toggle("Hide episodes with unknown air dates", isOn: $hideEpisodesWithUnknownAirDates)
-                    .accessibilityIdentifier("mediaDetail.hideEpisodesWithUnknownAirDates")
-                if isAnime {
-                    Toggle("Hide undubbed episodes", isOn: $hideUndubbedEpisodes)
-                        .accessibilityIdentifier("mediaDetail.hideUndubbedEpisodes")
-                    Divider()
-                    ColorPicker("English dub marker", selection: englishDubMarkerColor, supportsOpacity: false)
-                        .accessibilityIdentifier("mediaDetail.englishDubMarkerColor")
-                    ColorPicker("Spanish dub marker", selection: spanishDubMarkerColor, supportsOpacity: false)
-                        .accessibilityIdentifier("mediaDetail.spanishDubMarkerColor")
-                } else if requiresCuevanaTVDubMarking {
-                    // This is the single TV Cuevana visibility control. It is
-                    // available only for non-anime shows outside the native-dub
-                    // origin countries; native-origin TV shows have no Cuevana
-                    // filtering setting or behavior.
-                    Toggle("Hide episodes not present on Cuevana", isOn: $hideUndubbedTVEpisodes)
-                        .accessibilityIdentifier("mediaDetail.hideUndubbedTVEpisodes")
-                    Divider()
-                    ColorPicker("Spanish dub marker", selection: tvSpanishDubMarkerColor, supportsOpacity: false)
-                        .accessibilityIdentifier("mediaDetail.tvSpanishDubMarkerColor")
-                }
-            }
-            .padding(18)
-            .frame(width: 290)
+            Toggle("Hide episodes with unknown air dates", isOn: $hideEpisodesWithUnknownAirDates)
+                .accessibilityIdentifier("mediaDetail.hideEpisodesWithUnknownAirDates")
+                .padding(18)
+                .frame(width: 290)
         }
     }
 
@@ -732,6 +711,7 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                             if let activeSeasonDetail {
                                 episodePageMenu(for: activeSeasonDetail)
                             }
+                            episodeVisibilitySettingsButton
 
 #if !os(tvOS)
                             if activeSeasonDetail != nil && hasActiveSources {
@@ -1067,6 +1047,7 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
             if let activeSeasonDetail {
                 episodePageMenu(for: activeSeasonDetail)
             }
+            episodeVisibilitySettingsButton
 
 #if !os(tvOS)
             if activeSeasonDetail != nil && hasActiveSources {
@@ -1812,135 +1793,6 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
         return pagedItems
     }
 
-    private func dubLanguages(for episode: TMDBEpisode) -> Set<String> {
-        guard specialEpisodeContext == nil else { return [] }
-        if isAnime {
-            return animeDubLanguagesBySeason[episode.seasonNumber]?[episode.episodeNumber] ?? []
-        }
-        guard requiresCuevanaTVDubMarking else { return [] }
-        return cuevanaDubLanguagesBySeason[episode.seasonNumber]?[episode.episodeNumber] ?? []
-    }
-
-    private func loadEpisodeDubEvidence(for detail: TMDBSeasonDetail, season: TMDBSeason) {
-        // Per-episode dub providers are intentionally no longer queried.
-    }
-
-    private func loadAnimeDubEvidence(for detail: TMDBSeasonDetail, season: TMDBSeason) {
-        guard isAnime, specialEpisodeContext == nil else { return }
-        let seasonNumber = season.seasonNumber
-        let generation = (animeDubLoadGenerationBySeason[seasonNumber] ?? 0) + 1
-        animeDubLoadGenerationBySeason[seasonNumber] = generation
-        let storedProviderID = animeSeasonAniListIds[seasonNumber] ?? 0
-        let mappedAniListID = animeProviderAliases[storedProviderID] ?? storedProviderID
-        let titleCandidates = [
-            animeSeasonTitles?[seasonNumber] ?? "",
-            animeSeasonRomajiTitles[seasonNumber] ?? "",
-            romajiTitle ?? "",
-            tvShow?.name ?? season.name,
-            tvShow?.originalName ?? ""
-        ].filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-        let episodeNumbers = detail.episodes.map(\.episodeNumber).filter { $0 > 0 }
-        let profileID = ProfileManager.shared.activeProfileID
-        let scopeGeneration = ServiceStoreScope.generation
-
-        Task {
-            var resolvedAniListID = mappedAniListID > 0 ? mappedAniListID : nil
-            // MAL-backed season entries may store a negative provider key.
-            // Resolve every available title alias instead of trying only the
-            // English display title, which often has no AniList crosswalk.
-            if resolvedAniListID == nil {
-                for title in titleCandidates {
-                    if let identity = await AniListService.shared.searchAnimeIdentity(title: title),
-                       identity.anilistId > 0 {
-                        resolvedAniListID = identity.anilistId
-                        break
-                    }
-                }
-            }
-
-            var spanishTitleCandidates = titleCandidates
-            if let tvShow,
-               let alternatives = try? await tmdbService.getTVShowAlternativeTitles(id: tvShow.id) {
-                spanishTitleCandidates.append(contentsOf: alternatives.results
-                    .filter { ["ES", "MX", "AR", "CU"].contains($0.iso31661.uppercased()) }
-                    .map(\.title))
-            }
-            var seenSpanishTitles = Set<String>()
-            spanishTitleCandidates = Array(spanishTitleCandidates.filter {
-                seenSpanishTitles.insert($0.lowercased()).inserted
-            }.prefix(12))
-
-            let spanishTitlesForLookup = spanishTitleCandidates
-            // Publish each provider as soon as it finishes. Waiting for the
-            // slower Spanish site before showing a completed AniWeeb result
-            // made English badges appear to be missing on first open.
-            let retryDelays: [UInt64] = [4, 6, 10]
-            for attempt in 0...retryDelays.count {
-                await withTaskGroup(of: (String, Set<Int>, Bool).self) { group in
-                    group.addTask {
-                        let result = await AnikotoEpisodeDubService.shared.dubEvidence(
-                            titleCandidates: spanishTitlesForLookup,
-                            episodeNumbers: episodeNumbers
-                        )
-                        return ("english", result.episodeNumbers, result.succeeded)
-                    }
-                    group.addTask {
-                        let result = await AnimeGratisEpisodeDubService.shared.dubEvidence(
-                            titleCandidates: spanishTitlesForLookup,
-                            episodeNumbers: episodeNumbers
-                        )
-                        return ("spanish", result.spanishEpisodeNumbers, result.succeeded)
-                    }
-
-                    for await (language, episodeSet, succeeded) in group {
-                        await MainActor.run {
-                            guard generation == self.animeDubLoadGenerationBySeason[seasonNumber],
-                                  profileID == ProfileManager.shared.activeProfileID,
-                                  scopeGeneration == ServiceStoreScope.generation,
-                                  self.selectedSeason?.seasonNumber == seasonNumber else { return }
-
-                            var mergedEvidence = self.animeDubLanguagesBySeason[seasonNumber] ?? [:]
-                            for number in episodeSet {
-                                mergedEvidence[number, default: []].insert(language)
-                            }
-                            self.animeDubLanguagesBySeason[seasonNumber] = mergedEvidence
-                            // Publish each completed language independently. The revision
-                            // is the signal that causes the active episode list and page
-                            // count to recompute without waiting for another refresh cycle.
-                            self.dubEvidenceRevision &+= 1
-
-                            var status = self.animeDubProviderStatusBySeason[seasonNumber]
-                                ?? (englishSucceeded: false, spanishSucceeded: false)
-                            if language == "english" {
-                                status.englishSucceeded = succeeded
-                            } else {
-                                status.spanishSucceeded = succeeded
-                            }
-                            self.animeDubProviderStatusBySeason[seasonNumber] = status
-                        }
-                    }
-                }
-
-                let status = await MainActor.run {
-                    guard generation == self.animeDubLoadGenerationBySeason[seasonNumber],
-                          profileID == ProfileManager.shared.activeProfileID,
-                          scopeGeneration == ServiceStoreScope.generation,
-                          self.selectedSeason?.seasonNumber == seasonNumber else {
-                        return (englishSucceeded: true, spanishSucceeded: true)
-                    }
-                    return self.animeDubProviderStatusBySeason[seasonNumber]
-                        ?? (englishSucceeded: false, spanishSucceeded: false)
-                }
-                if status.englishSucceeded && status.spanishSucceeded {
-                    break
-                }
-                if attempt < retryDelays.count {
-                    try? await Task.sleep(nanoseconds: retryDelays[attempt] * 1_000_000_000)
-                }
-            }
-        }
-    }
-
     private func revealSelectedEpisodePageIfNeeded() {
         guard let detail = activeSeasonDetail,
               let selectedEpisodeForSearch,
@@ -2200,7 +2052,6 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                         self.seasonLoadTask = nil
                         if self.specialEpisodeContext == nil {
                             self.selectedEpisodeForSearch = self.preferredEpisodeAfterSeasonLoad(detail)
-                            self.loadEpisodeDubEvidence(for: detail, season: season)
                         }
                     }
                 } else {
@@ -2215,7 +2066,6 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                         self.seasonLoadTask = nil
                         if self.specialEpisodeContext == nil {
                             self.selectedEpisodeForSearch = self.preferredEpisodeAfterSeasonLoad(detail)
-                            self.loadEpisodeDubEvidence(for: detail, season: season)
                         }
                     }
                 }
@@ -2252,7 +2102,6 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
            cachedDetail.id == season.id {
             currentSeasonTitle = isAnime ? (animeSeasonTitles?[season.seasonNumber] ?? season.name) : nil
             isLoadingSeason = false
-            loadEpisodeDubEvidence(for: cachedDetail, season: season)
             return
         }
 
