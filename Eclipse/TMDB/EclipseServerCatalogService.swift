@@ -117,11 +117,13 @@ actor EclipseServerCatalogService {
         async let tvVerification = verifyTMDBSearchCandidates(
             wantsSeries ? tvCandidates : [], media: "tv"
         )
+        let tmdbSStartedAt = Date.timeIntervalSinceReferenceDate
         let verifiedMovieIDs = await movieVerification
+        let movieVerifiedAt = Date.timeIntervalSinceReferenceDate
         let verifiedTVIDs = await tvVerification
         let verificationFinishedAt = Date.timeIntervalSinceReferenceDate
         Logger.shared.log(
-            "SearchTiming: TMDB-S verification completed in \(Int((verificationFinishedAt - searchStartedAt) * 1000))ms from search start",
+            "SearchTiming: TMDB-S verification movie=\(Int((movieVerifiedAt - tmdbSStartedAt) * 1000))ms total=\(Int((verificationFinishedAt - tmdbSStartedAt) * 1000))ms candidates movie=\(movieCandidates.count) tv=\(tvCandidates.count)",
             type: "Catalog"
         )
         let movieResults = movieCandidates.filter { verifiedMovieIDs.contains(String($0.id)) }
@@ -145,9 +147,10 @@ actor EclipseServerCatalogService {
                 guard index < identities.count, let seed = identities[index] else { return nil }
                 return candidate.withAnimeHint(true).withAnimeIdentitySeed(seed)
             }
+            let dubVerificationStartedAt = Date.timeIntervalSinceReferenceDate
             let verifiedAnimeIDs = await verifyMyDubListAnimeCandidates(animeCandidates)
             Logger.shared.log(
-                "SearchTiming: MyDubList-S dub verification completed in \(Int((Date.timeIntervalSinceReferenceDate - verificationFinishedAt) * 1000))ms after TMDB-S",
+                "SearchTiming: MyDubList-S dub verification completed in \(Int((Date.timeIntervalSinceReferenceDate - dubVerificationStartedAt) * 1000))ms; candidates=\(animeCandidates.count), accepted=\(verifiedAnimeIDs.count)",
                 type: "Catalog"
             )
             results.append(contentsOf: animeCandidates.filter {
@@ -222,6 +225,7 @@ actor EclipseServerCatalogService {
     }
 
     private func verifyMyDubListAnimeCandidates(_ candidates: [TMDBSearchResult]) async -> Set<Int> {
+        let verifyStartedAt = Date.timeIntervalSinceReferenceDate
         let ids = Array(Set(candidates.compactMap { $0.animeIdentitySeed?.anilistId })).filter { $0 > 0 }
         guard !ids.isEmpty,
               let url = URL(string: "https://mydublist-eclipse.yana-stoya8.workers.dev/api/eclipse/anime") else { return [] }
@@ -238,9 +242,10 @@ actor EclipseServerCatalogService {
                 Logger.shared.log("MyDubList-S search dub verification unavailable; anime results discarded", type: "Catalog")
                 return []
             }
+            Logger.shared.log("SearchTiming: MyDubList-S HTTP 200 in \(Int((Date.timeIntervalSinceReferenceDate - verifyStartedAt) * 1000))ms; submitted=\(ids.count), accepted=\(accepted.count)", type: "Catalog")
             return Set(accepted)
         } catch {
-            Logger.shared.log("MyDubList-S search verification failed: \(error.localizedDescription)", type: "Catalog")
+            Logger.shared.log("MyDubList-S search verification failed after \(Int((Date.timeIntervalSinceReferenceDate - verifyStartedAt) * 1000))ms: \(error.localizedDescription)", type: "Catalog")
             return []
         }
     }
