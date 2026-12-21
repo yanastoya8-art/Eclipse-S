@@ -944,6 +944,7 @@ struct SearchView: View {
     private static func deduplicatedSearchResults(_ results: [TMDBSearchResult]) -> [TMDBSearchResult] {
         var seenMediaIDs = Set<String>()
         var seenAnimeTitles = Set<String>()
+        var seenTitleYears = Set<String>()
 
         return results.filter { result in
             if result.isAnime {
@@ -969,8 +970,10 @@ struct SearchView: View {
                     .components(separatedBy: CharacterSet.alphanumerics.inverted)
                     .filter { !$0.isEmpty }
                     .joined(separator: " ")
+                let year = String((result.firstAirDate ?? result.releaseDate ?? "").prefix(4))
+                let animeTitleKey = normalizedTitle + "|" + year
                 if !normalizedTitle.isEmpty,
-                   !seenAnimeTitles.insert(normalizedTitle).inserted {
+                   !seenAnimeTitles.insert(animeTitleKey).inserted {
                     return false
                 }
                 return true
