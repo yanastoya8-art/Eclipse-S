@@ -101,12 +101,12 @@ actor EclipseServerCatalogService {
 
         let movieCandidates = tmdbResults.filter { $0.mediaType.lowercased() == "movie" }
         let tvCandidates = tmdbResults.filter { $0.mediaType.lowercased() == "tv" }
-        async let movieVerification = wantsMovies
-            ? verifyTMDBSearchCandidates(movieCandidates, media: "movie")
-            : Set<String>()
-        async let tvVerification = (wantsSeries || wantsAnime)
-            ? verifyTMDBSearchCandidates(tvCandidates, media: "tv")
-            : Set<String>()
+        async let movieVerification = verifyTMDBSearchCandidates(
+            wantsMovies ? movieCandidates : [], media: "movie"
+        )
+        async let tvVerification = verifyTMDBSearchCandidates(
+            (wantsSeries || wantsAnime) ? tvCandidates : [], media: "tv"
+        )
         let verifiedMovieIDs = await movieVerification
         let verifiedTVIDs = await tvVerification
         let movieResults = movieCandidates.filter { verifiedMovieIDs.contains(String($0.id)) }
