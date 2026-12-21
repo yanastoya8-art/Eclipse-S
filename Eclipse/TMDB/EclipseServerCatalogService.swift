@@ -101,6 +101,9 @@ actor EclipseServerCatalogService {
 
         let movieCandidates = tmdbResults.filter { $0.mediaType.lowercased() == "movie" }
         let tvCandidates = tmdbResults.filter { $0.mediaType.lowercased() == "tv" }
+        let animeIdentityTask: Task<[Int: AnimeMediaIdentitySeed], Never>? = wantsAnime
+            ? Task { await AniListService.shared.searchAnimeIdentities(titles: tvCandidates.map(\\.displayTitle)) }
+            : nil
         async let movieVerification = verifyTMDBSearchCandidates(
             wantsMovies ? movieCandidates : [], media: "movie"
         )
@@ -116,9 +119,7 @@ actor EclipseServerCatalogService {
 
         if wantsAnime {
             // AniList supplies identities; MyDubList-S makes the strict dub decision.
-            let identities = await AniListService.shared.searchAnimeIdentities(
-                titles: tvCandidates.map(\.displayTitle)
-            )
+            let identities = await animeIdentityTask?.value ?? [:]
             let animeCandidates = tvCandidates.enumerated().compactMap { index, candidate -> TMDBSearchResult? in
                 guard index < identities.count, let seed = identities[index] else { return nil }
                 return candidate.withAnimeHint(true).withAnimeIdentitySeed(seed)
