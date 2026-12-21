@@ -38,7 +38,10 @@ actor EclipseServerCatalogService {
         configuration.urlCache = nil
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
         configuration.timeoutIntervalForRequest = 90
-        configuration.timeoutIntervalForResource = 120
+        // A sparse TMDB-S scan can need many bounded Worker continuations.
+        // The resource timeout must cover the whole same-page resume loop, not
+        // just one HTTP request, or the app abandons a valid page mid-scan.
+        configuration.timeoutIntervalForResource = 600
         return URLSession(configuration: configuration)
     }()
 
@@ -768,7 +771,10 @@ actor EclipseServerCatalogService {
             // logical page until the Worker fills it or exhausts its source.
             var root: [String: Any]?
             var scanAttempts = 0
-            while scanAttempts < 50 {
+            // Match the server smoke-test continuation budget. Each request
+            // advances a persisted scan cursor; stop only when the page is
+            // complete, cancelled, or a real transport/HTTP failure occurs.
+            while scanAttempts < 100 {
                 let (data, response) = try await Self.tmdbBrowseSession.data(for: request)
                 guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
                     let status = (response as? HTTPURLResponse)?.statusCode ?? -1
@@ -792,7 +798,7 @@ actor EclipseServerCatalogService {
                 root = decoded
                 guard decoded["partial"] as? Bool == true else { break }
                 scanAttempts += 1
-                if scanAttempts < 50 && !Task.isCancelled {
+                if scanAttempts < 100 && !Task.isCancelled {
                     try await Task.sleep(nanoseconds: 250_000_000)
                 } else {
                     break
