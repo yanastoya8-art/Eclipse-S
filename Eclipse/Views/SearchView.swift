@@ -3140,12 +3140,28 @@ struct BrowseMediaView: View {
             "browseAgeRating": ageRating.rawValue,
             "upcomingOnly": upcomingOnly
         ]
-        guard let response = await EclipseServerCatalogService.shared.browse(
+        let catalogService = EclipseServerCatalogService.shared
+        guard let response = await catalogService.browse(
             mediaType: mediaType,
             page: page,
             filters: filters
-        ), !response.isPartial else {
-            throw URLError(.cannotLoadFromNetwork)
+        ) else {
+            let detail = await catalogService.lastBrowseFailureDescription
+                ?? "TMDB-S \(mediaType) Browse failed without a response. Check the Catalog log for the underlying request error."
+            throw NSError(
+                domain: "Eclipse.TMDBS.Browse",
+                code: 1,
+                userInfo: [NSLocalizedDescriptionKey: detail]
+            )
+        }
+        guard !response.isPartial else {
+            let detail = await catalogService.lastBrowseFailureDescription
+                ?? "TMDB-S \(mediaType) Browse returned an incomplete page (partial=true)."
+            throw NSError(
+                domain: "Eclipse.TMDBS.Browse",
+                code: 2,
+                userInfo: [NSLocalizedDescriptionKey: detail]
+            )
         }
         return BrowsePageResult(results: response.results, hasMore: response.hasMore)
     }
