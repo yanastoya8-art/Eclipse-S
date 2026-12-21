@@ -7723,11 +7723,7 @@ final class AniListService {
             """
             lookup\(index): Page(perPage: 5) {
                 media(search: $search\(index), type: ANIME, sort: SEARCH_MATCH) {
-                    id idMal title { romaji english native } episodes status format
-                    startDate { year month day } endDate { year month day }
-                    averageScore isAdult genres tags { name rank isMediaSpoiler }
-                    nextAiringEpisode { episode airingAt } coverImage { large medium }
-                    relations { edges { relationType node { id type format title { romaji english native } } } }
+                    id idMal title { romaji english native } format isAdult
                 }
             }
             """
