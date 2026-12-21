@@ -16,7 +16,9 @@ enum SearchGridLayoutPolicy {
 enum BrowsePaginationPolicy {
     static let targetPageSize = 50
     static let animeTargetPageSize = 30
-    static let maximumAutoFillBatches = 10
+    // Sparse year/genre/country filters can require more than ten small
+    // provider batches before the 50-card viewport is filled.
+    static let maximumAutoFillBatches = 30
 
     static func shouldAutoFill(
         resultCount: Int,
