@@ -119,7 +119,12 @@ actor EclipseServerCatalogService {
 
         if wantsAnime {
             // AniList supplies identities; MyDubList-S makes the strict dub decision.
-            let identities = await animeIdentityTask?.value ?? [:]
+            let identities: [Int: AnimeMediaIdentitySeed]
+            if let animeIdentityTask {
+                identities = await animeIdentityTask.value
+            } else {
+                identities = [:]
+            }
             let animeCandidates = tvCandidates.enumerated().compactMap { index, candidate -> TMDBSearchResult? in
                 guard index < identities.count, let seed = identities[index] else { return nil }
                 return candidate.withAnimeHint(true).withAnimeIdentitySeed(seed)
