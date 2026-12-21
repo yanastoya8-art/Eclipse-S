@@ -980,7 +980,15 @@ struct SearchView: View {
             }
 
             let mediaKind = result.isMovie ? "movie" : "tv"
-            return seenMediaIDs.insert("\\(mediaKind)-\\(result.id)").inserted
+            guard seenMediaIDs.insert(mediaKind + "-" + String(result.id)).inserted else { return false }
+            let normalizedTitle = result.displayTitle
+                .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
+                .components(separatedBy: CharacterSet.alphanumerics.inverted)
+                .filter { !$0.isEmpty }
+                .joined(separator: " ")
+            let year = String((result.releaseDate ?? result.firstAirDate ?? "").prefix(4))
+            let titleYearKey = mediaKind + "|" + normalizedTitle + "|" + year
+            return normalizedTitle.isEmpty || seenTitleYears.insert(titleYearKey).inserted
         }
     }
 
