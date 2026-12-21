@@ -354,8 +354,11 @@ final class BrowsePaginationPolicyTests: XCTestCase {
     }
 
     func testAutoFillIsBoundedPerScrollTrigger() {
+        XCTAssertTrue(BrowsePaginationPolicy.shouldAutoFill(
+            resultCount: 20, hasMore: true, completedBatches: 29
+        ))
         XCTAssertFalse(BrowsePaginationPolicy.shouldAutoFill(
-            resultCount: 20, hasMore: true, completedBatches: 10
+            resultCount: 20, hasMore: true, completedBatches: 30
         ))
     }
 
