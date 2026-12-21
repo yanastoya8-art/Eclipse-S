@@ -583,10 +583,12 @@ enum MediaStateEnvelopeValidator {
     ) -> (
         records: [String: MediaStateEnvelope],
         droppedRecordNames: [String],
+        droppedRecordReasons: [String],
         repairedRecordNames: [String]
     ) {
         var accepted: [String: MediaStateEnvelope] = [:]
         var dropped: [String] = []
+        var droppedReasons: [String] = []
         var repaired: [String] = []
         accepted.reserveCapacity(records.count)
         for (key, envelope) in records {
@@ -609,9 +611,15 @@ enum MediaStateEnvelopeValidator {
                 repaired.append(key)
             } else {
                 dropped.append(key)
+                let reason = rejectionReason(
+                    for: normalized,
+                    dictionaryKey: key,
+                    allowsSystemFields: false
+                ) ?? "unknown validation failure"
+                droppedReasons.append("\(key): \(reason)")
             }
         }
-        return (accepted, dropped.sorted(), repaired.sorted())
+        return (accepted, dropped.sorted(), droppedReasons.sorted(), repaired.sorted())
     }
 
     private static func repairingInvalidNestedProgressContext(
