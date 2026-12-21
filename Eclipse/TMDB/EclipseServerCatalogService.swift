@@ -102,7 +102,7 @@ actor EclipseServerCatalogService {
         let movieCandidates = tmdbResults.filter { $0.mediaType.lowercased() == "movie" }
         let tvCandidates = tmdbResults.filter { $0.mediaType.lowercased() == "tv" }
         let animeIdentityTask: Task<[Int: AnimeMediaIdentitySeed], Never>? = wantsAnime
-            ? Task { await AniListService.shared.searchAnimeIdentities(titles: tvCandidates.map(\\.displayTitle)) }
+            ? Task { await AniListService.shared.searchAnimeIdentities(titles: tvCandidates.map(\.displayTitle)) }
             : nil
         async let movieVerification = verifyTMDBSearchCandidates(
             wantsMovies ? movieCandidates : [], media: "movie"
