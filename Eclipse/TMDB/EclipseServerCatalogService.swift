@@ -43,6 +43,7 @@ actor EclipseServerCatalogService {
     }()
 
     private var lastSearchSucceeded = false
+    private var lastBrowseFailure: String?
     private var animeWorkerCursors: [String: (providerPage: Int, providerOffset: Int)] = [:]
     private var searchCache: [String: (expiresAt: Date, response: EclipseServerSearchResponse)] = [:]
     private let searchCacheLifetime: TimeInterval = 180
@@ -50,6 +51,7 @@ actor EclipseServerCatalogService {
     private init() {}
 
     var lastRequestSucceeded: Bool { lastSearchSucceeded }
+    var lastBrowseFailureDescription: String? { lastBrowseFailure }
     func search(query: String, mediaTypes: [String]) async -> EclipseServerSearchResponse {
         lastSearchSucceeded = false
         let searchStartedAt = Date.timeIntervalSinceReferenceDate
@@ -602,6 +604,8 @@ actor EclipseServerCatalogService {
         page: Int,
         filters: [String: Any]
     ) async -> EclipseServerBrowseResponse? {
+        lastBrowseFailure = nil
+        let browseStartedAt = Date.timeIntervalSinceReferenceDate
         let isMovie = mediaType == "movie"
         let defaults = ProfileSettingsStore.active
         func strings(_ value: Any?) -> [String] {
@@ -737,6 +741,7 @@ actor EclipseServerCatalogService {
         )
         components?.queryItems = query
         guard let url = components?.url else {
+            lastBrowseFailure = "TMDB-S \(mediaType) Browse could not construct a valid request URL."
             lastSearchSucceeded = false
             return nil
         }
@@ -765,15 +770,17 @@ actor EclipseServerCatalogService {
                     let responseText = String(data: data, encoding: .utf8)?
                         .replacingOccurrences(of: "\\n", with: " ")
                         .prefix(700) ?? ""
-                    Logger.shared.log(
-                        "TMDB-S browse failed HTTP \(status): \(responseText)",
-                        type: "Catalog"
-                    )
+                    let detail = "TMDB-S \(mediaType) Browse returned HTTP \(status). Response: \(responseText)"
+                    lastBrowseFailure = detail
+                    Logger.shared.log(detail, type: "Catalog")
                     lastSearchSucceeded = false
                     return nil
                 }
-                guard let decoded = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-                    Logger.shared.log("TMDB-S returned an invalid browse response", type: "Catalog")
+                guard let decoded = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                    let responseText = String(data: data, encoding: .utf8)?.prefix(700) ?? "<non-UTF8 response>"
+                    let detail = "TMDB-S \(mediaType) Browse returned invalid JSON: \(responseText)"
+                    lastBrowseFailure = detail
+                    Logger.shared.log(detail, type: "Catalog")
                     lastSearchSucceeded = false
                     return nil
                 }
@@ -789,10 +796,10 @@ actor EclipseServerCatalogService {
             guard let root,
                   let rawResults = root["results"] as? [Any] else {
                 let responseKeys = root?.keys.sorted().joined(separator: ",") ?? "no JSON object"
-                Logger.shared.log(
-                    "TMDB-S returned an invalid browse envelope (expected results array; keys: \(responseKeys))",
-                    type: "Catalog"
-                )
+                let partial = root?["partial"] as? Bool
+                let detail = "TMDB-S \(mediaType) Browse returned an invalid envelope (expected results array; keys: \(responseKeys); partial: \(String(describing: partial)); attempts: \(scanAttempts))."
+                lastBrowseFailure = detail
+                Logger.shared.log(detail, type: "Catalog")
                 lastSearchSucceeded = false
                 return nil
             }
@@ -831,15 +838,31 @@ actor EclipseServerCatalogService {
 
             let totalPages = (root["total_pages"] as? NSNumber)?.intValue ?? page
             let hasMore = (root["has_more"] as? Bool) ?? (page < totalPages)
-            lastSearchSucceeded = true
+            let isPartial = (root["partial"] as? Bool) ?? false
+            if isPartial {
+                let detail = "TMDB-S \(mediaType) Browse did not finish page \(page) after \(scanAttempts) scan attempts; kept \(results.count) usable result(s), has_more=\(hasMore), elapsed=\(Int((Date.timeIntervalSinceReferenceDate - browseStartedAt) * 1000))ms. The Worker still reports partial=true."
+                lastBrowseFailure = detail
+                Logger.shared.log(detail, type: "Catalog")
+                lastSearchSucceeded = false
+            } else {
+                lastSearchSucceeded = true
+                lastBrowseFailure = nil
+                Logger.shared.log(
+                    "TMDB-S \(mediaType) Browse page \(page) completed in \(Int((Date.timeIntervalSinceReferenceDate - browseStartedAt) * 1000))ms; results=\(results.count), hasMore=\(hasMore), scanAttempts=\(scanAttempts)",
+                    type: "Catalog"
+                )
+            }
             return EclipseServerBrowseResponse(
                 results: results,
                 hasMore: hasMore,
-                isPartial: (root["partial"] as? Bool) ?? false,
+                isPartial: isPartial,
                 warnings: []
             )
         } catch {
-            Logger.shared.log("TMDB-S browse request failed: \(error.localizedDescription)", type: "Catalog")
+            let nsError = error as NSError
+            let detail = "TMDB-S \(mediaType) Browse network/request failure [\(nsError.domain):\(nsError.code)]: \(error.localizedDescription)"
+            lastBrowseFailure = detail
+            Logger.shared.log(detail, type: "Catalog")
             lastSearchSucceeded = false
             return nil
         }
