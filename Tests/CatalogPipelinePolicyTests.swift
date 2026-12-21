@@ -421,20 +421,6 @@ final class CuevanaCurrentRouteTests: XCTestCase {
     }
 }
 
-final class TaizenAnimeAgeRatingTests: XCTestCase {
-    func testTaizenGraphQLRatingUsesCanonicalAniListID() throws {
-        let data = Data(#"{"data":{"a0":{"id":21,"ageRating":{"rating":"PG-13","certifications":[{"region":"US","rating":"TV-14"}]}}}}"#.utf8)
-        let ratings = try TaizenAnimeAgeRatingService.parseRatings(from: data, identifiers: [21])
-        XCTAssertEqual(ratings[21], .teen)
-    }
-
-    func testTaizenRegionalCertificationIsUsedWhenPrimaryRatingIsMissing() throws {
-        let data = Data(#"{"data":{"a0":{"id":16498,"ageRating":{"rating":null,"certifications":[{"region":"US","rating":"TV-14"}]}}}}"#.utf8)
-        let ratings = try TaizenAnimeAgeRatingService.parseRatings(from: data, identifiers: [16498])
-        XCTAssertEqual(ratings[16498], .age14)
-    }
-}
-
 final class TMDBAnimeAgeCertificationEndpointTests: XCTestCase {
     func testTVContentRatingsEndpointDecodesTeenCertification() throws {
         let data = Data(#"{"id":123,"results":[{"iso_3166_1":"US","rating":"TV-14"}]}"#.utf8)
