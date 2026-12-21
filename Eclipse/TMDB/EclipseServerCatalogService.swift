@@ -160,15 +160,15 @@ actor EclipseServerCatalogService {
     }
 
     private func verifyTMDBSearchCandidates(_ candidates: [TMDBSearchResult], media: String) async -> Set<String> {
-        guard !candidates.isEmpty else { return [] }
-        let native = candidates.filter { ["en", "es"].contains(($0.originalLanguage ?? "").lowercased()) }
-        let foreign = candidates.filter { !["en", "es"].contains(($0.originalLanguage ?? "").lowercased()) }
-        guard !foreign.isEmpty else { return Set(native.map { String($0.id) }) }
-        guard let url = URL(string: "https://tmdb-filter-s.yana-stoya8.workers.dev/search-verify") else {
-            return Set(native.map { String($0.id) })
-        }
+        guard !candidates.isEmpty,
+              let url = URL(string: "https://tmdb-filter-s.yana-stoya8.workers.dev/search-verify") else { return [] }
         do {
-            let items: [[String: Any]] = foreign.map { ["id": $0.id, "original_language": $0.originalLanguage ?? ""] }
+            // Every candidate, including native English/Spanish titles, passes
+            // through TMDB-S. It accepts native titles and mapped SeriesYonkai
+            // entries, and rejects all other foreign-language titles.
+            let items: [[String: Any]] = candidates.map {
+                ["id": $0.id, "original_language": $0.originalLanguage ?? ""]
+            }
             let body = try JSONSerialization.data(withJSONObject: ["media": media, "items": items])
             var request = URLRequest(url: url, timeoutInterval: 8)
             request.httpMethod = "POST"
@@ -178,13 +178,13 @@ actor EclipseServerCatalogService {
             guard let http = response as? HTTPURLResponse, http.statusCode == 200,
                   let payload = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let ids = payload["acceptedIds"] as? [String] else {
-                Logger.shared.log("TMDB-S search verification unavailable for \(media); foreign results discarded", type: "Catalog")
-                return Set(native.map { String($0.id) })
+                Logger.shared.log("TMDB-S search verification unavailable for \(media); unverified results discarded", type: "Catalog")
+                return []
             }
-            return Set(native.map { String($0.id) }).union(ids)
+            return Set(ids)
         } catch {
             Logger.shared.log("TMDB-S search verification failed for \(media): \(error.localizedDescription)", type: "Catalog")
-            return Set(native.map { String($0.id) })
+            return []
         }
     }
 
