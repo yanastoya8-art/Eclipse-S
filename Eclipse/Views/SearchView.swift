@@ -950,17 +950,17 @@ struct SearchView: View {
             if result.isAnime {
                 // An anime may also arrive through the generic TMDB TV lane.
                 // Its TMDB show ID is still canonical across both search lanes.
-                guard seenMediaIDs.insert("tv-\\(result.id)").inserted else { return false }
+                guard seenMediaIDs.insert("tv-" + String(result.id)).inserted else { return false }
 
                 let identityKey: String
                 if let aniListID = result.animeIdentitySeed?.anilistId, aniListID > 0 {
-                    identityKey = "anime-anilist-\\(aniListID)"
+                    identityKey = "anime-anilist-" + String(aniListID)
                 } else if let malID = result.animeIdentitySeed?.malId, malID > 0 {
-                    identityKey = "anime-mal-\\(malID)"
+                    identityKey = "anime-mal-" + String(malID)
                 } else if let kitsuID = result.animeIdentitySeed?.kitsuId, kitsuID > 0 {
-                    identityKey = "anime-kitsu-\\(kitsuID)"
+                    identityKey = "anime-kitsu-" + String(kitsuID)
                 } else {
-                    identityKey = "anime-tmdb-\\(result.id)"
+                    identityKey = "anime-tmdb-" + String(result.id)
                 }
 
                 guard seenMediaIDs.insert(identityKey).inserted else { return false }
