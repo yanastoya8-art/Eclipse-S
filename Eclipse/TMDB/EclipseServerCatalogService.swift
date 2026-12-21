@@ -139,7 +139,11 @@ actor EclipseServerCatalogService {
         var unique: [String: TMDBSearchResult] = [:]
         for result in results {
             if let existing = unique[result.stableIdentity] {
-                if result.popularity > existing.popularity {
+                // When the same TMDB TV ID is returned by both ordinary TV
+                // search and the anime identity lane, preserve the verified
+                // anime identity so the result opens with anime metadata.
+                if (result.isAnime && !existing.isAnime) ||
+                    (result.isAnime == existing.isAnime && result.popularity > existing.popularity) {
                     unique[result.stableIdentity] = result
                 }
             } else {
