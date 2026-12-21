@@ -45,13 +45,14 @@ actor EclipseServerCatalogService {
     private var lastSearchSucceeded = false
     private var animeWorkerCursors: [String: (providerPage: Int, providerOffset: Int)] = [:]
     private var searchCache: [String: (expiresAt: Date, response: EclipseServerSearchResponse)] = [:]
-    private let searchCacheLifetime: TimeInterval = 45
+    private let searchCacheLifetime: TimeInterval = 180
 
     private init() {}
 
     var lastRequestSucceeded: Bool { lastSearchSucceeded }
     func search(query: String, mediaTypes: [String]) async -> EclipseServerSearchResponse {
         lastSearchSucceeded = false
+        let searchStartedAt = Date.timeIntervalSinceReferenceDate
         let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let uniqueTypes = Array(Set(mediaTypes))
             .filter { ["movie", "series", "anime"].contains($0) }
@@ -99,6 +100,10 @@ actor EclipseServerCatalogService {
             )
         }
 
+        Logger.shared.log(
+            "SearchTiming: TMDB multi-search completed in \(Int((Date.timeIntervalSinceReferenceDate - searchStartedAt) * 1000))ms",
+            type: "Catalog"
+        )
         let movieCandidates = tmdbResults.filter { $0.mediaType.lowercased() == "movie" }
         let tvCandidates = tmdbResults.filter { $0.mediaType.lowercased() == "tv" }
         let animeIdentityTask: Task<[Int: AnimeMediaIdentitySeed], Never>? = wantsAnime
@@ -112,6 +117,11 @@ actor EclipseServerCatalogService {
         )
         let verifiedMovieIDs = await movieVerification
         let verifiedTVIDs = await tvVerification
+        let verificationFinishedAt = Date.timeIntervalSinceReferenceDate
+        Logger.shared.log(
+            "SearchTiming: TMDB-S verification completed in \(Int((verificationFinishedAt - searchStartedAt) * 1000))ms from search start",
+            type: "Catalog"
+        )
         let movieResults = movieCandidates.filter { verifiedMovieIDs.contains(String($0.id)) }
         let tvResults = tvCandidates.filter { verifiedTVIDs.contains(String($0.id)) }
         if wantsMovies { results.append(contentsOf: movieResults) }
@@ -125,11 +135,19 @@ actor EclipseServerCatalogService {
             } else {
                 identities = [:]
             }
+            Logger.shared.log(
+                "SearchTiming: AniList identity lookup completed in \(Int((Date.timeIntervalSinceReferenceDate - verificationFinishedAt) * 1000))ms after TMDB-S",
+                type: "Catalog"
+            )
             let animeCandidates = tvCandidates.enumerated().compactMap { index, candidate -> TMDBSearchResult? in
                 guard index < identities.count, let seed = identities[index] else { return nil }
                 return candidate.withAnimeHint(true).withAnimeIdentitySeed(seed)
             }
             let verifiedAnimeIDs = await verifyMyDubListAnimeCandidates(animeCandidates)
+            Logger.shared.log(
+                "SearchTiming: MyDubList-S dub verification completed in \(Int((Date.timeIntervalSinceReferenceDate - verificationFinishedAt) * 1000))ms after TMDB-S",
+                type: "Catalog"
+            )
             results.append(contentsOf: animeCandidates.filter {
                 guard let id = $0.animeIdentitySeed?.anilistId else { return false }
                 return verifiedAnimeIDs.contains(id)
@@ -151,6 +169,10 @@ actor EclipseServerCatalogService {
             }
         }
         let succeeded = failedMediaTypes.isEmpty
+        Logger.shared.log(
+            "SearchTiming: total search completed in \(Int((Date.timeIntervalSinceReferenceDate - searchStartedAt) * 1000))ms; results=\(unique.count); media=\(uniqueTypes.joined(separator: ","))",
+            type: "Catalog"
+        )
         lastSearchSucceeded = succeeded
         let response = EclipseServerSearchResponse(
             results: unique.values.sorted { $0.popularity > $1.popularity },
