@@ -541,7 +541,7 @@ final class MediaStateRemoteEnvelopeTransport: MediaStateSyncTransport {
         let usable = MediaStateEnvelopeValidator.structurallyValidRemoteRecords(bundle.records)
         if !usable.droppedRecordNames.isEmpty {
             Logger.shared.log(
-                "MediaStateSync: dropped \(usable.droppedRecordNames.count) invalid record(s) from the \(provider.rawValue) bundle and kept the remaining \(usable.records.count)",
+                "MediaStateSync: dropped \(usable.droppedRecordNames.count) invalid record(s) from the \(provider.rawValue) bundle and kept the remaining \(usable.records.count); reasons=\(usable.droppedRecordReasons.joined(separator: " | "))",
                 type: "Error"
             )
         }
