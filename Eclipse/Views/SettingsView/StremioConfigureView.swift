@@ -20,6 +20,7 @@ struct StremioConfigureView: View {
     @State private var isLoading = true
     @State private var error: String?
     @State private var manualConfiguredURL = ""
+    @State private var isApplyingConfiguration = false
     @State private var configurationScope = ServiceStoreScope.generation
     @State private var configurationIsActive = true
     @State private var configurationTask: Task<Void, Never>?
@@ -100,47 +101,69 @@ struct StremioConfigureView: View {
 #if !os(tvOS)
     @ViewBuilder
     private func configureWebContent(url: URL) -> some View {
-        StremioConfigureWebView(
-            url: url,
-            isLoading: $isLoading,
-            onConfigured: { newURL in
-                applyConfiguration(newURL)
-            },
-            onError: { msg in
-                error = msg
+        VStack(spacing: 0) {
+            StremioConfigureWebView(
+                url: url,
+                isLoading: $isLoading,
+                onConfigured: { newURL in
+                    applyConfiguration(newURL)
+                },
+                onError: { msg in
+                    error = msg
+                }
+            )
+            .overlay {
+                if isLoading {
+                    EclipseLoadingIndicator("Loading addon configuration...")
+                }
             }
-        )
-        .overlay {
-            if isLoading {
-                EclipseLoadingIndicator("Loading configuration...")
+
+            Divider()
+
+            VStack(alignment: .leading, spacing: 10) {
+                Label("Finish setup", systemImage: "link")
+                    .font(.headline)
+
+                Text("When the add-on provider gives you a configured manifest URL, paste it here. Eclipse will verify it before replacing the installed add-on.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                TextField("https://addon.example/configured/manifest.json", text: $manualConfiguredURL)
+                    .providerUncapitalizedInput()
+                    .disableAutocorrection(true)
+                    .textInputAutocapitalization(.never)
+
+                if let error {
+                    Text(error)
+                        .font(.footnote)
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                Button {
+                    applyConfiguration(manualConfiguredURL)
+                } label: {
+                    HStack {
+                        if isApplyingConfiguration {
+                            ProgressView()
+                        } else {
+                            Image(systemName: "checkmark.circle.fill")
+                        }
+                        Text(isApplyingConfiguration ? "Applying Configuration..." : "Apply Configuration")
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(!configurationIsActive || isApplyingConfiguration || manualConfiguredURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
+            .padding()
         }
     }
 
     @ViewBuilder
     private func iOS15ConfigureFallback(url: URL) -> some View {
-        VStack(spacing: 0) {
-            configureWebContent(url: url)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-            Divider()
-
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Configured addon URL")
-                    .font(.headline)
-
-                TextField("https://addon.example/...", text: $manualConfiguredURL)
-                    .providerUncapitalizedInput()
-                    .disableAutocorrection(true)
-
-                Button("Save") {
-                    applyConfiguration(manualConfiguredURL)
-                }
-                .disabled(manualConfiguredURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            }
-            .padding()
-            .background(Color.black.opacity(0.08))
-        }
+        configureWebContent(url: url)
     }
 #endif
 
@@ -271,7 +294,14 @@ struct StremioConfigureView: View {
         guard configurationIsActive, ServiceStoreScope.isCurrent(configurationScope) else { return }
         let scope = configurationScope
         configurationTask?.cancel()
+        isApplyingConfiguration = true
+        error = nil
         configurationTask = Task {
+            defer {
+                Task { @MainActor in
+                    if ServiceStoreScope.isCurrent(scope) { isApplyingConfiguration = false }
+                }
+            }
             do {
                 try Task.checkCancellation()
                 try await manager.reconfigureAddon(
