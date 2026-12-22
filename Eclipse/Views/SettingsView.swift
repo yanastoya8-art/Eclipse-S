@@ -2928,7 +2928,6 @@ struct TVDataSettingsView: View {
     @AppStorage(EclipseSettingsSyncPreference.enabledKey, store: ProfileSettingsStore.device)
     private var syncSettingsAcrossDevices = true
     @StateObject private var syncManager = MediaStateSyncManager.shared
-    @StateObject private var trackerCloudSync = TrackerCloudSyncManager.shared
     @StateObject private var profileManager = ProfileManager.shared
     @State private var cacheMessage = ""
     @State private var showResetCacheConfirmation = false
@@ -2983,8 +2982,6 @@ struct TVDataSettingsView: View {
                         .foregroundColor(.secondary)
                         .focusable()
 
-                    if let error = trackerCloudSync.lastErrorMessage {
-                        Label(error, systemImage: "person.crop.circle.badge.exclamationmark")
                             .font(.footnote)
                             .foregroundColor(.orange)
                             .fixedSize(horizontal: false, vertical: true)
@@ -4215,11 +4212,8 @@ private struct ThirdPartyAcknowledgementsView: View {
 
     private static let sharedServices: [ThirdPartyAcknowledgement] = [
         .init("TMDB", detail: "Movie and television metadata and images. This product uses the TMDB API but is not endorsed or certified by TMDB.", project: "https://www.themoviedb.org"),
-        .init("AniList", detail: "Anime metadata, schedules, and optional tracking.", project: "https://anilist.co"),
+        .init("AniList", detail: "Anime metadata and schedules.", project: "https://anilist.co"),
         .init("AnimeSchedule.net", detail: "Independently maintained anime airing schedules and episode release information.", project: "https://animeschedule.net", licenseName: "API Terms of Use", license: "https://animeschedule.net/api-terms-of-use"),
-        .init("MyAnimeList", detail: "Optional anime tracking.", project: "https://myanimelist.net"),
-        .init("Trakt", detail: "Optional movie and television tracking, ratings, and schedules.", project: "https://trakt.tv"),
-        .init("SIMKL", detail: "Optional movie, television, and anime tracking and ratings.", project: "https://simkl.com"),
         .init("TVmaze", detail: "Supplemental television poster artwork and schedule metadata. TVmaze data is licensed under CC BY-SA 4.0.", project: "https://www.tvmaze.com", licenseName: "CC BY-SA 4.0", license: "https://creativecommons.org/licenses/by-sa/4.0/"),
         .init("fanart.tv", detail: "Community-contributed movie, television and anime artwork, including posters, backgrounds and transparent title logos. Original image rights remain with their respective owners.", project: "https://fanart.tv"),
         .init("DubOnly", detail: "English-dub anime release schedule interface. Episode dates are supplied by AnimeSchedule.net.", project: "https://dubonly.com/schedule/"),
@@ -4446,7 +4440,6 @@ struct ExperimentalCloudSyncView: View {
             ("Libraries and collections", "books.vertical"),
             ("Watch and read progress", "play.rectangle"),
             ("Catalogs, services, addons, and plugins", "server.rack"),
-            ("Tracker connections and preferences", "chart.bar")
         ]
     }
 
