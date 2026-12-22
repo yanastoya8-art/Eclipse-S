@@ -1946,6 +1946,8 @@ final class TrackerManager: NSObject, ObservableObject {
     }
 
     func trackerState(forProfile profileID: UUID) -> TrackerState? {
+        // Personal tracker accounts are no longer part of Eclipse state.
+        return nil
         guard !accountBoundaryRecoveryBlocksStateAccess(),
               !accountBoundaryIsQuarantined(profileID),
               !discardedProfileCleanupIsPending(profileID),
@@ -1958,6 +1960,8 @@ final class TrackerManager: NSObject, ObservableObject {
     }
 
     func trackerStateForPrivateCloudExport(forProfile profileID: UUID) -> TrackerState? {
+        // Do not export personal tracker accounts or credentials to cloud sync.
+        return nil
         guard ProfileManager.shared.rosterStoreIsReadable,
               ProfileManager.shared.profile(with: profileID) != nil,
               !accountBoundaryRecoveryBlocksStateAccess(),
@@ -2196,6 +2200,8 @@ final class TrackerManager: NSObject, ObservableObject {
         service: TrackerService,
         forProfile profileID: UUID
     ) -> Bool {
+        // Personal tracker accounts are no longer accepted from CloudKit.
+        return false
         guard service.supportsCredentialSharing else { return true }
         guard ProfileManager.shared.profile(with: profileID)?.isKidsProfile == false,
               !isApplyingCloudKitTrackerAccounts,
@@ -2355,6 +2361,8 @@ final class TrackerManager: NSObject, ObservableObject {
         credentialsAndRosterAreAuthoritative: Bool = false,
         permitsUnrosteredProfile: Bool = false
     ) -> Bool {
+        // Ignore legacy backup payloads containing personal tracker accounts.
+        return false
         var incoming = incoming.preservingDeviceAccounts(from: trackerState(forProfile: profileID))
         guard isBackupRestoreSyncSuppressed(),
               !trackerDeletionJournalsBlockOperations(),
@@ -15848,6 +15856,8 @@ extension TrackerManager: ASWebAuthenticationPresentationContextProviding {
 extension TrackerManager {
     @MainActor
     func captureLibrarySession(service: TrackerService) -> TrackerLibrarySession? {
+        // Personal AniList/MAL/Trakt library browsing has been removed.
+        return nil
         guard service == .anilist || service == .myAnimeList || service == .trakt else { return nil }
         let refusal: String?
         if !TrackerLibrarySettings.isEnabled { refusal = "disabled" }
