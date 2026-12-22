@@ -1415,6 +1415,9 @@ enum CloudSyncProvider: String, CaseIterable, Identifiable, Hashable, Sendable {
     case googleDrive = "googleDrive"
     case oneDrive = "oneDrive"
 
+    // Retain legacy provider cases for decoding old settings, but expose only OneDrive.
+    static var allCases: [CloudSyncProvider] { [.oneDrive] }
+
     var id: String { rawValue }
 
     var displayName: String {
@@ -2093,6 +2096,10 @@ final class ExperimentalCloudSyncManager: ObservableObject {
 
     private init() {
         let defaults = UserDefaults.standard
+        // Retire the former iCloud and Google Drive choices so existing installations
+        // cannot continue syncing through providers that are no longer offered.
+        ProfileSettingsStore.device.set(false, forKey: CloudSyncProvider.iCloud.syncEnabledKey)
+        ProfileSettingsStore.device.set(false, forKey: CloudSyncProvider.googleDrive.syncEnabledKey)
         for provider in CloudSyncProvider.allCases {
             let timestamp = defaults.double(forKey: provider.lastSuccessfulSyncKey)
             guard timestamp > 0 else { continue }
@@ -9089,11 +9096,15 @@ final class LiquidGlassAppearanceSettings: ObservableObject {
 
     private static func color(fromHex value: String) -> Color? {
         let hex = value.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
-        guard hex.count == 6, let number = UInt64(hex, radix: 16) else { return nil }
+        guard (hex.count == 6 || hex.count == 8),
+              let number = UInt64(hex, radix: 16) else { return nil }
+        let alpha = hex.count == 8 ? Double(number & 0xFF) / 255 : 1
+        let rgb = hex.count == 8 ? number >> 8 : number
         return Color(
-            red: Double((number >> 16) & 0xFF) / 255,
-            green: Double((number >> 8) & 0xFF) / 255,
-            blue: Double(number & 0xFF) / 255
+            red: Double((rgb >> 16) & 0xFF) / 255,
+            green: Double((rgb >> 8) & 0xFF) / 255,
+            blue: Double(rgb & 0xFF) / 255,
+            opacity: alpha
         )
     }
 
@@ -9103,13 +9114,21 @@ final class LiquidGlassAppearanceSettings: ObservableObject {
         let red = native.redComponent
         let green = native.greenComponent
         let blue = native.blueComponent
+        let alpha = native.alphaComponent
 #else
         let native = UIColor(color)
         var red: CGFloat = 0
         var green: CGFloat = 0
         var blue: CGFloat = 0
-        guard native.getRed(&red, green: &green, blue: &blue, alpha: nil) else { return nil }
+        var alpha: CGFloat = 0
+        guard native.getRed(&red, green: &green, blue: &blue, alpha: &alpha) else { return nil }
 #endif
-        return String(format: "#%02X%02X%02X", Int((red * 255).rounded()), Int((green * 255).rounded()), Int((blue * 255).rounded()))
+        return String(
+            format: "#%02X%02X%02X%02X",
+            Int((red * 255).rounded()),
+            Int((green * 255).rounded()),
+            Int((blue * 255).rounded()),
+            Int((alpha * 255).rounded())
+        )
     }
 }
