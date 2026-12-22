@@ -11238,23 +11238,6 @@ private struct ScopedSettingsDefaults {
             .catalogsSnapshot(forProfile: activeProfileID)
         let activeCustomCatalogs = KanzenCustomCatalogManager.shared
             .catalogsSnapshot(forProfile: activeProfileID)
-        let trackerManager = TrackerManager.shared
-        let activeTrackerState: TrackerState? = {
-            if Thread.isMainThread {
-                return useSafeCloudSkyStreamSnapshot
-                    ? trackerManager.trackerStateForPrivateCloudExport(
-                        forProfile: activeProfileID
-                    )
-                    : trackerManager.trackerState(forProfile: activeProfileID)
-            }
-            return DispatchQueue.main.sync {
-                useSafeCloudSkyStreamSnapshot
-                    ? trackerManager.trackerStateForPrivateCloudExport(
-                        forProfile: activeProfileID
-                    )
-                    : trackerManager.trackerState(forProfile: activeProfileID)
-            }
-        }()
         var unreadableCompatibilityDomains: [String] = []
         if activeCollections == nil { unreadableCompatibilityDomains.append("library") }
         if activeProgress == nil { unreadableCompatibilityDomains.append("progress") }
