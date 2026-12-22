@@ -1278,7 +1278,6 @@ struct MediaDetailContentView: View {
             if !hasLoadedContent || detailLoadedLanguage != selectedLanguage || detailLoadedIdentity != searchResult.stableIdentity {
                 loadMediaDetails()
             } else {
-                startTraktFeatureLoad()
                 startExperimentalExtrasLoadIfNeeded()
                 startSimilarTitlesLoadIfNeeded()
                 resumeAnimeSpecialsLoadIfNeeded()
@@ -7626,7 +7625,6 @@ struct MediaDetailContentView: View {
                 self.isLoading = false
                 self.hasLoadedContent = true
                 self.isLoadingAnimeSpecials = shouldResumeAnimeSpecials
-                self.startTraktFeatureLoad()
                 self.startExperimentalExtrasLoadIfNeeded()
                 self.startSimilarTitlesLoadIfNeeded()
                 self.resumeOptionalPresentationIfNeeded()
@@ -7797,7 +7795,6 @@ struct MediaDetailContentView: View {
                             "MediaDetailTiming: tmdbId=\(detail.id) medium=movie stage=first-render-ready elapsedMs=\(elapsedMs)",
                             type: "TMDB"
                         )
-                        self.startTraktFeatureLoad()
                         self.startExperimentalExtrasLoadIfNeeded()
                         self.startSimilarTitlesLoadIfNeeded()
                         self.resumeOptionalPresentationIfNeeded()
@@ -8329,7 +8326,6 @@ struct MediaDetailContentView: View {
                            self.selectedEpisodeForSearch != nil {
                             self.requestNotificationEpisodeScrollIfVisible()
                         }
-                        self.startTraktFeatureLoad()
                         self.startExperimentalExtrasLoadIfNeeded()
                         self.startSimilarTitlesLoadIfNeeded()
                         self.resumeOptionalPresentationIfNeeded()
