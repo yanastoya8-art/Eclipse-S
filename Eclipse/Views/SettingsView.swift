@@ -3004,7 +3004,7 @@ struct TVDataSettingsView: View {
             } header: {
                 Text("Cloud Sync")
             } footer: {
-                Text("Cloud Sync starts off. Turning it on stores library, playback progress, TV-safe preferences, supported installed-source configuration, and tracker sign-ins in your private iCloud database. Turning it off stops syncing without deleting either copy. Cloud-provider login tokens, ephemeral playback URLs, and session cookies stay local.")
+                Text("Cloud Sync starts off. Turn it on to keep your library and supported app settings available through your private iCloud database. Turning it off stops syncing without deleting either copy. Cloud-provider login tokens, ephemeral playback URLs, and session cookies stay local.")
             }
 
             Section {
