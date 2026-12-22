@@ -11260,7 +11260,6 @@ private struct ScopedSettingsDefaults {
         if activeProgress == nil { unreadableCompatibilityDomains.append("progress") }
         if activeRatings == nil { unreadableCompatibilityDomains.append("ratings") }
         if activeCatalogs == nil { unreadableCompatibilityDomains.append("catalogs") }
-        if activeTrackerState == nil { unreadableCompatibilityDomains.append("trackers") }
         if activeMangaCollections == nil {
             unreadableCompatibilityDomains.append("Reader library")
         }
@@ -11281,8 +11280,7 @@ private struct ScopedSettingsDefaults {
               let activeMangaCollections,
               let activeMangaProgress,
               let activeMangaCatalogs,
-              let activeCustomCatalogs,
-              let activeTrackerState else {
+              let activeCustomCatalogs else {
             Logger.shared.log(
                 "BackupManager: refused to export unreadable active-profile legacy domains (\(unreadableCompatibilityDomains.joined(separator: ", ")))",
                 type: "Error"
@@ -11294,9 +11292,8 @@ private struct ScopedSettingsDefaults {
         let backupCollections = activeCollections.map { BackupCollection(from: $0) }
         let progressData = activeProgress
 
-        let trackerState = useSafeCloudSkyStreamSnapshot
-            ? activeTrackerState
-            : Self.trackerStateWithoutCredentials(activeTrackerState)
+        // Personal tracker state is intentionally excluded from new backups.
+        let trackerState = TrackerState()
 
         let catalogs = activeCatalogs
 
@@ -12244,20 +12241,10 @@ private struct ScopedSettingsDefaults {
                     forProfile: profile.id
                 )
                 : TrackerManager.shared.trackerState(forProfile: profile.id)
-            if let trackerState {
-                snapshot.trackerState = includePrivateCloudTrackerCredentials
-                    ? trackerState
-                    : Self.trackerStateWithoutCredentials(trackerState)
-                snapshot.trackerCredentialsAndRosterWereCaptured =
-                    includePrivateCloudTrackerCredentials
-            } else {
-                snapshot.trackerStateWasCaptured = false
-                snapshot.trackerCredentialsAndRosterWereCaptured = false
-                Logger.shared.log(
-                    "BackupManager: profile \(profile.id)'s tracker state could not be read; its tracker metadata is absent from this backup rather than recorded as disconnected",
-                    type: "Error"
-                )
-            }
+            // Write an empty legacy tracker payload so old account data is not reintroduced.
+            snapshot.trackerState = TrackerState()
+            snapshot.trackerStateWasCaptured = true
+            snapshot.trackerCredentialsAndRosterWereCaptured = false
             snapshot.settings = try captureProfileScopedSettings(forProfile: profile.id)
             if !includeCloudSourceMetadata {
                 let profileStore = ProfileSettingsStore.shared.store(for: profile.id)
