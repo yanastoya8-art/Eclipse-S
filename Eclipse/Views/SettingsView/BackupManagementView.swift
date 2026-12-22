@@ -85,8 +85,8 @@ struct BackupManagementView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 GlassSectionFooter(isAdministrable
-                    ? "Create a backup file containing all your collections, settings, watch progress, tracker logins including MAL, and service configurations."
-                    : "This is a kids profile, so it cannot create or export a backup containing other profiles and tracker logins. Switch to a grown-up profile to export one.")
+                    ? "Create a backup file containing all your collections, settings, watch progress, and service configurations."
+                    : "This is a kids profile, so it cannot create or export a backup containing other profiles. Switch to a grown-up profile to export one.")
 
                 if isAdministrable {
                 GlassSection(header: "Import") {
@@ -195,7 +195,7 @@ struct BackupManagementView: View {
                 beginRestore()
             }
         } message: {
-            Text("This will overwrite your current settings, collections, watch progress, tracker logins including MAL, and service configurations with the backup data. Continue?")
+            Text("This will overwrite your current settings, collections, watch progress, and service configurations with the backup data. Continue?")
         }
         .alert("Your Other Devices", isPresented: $showSyncScopeChoice) {
             Button("Cancel", role: .cancel) {
