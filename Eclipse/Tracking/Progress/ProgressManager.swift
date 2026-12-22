@@ -2156,23 +2156,6 @@ final class ProgressManager: ObservableObject {
             self.progressData.updateMovie(entry)
             self.schedulePeriodicProgressPublication(authorizing: authority)
 
-            DispatchQueue.main.async {
-                if !previousWatchedState && entry.isWatched, let context = entry.playbackContext,
-                   context.hasTrustedUnitProjection(showID: movieId) {
-                    TrackerManager.shared.syncWatchProgress(showId: movieId,
-                        seasonNumber: context.localSeasonNumber, episodeNumber: context.localEpisodeNumber,
-                        progress: 1, isMovie: true, isAnime: true, playbackContext: context, playedDuration: totalDuration,
-                        requiredOwner: authority.profileID, progressAuthority: authority)
-                }
-
-                TrackerManager.shared.syncTraktMoviePlaybackProgress(
-                    movieId: movieId,
-                    progress: entry.progress,
-                    force: !previousWatchedState && entry.isWatched,
-                    requiredOwner: authority.profileID,
-                    progressAuthority: authority
-                )
-            }
             self.debouncedSave(authorizing: authority)
         }
     }
@@ -2247,23 +2230,6 @@ final class ProgressManager: ObservableObject {
             self.saveProgressData()
             Logger.shared.log("Marked movie as watched: \(entry.title)", type: "Progress")
 
-            DispatchQueue.main.async {
-                if let context = entry.playbackContext,
-                   context.hasTrustedUnitProjection(showID: movieId) {
-                    TrackerManager.shared.syncWatchProgress(showId: movieId,
-                        seasonNumber: context.localSeasonNumber, episodeNumber: context.localEpisodeNumber,
-                        progress: 1, isMovie: true, isAnime: true, playbackContext: context,
-                        requiredOwner: authority.profileID, progressAuthority: authority)
-                }
-
-                TrackerManager.shared.syncTraktMoviePlaybackProgress(
-                    movieId: movieId,
-                    progress: 1.0,
-                    force: true,
-                    requiredOwner: authority.profileID,
-                    progressAuthority: authority
-                )
-            }
         }
     }
 
@@ -2479,33 +2445,9 @@ final class ProgressManager: ObservableObject {
             self.schedulePeriodicProgressPublication(authorizing: authority)
 
             if !entry.isWatched {
-                DispatchQueue.main.async {
-                    TrackerManager.shared.syncTraktEpisodePlaybackProgress(
-                        showId: showId,
-                        seasonNumber: seasonNumber,
-                        episodeNumber: episodeNumber,
-                        progress: entry.progress,
-                        playbackContext: completionContext?.forEpisodeNumber(episodeNumber),
-                        requiredOwner: authority.profileID,
-                        progressAuthority: authority
-                    )
-                }
             }
 
             if !previousWatchedState && entry.isWatched {
-                DispatchQueue.main.async {
-                    TrackerManager.shared.syncWatchProgress(
-                        showId: showId,
-                        seasonNumber: seasonNumber,
-                        episodeNumber: episodeNumber,
-                        progress: entry.progress,
-                        isAnime: entry.isAnime == true,
-                        playbackContext: completionContext?.forEpisodeNumber(episodeNumber),
-                        playedDuration: totalDuration,
-                        requiredOwner: authority.profileID,
-                        progressAuthority: authority
-                    )
-                }
             }
             self.debouncedSave(authorizing: authority)
         }
@@ -2827,18 +2769,6 @@ final class ProgressManager: ObservableObject {
             self.publishCurrentData()
             Logger.shared.log("Marked episode as watched: S\(seasonNumber)E\(episodeNumber)", type: "Progress")
 
-            DispatchQueue.main.async {
-                TrackerManager.shared.syncWatchProgress(
-                    showId: showId,
-                    seasonNumber: seasonNumber,
-                    episodeNumber: episodeNumber,
-                    progress: 1.0,
-                    isAnime: entry.isAnime == true,
-                    playbackContext: entry.playbackContext?.forEpisodeNumber(episodeNumber),
-                    requiredOwner: authority.profileID,
-                    progressAuthority: authority
-                )
-            }
         }
         saveProgressData()
     }
@@ -2995,18 +2925,6 @@ final class ProgressManager: ObservableObject {
             let highestEntry = self.progressData.findEpisode(showId: showId, season: seasonNumber, episode: highestEpisode)
             let completedContext = highestEntry?.playbackContext
             let completedIsAnime = highestEntry?.isAnime == true || isAnime || completedContext?.hasAnimeMediaId == true
-            DispatchQueue.main.async {
-                TrackerManager.shared.syncWatchProgress(
-                    showId: showId,
-                    seasonNumber: seasonNumber,
-                    episodeNumber: highestEpisode,
-                    progress: 1.0,
-                    isAnime: completedIsAnime,
-                    playbackContext: completedContext?.forEpisodeNumber(highestEpisode),
-                    requiredOwner: authority.profileID,
-                    progressAuthority: authority
-                )
-            }
         }
         saveProgressData()
     }
@@ -3249,22 +3167,6 @@ final class ProgressManager: ObservableObject {
                 entry.lastUpdated = Date()
                 self.progressData.updateMovie(entry)
                 Logger.shared.log("Marked continue-watching movie as watched: \(entry.title)", type: "Progress")
-                DispatchQueue.main.async {
-                    if let context = entry.playbackContext, context.hasTrustedUnitProjection(showID: item.tmdbId) {
-                        TrackerManager.shared.syncWatchProgress(showId: item.tmdbId,
-                            seasonNumber: context.localSeasonNumber, episodeNumber: context.localEpisodeNumber,
-                            progress: 1, isMovie: true, isAnime: true, playbackContext: context,
-                            requiredOwner: authority.profileID, progressAuthority: authority)
-                    }
-
-                    TrackerManager.shared.syncTraktMoviePlaybackProgress(
-                        movieId: item.tmdbId,
-                        progress: 1.0,
-                        force: true,
-                        requiredOwner: authority.profileID,
-                        progressAuthority: authority
-                    )
-                }
             } else {
                 guard let seasonNumber = item.seasonNumber,
                       let episodeNumber = item.episodeNumber else { return }
@@ -3285,18 +3187,6 @@ final class ProgressManager: ObservableObject {
                 self.progressData.updateShowMetadata(showId: item.tmdbId, title: item.title, posterURL: item.posterURL)
                 Logger.shared.log("Marked continue-watching episode as watched: showId=\(item.tmdbId) S\(seasonNumber)E\(episodeNumber)", type: "Progress")
 
-                DispatchQueue.main.async {
-                    TrackerManager.shared.syncWatchProgress(
-                        showId: item.tmdbId,
-                        seasonNumber: seasonNumber,
-                        episodeNumber: episodeNumber,
-                        progress: 1.0,
-                        isAnime: entry.isAnime == true,
-                        playbackContext: entry.playbackContext?.forEpisodeNumber(episodeNumber),
-                        requiredOwner: authority.profileID,
-                        progressAuthority: authority
-                    )
-                }
             }
 
             self.publishCurrentData()
@@ -3346,59 +3236,6 @@ final class ProgressManager: ObservableObject {
 
             self.publishCurrentData()
             self.saveProgressData()
-        }
-    }
-
-    func syncTraktProgressOnPlaybackClose(
-        for mediaInfo: MediaInfo,
-        playbackContext: EpisodePlaybackContext? = nil,
-        played: Bool = true,
-        owner: UUID? = nil,
-        progressAuthority: ProfileMutationAuthority? = nil
-    ) {
-        guard played else {
-            Logger.shared.log("Skipping Trakt playback-close sync because playback never started", type: "Tracker")
-            return
-        }
-        let resolvedAuthority = progressAuthority
-            ?? profileMutationAuthority(requiredOwner: owner)
-        guard let authority = resolvedAuthority,
-              owner == nil || owner == authority.profileID,
-              profileMutationAuthorityIsCurrent(authority),
-              ProfileManager.shared.isStillActive(authority.profileID) else {
-            Logger.shared.log("Abandoned Trakt playback-close sync: the session's profile authority is no longer active", type: "Tracker")
-            return
-        }
-        switch mediaInfo {
-        case .movie(let id, _, _, _):
-            let progress: Double? = accessQueue.sync {
-                guard self.profileMutationAuthorityIsCurrent(authority) else { return nil }
-                return self.progressData.findMovie(id: id)?.progress ?? 0
-            }
-            guard let progress else { return }
-            TrackerManager.shared.syncTraktMoviePlaybackProgress(
-                movieId: id,
-                progress: progress,
-                force: true,
-                requiredOwner: authority.profileID,
-                progressAuthority: authority
-            )
-        case .episode(let showId, let seasonNumber, let episodeNumber, _, _, _):
-            let progress: Double? = accessQueue.sync {
-                guard self.profileMutationAuthorityIsCurrent(authority) else { return nil }
-                return self.progressData.findEpisode(showId: showId, season: seasonNumber, episode: episodeNumber)?.progress ?? 0
-            }
-            guard let progress else { return }
-            TrackerManager.shared.syncTraktEpisodePlaybackProgress(
-                showId: showId,
-                seasonNumber: seasonNumber,
-                episodeNumber: episodeNumber,
-                progress: progress,
-                playbackContext: playbackContext?.forEpisodeNumber(episodeNumber),
-                force: true,
-                requiredOwner: authority.profileID,
-                progressAuthority: authority
-            )
         }
     }
 
@@ -3452,15 +3289,6 @@ final class ProgressManager: ObservableObject {
                     playbackContext: playbackContext,
                     owner: sessionOwner
                 )
-                if player.timeControlStatus == .playing {
-                    TrackerManager.shared.scrobbleTraktPlayback(
-                        .start,
-                        for: mediaInfo,
-                        progress: currentTime / duration,
-                        requiredOwner: sessionOwner,
-                        progressAuthority: sessionAuthority
-                    )
-                }
 
             case .episode(let showId, let seasonNumber, let episodeNumber, let showTitle, let showPosterURL, let isAnime):
                 let resolvedPlaybackContext = playbackContext?.forEpisodeNumber(episodeNumber)
@@ -3476,16 +3304,6 @@ final class ProgressManager: ObservableObject {
                     isAnime: isAnime || playbackContext?.hasAnimeMediaId == true,
                     owner: sessionOwner
                 )
-                if player.timeControlStatus == .playing {
-                    TrackerManager.shared.scrobbleTraktPlayback(
-                        .start,
-                        for: mediaInfo,
-                        progress: currentTime / duration,
-                        playbackContext: resolvedPlaybackContext,
-                        requiredOwner: sessionOwner,
-                        progressAuthority: sessionAuthority
-                    )
-                }
             }
         }
     }
