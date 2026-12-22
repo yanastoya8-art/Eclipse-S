@@ -184,7 +184,6 @@ struct SettingsView: View {
             .init(id: "appearance-accent", title: "Accent Color", location: "Appearance > Interface", icon: "paintpalette", color: .purple, keywords: ["tint", "buttons", "links", "interactive color"], action: .destination(.appearanceTarget(.accentColor))),
             .init(id: "appearance-liquid-glass-dark-bars", title: "Dark Liquid Glass Bars", location: "Appearance > Interface", icon: "rectangle.roundedtop", color: .purple, keywords: ["glass", "dark bar", "search field", "control background"], action: .destination(.appearanceTarget(.liquidGlassDarkBarColor))),
             .init(id: "appearance-liquid-glass-light-bars", title: "Light Liquid Glass Bars", location: "Appearance > Interface", icon: "rectangle.roundedbottom", color: .purple, keywords: ["glass", "light bar", "search field", "control background"], action: .destination(.appearanceTarget(.liquidGlassLightBarColor))),
-            .init(id: "appearance-liquid-glass-bottom-bar", title: "Bottom Liquid Glass Bar", location: "Appearance > Interface", icon: "rectangle.bottomthird.inset.filled", color: .purple, keywords: ["glass", "tab bar", "navigation bar", "bottom bar"], action: .destination(.appearanceTarget(.liquidGlassBottomBarColor))),
             .init(id: "appearance-browse-filter-chips", title: "Browse Filter Chips", location: "Appearance > Interface", icon: "line.3.horizontal.decrease", color: .purple, keywords: ["browse", "filters", "genre", "year", "country", "chip color"], action: .destination(.appearanceTarget(.browseFilterChipColor))),
             .init(id: "appearance-browse-filter-button", title: "Browse Filters Button", location: "Appearance > Interface", icon: "slider.horizontal.3", color: .purple, keywords: ["browse", "filters button", "filter color"], action: .destination(.appearanceTarget(.browseFilterButtonColor))),
             .init(id: "appearance-browse-filter-options", title: "Browse Filter Options Panel", location: "Appearance > Interface", icon: "rectangle.inset.filled", color: .purple, keywords: ["browse", "filter options", "panel color"], action: .destination(.appearanceTarget(.browseFilterOptionsColor))),
@@ -4464,7 +4463,7 @@ struct ExperimentalCloudSyncView: View {
                             Text("Cloud Sync")
                                 .font(.headline)
                                 .foregroundColor(.white)
-                            Text("Automatically keep selected Eclipse data in sync through iCloud, Google Drive, or OneDrive.")
+                            Text("Automatically keep selected Eclipse data in sync through OneDrive.")
                                 .font(.caption)
                                 .foregroundColor(.white.opacity(0.55))
                                 .fixedSize(horizontal: false, vertical: true)
@@ -4535,8 +4534,6 @@ struct ExperimentalCloudSyncView: View {
                     GlassSectionFooter("Keep preferences such as subtitle appearance, audio language, and player behaviour the same on every device signed in to your account. Turn this off to give this device its own settings. Your library, watch progress, and ratings keep syncing either way.")
                     GlassSectionFooter("Cloud Storage Budget is the most space Eclipse will take up in one connected cloud account. Eclipse keeps a few recent copies so it can recover from a bad sync; when the total approaches the budget, the oldest copies are removed first. Your newest backup is always kept, even if it is larger than the budget, so backing up never silently stops. Each device applies its own budget, and this figure covers Eclipse's own files only — not any version history your cloud provider keeps on its side.")
 
-                    providerSection(.iCloud)
-                    providerSection(.googleDrive)
                     providerSection(.oneDrive)
 
                     if #available(iOS 17.0, *) {
@@ -4560,7 +4557,7 @@ struct ExperimentalCloudSyncView: View {
                             .foregroundColor(.orange)
                             .frame(width: 30)
 
-                        Text("Eclipse is not responsible for changes, loss, restrictions, suspension, or other issues affecting your chosen cloud service. Use Cloud Sync at your own risk. iCloud, Google Drive, OneDrive, Apple, Google, and Microsoft are trademarks of their respective owners and are not affiliated with Eclipse.")
+                        Text("Eclipse is not responsible for changes, loss, restrictions, suspension, or other issues affecting your chosen cloud service. Use Cloud Sync at your own risk. OneDrive and Microsoft are trademarks of their respective owners and are not affiliated with Eclipse.")
                             .font(.footnote)
                             .foregroundColor(.white.opacity(0.7))
                             .fixedSize(horizontal: false, vertical: true)
@@ -4663,21 +4660,6 @@ struct ExperimentalCloudSyncView: View {
         .onAppear {
             cloudSyncManager.refreshRemoteUsageForVisibleProviders()
             cloudSyncManager.refreshConnectedAccountEmails()
-        }
-        .onChange(of: iCloudSyncEnabled) { enabled in
-            cloudSyncManager.setProviderEnabled(.iCloud, enabled: enabled)
-            if enabled, cloudSyncManager.isAppleAccountMediaStateSuspended {
-                cloudSyncManager.resumeAppleAccountMediaStateSync()
-            }
-            if enabled {
-                cloudSyncManager.syncSnapshot(provider: .iCloud, reason: "enabled")
-            }
-        }
-        .onChange(of: googleDriveSyncEnabled) { enabled in
-            cloudSyncManager.setProviderEnabled(.googleDrive, enabled: enabled)
-            if enabled {
-                cloudSyncManager.syncSnapshot(provider: .googleDrive, reason: "enabled")
-            }
         }
         .onChange(of: oneDriveSyncEnabled) { enabled in
             cloudSyncManager.setProviderEnabled(.oneDrive, enabled: enabled)
