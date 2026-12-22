@@ -834,7 +834,7 @@ struct ProfilesSettingsView: View {
 #if os(tvOS)
         "Each profile keeps its own appearance, player, and language settings, plus its own watch progress, library, and ratings. Diagnostics are shared across profiles on this Apple TV."
 #else
-        "Each profile keeps its own appearance, player, and language settings, plus its own watch progress, library, ratings, and tracker accounts. Downloads and diagnostics are shared across profiles on this device."
+        "Each profile keeps its own appearance, player, and language settings, plus its own watch progress and library. Downloads and diagnostics are shared across profiles on this device."
 #endif
     }
 
