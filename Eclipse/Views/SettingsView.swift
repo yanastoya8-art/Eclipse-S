@@ -2982,11 +2982,6 @@ struct TVDataSettingsView: View {
                         .foregroundColor(.secondary)
                         .focusable()
 
-                            .font(.footnote)
-                            .foregroundColor(.orange)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .focusable()
-                    }
 
                     Button(syncManager.phase == .ready ? "Sync Now" : "Retry Sync") {
                         guard isAdministrable else { return }
