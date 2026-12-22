@@ -1935,13 +1935,6 @@ final class PlayerViewController: UIViewController, UIGestureRecognizerDelegate 
                 return
             }
         }
-        ProgressManager.shared.syncTraktProgressOnPlaybackClose(
-            for: mediaInfo,
-            playbackContext: episodePlaybackContext,
-            played: true,
-            owner: playbackOwnerProfileID,
-            progressAuthority: playbackProfileAuthority.progress
-        )
     }
 
     private func finalTraktProgressFraction() -> Double? {
