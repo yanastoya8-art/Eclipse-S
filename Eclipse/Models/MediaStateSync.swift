@@ -1185,6 +1185,8 @@ final class MediaStateSyncManager: NSObject, ObservableObject {
     }
 
     func scheduleTrackerAccountSync() {
+        // Personal tracker accounts are excluded from Eclipse cloud sync.
+        return
         guard trackerCloudSyncAuthority != nil,
               permitsForegroundTrackerSync else { return }
         trackerAccountRetryTask?.cancel()
@@ -1195,6 +1197,8 @@ final class MediaStateSyncManager: NSObject, ObservableObject {
     }
 
     private func synchronizeTrackerAccounts() async {
+        // Do not upload, download, or reconcile personal tracker accounts.
+        return
         if let trackerAccountSyncTask {
             await trackerAccountSyncTask.value
             return
