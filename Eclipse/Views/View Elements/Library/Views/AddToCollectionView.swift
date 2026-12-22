@@ -11,15 +11,22 @@ struct AddToCollectionView: View {
     let searchResult: TMDBSearchResult
     var trackerTargets: [TrackerCollectionTarget] = []
     @ObservedObject private var profiles = ProfileManager.shared
-    @Environment(\.dismiss) var dismiss
+    @Environment(\\.dismiss) var dismiss
 
     @StateObject private var accentColorManager = AccentColorManager.shared
     @ObservedObject private var libraryManager = LibraryManager.shared
     @State private var showingCreateSheet = false
     @State private var authority = ProgressManager.shared.profileMutationAuthority()
+
     private var selectedCollectionIDs: Set<UUID> {
-        Set(libraryManager.collections.filter { libraryManager.isItemInCollection($0.id, item: item) }.map(\.id))
+        let collections = libraryManager.collections
+        let item = self.item
+        let selectedIDs: [UUID] = collections.compactMap { collection in
+            libraryManager.isItemInCollection(collection.id, item: item) ? collection.id : nil
+        }
+        return Set(selectedIDs)
     }
+
 #if os(tvOS)
     private enum TVFocus: Hashable {
         case collection(UUID)
@@ -36,49 +43,7 @@ struct AddToCollectionView: View {
         NavigationView {
             VStack {
                 List {
-                    Section(header: Text("Local")) {
-                        ForEach(libraryManager.collections) { collection in
-                            Button {
-                                toggleMembership(in: collection)
-                            } label: {
-                                HStack {
-                                    Image(systemName: collection.name == "Bookmarks" ? "bookmark.fill" : "folder")
-                                        .foregroundColor(collection.name == "Bookmarks" ? .yellow : .primary)
-                                    VStack(alignment: .leading) {
-                                        Text(collection.name)
-                                            .fontWeight(collection.name == "Bookmarks" ? .semibold : .regular)
-                                        if let desc = collection.description {
-                                            Text(desc)
-                                                .font(.caption)
-                                                .foregroundColor(.secondary)
-                                        }
-                                    }
-                                    Spacer()
-                                    if selectedCollectionIDs.contains(collection.id) {
-                                        Image(systemName: "checkmark")
-                                            .foregroundColor(accentColorManager.currentAccentColor)
-                                    }
-                                }
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .contentShape(Rectangle())
-                            }
-#if os(tvOS)
-                            .buttonStyle(TVGlassRowButtonStyle())
-                            .focused($tvFocus, equals: .collection(collection.id))
-#else
-                            .buttonStyle(.plain)
-#endif
-                            .accessibilityLabel(collection.name)
-                            .accessibilityValue(
-                                selectedCollectionIDs.contains(collection.id)
-                                    ? "Included"
-                                    : "Not included"
-                            )
-                            .accessibilityHint("Toggles this title in the collection.")
-                        }
-                    }
-                    TrackerCollectionSections(target: trackerTargets.first ?? TrackerCollectionTarget(media: searchResult),
-                        seriesTargets: trackerTargets)
+                    localCollectionsSection
                 }
 
                 Button("Create New Collection") {
@@ -92,7 +57,6 @@ struct AddToCollectionView: View {
 #endif
 
 #if os(tvOS)
-
                 Button("Done") {
                     dismiss()
                 }
@@ -128,8 +92,59 @@ struct AddToCollectionView: View {
 #endif
     }
 
+    private var localCollectionsSection: some View {
+        Section(header: Text("Local")) {
+            ForEach(libraryManager.collections) { collection in
+                collectionRow(collection)
+            }
+        }
+    }
+
+    private func collectionRow(_ collection: LibraryCollection) -> some View {
+        let isSelected = selectedCollectionIDs.contains(collection.id)
+
+        return Button {
+            toggleMembership(in: collection)
+        } label: {
+            HStack {
+                Image(systemName: collection.name == "Bookmarks" ? "bookmark.fill" : "folder")
+                    .foregroundColor(collection.name == "Bookmarks" ? .yellow : .primary)
+
+                VStack(alignment: .leading) {
+                    Text(collection.name)
+                        .fontWeight(collection.name == "Bookmarks" ? .semibold : .regular)
+
+                    if let description = collection.description {
+                        Text(description)
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                }
+
+                Spacer()
+
+                if isSelected {
+                    Image(systemName: "checkmark")
+                        .foregroundColor(accentColorManager.currentAccentColor)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+#if os(tvOS)
+        .buttonStyle(TVGlassRowButtonStyle())
+        .focused($tvFocus, equals: .collection(collection.id))
+#else
+        .buttonStyle(.plain)
+#endif
+        .accessibilityLabel(collection.name)
+        .accessibilityValue(isSelected ? "Included" : "Not included")
+        .accessibilityHint("Toggles this title in the collection.")
+    }
+
     private func toggleMembership(in collection: LibraryCollection) {
         guard authority.map(ProgressManager.shared.profileMutationAuthorityIsCurrent) == true else { return }
+
         let isSelected = selectedCollectionIDs.contains(collection.id)
         if isSelected {
             libraryManager.removeItem(from: collection.id, item: item)
@@ -137,5 +152,4 @@ struct AddToCollectionView: View {
             libraryManager.addItem(to: collection.id, item: item)
         }
     }
-
 }
