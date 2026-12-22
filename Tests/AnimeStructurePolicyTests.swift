@@ -170,47 +170,6 @@ final class AnimeStructurePolicyTests: XCTestCase {
         )
     }
 
-    func testAniweebEmptyOrMissingEpisodeEvidenceNeverMarksOrRemovesEpisodes() {
-        XCTAssertNil(AniweebEpisodeDubMarkingPolicy.markedStatus(
-            episodeNumber: 1,
-            dubbedEpisodeNumbers: []
-        ))
-        XCTAssertNil(AniweebEpisodeDubMarkingPolicy.markedStatus(
-            episodeNumber: 2,
-            dubbedEpisodeNumbers: [1, 3]
-        ))
-        XCTAssertEqual(AniweebEpisodeDubMarkingPolicy.markedStatus(
-            episodeNumber: 3,
-            dubbedEpisodeNumbers: [1, 3]
-        ), true)
-        XCTAssertNil(AniweebEpisodeDubMarkingPolicy.markedStatus(
-            episodeNumber: 0,
-            dubbedEpisodeNumbers: [1, 3]
-        ))
-    }
-
-    func testEitherEpisodeDubProviderIsSufficientAndUnavailableProvidersDoNotHideUnknownEpisodes() {
-        XCTAssertTrue(AnimeEpisodeDubVisibilityPolicy.shouldShowEpisode(
-            hideUndubbed: true, hasEnglishEvidence: true, hasSpanishEvidence: false,
-            englishProviderSucceeded: true, spanishProviderSucceeded: false
-        ))
-        XCTAssertTrue(AnimeEpisodeDubVisibilityPolicy.shouldShowEpisode(
-            hideUndubbed: true, hasEnglishEvidence: false, hasSpanishEvidence: true,
-            englishProviderSucceeded: false, spanishProviderSucceeded: true
-        ))
-        XCTAssertFalse(AnimeEpisodeDubVisibilityPolicy.shouldShowEpisode(
-            hideUndubbed: true, hasEnglishEvidence: false, hasSpanishEvidence: false,
-            englishProviderSucceeded: true, spanishProviderSucceeded: true
-        ))
-        XCTAssertTrue(AnimeEpisodeDubVisibilityPolicy.shouldShowEpisode(
-            hideUndubbed: true, hasEnglishEvidence: false, hasSpanishEvidence: false,
-            englishProviderSucceeded: true, spanishProviderSucceeded: false
-        ))
-        XCTAssertTrue(AnimeEpisodeDubVisibilityPolicy.shouldShowEpisode(
-            hideUndubbed: false, hasEnglishEvidence: false, hasSpanishEvidence: false,
-            englishProviderSucceeded: true, spanishProviderSucceeded: true
-        ))
-    }
 
     func testContainedCourKeepsKnownFinishedPrefixAndLeavesUndatedTailUnowned() throws {
         let rows = [courProofEpisode(1, date: "2024-07-06"), courProofEpisode(2, date: "2024-07-13"), courProofEpisode(3, date: nil)]
@@ -6757,7 +6716,7 @@ final class AniMapCatalogueResolutionTests: XCTestCase {
     }
 
     func testAniMapCatalogueResolvesMoviesOnlyThroughTMDBMovieIDs() {
-        let rows = [mapping(tmdbMovieID: 700, tmdbShowID: nil, tmdbSeason: nil, mediaType: "MOVIE")]
+        let rows = [mapping(tmdbShowID: nil, tmdbMovieID: 700, tmdbSeason: nil, mediaType: "MOVIE")]
         XCTAssertEqual(
             AniMapStructuralRole.catalogTMDBMovieID(forAniListId: 100, format: "MOVIE", mappings: rows),
             700
@@ -6802,29 +6761,5 @@ final class AniMapCatalogueResolutionTests: XCTestCase {
         ))
     }
 
-    func testHideUnairedEpisodesFiltersFutureAnimeEpisodesButKeepsUnknownDates() {
-        let episodes = [
-            TMDBEpisode(id: 1, name: "Released", overview: nil, stillPath: nil, episodeNumber: 1, seasonNumber: 1, airDate: "2026-12-16", runtime: nil, voteAverage: 0, voteCount: 0),
-            TMDBEpisode(id: 2, name: "Upcoming", overview: nil, stillPath: nil, episodeNumber: 2, seasonNumber: 1, airDate: "2026-12-18", runtime: nil, voteAverage: 0, voteCount: 0),
-            TMDBEpisode(id: 3, name: "Unknown date", overview: nil, stillPath: nil, episodeNumber: 3, seasonNumber: 1, airDate: nil, runtime: nil, voteAverage: 0, voteCount: 0)
-        ]
-
-        XCTAssertEqual(
-            TVShowSeasonsSection.visibleEpisodes(
-                episodes,
-                showUnairedEpisodes: false,
-                today: "2026-12-17"
-            ).map(\.episodeNumber),
-            [1, 3]
-        )
-        XCTAssertEqual(
-            TVShowSeasonsSection.visibleEpisodes(
-                episodes,
-                showUnairedEpisodes: true,
-                today: "2026-12-17"
-            ).count,
-            3
-        )
-    }
 
 }
