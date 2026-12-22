@@ -7674,7 +7674,6 @@ struct MediaDetailContentView: View {
         resumeOptionalPresentationIfNeeded()
 #endif
         isLoadingAnimeSpecials = false
-        traktRating = nil
         detailStills = []
         detailTrailers = []
         similarTitles = []
