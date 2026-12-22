@@ -1780,25 +1780,8 @@ final class TrackerManager: NSObject, ObservableObject {
         self.activeProfileID = ProfileManager.shared.activeProfileID
         self.trackerStateURL = Self.stateURL(for: ProfileManager.shared.activeProfileID)
         super.init()
-        loadTraktHistoryWriteReceipts()
-        loadPendingCredentialDeletionMarkers()
-        loadPendingDiscardedProfileCleanupMarkers()
-        retryPendingDiscardedProfileCleanup()
-        let quarantinedProfileIDs = completeCommittedAccountBoundaryCleanupBeforeLoadingState()
-        retryPendingCredentialDeletions()
-        if accountBoundaryRecoveryBlocksStateAccess() {
-            if trackerDeletionJournalsBlockOperations() {
-                markTrackerStateReloadPendingAfterDeletionJournalRecovery()
-            }
-            trackerState = TrackerState()
-        } else if quarantinedProfileIDs.contains(activeProfileID)
-                    || discardedProfileCleanupIsPending(activeProfileID) {
-
-            markTrackerStateUnreadable(activeProfileID)
-            trackerState = TrackerState()
-        } else {
-            loadTrackerState()
-        }
+        // Personal tracker account stores and credentials are no longer loaded.
+        trackerState = TrackerState()
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(profileRosterDidChange),
@@ -1912,7 +1895,6 @@ final class TrackerManager: NSObject, ObservableObject {
         abandonPendingTraktScrobbles(for: activeProfileID)
         invalidateTrackerOperationAuthority()
         libraryImportStates = [:]
-        flushPendingWrites(forProfile: activeProfileID)
         activeProfileID = profileID
         trackerStateURL = Self.stateURL(for: profileID)
         trackerState = TrackerState()
@@ -1921,24 +1903,8 @@ final class TrackerManager: NSObject, ObservableObject {
         syncToolTask?.cancel()
         authError = nil
         authenticationNotice = nil
-        if trackerDeletionJournalsBlockOperations() {
-            markTrackerStateReloadPendingAfterDeletionJournalRecovery()
-        }
-        if accountBoundaryRecoveryBlocksStateAccess()
-            || accountBoundaryIsQuarantined(profileID)
-            || discardedProfileCleanupIsPending(profileID) {
-            if !accountBoundaryRecoveryBlocksStateAccess() {
-                markTrackerStateUnreadable(profileID)
-            }
-            return
-        }
-        if let pending = pendingTrackerState(forProfile: profileID) {
-
-            trackerState = pending
-        } else {
-            loadTrackerState(forProfile: profileID)
-        }
-        presentLatchedTraktAuthenticationNoticeIfNeeded(owner: profileID)
+        // Keep personal tracker account state empty across profile changes.
+        trackerState = TrackerState()
     }
 
     func flushPendingWrites(forProfile outgoing: UUID) {
@@ -2361,8 +2327,8 @@ final class TrackerManager: NSObject, ObservableObject {
         credentialsAndRosterAreAuthoritative: Bool = false,
         permitsUnrosteredProfile: Bool = false
     ) -> Bool {
-        // Ignore legacy backup payloads containing personal tracker accounts.
-        return false
+        // Treat legacy tracker payloads as consumed without restoring accounts.
+        return true
         var incoming = incoming.preservingDeviceAccounts(from: trackerState(forProfile: profileID))
         guard isBackupRestoreSyncSuppressed(),
               !trackerDeletionJournalsBlockOperations(),
@@ -5142,7 +5108,7 @@ final class TrackerManager: NSObject, ObservableObject {
     }
 
     func hasConnectedAccount(_ service: TrackerService) -> Bool {
-        trackerState.getAccount(for: service) != nil
+        false
     }
 
     func setBackupRestoreSyncSuppressed(_ suppressed: Bool) {
@@ -6589,6 +6555,8 @@ final class TrackerManager: NSObject, ObservableObject {
     }
 
     func startAniListAuth() {
+        authError = "Personal tracker integrations have been removed from Eclipse."
+        return
 #if os(tvOS)
         guard Self.supportsNearbyDeviceSignIn else {
             authError = "Nearby-device sign-in requires a physical Apple TV. \(Self.tvTrackerSyncInstructions)"
@@ -6922,6 +6890,8 @@ final class TrackerManager: NSObject, ObservableObject {
     }
 
     func startMALAuth() {
+        authError = "Personal tracker integrations have been removed from Eclipse."
+        return
 #if os(tvOS)
         guard Self.supportsNearbyDeviceSignIn else {
             authError = "Nearby-device sign-in requires a physical Apple TV. \(Self.tvTrackerSyncInstructions)"
@@ -7431,6 +7401,8 @@ final class TrackerManager: NSObject, ObservableObject {
     }
 
     func startTraktAuth() {
+        authError = "Personal tracker integrations have been removed from Eclipse."
+        return
 #if os(tvOS)
         startTraktDeviceAuth()
 #else
@@ -16847,6 +16819,8 @@ extension TrackerManager {
     private static let simklNetworkOwnerID = UUID()
     @MainActor
     func authenticateSimkl() {
+        authError = "Personal tracker integrations have been removed from Eclipse."
+        return
 #if os(tvOS)
         beginSimklDeviceSignIn()
 #else
