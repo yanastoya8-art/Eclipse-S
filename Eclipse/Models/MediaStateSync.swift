@@ -1197,68 +1197,7 @@ final class MediaStateSyncManager: NSObject, ObservableObject {
     }
 
     private func synchronizeTrackerAccounts() async {
-        // Do not upload, download, or reconcile personal tracker accounts.
-        return
-        if let trackerAccountSyncTask {
-            await trackerAccountSyncTask.value
-            return
-        }
-        guard let authority = trackerCloudSyncAuthority,
-              permitsForegroundTrackerSync,
-              ProfileManager.shared.rosterStoreIsReadable else { return }
-        let profileIDs = Set(ProfileManager.shared.profiles.filter {
-            !$0.isKidsProfile
-        }.map(\.id))
-        let deletedProfileIDs = trackerCloudDeletedProfileIDs
-        let rosterGeneration = ProfileManager.shared.rosterGeneration
-        let profileScopeGeneration = ServiceStoreScope.generation
-        let playbackLease = MediaStatePlaybackLease.snapshot
-        let passID = UUID()
-        trackerAccountSyncPassID = passID
-        let pass = Task { [weak self] in
-            guard let self else { return }
-            await TrackerCloudSyncManager.shared.synchronize(
-                authority: authority,
-                profileIDs: profileIDs,
-                deletedProfileIDs: deletedProfileIDs,
-                capture: { profileID in
-                    TrackerManager.shared.trackerStateForPrivateCloudExport(
-                        forProfile: profileID
-                    )
-                },
-                apply: { profileID, service, account in
-                    TrackerManager.shared.applyCloudKitTrackerAccount(
-                        account,
-                        service: service,
-                        forProfile: profileID
-                    )
-                },
-                isCurrent: { [weak self] in
-                    guard let self else { return false }
-                    return self.trackerAccountSyncPassID == passID
-                        && self.trackerCloudSyncAuthority == authority
-                        && self.trackerCloudDeletedProfileIDs == deletedProfileIDs
-                        && self.permitsForegroundTrackerSync
-                        && ProfileManager.shared.rosterStoreIsReadable
-                        && ProfileManager.shared.rosterGeneration == rosterGeneration
-                        && ServiceStoreScope.generation == profileScopeGeneration
-                        && Set(ProfileManager.shared.profiles.filter {
-                            !$0.isKidsProfile
-                        }.map(\.id)) == profileIDs
-                        && MediaStatePlaybackLeaseLifecyclePolicy
-                            .automaticSynchronizationAuthorityIsCurrent(
-                                starting: playbackLease,
-                                current: MediaStatePlaybackLease.snapshot
-                            )
-                }
-            )
-        }
-        trackerAccountSyncTask = pass
-        await pass.value
-        guard trackerAccountSyncPassID == passID else { return }
-        trackerAccountSyncTask = nil
-        trackerAccountSyncPassID = nil
-        scheduleTrackerAccountRefresh()
+        // Personal tracker accounts are excluded from Eclipse cloud sync.
     }
 
     private func scheduleTrackerAccountRefresh() {
