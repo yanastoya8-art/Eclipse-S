@@ -3073,7 +3073,7 @@ extension NormalPlayer: UIAdaptivePresentationControllerDelegate {
             return
         }
 
-        let changesMedia = !hasSameMediaIdentity(outgoingMediaInfo, replacement.mediaInfo)
+        let changesMedia = !hasSameMediaIdentity(mediaInfo, replacement.mediaInfo)
         let preferredEngine = PlaybackEngine.selected
         let requiresTypedMPVTransport = replacement.launchContext?.sourceKind == .skyStream
         let requiresExternalAudioMPV = PlaybackExternalAudioTransport.requiresMPV(replacement.url)
