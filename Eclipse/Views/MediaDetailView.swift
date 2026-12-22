@@ -512,7 +512,6 @@ struct MediaDetailContentView: View {
     @State private var isLoadingExperimentalExtras = false
     @State private var isLoadingSimilarTitles = false
     @State private var similarTitlesLoadFailed = false
-    @State private var traktRating: TraktMediaRating?
     @State private var animeAgeCertification: MaturityRating?
     @State private var animeAgeRatingUsesTaizen = false
     @State private var animeAgeRatingUsesTMDB = false
@@ -536,7 +535,6 @@ struct MediaDetailContentView: View {
     @State private var posterAuditCacheHit = false
 #endif
     @State private var specialsLoadTask: Task<Void, Never>?
-    @State private var traktFeatureLoadTask: Task<Void, Never>?
     @State private var experimentalExtrasLoadTask: Task<Void, Never>?
     @State private var similarTitlesLoadTask: Task<Void, Never>?
     @State private var animeStructureRevalidationTask: Task<Void, Never>?
@@ -1315,11 +1313,6 @@ struct MediaDetailContentView: View {
             if let specialsLoadTask {
                 specialsLoadTask.cancel()
                 self.specialsLoadTask = nil
-            }
-            if let traktFeatureLoadTask {
-                Logger.shared.log("MediaDetail Trakt feature load task cancelled on disappear: id=\(searchResult.id)", type: "Tracker")
-                traktFeatureLoadTask.cancel()
-                self.traktFeatureLoadTask = nil
             }
             if let experimentalExtrasLoadTask {
                 Logger.shared.log("MediaDetail experimental extras task cancelled on disappear: id=\(searchResult.id)", type: "TMDB")
@@ -2238,9 +2231,6 @@ struct MediaDetailContentView: View {
         HStack(spacing: 16) {
             if let rating = detailVoteAverage, rating > 0 {
                 macDetailRating(label: "TMDB", value: String(format: "%.1f", rating), tint: .cyan)
-            }
-            if let traktRating {
-                macDetailRating(label: "Trakt", value: traktRating.displayText, tint: .red)
             }
             if isAnimeShow, let animeRating, animeRating.source == .myAnimeList {
                 macDetailRating(label: "MAL", value: String(format: "%.1f", animeRating.value), tint: .blue)
@@ -3508,15 +3498,11 @@ struct MediaDetailContentView: View {
     private var detailRatingChips: some View {
         let tmdbRating = detailVoteAverage
         let ageRating = mediaDetailAgeRatingEnabled ? detailAgeRating : nil
-        if (tmdbRating ?? 0) > 0 || traktRating != nil || (isAnimeShow && animeRating?.source == .myAnimeList) || ageRating != nil {
+        if (tmdbRating ?? 0) > 0 || (isAnimeShow && animeRating?.source == .myAnimeList) || ageRating != nil {
             VStack(spacing: 3) {
                 HStack(spacing: isTvOS ? 24 : (usesWideDetailLayout ? 15 : 11)) {
                     if let tmdbRating, tmdbRating > 0 {
                         ratingChip(label: "TMDB", value: String(format: "%.1f", tmdbRating), tint: .cyan)
-                    }
-
-                    if let traktRating {
-                        ratingChip(label: "Trakt", value: traktRating.displayText, tint: .red)
                     }
 
                     if isAnimeShow, let animeRating, animeRating.source == .myAnimeList {
@@ -6527,28 +6513,6 @@ struct MediaDetailContentView: View {
     }
 #endif
 
-    private func startTraktFeatureLoad() {
-        traktFeatureLoadTask?.cancel()
-        guard !searchResult.isAnime else {
-            traktRating = nil
-            traktFeatureLoadTask = nil
-            return
-        }
-
-        guard traktRating == nil else { return }
-
-        let tmdbId = searchResult.id
-        let isMovie = searchResult.isMovie
-        traktFeatureLoadTask = Task {
-            let rating = await TrackerManager.shared.fetchTraktRating(tmdbId: tmdbId, isMovie: isMovie)
-            guard !Task.isCancelled else { return }
-            await MainActor.run {
-                self.traktRating = rating
-                self.refreshDetailContentLayout(reason: "trakt-rating")
-            }
-        }
-    }
-
     private func startExperimentalExtrasLoadIfNeeded() {
         experimentalExtrasLoadTask?.cancel()
         // TMDB supplies stills and trailers for movies, live-action TV, and
@@ -7488,11 +7452,6 @@ struct MediaDetailContentView: View {
         if let specialsLoadTask {
             specialsLoadTask.cancel()
             self.specialsLoadTask = nil
-        }
-        if let traktFeatureLoadTask {
-            Logger.shared.log("MediaDetail cancelling stale Trakt feature task before reload: id=\(searchResult.id)", type: "Tracker")
-            traktFeatureLoadTask.cancel()
-            self.traktFeatureLoadTask = nil
         }
         if let experimentalExtrasLoadTask {
             Logger.shared.log("MediaDetail cancelling stale experimental extras task before reload: id=\(searchResult.id)", type: "TMDB")
