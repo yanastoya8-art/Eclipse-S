@@ -187,11 +187,9 @@ struct LibraryView: View {
                         }
                         .help(isEditing ? "Finish reordering" : "Reorder collections")
                     }
-                    {
-                        Button { showingCreateSheet = true } label: {
+                    Button { showingCreateSheet = true } label: {
                             Image(systemName: "plus").foregroundColor(accentColorManager.currentAccentColor)
-                        }.help("Create collection")
-                    }
+                    }.help("Create collection")
                 }
             }
         }
