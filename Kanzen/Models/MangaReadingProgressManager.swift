@@ -461,19 +461,6 @@ final class MangaReadingProgressManager: ObservableObject {
         storeProgress(map, forKey: key)
     }
 
-    private func canSyncTracker(forProfile profileID: UUID) -> Bool {
-        stateLock.lock()
-        defer { stateLock.unlock() }
-        guard profileID == activeProfileID else {
-            ReaderLogger.shared.log(
-                "Skipping tracker sync for profile \(profileID): no longer the active profile",
-                type: "Tracker"
-            )
-            return false
-        }
-        return true
-    }
-
     func savePagePosition(
         mangaId: Int,
         chapterNumber: String,
@@ -544,15 +531,6 @@ final class MangaReadingProgressManager: ObservableObject {
 
         commitProgress(progress, mangaId: mangaId, forProfile: owner)
 
-        if didMarkRead, canSyncTracker(forProfile: owner), let numericChapter = trackerChapterNumber(chapterNumber, progress: progress) {
-            syncTrackerProgress(
-                mangaId: mangaId,
-                progress: progress,
-                chapterNumber: numericChapter,
-                explicitTitle: mangaTitle,
-                explicitTotalChapters: totalChapters
-            )
-        }
     }
 
     func markChapterRead(mangaId: Int, chapterNumber: String, mangaTitle: String? = nil, coverURL: String? = nil, format: String? = nil, totalChapters: Int? = nil, latestChapterNumbers: [String]? = nil, moduleUUID: String? = nil, contentParams: String? = nil, isNovel: Bool? = nil, route: MangaContentRoute? = nil, trackerAniListId: Int? = nil, trackerMALId: Int? = nil, forProfile profileID: UUID? = nil, preservesExactChapterTitles: Bool = false) {
@@ -619,15 +597,6 @@ final class MangaReadingProgressManager: ObservableObject {
         applyRoute(route, to: &progress)
         commitProgress(progress, mangaId: mangaId, forProfile: owner)
 
-        if canSyncTracker(forProfile: owner), let numericChapter = trackerChapterNumber(chapterNumber, progress: progress) {
-            syncTrackerProgress(
-                mangaId: mangaId,
-                progress: progress,
-                chapterNumber: numericChapter,
-                explicitTitle: mangaTitle,
-                explicitTotalChapters: totalChapters
-            )
-        }
     }
 
     func markChapterUnread(mangaId: Int, chapterNumber: String) {
@@ -681,16 +650,6 @@ final class MangaReadingProgressManager: ObservableObject {
         progressMap[mangaId] = progress
         save()
 
-        let highest = uniqueChapterNumbers.compactMap { trackerChapterNumber($0, progress: progress) }.max()
-        if let highest = highest {
-            syncTrackerProgress(
-                mangaId: mangaId,
-                progress: progress,
-                chapterNumber: highest,
-                explicitTitle: mangaTitle,
-                explicitTotalChapters: totalChapters
-            )
-        }
     }
 
     func updateSourceMetadata(mangaId: Int, title: String? = nil, coverURL: String? = nil, format: String? = nil, latestChapterNumbers: [String], route: MangaContentRoute? = nil, sourceRefreshError: String? = nil, forProfile profileID: UUID? = nil, preservesExactChapterTitles: Bool = false) {
@@ -1139,35 +1098,5 @@ final class MangaReadingProgressManager: ObservableObject {
         progress.usesExactChapterTitles == true ? nil : extractChapterNumber(from: chapterNumber)
     }
 
-    private func syncTrackerProgress(mangaId: Int, progress: MangaProgress, chapterNumber: Int, explicitTitle: String?, explicitTotalChapters: Int?) {
-        stateLock.lock()
-        defer { stateLock.unlock() }
-        if mangaId > 0 {
-            TrackerManager.shared.syncMangaProgress(
-                aniListId: mangaId,
-                malId: progress.trackerMALId,
-                title: explicitTitle ?? progress.title,
-                chapterNumber: chapterNumber,
-                totalChapters: explicitTotalChapters ?? progress.totalChapters ?? progress.latestChapterNumbers?.count,
-                format: progress.format,
-                routeKey: progress.route?.stableKey
-            )
-            return
-        }
 
-        guard let title = explicitTitle ?? progress.title else {
-            ReaderLogger.shared.log("Skipping tracker sync for generated manga id \(mangaId): missing title", type: "Tracker")
-            return
-        }
-
-        TrackerManager.shared.syncMangaProgress(
-            title: title,
-            chapterNumber: chapterNumber,
-            totalChapters: explicitTotalChapters ?? progress.totalChapters ?? progress.latestChapterNumbers?.count,
-            format: progress.format,
-            routeKey: progress.route?.stableKey,
-            knownAniListId: progress.trackerAniListId,
-            knownMALId: progress.trackerMALId
-        )
-    }
 }
