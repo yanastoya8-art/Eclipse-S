@@ -869,7 +869,6 @@ final class ProfileManager: ObservableObject {
 
         RecommendationEngine.shared.switchProfile(to: id)
 
-        TrackerManager.shared.switchProfile(to: id)
         UpNextResolutionCache.shared.switchProfile(to: id)
 
         ServiceStoreScope.activeProfileDidChange()
