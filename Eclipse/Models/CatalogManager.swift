@@ -368,7 +368,6 @@ class CatalogManager: ObservableObject {
 
 struct Catalog: Identifiable, Codable, Equatable, Sendable {
     static let upNextCatalogId = "upNext"
-    static let traktContinueWatchingCatalogId = "traktContinueWatching"
 
     let id: String
     let name: String
@@ -417,7 +416,7 @@ struct Catalog: Identifiable, Codable, Equatable, Sendable {
         stremioAddonName: String? = nil,
         stremioCatalogId: String? = nil,
         stremioCatalogType: String? = nil,
-        stremioMediaType: String? = nil,
+        stremioMediaType: String? = nil
     ) {
         self.id = id
         self.name = name
