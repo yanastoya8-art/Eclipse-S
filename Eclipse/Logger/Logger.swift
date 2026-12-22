@@ -101,6 +101,10 @@ class Logger: @unchecked Sendable {
 
     private static let sensitiveValueSpecifications: [(pattern: String, replacement: String)] = [
         (
+            #"(?i)\\btrakt-api-key\\b[\\"']?\\s*[:=]\\s*[\\"']?[^\\"'\\s,;}&\\]\\r\\n]+"#,
+            "credential=<redacted>"
+        ),
+        (
             #"(?i)\b(authorization|proxy-authorization)\b[\"']?\s*[:=]\s*[\"']?(?:bearer\s+|basic\s+)?[^\"'\s,;}\]\r\n]+"#,
             "$1=<redacted>"
         ),
