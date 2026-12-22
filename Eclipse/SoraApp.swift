@@ -162,7 +162,6 @@ struct SoraApp: App {
     @StateObject private var settings = Settings.shared
     @StateObject private var theme = EclipseTheme.shared
     @StateObject private var localization = LocalizationManager.shared
-    @StateObject private var trackerManager = TrackerManager.shared
     @StateObject private var profileManager = ProfileManager.shared
     @Environment(\.scenePhase) private var scenePhase
 
@@ -362,16 +361,6 @@ struct SoraApp: App {
             .environment(\.calendar, AppCalendar.current)
             .environment(\.layoutDirection, localization.layoutDirection)
             .environmentObject(localization)
-            .alert(item: $trackerManager.authenticationNotice) { notice in
-                Alert(
-                    title: Text(notice.title),
-                    message: Text(notice.message),
-                    primaryButton: .default(Text("Log In")) {
-                        trackerManager.reconnectTracker(notice.service)
-                    },
-                    secondaryButton: .cancel()
-                )
-            }
             .alert(
                 "Cloud Sync Changed",
                 isPresented: $showCloudKitUpgradeNotice
@@ -385,9 +374,6 @@ struct SoraApp: App {
                 }
             } message: {
                 Text("Earlier versions of Eclipse automatically synced your library and watch progress through iCloud on this device. That sync is now off, and no data was deleted. You can keep it off or explicitly resume syncing.")
-            }
-            .onAppear {
-                trackerManager.checkForExpiredTrackerSessions()
             }
 #if DEBUG
             .onOpenURL { url in
@@ -421,7 +407,6 @@ struct SoraApp: App {
             }
             .onChange(of: scenePhase) { newPhase in
                 if newPhase == .active {
-                    trackerManager.checkForExpiredTrackerSessions()
                     MediaStateSyncBootstrap.syncOnActivation()
                     ExperimentalCloudSyncManager.shared.syncOnActivationIfNeeded(reason: "active")
                     Task {
