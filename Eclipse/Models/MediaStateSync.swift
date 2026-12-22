@@ -609,9 +609,17 @@ enum MediaStateSyncBootstrap {
     }
 
     static var isCloudKitSyncPreferenceEnabled: Bool {
+#if os(iOS)
+        // iOS builds now use the OneDrive transport for cross-device media state.
+        // Migrate old installations away from the retired standalone iCloud toggle.
+        let defaults = ProfileSettingsStore.device
+        defaults.set(false, forKey: ExperimentalFeatureState.iCloudSyncEnabledKey)
+        return false
+#else
         ProfileSettingsStore.device.bool(
             forKey: ExperimentalFeatureState.iCloudSyncEnabledKey
         )
+#endif
     }
 
     static var isCloudKitSyncEnabled: Bool {
