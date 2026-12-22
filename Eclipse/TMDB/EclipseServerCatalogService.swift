@@ -111,8 +111,26 @@ actor EclipseServerCatalogService {
         )
         let movieCandidates = tmdbResults.filter { $0.mediaType.lowercased() == "movie" }
         let tvCandidates = tmdbResults.filter { $0.mediaType.lowercased() == "tv" }
-        let animeIdentityTask: Task<[Int: AnimeMediaIdentitySeed], Never>? = wantsAnime
-            ? Task { await AniListService.shared.searchAnimeIdentities(titles: tvCandidates.map(\.displayTitle)) }
+        // Start both provider lanes from the same submitted title search. TMDB-S
+        // verifies ordinary movie/series candidates while AniList resolves anime
+        // identities and MyDubList-S checks the resulting IDs concurrently.
+        let animeVerificationTask: Task<([TMDBSearchResult], Set<Int>), Never>? = wantsAnime
+            ? Task {
+                let identityStartedAt = Date.timeIntervalSinceReferenceDate
+                let identities = await AniListService.shared.searchAnimeIdentities(
+                    titles: tvCandidates.map(\.displayTitle)
+                )
+                let animeCandidates = tvCandidates.enumerated().compactMap { index, candidate -> TMDBSearchResult? in
+                    guard index < identities.count, let seed = identities[index] else { return nil }
+                    return candidate.withAnimeHint(true).withAnimeIdentitySeed(seed)
+                }
+                Logger.shared.log(
+                    "SearchTiming: anime identity resolution completed in \(Int((Date.timeIntervalSinceReferenceDate - identityStartedAt) * 1000))ms; MyDubList-S check starting; candidates=\(animeCandidates.count)",
+                    type: "Catalog"
+                )
+                let verifiedIDs = await verifyMyDubListAnimeCandidates(animeCandidates)
+                return (animeCandidates, verifiedIDs)
+            }
             : nil
         async let movieVerification = verifyTMDBSearchCandidates(
             wantsMovies ? movieCandidates : [], media: "movie"
@@ -134,26 +152,10 @@ actor EclipseServerCatalogService {
         if wantsMovies { results.append(contentsOf: movieResults) }
         if wantsSeries { results.append(contentsOf: tvResults) }
 
-        if wantsAnime {
-            // AniList supplies identities; MyDubList-S makes the strict dub decision.
-            let identities: [Int: AnimeMediaIdentitySeed]
-            if let animeIdentityTask {
-                identities = await animeIdentityTask.value
-            } else {
-                identities = [:]
-            }
+        if let animeVerificationTask {
+            let (animeCandidates, verifiedAnimeIDs) = await animeVerificationTask.value
             Logger.shared.log(
-                "SearchTiming: AniList identity lookup completed in \(Int((Date.timeIntervalSinceReferenceDate - verificationFinishedAt) * 1000))ms after TMDB-S",
-                type: "Catalog"
-            )
-            let animeCandidates = tvCandidates.enumerated().compactMap { index, candidate -> TMDBSearchResult? in
-                guard index < identities.count, let seed = identities[index] else { return nil }
-                return candidate.withAnimeHint(true).withAnimeIdentitySeed(seed)
-            }
-            let dubVerificationStartedAt = Date.timeIntervalSinceReferenceDate
-            let verifiedAnimeIDs = await verifyMyDubListAnimeCandidates(animeCandidates)
-            Logger.shared.log(
-                "SearchTiming: MyDubList-S dub verification completed in \(Int((Date.timeIntervalSinceReferenceDate - dubVerificationStartedAt) * 1000))ms; candidates=\(animeCandidates.count), accepted=\(verifiedAnimeIDs.count)",
+                "SearchTiming: MyDubList-S dub verification finished; candidates=\(animeCandidates.count), accepted=\(verifiedAnimeIDs.count)",
                 type: "Catalog"
             )
             results.append(contentsOf: animeCandidates.filter {
