@@ -48,9 +48,6 @@ struct LibraryReorderDropDelegate: DropDelegate {
 
 struct LibraryView: View {
     @State private var showingCreateSheet = false
-    @State private var trackerLibrarySource: TrackerLibrarySource = .local
-    @AppStorage(TrackerLibrarySettings.enabledKey) private var deepLibraryEnabled = TrackerLibrarySettings.defaultEnabled
-
     @State private var kidsBlockedLibraryIds: Set<LibraryIdentity> = []
 
     @State private var kidsFilterResolved = false
@@ -141,11 +138,7 @@ struct LibraryView: View {
             }
 
             .onReceive(NotificationCenter.default.publisher(for: .activeProfileDidChange)) { _ in
-                trackerLibrarySource = .local
                 refreshKidsLibraryFilter()
-            }
-            .onChangeComp(of: deepLibraryEnabled) { _, enabled in
-                if !enabled { trackerLibrarySource = .local }
             }
     }
 
@@ -170,18 +163,10 @@ struct LibraryView: View {
     private var libraryContent: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
-                if deepLibraryEnabled && !ProfileManager.shared.isKidsModeActive {
-                    TrackerLibrarySourcePicker(selection: $trackerLibrarySource, context: .video)
+                if showsBookmarksSection {
+                    bookmarksSection
                 }
-                if deepLibraryEnabled && !ProfileManager.shared.isKidsModeActive, let service = trackerLibrarySource.service {
-                    TrackerLibraryView(service: service, context: .video)
-                        .id(service.rawValue)
-                } else {
-                    if showsBookmarksSection {
-                        bookmarksSection
-                    }
-                    collectionsSection
-                }
+                collectionsSection
             }
             .padding(.top)
         }
@@ -192,7 +177,7 @@ struct LibraryView: View {
         .toolbar {
             ToolbarItem(placement: .eclipseTrailing) {
                 HStack(spacing: 18) {
-                    if trackerLibrarySource == .local && hasReorderableContent {
+                    if hasReorderableContent {
                         Button {
                             withAnimation { isEditing.toggle() }
                             if !isEditing { draggingId = nil }
@@ -202,7 +187,7 @@ struct LibraryView: View {
                         }
                         .help(isEditing ? "Finish reordering" : "Reorder collections")
                     }
-                    if trackerLibrarySource == .local {
+                    {
                         Button { showingCreateSheet = true } label: {
                             Image(systemName: "plus").foregroundColor(accentColorManager.currentAccentColor)
                         }.help("Create collection")
