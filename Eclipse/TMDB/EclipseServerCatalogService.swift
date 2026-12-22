@@ -123,7 +123,12 @@ actor EclipseServerCatalogService {
             warnings.append(contentsOf: failed.map { "search_failed:\($0)" })
             failedMediaTypes.append(contentsOf: failed)
             results = []
-            let animeCandidates = await animeSearchTask?.value ?? []
+            let animeCandidates: [TMDBSearchResult]
+            if let animeSearchTask {
+                animeCandidates = await animeSearchTask.value
+            } else {
+                animeCandidates = []
+            }
             let verifiedAnimeIDs = await verifyMyDubListAnimeCandidates(animeCandidates)
             results.append(contentsOf: animeCandidates.filter {
                 guard let id = $0.animeIdentitySeed?.anilistId else { return false }
