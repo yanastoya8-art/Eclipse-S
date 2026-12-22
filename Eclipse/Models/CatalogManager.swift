@@ -42,7 +42,6 @@ class CatalogManager: ObservableObject {
         "genres", "onTheAirTV", "airingTodayTV", "topRatedTVShows", "topRatedMovies",
         "companies", "trendingAnime", "popularAnime", "featured", "topRatedAnime",
         "airingAnime", "bestTVShows", "bestMovies", "bestAnime", "upNext",
-        "traktContinueWatching"
     ]
 
     static func removingRetiredCatalogs(from catalogs: [Catalog]) -> [Catalog] {
