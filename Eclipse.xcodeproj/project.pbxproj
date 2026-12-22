@@ -47,13 +47,25 @@
 		DC0AB773FDB64C64B91DD54C /* SkyStreamManagerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = SKYFR00000000000000000009 /* SkyStreamManagerView.swift */; };
 		99DD495E84034B569E5FB171 /* SkyStreamResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = SKYFR0000000000000000000A /* SkyStreamResolver.swift */; };
 		62685E669D7A4B9790AA1ADD /* PluginCloudConfiguration.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC71185AD1E944D3B73A5397 /* PluginCloudConfiguration.swift */; };
+		972174DE4D4D4DE7A57AE776 /* TrackerLibraryMediaMatchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 26F4AF6791DF4AAF8940CE79 /* TrackerLibraryMediaMatchTests.swift */; };
+		9FE3674A30F44DD49661A122 /* TrackerLibraryLoadingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E80812BA6BFD419085D2FF22 /* TrackerLibraryLoadingTests.swift */; };
+		10EC540067A24C7D8BF451E4 /* TrackerLibraryMediaMatchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 26F4AF6791DF4AAF8940CE79 /* TrackerLibraryMediaMatchTests.swift */; };
+		3D46CA5B8D174508A5D41A9D /* TrackerLibraryLoadingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E80812BA6BFD419085D2FF22 /* TrackerLibraryLoadingTests.swift */; };
+		50BFB53F60E4448F877D48C7 /* TrackerLibraryMediaResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30129EB72C9434E8EFA2090 /* TrackerLibraryMediaResolver.swift */; };
+		AB1120591DA841068D45B8A2 /* TrackerLibraryLoading.swift in Sources */ = {isa = PBXBuildFile; fileRef = 074124E0466647A28B979034 /* TrackerLibraryLoading.swift */; };
+		D059DD3F58224F40B90C04FA /* TrackerLibraryMediaResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30129EB72C9434E8EFA2090 /* TrackerLibraryMediaResolver.swift */; };
+		2FDCBC426171482B9FDDEC6E /* TrackerLibraryLoading.swift in Sources */ = {isa = PBXBuildFile; fileRef = 074124E0466647A28B979034 /* TrackerLibraryLoading.swift */; };
 		4B8E3C0EC3AAA50DD9EFA48D /* RememberedPlaybackSelectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B92FDB428729CE444EBBCCE9 /* RememberedPlaybackSelectionTests.swift */; };
 
 		BE0111E5EC9CEE7BD7F8CD58 /* RememberedPlaybackSelectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B92FDB428729CE444EBBCCE9 /* RememberedPlaybackSelectionTests.swift */; };
 
+		E2977D557FBB821A5E7A4EB2 /* TrackerLibraryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9254900F9ACE73EA6FF07A2C /* TrackerLibraryTests.swift */; };
 
+		BBF553003574C3D4D1F528A3 /* TrackerLibraryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9254900F9ACE73EA6FF07A2C /* TrackerLibraryTests.swift */; };
 
+		C2E70047908664B3DEB442B6 /* TrackerLibraryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B4748DB15E3A677562E065B /* TrackerLibraryView.swift */; };
 
+		9C979BD3F58666134AED49DE /* TrackerLibraryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B4748DB15E3A677562E065B /* TrackerLibraryView.swift */; };
 
 
 
@@ -278,6 +290,7 @@
 		DD3333332FB0000000DD3333 /* FloatingSearchButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD3333302FB0000000DD3330 /* FloatingSearchButton.swift */; };
 		AA1111112F10000000AA1111 /* TrackerManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA1111102F10000000AA1110 /* TrackerManager.swift */; };
 		AA2222222F10000000AA2222 /* TrackerModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA2222202F10000000AA2220 /* TrackerModels.swift */; };
+		AA3333332F10000000AA3333 /* TrackersSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA3333302F10000000AA3330 /* TrackersSettingsView.swift */; };
 
 		AA5555552F10000000AA5555 /* CatalogManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA5555502F10000000AA5550 /* CatalogManager.swift */; };
 		PROBF0100000000000000001 /* ProfileManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = PROFR0100000000000000001 /* ProfileManager.swift */; };
@@ -541,6 +554,13 @@
 		ACBBDB45690CAAC718222A72 = { isa = "PBXBuildFile"; fileRef = "8881ADECC7A82AC17F49B09C"; };
 		9352A17449AED935AB930B01 = { isa = "PBXBuildFile"; fileRef = "8881ADECC7A82AC17F49B09C"; };
 		7A5CAB0DB156E4ED7A1FCA82 = { isa = "PBXBuildFile"; fileRef = "12201F522EBE922D0033073C"; };
+		0162ECE3F3284AA7A1500FF5 /* SimklAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5BE4A6651E3841FE821D23A0 /* SimklAPI.swift */; };
+		27D74FA50B5D40DE9B4D00FC /* SimklTrackerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 38BB8D8DF2714C61B5C6BF00 /* SimklTrackerTests.swift */; };
+		601C4147CE9E4A458905F275 /* SimklTrackerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 38BB8D8DF2714C61B5C6BF00 /* SimklTrackerTests.swift */; };
+		891822EA561A4CFA9037B72C /* SimklAPITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C457B1373844E498074EA0E /* SimklAPITests.swift */; };
+		8BFBAD99F2CE4A8E9922DC33 /* SimklAPITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C457B1373844E498074EA0E /* SimklAPITests.swift */; };
+		70F4C4CB054F4F97A6B29132 /* SimklAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5BE4A6651E3841FE821D23A0 /* SimklAPI.swift */; };
+		ECA1B2C3D4E5F60718293001 /* TrackerLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = ECA1B2C3D4E5F60718293101 /* TrackerLibrary.swift */; };
 		ECA1B2C3D4E5F60718293002 /* MangaCatalogManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = ECA1B2C3D4E5F60718293102 /* MangaCatalogManager.swift */; };
 
 
@@ -609,8 +629,11 @@
 		0B60EE14F4840E3FCED3B95A /* ReaderNovelNavigationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderNovelNavigationTests.swift; sourceTree = "<group>"; };
 		19C0057C714F40D28E5A1C15 /* AppCalendar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppCalendar.swift; sourceTree = "<group>"; };
 		0A27CE30942D4BBAB9674419 /* AppCalendarTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppCalendarTests.swift; sourceTree = "<group>"; };
+		81ECB804A2424540A60DFE91 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Eclipse/Views/TrackerCollectionView.swift"; sourceTree = SOURCE_ROOT; };
 		A5C900010000000000000003 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnimeScheduleService.swift; sourceTree = "<group>"; };
 		A5C900010000000000000006 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnimeScheduleFallbackTests.swift; sourceTree = "<group>"; };
+		9C50A0010000000000000005 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrackerCloudSync.swift; sourceTree = "<group>"; };
+		9C50A0010000000000000006 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrackerCloudSyncTests.swift; sourceTree = "<group>"; };
 		A8C026000000000000000003 /* HLSBackgroundDownloadTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HLSBackgroundDownloadTests.swift; sourceTree = "<group>"; };
 		C90B9356AC0D4DD8B8D31500 /* DownloadResumeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DownloadResumeTests.swift; sourceTree = "<group>"; };
 		B03E4488C6DE4E6C8CFD5900 /* PlaybackInputSafetyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackInputSafetyTests.swift; sourceTree = "<group>"; };
@@ -782,6 +805,7 @@
 		UPNX00010000000000000001 /* UpNextResolutionCache.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = UpNextResolutionCache.swift; sourceTree = "<group>"; };
 		AA1111102F10000000AA1110 /* TrackerManager.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = TrackerManager.swift; sourceTree = "<group>"; };
 		AA2222202F10000000AA2220 /* TrackerModels.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = TrackerModels.swift; sourceTree = "<group>"; };
+		AA3333302F10000000AA3330 /* TrackersSettingsView.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = TrackersSettingsView.swift; sourceTree = "<group>"; };
 
 		AA5555502F10000000AA5550 /* CatalogManager.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = CatalogManager.swift; sourceTree = "<group>"; };
 		PROFR0100000000000000001 /* ProfileManager.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = ProfileManager.swift; sourceTree = "<group>"; };
@@ -861,8 +885,18 @@
 		8881ADECC7A82AC17F49B09C = { isa = "PBXFileReference"; lastKnownFileType = "sourcecode.swift"; path = "Eclipse/Extensions/EclipseDataDirectories.swift"; sourceTree = "SOURCE_ROOT"; };
 		8881ADECC7A82AC17F49B09C = { isa = "PBXFileReference"; lastKnownFileType = "sourcecode.swift"; path = "Eclipse/Extensions/EclipseDataDirectories.swift"; sourceTree = "SOURCE_ROOT"; };
 		F5A5D79A2E6C197EA2FBA882 /* RememberedPlaybackSelection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Eclipse/Player/RememberedPlaybackSelection.swift"; sourceTree = SOURCE_ROOT; };
+		ECA1B2C3D4E5F60718293101 /* TrackerLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Eclipse/Tracking/Trackers/TrackerLibrary.swift"; sourceTree = SOURCE_ROOT; };
+		2B4748DB15E3A677562E065B /* TrackerLibraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Eclipse/Views/TrackerLibraryView.swift"; sourceTree = SOURCE_ROOT; };
+		9254900F9ACE73EA6FF07A2C /* TrackerLibraryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Tests/TrackerLibraryTests.swift"; sourceTree = SOURCE_ROOT; };
 		B92FDB428729CE444EBBCCE9 /* RememberedPlaybackSelectionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Tests/RememberedPlaybackSelectionTests.swift"; sourceTree = SOURCE_ROOT; };
 		82DF49F1AF83724FF4E100B6 /* MangayomiMediaRuntimeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Tests/MangayomiMediaRuntimeTests.swift"; sourceTree = SOURCE_ROOT; };
+		074124E0466647A28B979034 /* TrackerLibraryLoading.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Eclipse/Tracking/Trackers/TrackerLibraryLoading.swift"; sourceTree = SOURCE_ROOT; };
+		A30129EB72C9434E8EFA2090 /* TrackerLibraryMediaResolver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Eclipse/Tracking/Trackers/TrackerLibraryMediaResolver.swift"; sourceTree = SOURCE_ROOT; };
+		E80812BA6BFD419085D2FF22 /* TrackerLibraryLoadingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Tests/TrackerLibraryLoadingTests.swift"; sourceTree = SOURCE_ROOT; };
+		26F4AF6791DF4AAF8940CE79 /* TrackerLibraryMediaMatchTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Tests/TrackerLibraryMediaMatchTests.swift"; sourceTree = SOURCE_ROOT; };
+		0AE48FB1543547CCABA239F4 /* TrackerReaderMatchPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Kanzen/Models/TrackerReaderMatchPolicy.swift"; sourceTree = SOURCE_ROOT; };
+		C5C95EEC082E4FB5AE6331FA /* TrackerReaderResolver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Kanzen/Models/TrackerReaderResolver.swift"; sourceTree = SOURCE_ROOT; };
+		7B245017E3E84F5798CA91A6 /* TrackerReaderMatchPolicyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Tests/TrackerReaderMatchPolicyTests.swift"; sourceTree = SOURCE_ROOT; };
 		AC71185AD1E944D3B73A5397 /* PluginCloudConfiguration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginCloudConfiguration.swift; sourceTree = "<group>"; };
 		EB5AD989B389503CDA90E36A /* MangayomiMediaModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Eclipse/JSLoader/Mangayomi/MangayomiMediaModels.swift"; sourceTree = SOURCE_ROOT; };
 		0460C184A0A41B1933619DB6 /* MangayomiMediaManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Eclipse/JSLoader/Mangayomi/MangayomiMediaManager.swift"; sourceTree = SOURCE_ROOT; };
@@ -878,6 +912,10 @@
 		AE5DD9065EB258BF39197DA7 /* ReaderNovelNavigation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderNovelNavigation.swift; sourceTree = "<group>"; };
 		694583581102D89340E73D6F /* ReaderNovelDocumentTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderNovelDocumentTests.swift; sourceTree = "<group>"; };
 		B3BD7C2A002E8BE4FE706B58 /* ReaderExtensionEPUBTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderExtensionEPUBTests.swift; sourceTree = "<group>"; };
+		5BE4A6651E3841FE821D23A0 /* SimklAPI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SimklAPI.swift; sourceTree = "<group>"; };
+		4EE7ACE3590541AA8DD10E1E /* SimklAPI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Eclipse/Tracking/Trackers/SimklAPI.swift"; sourceTree = SOURCE_ROOT; };
+		6C457B1373844E498074EA0E /* SimklAPITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Tests/SimklAPITests.swift"; sourceTree = SOURCE_ROOT; };
+		38BB8D8DF2714C61B5C6BF00 /* SimklTrackerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Tests/SimklTrackerTests.swift"; sourceTree = SOURCE_ROOT; };
 		48DBDCF68C044118955BA1F5 /* MediaLanguageCatalog.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = MediaLanguageCatalog.swift; sourceTree = "<group>"; };
 		XCTESTFR0000000000000001 /* XCTest.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = XCTest.framework; path = System/Library/Frameworks/XCTest.framework; sourceTree = SDKROOT; };
 		13E1EDC32ED9E65F00087629 /* MainMenu.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = MainMenu.swift; sourceTree = "<group>"; };
@@ -1039,6 +1077,7 @@
 			children = (
 				AA1111102F10000000AA1110 /* TrackerManager.swift */,
 				AA2222202F10000000AA2220 /* TrackerModels.swift */,
+				5BE4A6651E3841FE821D23A0 /* SimklAPI.swift */,
 				9C50A0010000000000000005,
 			);
 			path = Trackers;
@@ -1284,7 +1323,20 @@
 			children = (
 				B92FDB428729CE444EBBCCE9 /* RememberedPlaybackSelectionTests.swift */,
 				82DF49F1AF83724FF4E100B6 /* MangayomiMediaRuntimeTests.swift */,
+				9254900F9ACE73EA6FF07A2C /* TrackerLibraryTests.swift */,
+				38BB8D8DF2714C61B5C6BF00 /* SimklTrackerTests.swift */,
+				6C457B1373844E498074EA0E /* SimklAPITests.swift */,
 				81ECB804A2424540A60DFE91,
+				2B4748DB15E3A677562E065B /* TrackerLibraryView.swift */,
+				ECA1B2C3D4E5F60718293101 /* TrackerLibrary.swift */,
+				4EE7ACE3590541AA8DD10E1E /* SimklAPI.swift */,
+				7B245017E3E84F5798CA91A6 /* TrackerReaderMatchPolicyTests.swift */,
+				C5C95EEC082E4FB5AE6331FA /* TrackerReaderResolver.swift */,
+				0AE48FB1543547CCABA239F4 /* TrackerReaderMatchPolicy.swift */,
+				26F4AF6791DF4AAF8940CE79 /* TrackerLibraryMediaMatchTests.swift */,
+				E80812BA6BFD419085D2FF22 /* TrackerLibraryLoadingTests.swift */,
+				A30129EB72C9434E8EFA2090 /* TrackerLibraryMediaResolver.swift */,
+				074124E0466647A28B979034 /* TrackerLibraryLoading.swift */,
 				F5A5D79A2E6C197EA2FBA882 /* RememberedPlaybackSelection.swift */,
 				12F745192EB52DFC00889684 /* Tests */,
 				BCA02DCED75F5B0C4C17D9CE /* EclipseUITests */,
@@ -1570,6 +1622,7 @@
 				13F0727E2E4B2D9000EF90EB /* LoggerView.swift */,
 				AD0000112FD9000000AD0011 /* ReaderLoggerView.swift */,
 				14BBB0043FFF111100AAAAAA /* BackupManagementView.swift */,
+				AA3333302F10000000AA3330 /* TrackersSettingsView.swift */,
 			);
 			path = SettingsView;
 			sourceTree = "<group>";
@@ -1834,7 +1887,12 @@
 			files = (
 				BF8A1CAA6A8E4046972F300C /* AppCalendarTests.swift in Sources */,
 				4383B5EEDCDF4F73AE2142F6,
+				972174DE4D4D4DE7A57AE776 /* TrackerLibraryMediaMatchTests.swift in Sources */,
+				9FE3674A30F44DD49661A122 /* TrackerLibraryLoadingTests.swift in Sources */,
 				4B8E3C0EC3AAA50DD9EFA48D /* RememberedPlaybackSelectionTests.swift in Sources */,
+				E2977D557FBB821A5E7A4EB2 /* TrackerLibraryTests.swift in Sources */,
+				601C4147CE9E4A458905F275 /* SimklTrackerTests.swift in Sources */,
+				8BFBAD99F2CE4A8E9922DC33 /* SimklAPITests.swift in Sources */,
 				A5C900010000000000000004,
 				12F745102EB52DFC00889684 /* SkyStreamSecurityTests.swift in Sources */,
 				A11E57102F00000000000001 /* AnimeStructurePolicyTests.swift in Sources */,
@@ -1873,7 +1931,11 @@
 				0AFAB08008FA49A2B9706EE7 /* MediaLanguageCatalog.swift in Sources */,
 				FDAEAC35F9B540B7949CD347 /* AppCalendar.swift in Sources */,
 				512648D4E2AED610EC2CCF07 /* AutoModeCandidateSelectionPolicy.swift in Sources */,
+				ECA1B2C3D4E5F60718293001 /* TrackerLibrary.swift in Sources */,
+				50BFB53F60E4448F877D48C7 /* TrackerLibraryMediaResolver.swift in Sources */,
+				AB1120591DA841068D45B8A2 /* TrackerLibraryLoading.swift in Sources */,
 				EBA7D6E5C159413D9DA2C103,
+				9C979BD3F58666134AED49DE /* TrackerLibraryView.swift in Sources */,
 				69BA46EE67CC69153D0B1216 /* RememberedPlaybackSelection.swift in Sources */,
 				A5C900010000000000000001,
 				SKYIOSBF0000000000000001 /* SkyStreamModels.swift in Sources */,
@@ -2001,6 +2063,8 @@
 				13631B322E4F1A200035C39F /* ServiceSettingsView.swift in Sources */,
 				AA1111112F10000000AA1111 /* TrackerManager.swift in Sources */,
 				AA2222222F10000000AA2222 /* TrackerModels.swift in Sources */,
+				70F4C4CB054F4F97A6B29132 /* SimklAPI.swift in Sources */,
+				AA3333332F10000000AA3333 /* TrackersSettingsView.swift in Sources */,
 
 				AA5555552F10000000AA5555 /* CatalogManager.swift in Sources */,
 				PROBF0100000000000000001 /* ProfileManager.swift in Sources */,
