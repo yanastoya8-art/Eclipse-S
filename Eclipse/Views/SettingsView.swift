@@ -1386,7 +1386,7 @@ private struct RatingsSettingsView: View {
                 Toggle("Lock Ratings & Notes to Season", isOn: $followSeasonSelection)
                     .accessibilityIdentifier("settings.ratings.follow-season")
             } footer: {
-                Text("Each selected season has its own rating and note. Anime entries keep their tracker identity. Turn this off to rate and review the whole show. Existing reviews keep their original scope.")
+                Text("Each selected season has its own rating and note. Turn this off to rate and review the whole show. Existing reviews keep their original scope.")
             }
 
             if !profileManager.isKidsModeActive, !storeUnreadable,
@@ -3747,7 +3747,7 @@ private struct LegalPrivacyAndTermsView: View {
                         LegalInfoText("Eclipse's privacy policy explains what data the app stores locally and how optional third-party services are handled.")
                         GlassDivider(leadingInset: 16)
 #if os(tvOS)
-                        LegalInfoText("Cloud Sync starts off on each device. When you turn it on, selected app data, including your library, progress, installed-source configuration, provider settings, and tracker sessions, may sync through your private cloud account. Reproducing that setup on another device can include source code, credentials, and capability-bearing URLs inside the private cloud payload. Turning Cloud Sync off stops syncing without deleting either the local or remote copy. Cloud-provider login tokens, ephemeral playback URLs, session cookies, downloads, caches, and logs are excluded. Eclipse adds no analytics SDK.")
+                        LegalInfoText("Cloud Sync starts off on each device. When you turn it on, selected app data, including your library, progress, installed-source configuration, and provider settings, may sync through your private cloud account. Reproducing that setup on another device can include source code, credentials, and capability-bearing URLs inside the private cloud payload. Turning Cloud Sync off stops syncing without deleting either the local or remote copy. Cloud-provider login tokens, ephemeral playback URLs, session cookies, downloads, caches, and logs are excluded. Eclipse adds no analytics SDK.")
 #else
                         LegalInfoText("Cloud Sync starts off on each device. When you turn it on, selected app data, including your library, progress, installed-source configuration, provider settings, and tracker sessions, may sync through your private cloud account. Reproducing that setup on another device can include source code, credentials, and capability-bearing URLs inside the private cloud payload. Turning Cloud Sync off stops syncing without deleting either the local or remote copy. Cloud-provider login tokens, ephemeral playback URLs, session cookies, downloads, caches, and logs are excluded. Eclipse adds no analytics SDK.")
 #endif
@@ -4566,7 +4566,7 @@ struct ExperimentalCloudSyncView: View {
                     .padding(.vertical, 14)
                 }
 
-                GlassSectionFooter("Installed-source settings and tracker credentials are included so another device can reproduce your setup. Downloaded media, preload caches, images, logs, temporary files, cloud-provider login tokens, ephemeral playback URLs, and session cookies are excluded.")
+                GlassSectionFooter("Installed-source settings are included so another device can reproduce your setup. Downloaded media, preload caches, images, logs, temporary files, cloud-provider login tokens, ephemeral playback URLs, and session cookies are excluded.")
 
                 GlassSection(header: "Included Data") {
                     VStack(spacing: 0) {
