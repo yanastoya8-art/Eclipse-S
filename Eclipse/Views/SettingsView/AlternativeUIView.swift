@@ -24,7 +24,6 @@ enum AppearanceSettingsSearchTarget: String, Hashable {
     case accentColor
     case liquidGlassDarkBarColor
     case liquidGlassLightBarColor
-    case liquidGlassBottomBarColor
     case browseFilterChipColor
     case browseFilterButtonColor
     case browseFilterOptionsColor
@@ -72,7 +71,7 @@ enum AppearanceSettingsSearchTarget: String, Hashable {
         switch self {
         case .palette, .backgroundStyle, .solidColorSource, .customBackgroundColor, .backgroundIntensity:
             return "theme"
-        case .interface, .globalAppearance, .accentColor, .liquidGlassDarkBarColor, .liquidGlassLightBarColor, .liquidGlassBottomBarColor, .browseFilterChipColor, .browseFilterButtonColor, .browseFilterOptionsColor:
+        case .interface, .globalAppearance, .accentColor, .liquidGlassDarkBarColor, .liquidGlassLightBarColor, .browseFilterChipColor, .browseFilterButtonColor, .browseFilterOptionsColor:
             return "interface"
         case .animatedBackground, .animationQuality, .animationColor, .customAnimationColor, .animationFrameRate, .appPerformanceOverlay:
             return "animation"
@@ -503,15 +502,6 @@ struct AlternativeUIView: View {
                         .labelsHidden()
                 }
                 .id(AppearanceSettingsSearchTarget.liquidGlassLightBarColor.anchorID)
-
-                settingRow(
-                    title: "Bottom Liquid Glass Bar",
-                    description: "Color of the bottom navigation bar, independent of its buttons."
-                ) {
-                    ColorPicker("", selection: $glassAppearance.bottomBarColor)
-                        .labelsHidden()
-                }
-                .id(AppearanceSettingsSearchTarget.liquidGlassBottomBarColor.anchorID)
 
                 settingRow(
                     title: "Browse Filter Chips",
