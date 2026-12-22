@@ -10159,63 +10159,6 @@ final class TrackerManager: NSObject, ObservableObject {
         }
     }
 
-    func fetchTraktPublicListCatalogItems(
-        for catalog: Catalog,
-        tmdbService: TMDBService,
-        limit: Int = 30
-    ) async -> [TMDBSearchResult] {
-        guard trackerState.traktPublicCatalogsEnabled,
-              catalog.source == .trakt,
-              let listPath = catalog.traktListEndpointPath,
-              trackerState.getAccount(for: .trakt) != nil else {
-            return []
-        }
-
-        let mediaType = Catalog.normalizedTraktListMediaType(catalog.traktListMediaType)
-        let sortBy = sanitizedTraktListSortBy(catalog.traktListSortBy)
-        let sortHow = sanitizedTraktListSortHow(catalog.traktListSortHow)
-        let itemType = mediaType == "movies" ? "movies" : "shows"
-        let path = "\(listPath)/items/\(itemType)?extended=full&sort_by=\(sortBy)&sort_how=\(sortHow)&page=1&limit=\(max(limit * 2, 30))"
-
-        do {
-            let data = try await fetchTraktData(path: path, account: trackerState.getAccount(for: .trakt))
-            let items = try JSONDecoder().decode([TraktPublicListItem].self, from: data)
-            var resolved: [TMDBSearchResult] = []
-            var seen = Set<String>()
-
-            for item in items {
-                guard resolved.count < limit else { break }
-                let result: TMDBSearchResult?
-                if mediaType == "movies", let movie = item.movie {
-                    result = await resolveTraktMediaToTMDB(
-                        tmdbId: movie.ids.tmdb,
-                        imdbId: movie.ids.imdb,
-                        isMovie: true,
-                        tmdbService: tmdbService
-                    )
-                } else if let show = item.show {
-                    result = await resolveTraktMediaToTMDB(
-                        tmdbId: show.ids.tmdb,
-                        imdbId: show.ids.imdb,
-                        isMovie: false,
-                        tmdbService: tmdbService
-                    )
-                } else {
-                    result = nil
-                }
-
-                guard let result, seen.insert(result.stableIdentity).inserted else { continue }
-                resolved.append(result)
-            }
-
-            Logger.shared.log("Trakt public list catalog \(catalog.id) loaded \(resolved.count) TMDB items", type: "Tracker")
-            return resolved
-        } catch {
-            Logger.shared.log("Failed to load Trakt public list catalog \(catalog.id): \(error.localizedDescription)", type: "Error")
-            return []
-        }
-    }
-
     func fetchTraktComments(tmdbId: Int, isMovie: Bool) async -> [TraktCommentReview] {
         guard trackerState.traktCommentsEnabled else {
             return []
