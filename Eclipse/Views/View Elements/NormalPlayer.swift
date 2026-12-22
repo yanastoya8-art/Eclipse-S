@@ -526,13 +526,6 @@ final class NormalPlayer: UIViewController, AVPlayerViewControllerDelegate, AVPi
     private func postPlayerDidCloseNotification() {
         var userInfo: [String: Any] = [:]
         if let mediaInfo {
-            ProgressManager.shared.syncTraktProgressOnPlaybackClose(
-                for: mediaInfo,
-                playbackContext: episodePlaybackContext,
-                played: playbackDidStart,
-                owner: playbackOwnerProfileID,
-                progressAuthority: playbackProfileAuthority.progress
-            )
             switch mediaInfo {
             case .movie(let id, _, _, _):
                 userInfo["tmdbId"] = id
@@ -3093,13 +3086,7 @@ extension NormalPlayer: UIAdaptivePresentationControllerDelegate {
         persistCurrentProgressForAccountBoundary()
         ProgressManager.shared.flushPendingSave()
         if changesMedia, let outgoingMediaInfo {
-            ProgressManager.shared.syncTraktProgressOnPlaybackClose(
-                for: outgoingMediaInfo,
-                playbackContext: outgoingPlaybackContext,
-                played: outgoingPlaybackDidStart,
-                owner: playbackOwnerProfileID,
-                progressAuthority: playbackProfileAuthority.progress
-            )
+            // Local playback progress is persisted above; external tracker sync was removed.
         }
 
         if requiresTypedMPVTransport
