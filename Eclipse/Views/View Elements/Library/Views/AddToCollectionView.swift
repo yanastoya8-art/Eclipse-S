@@ -11,7 +11,7 @@ struct AddToCollectionView: View {
     let searchResult: TMDBSearchResult
     var trackerTargets: [TrackerCollectionTarget] = []
     @ObservedObject private var profiles = ProfileManager.shared
-    @Environment(\\.dismiss) var dismiss
+    @Environment(\.dismiss) var dismiss
 
     @StateObject private var accentColorManager = AccentColorManager.shared
     @ObservedObject private var libraryManager = LibraryManager.shared
