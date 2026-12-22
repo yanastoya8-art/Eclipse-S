@@ -845,6 +845,8 @@ struct MediaDetailContentView: View {
     }
 
     private var collectionTrackerTargets: [TrackerCollectionTarget] {
+        // Personal tracker collection actions are no longer offered.
+        return []
         let kind: TrackerLibraryKind = searchResult.isMovie ? .movie : .show
         let seasons = animeSeasonAniListIds.keys.sorted()
         let targets = seasons.compactMap { number -> TrackerCollectionTarget? in
