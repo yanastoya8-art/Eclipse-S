@@ -80,11 +80,19 @@ actor EclipseServerCatalogService {
         // Send the submitted title directly to TMDB-S and AniList/MyDubList-S.
         // Provider discovery is independent: anime no longer depends on TMDB's
         // first page containing an animation result.
+        let wantsMovies = uniqueTypes.contains("movie")
+        let wantsSeries = uniqueTypes.contains("series")
+        let wantsAnime = uniqueTypes.contains("anime")
+        var results: [TMDBSearchResult] = []
+        var warnings: [String] = []
+        var failedMediaTypes: [String] = []
+
         let tmdbTitleTask: Task<Set<String>, Never>? = (wantsMovies || wantsSeries)
-            ? Task { await verifyTMDBSearchTitle(query, mediaTypes: [
-                ...(wantsMovies ? ["movie"] : []),
-                ...(wantsSeries ? ["tv"] : [])
-            ]) }
+            ? Task {
+                let requestedTMDBTypes = (wantsMovies ? ["movie"] : [])
+                    + (wantsSeries ? ["tv"] : [])
+                return await verifyTMDBSearchTitle(query, mediaTypes: requestedTMDBTypes)
+            }
             : nil
         let animeSearchTask: Task<[TMDBSearchResult], Never>? = wantsAnime
             ? Task {
