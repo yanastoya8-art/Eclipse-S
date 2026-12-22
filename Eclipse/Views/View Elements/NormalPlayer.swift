@@ -3073,9 +3073,6 @@ extension NormalPlayer: UIAdaptivePresentationControllerDelegate {
             return
         }
 
-        let outgoingMediaInfo = mediaInfo
-        let outgoingPlaybackContext = episodePlaybackContext
-        let outgoingPlaybackDidStart = playbackDidStart
         let changesMedia = !hasSameMediaIdentity(outgoingMediaInfo, replacement.mediaInfo)
         let preferredEngine = PlaybackEngine.selected
         let requiresTypedMPVTransport = replacement.launchContext?.sourceKind == .skyStream
@@ -3085,10 +3082,6 @@ extension NormalPlayer: UIAdaptivePresentationControllerDelegate {
         player?.pause()
         persistCurrentProgressForAccountBoundary()
         ProgressManager.shared.flushPendingSave()
-        if changesMedia, let outgoingMediaInfo {
-            // Local playback progress is persisted above; external tracker sync was removed.
-        }
-
         if requiresTypedMPVTransport
             || requiresExternalAudioMPV
             || preferredEngine == .mpv
