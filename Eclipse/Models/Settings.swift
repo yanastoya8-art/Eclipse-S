@@ -2098,8 +2098,10 @@ final class ExperimentalCloudSyncManager: ObservableObject {
         let defaults = UserDefaults.standard
         // Retire the former iCloud and Google Drive choices so existing installations
         // cannot continue syncing through providers that are no longer offered.
-        ProfileSettingsStore.device.set(false, forKey: CloudSyncProvider.iCloud.syncEnabledKey)
-        ProfileSettingsStore.device.set(false, forKey: CloudSyncProvider.googleDrive.syncEnabledKey)
+        for retiredProvider in [CloudSyncProvider.iCloud, .googleDrive] {
+            ProfileSettingsStore.device.set(false, forKey: retiredProvider.syncEnabledKey)
+            defaults.set(false, forKey: retiredProvider.syncEnabledKey)
+        }
         for provider in CloudSyncProvider.allCases {
             let timestamp = defaults.double(forKey: provider.lastSuccessfulSyncKey)
             guard timestamp > 0 else { continue }
