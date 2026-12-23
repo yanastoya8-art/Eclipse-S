@@ -427,10 +427,6 @@ struct SearchView: View {
                         .multilineTextAlignment(.center)
                         .padding(.horizontal)
 
-                    Button("Try Again") {
-                        performSearch(force: true)
-                    }
-                    .padding(.top)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if searchText.isEmpty {
@@ -459,7 +455,6 @@ struct SearchView: View {
                                 HStack(spacing: 12) {
                                     Button(action: {
                                         searchText = historyItem
-                                        performSearch(force: true)
                                     }) {
                                         HStack {
                                             Image(systemName: "clock")
@@ -611,39 +606,14 @@ struct SearchView: View {
         }
 #endif
         .onChangeComp(of: searchText) { _, newValue in
-            scheduleSearch(for: newValue)
+            handleSearchTextChanged(newValue)
         }
         .eclipseBackground()
         .background {
             browseNavigationLink
         }
-        .onChangeComp(of: searchFilter) { _, _ in
-            if !searchText.isEmpty {
-                performSearch(force: true)
-            }
-        }
-        .onChangeComp(of: selectedLanguage) { _, _ in
-            if !searchText.isEmpty && !searchResults.isEmpty {
-                performSearch(force: true)
-            }
-        }
-        .onChangeComp(of: contentFilter.filterHorror) { _, _ in
-            if !searchText.isEmpty && !searchResults.isEmpty {
-                performSearch(force: true)
-            }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: TMDBContentFilter.catalogFiltersDidChangeNotification)) { _ in
-            handleCatalogFilterSettingsChange()
-        }
-        // Most filter switches are stored through AppStorage/UserDefaults and
-        // do not emit catalogFiltersDidChangeNotification. Observe actual
-        // defaults changes so Search cannot keep displaying its previous,
-        // now-unfiltered result snapshot after returning from Settings.
-        .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)) { _ in
-            let signature = contentFilterSettingsSignature
-            guard signature != lastContentFilterSettingsSignature else { return }
-            handleCatalogFilterSettingsChange()
-        }
+        // Changing category or preferences never starts a provider search.
+        // The user explicitly submits the current query with the keyboard Search key.
         .onAppear {
             lastContentFilterSettingsSignature = contentFilterSettingsSignature
 #if os(tvOS)
@@ -847,24 +817,9 @@ struct SearchView: View {
     }
 
     private func handleCatalogFilterSettingsChange() {
-        let signature = contentFilterSettingsSignature
-        let settingsChanged = signature != lastContentFilterSettingsSignature
-        lastContentFilterSettingsSignature = signature
-        if settingsChanged, !searchText.isEmpty {
-            // Language/source changes require a fresh catalogue query, not
-            // merely filtering the previous source's cached rows.
-            performSearch(force: true)
-        } else {
-            refreshSearchResultsForFilterChange()
-        }
-    }
-
-    private func refreshSearchResultsForFilterChange() {
-        guard !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        // The catalogue server owns search eligibility. A settings change must
-        // issue a fresh request with the updated preferences; never post-filter
-        // server results with the app's cached metadata or legacy policies.
-        performSearch(force: true)
+        lastContentFilterSettingsSignature = contentFilterSettingsSignature
+        // Updated preferences are included the next time the user submits a
+        // query. Settings changes must not silently trigger provider traffic.
     }
 
     private func reloadSearchResultsForProfileChange() {
@@ -882,62 +837,31 @@ struct SearchView: View {
         errorMessage = nil
         isLoading = false
         lastSubmittedSearchQuery = ""
-        guard !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        performSearch(force: true)
     }
 
-    private func scheduleSearch(for value: String) {
+    /// Editing a query only invalidates an in-flight submission. It never
+    /// starts a new request; provider search begins exclusively in performSearch,
+    /// which is called by the keyboard's Search submit action.
+    private func handleSearchTextChanged(_ value: String) {
         let query = value.trimmingCharacters(in: .whitespacesAndNewlines)
-
-        // Do not cancel a request that is already resolving this exact query.
-        // Previously every SwiftUI text refresh cancelled the active task,
-        // then the debounce callback short-circuited in performSearch because
-        // lastSubmittedSearchQuery already matched. That left Search stuck in
-        // its loading state with no request capable of completing.
-        if !query.isEmpty,
-           query.caseInsensitiveCompare(lastSubmittedSearchQuery) == .orderedSame {
-            pendingSearchTask?.cancel()
-            pendingSearchTask = nil
-            isLoading = activeSearchTask != nil
-            return
-        }
+        guard query.caseInsensitiveCompare(lastSubmittedSearchQuery) != .orderedSame else { return }
 
         pendingSearchTask?.cancel()
+        pendingSearchTask = nil
         activeSearchTask?.cancel()
         activeSearchTask = nil
         searchRequestSerial += 1
-
-        guard !query.isEmpty else {
-            searchResults = []
-            cachedCatalogResults = []
-#if os(tvOS)
-            tvFocusedResultID = nil
-#endif
-            errorMessage = nil
-            isLoading = false
-            searchFilter = .all
-            lastSubmittedSearchQuery = ""
-            return
-        }
-
-        // Keep the previous result snapshot interactive while the next
-        // query is debounced and resolved. Clearing it on every keystroke
-        // caused the grid, category controls and navigation targets to be
-        // rebuilt repeatedly, making the browser feel frozen and untappable.
-        isLoading = true
+        isLoading = false
         errorMessage = nil
 
-        pendingSearchTask = Task { [query] in
-            try? await Task.sleep(nanoseconds: 200_000_000)
-            guard !Task.isCancelled else { return }
-
-            await MainActor.run {
-                guard searchText.trimmingCharacters(in: .whitespacesAndNewlines) == query else {
-                    return
-                }
-                performSearch()
-            }
-        }
+        guard query.isEmpty else { return }
+        searchResults = []
+        cachedCatalogResults = []
+#if os(tvOS)
+        tvFocusedResultID = nil
+#endif
+        searchFilter = .all
+        lastSubmittedSearchQuery = ""
     }
 
     /// Search providers can return the same anime through multiple title/identity
