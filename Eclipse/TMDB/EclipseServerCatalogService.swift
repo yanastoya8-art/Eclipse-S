@@ -86,6 +86,26 @@ actor EclipseServerCatalogService {
 
         let wantsTMDB = uniqueTypes.contains("movie") || uniqueTypes.contains("series")
         let wantsAnime = uniqueTypes.contains("anime")
+        func selectedTMDBGenreIDs(_ values: [String]?) -> [Int] {
+            let aliases = ["action": 28, "adventure": 12, "animation": 16, "comedy": 35,
+                "crime": 80, "documentary": 99, "drama": 18, "family": 10751,
+                "fantasy": 14, "history": 36, "horror": 27, "music": 10402,
+                "mystery": 9648, "romance": 10749, "science fiction": 878,
+                "thriller": 53, "war": 10752, "western": 37,
+                "action & adventure": 10759, "kids": 10762, "news": 10763,
+                "reality": 10764, "sci-fi & fantasy": 10765, "soap": 10766,
+                "talk": 10767, "war & politics": 10768]
+            return Array(Set((values ?? []).compactMap { value in
+                let normalized = value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                if normalized.hasPrefix("tmdb-") { return Int(normalized.dropFirst(5)) }
+                if let id = Int(normalized) { return id }
+                return aliases[normalized]
+            }))
+        }
+        let movieIncludeGenres = selectedTMDBGenreIDs(movieFilters["selectedGenreKeys"] as? [String])
+        let movieExcludeGenres = selectedTMDBGenreIDs(movieFilters["excludedGenreKeys"] as? [String])
+        let tvIncludeGenres = selectedTMDBGenreIDs(tvFilters["selectedGenreKeys"] as? [String])
+        let tvExcludeGenres = selectedTMDBGenreIDs(tvFilters["excludedGenreKeys"] as? [String])
         let tmdbTask = Task<Result<[TMDBSearchResult], Error>, Never> {
             guard wantsTMDB else { return .success([]) }
             do {
@@ -112,7 +132,11 @@ actor EclipseServerCatalogService {
                         "countryExclude": (movieFilters["excludedCountries"] as? [String])
                             ?? (tvFilters["excludedCountries"] as? [String]) ?? [],
                         "languageInclude": ["en", "es"],
-                        "languageExclude": []
+                        "languageExclude": [],
+                        "genreInclude": movieIncludeGenres.isEmpty ? tvIncludeGenres : movieIncludeGenres,
+                        "genreExclude": movieExcludeGenres.isEmpty ? tvExcludeGenres : movieExcludeGenres,
+                        "yearInclude": (movieFilters["selectedYears"] as? [Int]) ?? (tvFilters["selectedYears"] as? [Int]) ?? [],
+                        "yearExclude": (movieFilters["excludedYears"] as? [Int]) ?? (tvFilters["excludedYears"] as? [Int]) ?? []
                     ]
                 ]
                 let data = try JSONSerialization.data(withJSONObject: body)
