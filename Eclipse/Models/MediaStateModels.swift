@@ -883,11 +883,12 @@ enum MediaStateEnvelopeValidator {
                 return "setting key, scope or payload is invalid"
             }
         case .catalogOrder:
-            guard identifier == "home",
-                  let catalogs = try? decoder.decode([Catalog].self, from: envelope.payload),
-                  !catalogs.isEmpty,
-                  Set(catalogs.map(\.id)).count == catalogs.count else {
-                return "catalog payload is invalid"
+            // Home catalogue ordering stopped participating in media-state sync.
+            // Older OneDrive bundles can still contain this legacy record, but its
+            // payload must not make an otherwise usable bundle incomplete. Validate
+            // only the canonical record identity and ignore the obsolete payload.
+            guard identifier == "home" else {
+                return "catalog order identifier is invalid"
             }
         case .skyStreamMetadata:
             guard identifier == "safe-cloud-v1",
