@@ -86,7 +86,7 @@ actor EclipseServerCatalogService {
 
         let wantsTMDB = uniqueTypes.contains("movie") || uniqueTypes.contains("series")
         let wantsAnime = uniqueTypes.contains("anime")
-        async let tmdbResponse: Result<[TMDBSearchResult], Error> = {
+        let tmdbTask = Task<Result<[TMDBSearchResult], Error>, Never> {
             guard wantsTMDB else { return .success([]) }
             do {
                 guard let url = URL(string: "https://tmdb-filter-s.yana-stoya8.workers.dev/search-title") else {
@@ -130,8 +130,8 @@ actor EclipseServerCatalogService {
                 let encoded = try JSONSerialization.data(withJSONObject: rows)
                 return .success(try JSONDecoder().decode([TMDBSearchResult].self, from: encoded))
             } catch { return .failure(error) }
-        }()
-        async let animeResponse: Result<[TMDBSearchResult], Error> = {
+        }
+        let animeTask = Task<Result<[TMDBSearchResult], Error>, Never> {
             guard wantsAnime else { return .success([]) }
             do {
                 guard let url = URL(string: "https://mydublist-eclipse.yana-stoya8.workers.dev/api/eclipse/anime") else {
@@ -155,9 +155,9 @@ actor EclipseServerCatalogService {
                 let encoded = try JSONSerialization.data(withJSONObject: rows)
                 return .success(try JSONDecoder().decode([TMDBSearchResult].self, from: encoded))
             } catch { return .failure(error) }
-        }()
+        }
 
-        let (tmdbResult, animeResult) = await (tmdbResponse, animeResponse)
+        let (tmdbResult, animeResult) = await (tmdbTask.value, animeTask.value)
         var results: [TMDBSearchResult] = []
         var warnings: [String] = []
         var failedMediaTypes: [String] = []
@@ -177,7 +177,18 @@ actor EclipseServerCatalogService {
             Logger.shared.log("MyDubList-S anime title search failed: \(error.localizedDescription)", type: "Catalog")
         }
 
-        let unique = Self.deduplicatedSearchResults(results)
+        var uniqueByIdentity: [String: TMDBSearchResult] = [:]
+        for result in results {
+            if let existing = uniqueByIdentity[result.stableIdentity] {
+                if (result.isAnime && !existing.isAnime) ||
+                    (result.isAnime == existing.isAnime && result.popularity > existing.popularity) {
+                    uniqueByIdentity[result.stableIdentity] = result
+                }
+            } else {
+                uniqueByIdentity[result.stableIdentity] = result
+            }
+        }
+        let unique = uniqueByIdentity.values.sorted { $0.popularity > $1.popularity }
         let succeeded = failedMediaTypes.isEmpty
         let response = EclipseServerSearchResponse(
             results: unique, succeeded: succeeded,
