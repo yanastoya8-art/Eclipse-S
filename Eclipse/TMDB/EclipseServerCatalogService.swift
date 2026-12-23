@@ -118,23 +118,14 @@ actor EclipseServerCatalogService {
                     "query": query,
                     "mediaTypes": requestedTypes,
                     "filters": [
+                        // Search intentionally ignores browse-only genre, rating,
+                        // country and age-rating preferences. Keep non-browse
+                        // constraints and the English/Spanish audio-language gate.
                         "minimumYear": max(1994, (movieFilters["minimumReleaseYear"] as? Int)
                             ?? (tvFilters["minimumReleaseYear"] as? Int) ?? 1994),
-                        "minimumRating": (movieFilters["minimumRating"] as? Double)
-                            ?? (tvFilters["minimumRating"] as? Double) ?? 6,
                         "minRuntime": 20,
-                        "minAgeRating": 13,
-                        "maxAgeRating": 99,
-                        "hideAllAges": true,
-                        "countryInclude": (movieFilters["originCountries"] as? [String])
-                            ?? (tvFilters["originCountries"] as? [String])
-                            ?? ["US", "GB", "CA", "AU", "MX", "ES", "AR", "CU"],
-                        "countryExclude": (movieFilters["excludedCountries"] as? [String])
-                            ?? (tvFilters["excludedCountries"] as? [String]) ?? [],
                         "languageInclude": ["en", "es"],
                         "languageExclude": [],
-                        "genreInclude": movieIncludeGenres.isEmpty ? tvIncludeGenres : movieIncludeGenres,
-                        "genreExclude": movieExcludeGenres.isEmpty ? tvExcludeGenres : movieExcludeGenres,
                         "yearInclude": (movieFilters["selectedYears"] as? [Int]) ?? (tvFilters["selectedYears"] as? [Int]) ?? [],
                         "yearExclude": (movieFilters["excludedYears"] as? [Int]) ?? (tvFilters["excludedYears"] as? [Int]) ?? []
                     ]
