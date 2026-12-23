@@ -1985,10 +1985,17 @@ final class MediaStateMergeTests: XCTestCase {
             payload: try JSONEncoder().encode([Catalog]()),
             modifiedAt: Date()
         )
-        XCTAssertNotNil(MediaStateEnvelopeValidator.rejectionReason(
+        XCTAssertNil(MediaStateEnvelopeValidator.rejectionReason(
             for: [catalogName: emptyCatalog],
             allowsSystemFields: false
-        ))
+        ), "Legacy Home catalogue-order payloads are ignored because catalogue order is no longer synced or applied")
+
+        var malformedLegacyCatalog = emptyCatalog
+        malformedLegacyCatalog.payload = Data("not-json".utf8)
+        XCTAssertNil(MediaStateEnvelopeValidator.rejectionReason(
+            for: [catalogName: malformedLegacyCatalog],
+            allowsSystemFields: false
+        ), "An obsolete catalogue-order payload must not block an otherwise complete OneDrive bundle")
 
         let skyName = MediaStateRecordName.make(
             kind: .skyStreamMetadata,
