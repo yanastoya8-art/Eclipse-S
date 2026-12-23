@@ -57,153 +57,137 @@ actor EclipseServerCatalogService {
     var lastBrowseFailureDescription: String? { lastBrowseFailure }
     func search(query: String, mediaTypes: [String]) async -> EclipseServerSearchResponse {
         lastSearchSucceeded = false
-        let searchStartedAt = Date.timeIntervalSinceReferenceDate
+        let startedAt = Date.timeIntervalSinceReferenceDate
         let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let uniqueTypes = Array(Set(mediaTypes))
             .filter { ["movie", "series", "anime"].contains($0) }
             .sorted()
         guard !uniqueTypes.isEmpty, !query.isEmpty else {
             lastSearchSucceeded = true
-            return EclipseServerSearchResponse(
-                results: [], succeeded: true, isPartial: false,
-                warnings: [], failedMediaTypes: []
-            )
+            return EclipseServerSearchResponse(results: [], succeeded: true, isPartial: false,
+                                               warnings: [], failedMediaTypes: [])
         }
 
+        // Include active profile filters in the cache identity so a result
+        // accepted under one profile can never leak into another profile.
+        let animeFilters = uniqueTypes.contains("anime") ? await savedSearchFilters(for: "anime") : [:]
+        let movieFilters = uniqueTypes.contains("movie") ? await savedSearchFilters(for: "movie") : [:]
+        let tvFilters = uniqueTypes.contains("series") ? await savedSearchFilters(for: "series") : [:]
+        let filterKeyData = try? JSONSerialization.data(withJSONObject: [
+            "anime": animeFilters, "movie": movieFilters, "series": tvFilters
+        ], options: [.sortedKeys])
+        let filterKey = filterKeyData.flatMap { String(data: $0, encoding: .utf8) } ?? ""
         let searchCacheKey = query.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
-            + "|" + uniqueTypes.joined(separator: ",")
+            + "|" + uniqueTypes.joined(separator: ",") + "|" + filterKey
         if let cached = searchCache[searchCacheKey], cached.expiresAt > Date() {
             lastSearchSucceeded = cached.response.succeeded
             return cached.response
         }
 
-        // Send the submitted title directly to TMDB-S and AniList/MyDubList-S.
-        // Provider discovery is independent: anime no longer depends on TMDB's
-        // first page containing an animation result.
-        let wantsMovies = uniqueTypes.contains("movie")
-        let wantsSeries = uniqueTypes.contains("series")
+        let wantsTMDB = uniqueTypes.contains("movie") || uniqueTypes.contains("series")
         let wantsAnime = uniqueTypes.contains("anime")
+        async let tmdbResponse: Result<[TMDBSearchResult], Error> = {
+            guard wantsTMDB else { return .success([]) }
+            do {
+                guard let url = URL(string: "https://tmdb-filter-s.yana-stoya8.workers.dev/search-title") else {
+                    throw URLError(.badURL)
+                }
+                let requestedTypes = (uniqueTypes.contains("movie") ? ["movie"] : [])
+                    + (uniqueTypes.contains("series") ? ["tv"] : [])
+                let body: [String: Any] = [
+                    "query": query,
+                    "mediaTypes": requestedTypes,
+                    "filters": [
+                        "minimumYear": max(1994, (movieFilters["minimumReleaseYear"] as? Int)
+                            ?? (tvFilters["minimumReleaseYear"] as? Int) ?? 1994),
+                        "minimumRating": (movieFilters["minimumRating"] as? Double)
+                            ?? (tvFilters["minimumRating"] as? Double) ?? 6,
+                        "minRuntime": 20,
+                        "minAgeRating": 13,
+                        "maxAgeRating": 99,
+                        "hideAllAges": true,
+                        "countryInclude": (movieFilters["originCountries"] as? [String])
+                            ?? (tvFilters["originCountries"] as? [String])
+                            ?? ["US", "GB", "CA", "AU", "MX", "ES", "AR", "CU"],
+                        "countryExclude": (movieFilters["excludedCountries"] as? [String])
+                            ?? (tvFilters["excludedCountries"] as? [String]) ?? [],
+                        "languageInclude": ["en", "es"],
+                        "languageExclude": []
+                    ]
+                ]
+                let data = try JSONSerialization.data(withJSONObject: body)
+                var request = URLRequest(url: url, timeoutInterval: 75)
+                request.httpMethod = "POST"
+                request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                request.setValue("application/json", forHTTPHeaderField: "Accept")
+                request.httpBody = data
+                let (responseData, response) = try await Self.tmdbBrowseSession.data(for: request)
+                guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
+                    throw NSError(domain: "TMDBSearchWorker", code: (response as? HTTPURLResponse)?.statusCode ?? -1)
+                }
+                let payload = try JSONSerialization.jsonObject(with: responseData) as? [String: Any]
+                let rows = payload?["results"] as? [[String: Any]] ?? []
+                let encoded = try JSONSerialization.data(withJSONObject: rows)
+                return .success(try JSONDecoder().decode([TMDBSearchResult].self, from: encoded))
+            } catch { return .failure(error) }
+        }()
+        async let animeResponse: Result<[TMDBSearchResult], Error> = {
+            guard wantsAnime else { return .success([]) }
+            do {
+                guard let url = URL(string: "https://mydublist-eclipse.yana-stoya8.workers.dev/api/eclipse/anime") else {
+                    throw URLError(.badURL)
+                }
+                var body = animeFilters
+                body["mode"] = "search"
+                body["query"] = query
+                let data = try JSONSerialization.data(withJSONObject: body)
+                var request = URLRequest(url: url, timeoutInterval: 75)
+                request.httpMethod = "POST"
+                request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                request.setValue("application/json", forHTTPHeaderField: "Accept")
+                request.httpBody = data
+                let (responseData, response) = try await Self.tmdbBrowseSession.data(for: request)
+                guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
+                    throw NSError(domain: "MyDubListSearchWorker", code: (response as? HTTPURLResponse)?.statusCode ?? -1)
+                }
+                let payload = try JSONSerialization.jsonObject(with: responseData) as? [String: Any]
+                let rows = payload?["results"] as? [[String: Any]] ?? []
+                let encoded = try JSONSerialization.data(withJSONObject: rows)
+                return .success(try JSONDecoder().decode([TMDBSearchResult].self, from: encoded))
+            } catch { return .failure(error) }
+        }()
+
+        let (tmdbResult, animeResult) = await (tmdbResponse, animeResponse)
         var results: [TMDBSearchResult] = []
         var warnings: [String] = []
         var failedMediaTypes: [String] = []
-
-        let tmdbTitleTask: Task<Set<String>, Never>? = (wantsMovies || wantsSeries)
-            ? Task {
-                let requestedTMDBTypes = (wantsMovies ? ["movie"] : [])
-                    + (wantsSeries ? ["tv"] : [])
-                return await verifyTMDBSearchTitle(query, mediaTypes: requestedTMDBTypes)
-            }
-            : nil
-        let animeSearchTask: Task<[TMDBSearchResult], Never>? = wantsAnime
-            ? Task {
-                let startedAt = Date.timeIntervalSinceReferenceDate
-                let candidates = await AniListService.shared.searchAnimeResultsWithMAL(
-                    query: query,
-                    tmdbService: TMDBService.shared
-                )
-                Logger.shared.log(
-                    "SearchTiming: direct AniList/MAL anime discovery completed in \(Int((Date.timeIntervalSinceReferenceDate - startedAt) * 1000))ms; candidates=\(candidates.count)",
-                    type: "Catalog"
-                )
-                return candidates
-            }
-            : nil
-
-        let tmdbCandidates: [TMDBSearchResult]
-        do {
-            // Search more than one page so lower-ranked exact title matches
-            // are not lost simply because they fall outside page one.
-            tmdbCandidates = try await TMDBService.shared.searchMulti(query: query, maxPages: 5)
-        } catch {
-            Logger.shared.log(
-                "TMDB multi-search failed queryBytes=\(query.utf8.count): \(error.localizedDescription)",
-                type: "Catalog"
-            )
-            let failed = uniqueTypes.filter { $0 != "anime" }
-            if failed.count == uniqueTypes.count {
-                lastSearchSucceeded = false
-                return EclipseServerSearchResponse(
-                    results: [], succeeded: false, isPartial: false,
-                    warnings: failed.map { "search_failed:\($0)" },
-                    failedMediaTypes: failed
-                )
-            }
-            warnings.append(contentsOf: failed.map { "search_failed:\($0)" })
-            failedMediaTypes.append(contentsOf: failed)
-            results = []
-            let animeCandidates: [TMDBSearchResult]
-            if let animeSearchTask {
-                animeCandidates = await animeSearchTask.value
-            } else {
-                animeCandidates = []
-            }
-            let verifiedAnimeIDs = await verifyMyDubListAnimeCandidates(animeCandidates)
-            results.append(contentsOf: animeCandidates.filter {
-                guard let id = $0.animeIdentitySeed?.anilistId else { return false }
-                return verifiedAnimeIDs.contains(id)
-            })
-            // Continue to the shared deduplication and response assembly below.
-            let succeeded = failedMediaTypes.isEmpty
-            lastSearchSucceeded = succeeded
-            let response = EclipseServerSearchResponse(
-                results: results.sorted { $0.popularity > $1.popularity },
-                succeeded: succeeded, isPartial: true,
-                warnings: warnings, failedMediaTypes: failedMediaTypes.sorted()
-            )
-            return response
+        switch tmdbResult {
+        case .success(let rows): results.append(contentsOf: rows)
+        case .failure(let error):
+            if uniqueTypes.contains("movie") { failedMediaTypes.append("movie") }
+            if uniqueTypes.contains("series") { failedMediaTypes.append("series") }
+            warnings.append("tmdb_search_failed")
+            Logger.shared.log("TMDB-S title search failed: \(error.localizedDescription)", type: "Catalog")
+        }
+        switch animeResult {
+        case .success(let rows): results.append(contentsOf: rows)
+        case .failure(let error):
+            failedMediaTypes.append("anime")
+            warnings.append("mydublist_search_failed")
+            Logger.shared.log("MyDubList-S anime title search failed: \(error.localizedDescription)", type: "Catalog")
         }
 
-        let movieCandidates = tmdbCandidates.filter { $0.mediaType.lowercased() == "movie" }
-        let tvCandidates = tmdbCandidates.filter { $0.mediaType.lowercased() == "tv" }
-        let acceptedTMDBKeys = await tmdbTitleTask?.value ?? []
-        let movieResults = wantsMovies
-            ? movieCandidates.filter { acceptedTMDBKeys.contains("movie:\($0.id)") }
-            : []
-        let tvResults = wantsSeries
-            ? tvCandidates.filter { acceptedTMDBKeys.contains("tv:\($0.id)") }
-            : []
-        if wantsMovies { results.append(contentsOf: movieResults) }
-        if wantsSeries { results.append(contentsOf: tvResults) }
-
-        if let animeSearchTask {
-            let animeCandidates = await animeSearchTask.value
-            let verifiedAnimeIDs = await verifyMyDubListAnimeCandidates(animeCandidates)
-            Logger.shared.log(
-                "SearchTiming: MyDubList-S direct title dub verification finished; candidates=\(animeCandidates.count), accepted=\(verifiedAnimeIDs.count)",
-                type: "Catalog"
-            )
-            results.append(contentsOf: animeCandidates.filter {
-                guard let id = $0.animeIdentitySeed?.anilistId else { return false }
-                return verifiedAnimeIDs.contains(id)
-            })
-        }
-
-        var unique: [String: TMDBSearchResult] = [:]
-        for result in results {
-            if let existing = unique[result.stableIdentity] {
-                // When the same TMDB TV ID is returned by both ordinary TV
-                // search and the anime identity lane, preserve the verified
-                // anime identity so the result opens with anime metadata.
-                if (result.isAnime && !existing.isAnime) ||
-                    (result.isAnime == existing.isAnime && result.popularity > existing.popularity) {
-                    unique[result.stableIdentity] = result
-                }
-            } else {
-                unique[result.stableIdentity] = result
-            }
-        }
+        let unique = Self.deduplicatedSearchResults(results)
         let succeeded = failedMediaTypes.isEmpty
-        Logger.shared.log(
-            "SearchTiming: total search completed in \(Int((Date.timeIntervalSinceReferenceDate - searchStartedAt) * 1000))ms; results=\(unique.count); media=\(uniqueTypes.joined(separator: ","))",
-            type: "Catalog"
+        let response = EclipseServerSearchResponse(
+            results: unique, succeeded: succeeded,
+            isPartial: !failedMediaTypes.isEmpty,
+            warnings: warnings, failedMediaTypes: failedMediaTypes.sorted()
         )
         lastSearchSucceeded = succeeded
-        let response = EclipseServerSearchResponse(
-            results: unique.values.sorted { $0.popularity > $1.popularity },
-            succeeded: succeeded,
-            isPartial: !failedMediaTypes.isEmpty || !warnings.isEmpty,
-            warnings: warnings,
-            failedMediaTypes: failedMediaTypes.sorted()
+        Logger.shared.log(
+            "SearchTiming: provider-owned title search completed in \(Int((Date.timeIntervalSinceReferenceDate - startedAt) * 1000))ms; results=\(unique.count); media=\(uniqueTypes.joined(separator: ","))",
+            type: "Catalog"
         )
         if succeeded {
             if searchCache.count > 120 {
@@ -214,33 +198,35 @@ actor EclipseServerCatalogService {
         return response
     }
 
-    private func verifyTMDBSearchTitle(_ query: String, mediaTypes: [String]) async -> Set<String> {
-        guard let url = URL(string: "https://tmdb-filter-s.yana-stoya8.workers.dev/search-title") else { return [] }
-        do {
-            let body = try JSONSerialization.data(withJSONObject: [
-                "query": query,
-                "mediaTypes": mediaTypes
-            ])
-            var request = URLRequest(url: url, timeoutInterval: 18)
-            request.httpMethod = "POST"
-            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            request.httpBody = body
-            let (data, response) = try await URLSession.shared.data(for: request)
-            guard let http = response as? HTTPURLResponse, http.statusCode == 200,
-                  let payload = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let ids = payload["acceptedIds"] as? [String] else {
-                Logger.shared.log("TMDB-S direct title search unavailable; ordinary results discarded", type: "Catalog")
-                return []
-            }
-            Logger.shared.log(
-                "SearchTiming: TMDB-S direct title search accepted \(ids.count) candidates",
-                type: "Catalog"
-            )
-            return Set(ids)
-        } catch {
-            Logger.shared.log("TMDB-S direct title search failed: \(error.localizedDescription)", type: "Catalog")
-            return []
+    private func savedSearchFilters(for mediaType: String) async -> [String: Any] {
+        let saved: [String: Any] = await MainActor.run {
+            guard let preferences = BrowseFilterPreferences.load(profile: ProfileManager.shared.activeProfileID),
+                  let data = try? JSONEncoder().encode(preferences),
+                  let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let configurations = root["configurationsByMediaType"] as? [String: Any] else { return [:] }
+            return (configurations[mediaType] ?? configurations[mediaType.capitalized]) as? [String: Any] ?? [:]
         }
+        var filters = saved
+        let selected = filters["selectedGenreKeys"] as? [String] ?? []
+        let excluded = filters["excludedGenreKeys"] as? [String] ?? []
+        if mediaType == "anime" {
+            filters["includeGenres"] = filters["animeGenres"] ?? selected.filter { !$0.lowercased().hasPrefix("keyword-") }
+            filters["includeTags"] = filters["animeKeywords"] ?? selected.filter { $0.lowercased().hasPrefix("keyword-") }.map { String($0.dropFirst("keyword-".count)) }
+            filters["excludeGenres"] = filters["excludedAnimeGenres"] ?? excluded.filter { !$0.lowercased().hasPrefix("keyword-") }
+            filters["excludeTags"] = filters["excludedAnimeKeywords"] ?? excluded.filter { $0.lowercased().hasPrefix("keyword-") }.map { String($0.dropFirst("keyword-".count)) }
+            filters["minimumYear"] = max(1994, filters["minimumReleaseYear"] as? Int ?? 1994)
+            let rating = (filters["minimumRating"] as? Double) ?? (filters["voteAverageGte"] as? Double) ?? 6
+            filters["minimumScore"] = Int(ceil(max(0, min(10, rating)) * 10))
+            filters["minimumAge"] = 13
+            filters["originCountries"] = filters["originCountries"] ?? filters["selectedCountryCodes"] ?? ["US", "GB", "CA", "AU", "MX", "ES", "AR", "CU"]
+            filters["hideSpecialsAndOVAs"] = true
+            filters["hideUnreleased"] = false
+        } else {
+            filters["minimumReleaseYear"] = max(1994, filters["minimumReleaseYear"] as? Int ?? 1994)
+            filters["minimumRating"] = (filters["minimumRating"] as? Double) ?? (filters["voteAverageGte"] as? Double) ?? 6
+            filters["originCountries"] = filters["originCountries"] ?? filters["selectedCountryCodes"] ?? ["US", "GB", "CA", "AU", "MX", "ES", "AR", "CU"]
+        }
+        return filters
     }
 
     private func verifyTMDBSearchCandidates(_ candidates: [TMDBSearchResult], media: String) async -> Set<String> {
