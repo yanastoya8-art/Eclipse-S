@@ -3350,6 +3350,10 @@ struct MediaDetailContentView: View {
     }
 
     private var animeAgeRatingLookupKey: String {
+        // Certification belongs to the anime series, not the currently
+        // selected season. Season-specific AniList/MAL IDs change on every
+        // season tap; including them here cancelled the previous lookup,
+        // cleared the visible age chip, and rebuilt the hero metadata stack.
         [
             searchResult.stableIdentity,
             String(isAnimeShow),
@@ -3357,8 +3361,6 @@ struct MediaDetailContentView: View {
             String(searchResult.animeIdentitySeed?.malId ?? 0),
             String(exactAnimeNavigationSeedAniListId ?? 0),
             String(animeMetadata?.id ?? 0),
-            String(ratingAniListID ?? 0),
-            String(ratingMALID ?? 0),
             selectedLanguage
         ].joined(separator: "|")
     }
@@ -3424,7 +3426,10 @@ struct MediaDetailContentView: View {
             )
         }()
         let seededIdentity = searchResult.animeIdentitySeed
-        var resolvedMALID = ratingMALID ?? seededIdentity?.malId
+        // Use the series identity for its age certification. ratingMALID is
+        // intentionally season-scoped for rating-note/tracker actions and
+        // must not change the age lookup when the user selects another season.
+        var resolvedMALID = seededIdentity?.malId ?? animeMetadata?.malId
         let seededID = [
             preferredAniListID,
             exactAnimeNavigationSeedAniListId,
