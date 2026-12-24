@@ -1530,20 +1530,18 @@ final class LocalNotificationManager: NSObject, ObservableObject {
             }
         }
 
-        // If TMDB/AniMap hydration is temporarily unavailable, still use the
-        // saved per-season AniList identities instead of querying TMDB with a
-        // malformed subscription ID.
-        do {
-            let airingEntries = try await AniListService.shared.fetchAiringSchedule(
-                daysAhead: min(max(dayCount, 1), 62),
-                perPage: 100
-            )
-            return airingEntries
-                .filter { providerIDs.contains($0.mediaId) && $0.airingAt >= start && $0.airingAt <= end }
-                .map { ScheduleEntry(animeEntry: $0) }
-        } catch {
-            throw detailFailure ?? error
-        }
+        // Notification schedules are intentionally independent of AniList airing
+        // timetables and all dub/catalogue providers. TMDB supplies the episode
+        // inventory and release dates; AniMap supplies the AniList season identity.
+        // If either source is unavailable, preserve the existing scheduled state
+        // and retry later rather than silently switching to another schedule source.
+        if let detailFailure { throw detailFailure }
+        throw NSError(
+            domain: "Eclipse.AnimeNotifications",
+            code: 1,
+            userInfo: [NSLocalizedDescriptionKey:
+                "TMDB/AniMap episode data is unavailable for this anime notification."]
+        )
     }
 
     private func tmdbNotificationScheduleSnapshot(dayCount: Int) async -> NotificationScheduleSnapshot {
