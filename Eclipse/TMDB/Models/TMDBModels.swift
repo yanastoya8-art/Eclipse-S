@@ -649,7 +649,7 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
 
     // Legacy catalogue fields remain decodable for old cache compatibility,
     // but no local catalogue/database is used by current browse or detail flows.
-    var isServerCatalogueVerified: Bool { false }
+    var isServerCatalogueVerified: Bool { serverCatalogueVerified == true }
     var isDatabaseOwnedEpisodicMedia: Bool { false }
 
     // Dub-provider provenance is not proof of official production.
@@ -973,7 +973,8 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
         productionFilterExempt = try container.decodeIfPresent(Bool.self, forKey: .productionFilterExempt)
         let allowedPendingFields: Set<String> = ["production", "ageRating", "rating", "runtime"]
         let decodedPendingFields = try container.decodeIfPresent([String].self, forKey: .metadataPending) ?? []
-        metadataPending = Array(Set(decodedPendingFields.filter { allowedPendingFields.contains($0) })).sorted()
+        let pendingFields = Array(Set(decodedPendingFields.filter { allowedPendingFields.contains($0) })).sorted()
+        metadataPending = pendingFields.isEmpty ? nil : pendingFields
         ageRating = try container.decodeIfPresent(String.self, forKey: .ageRating)
         runtimeMinutes = try container.decodeIfPresent(Int.self, forKey: .runtimeMinutes).flatMap { $0 > 0 && $0 <= 1_000 ? $0 : nil }
         runtimeMinMinutes = try container.decodeIfPresent(Int.self, forKey: .runtimeMinMinutes).flatMap { $0 > 0 && $0 <= 1_000 ? $0 : nil }
@@ -1065,8 +1066,9 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
     }
 
     var fullPosterURL: String? {
-        // Browse cards use title-bearing poster art. The separate detail-page
-        // hero continues to use titlelessPosterURL / artwork.url.
+        // Detail-page poster artwork must be independently validated and
+        // titleless. A Browse poster (TMDB posterPath or AniList cover) is
+        // title-bearing catalogue art and must not be promoted into the hero.
         if let posterURL,
            let url = URL(string: posterURL),
            url.scheme?.lowercased() == "https",
@@ -1074,33 +1076,26 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
             return url.absoluteString
         }
 
-        let language = originalLanguage?.lowercased() ?? ""
-        let asianAnimationCountries: Set<String> = ["JP", "CN", "KR", "TW"]
-        let isAnime = animeIdentitySeed != nil
-            || isAnimeHint == true
-            || (genreIds?.contains(16) == true
-                && (["ja", "zh", "ko"].contains(language)
-                    || originCountry?.contains(where: { asianAnimationCountries.contains($0) }) == true))
-
-        if isAnime,
-           let animeArtworkURL,
-           let url = URL(string: animeArtworkURL),
+        // Fanart's movie poster is an explicitly selected high-quality asset.
+        // Prefer it over TMDB's ordinary localized poster path.
+        if isMovie,
+           let fanartTVPosterURL,
+           let url = URL(string: fanartTVPosterURL),
            url.scheme?.lowercased() == "https",
            url.host != nil {
             return url.absoluteString
         }
 
-        if let posterPath, !posterPath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return TMDBImageRequestPolicy.urlString(for: posterPath, kind: .poster)
+        if let titlelessPosterURL,
+           let url = URL(string: titlelessPosterURL),
+           url.scheme?.lowercased() == "https",
+           url.host != nil {
+            return url.absoluteString
         }
 
-        if isAnime {
-            return fanartTVPosterURL
-        }
-        if isMovie {
-            return fanartTVPosterURL
-        }
-        return tvMazePosterURL ?? fanartTVPosterURL
+        // Do not fall back to TMDB posterPath, AniList covers, or wide
+        // backdrops here. Those belong to the separate Browse-card resolver.
+        return nil
     }
 
     var fullBackdropURL: String? {

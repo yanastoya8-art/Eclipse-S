@@ -491,8 +491,18 @@ final class VerifiedCatalogSourceDecodingTests: XCTestCase {
                 catalogSource: source
             )
             XCTAssertTrue(result.isProviderOwnedAnime)
-            XCTAssertTrue(result.bypassesUnofficialProducerFilter)
+            // Dub-catalogue provenance verifies language eligibility, not
+            // whether the production is official.
+            XCTAssertFalse(result.bypassesUnofficialProducerFilter)
         }
+    }
+
+    func testOnlyExplicitServerProductionExemptionBypassesUnofficialProducerFilter() throws {
+        let data = Data(#"{"id":1500000002,"media_type":"anime","is_anime_hint":true,"catalog_source":"Anikoto","server_catalogue_verified":true,"production_filter_exempt":true}"#.utf8)
+        let result = try JSONDecoder().decode(TMDBSearchResult.self, from: data)
+
+        XCTAssertTrue(result.isProviderOwnedAnime)
+        XCTAssertTrue(result.bypassesUnofficialProducerFilter)
     }
 }
 
