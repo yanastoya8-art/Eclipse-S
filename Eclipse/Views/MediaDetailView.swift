@@ -4015,10 +4015,11 @@ struct MediaDetailContentView: View {
                     seasonDetail: Binding(
                         get: { seasonDetailVisibleInEpisodePicker },
                         set: { updated in
-                            guard let updated else {
-                                seasonDetail = nil
-                                return
-                            }
+                            // A nil write means the child is beginning a season
+                            // transition. Keep the last resolved payload alive until
+                            // the replacement arrives so unrelated detail content
+                            // and the existing episode surface do not flash away.
+                            guard let updated else { return }
                             guard let previous = seasonDetail,
                                   previous.seasonNumber == updated.seasonNumber else {
                                 seasonDetail = updated
