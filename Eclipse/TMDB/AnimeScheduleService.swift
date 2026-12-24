@@ -18,8 +18,14 @@ enum ScheduleReleaseDatePolicy {
         // AI research confirms a calendar date from a cited announcement, but
         // intentionally has no clock time. Do not mistake that for an unknown date.
         switch provider {
-        case .aiSpanishDub, .dubOnly, .tsuzuki, .seaDub, .tmdb:
+        case .aiSpanishDub, .tsuzuki, .seaDub, .tmdb:
+            // These sources publish a confirmed calendar date even when the
+            // precise clock time is not available.
             return true
+        case .dubOnly:
+            // DubOnly is a timetable source: a date without a published
+            // airing time is not independently confirmed.
+            return hasKnownAiringTime
         default:
             return hasKnownAiringTime
         }
