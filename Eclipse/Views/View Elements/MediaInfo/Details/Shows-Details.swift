@@ -1161,7 +1161,11 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
         let posterHeight: CGFloat = isTvOS ? 285 : 144
 
         Button {
-            withAnimation(.spring(response: 0.35, dampingFraction: 0.82)) {
+            // Avoid animating replacement of the large anime episode subtree
+            // while AniList-backed season details are being hydrated.
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) {
                 selectSeason(season, tvShowId: tvShow.id)
             }
         } label: {
@@ -2002,11 +2006,16 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
         downloadEpisodePlaybackContext = nil
         downloadAllSpecialContext = nil
 #endif
-        selectedSeason = season
-        if wasShowingSpecial {
-            selectedEpisodeForSearch = seasonDetail.flatMap { visibleEpisodes(for: $0).first }
+        // Apply the season selection atomically without implicit animations.
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            selectedSeason = season
+            if wasShowingSpecial {
+                selectedEpisodeForSearch = seasonDetail.flatMap { visibleEpisodes(for: $0).first }
+            }
+            currentSeasonTitle = isAnime ? (animeSeasonTitles?[season.seasonNumber] ?? season.name) : nil
         }
-        currentSeasonTitle = isAnime ? (animeSeasonTitles?[season.seasonNumber] ?? season.name) : nil
         loadSeasonDetails(tvShowId: tvShowId, season: season)
     }
 
@@ -2022,11 +2031,15 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
         seasonLoadTask?.cancel()
         seasonLoadGeneration += 1
         let generation = seasonLoadGeneration
-        currentSeasonTitle = isAnime ? (animeSeasonTitles?[season.seasonNumber] ?? season.name) : nil
-        isLoadingSeason = true
-        seasonDetail = nil
-        selectedEpisodeForSearch = nil
-        selectedEpisodePlaybackContext = nil
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            currentSeasonTitle = isAnime ? (animeSeasonTitles?[season.seasonNumber] ?? season.name) : nil
+            isLoadingSeason = true
+            seasonDetail = nil
+            selectedEpisodeForSearch = nil
+            selectedEpisodePlaybackContext = nil
+        }
 #if !os(tvOS)
         downloadEpisodePlaybackContext = nil
 #endif
