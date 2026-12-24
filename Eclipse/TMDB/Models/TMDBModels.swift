@@ -2663,7 +2663,17 @@ struct TMDBContentRatings: Codable {
     }
 
     var preferredCertification: MaturityRating.Certification? {
-        MaturityRating.preferredEuropeanCertification(certificationsByRegion: certificationsByRegion)
+        // Eclipse's age-filter policy uses a stable provider-region order,
+        // independent of the device locale: Canada first, Spain second, then
+        // Korean, Turkish, Japanese and Chinese certifications.
+        let preferredRegions = ["CA", "ES", "KR", "TR", "JP", "CN"]
+        let eligibleRegions = certificationsByRegion.filter {
+            preferredRegions.contains($0.key.uppercased())
+        }
+        return MaturityRating.preferredCertification(
+            certificationsByRegion: eligibleRegions,
+            regions: preferredRegions
+        )
     }
 
     /// TV-MA / TV-G from a non-preferred board must not replace a regional
