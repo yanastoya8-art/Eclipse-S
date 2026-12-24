@@ -425,10 +425,31 @@ final class CuevanaCurrentRouteTests: XCTestCase {
 }
 
 final class TMDBAnimeAgeCertificationEndpointTests: XCTestCase {
-    func testTVContentRatingsEndpointDecodesTeenCertification() throws {
+    func testUSOnlyTVRatingDoesNotOverrideConfiguredRegionalPriority() throws {
         let data = Data(#"{"id":123,"results":[{"iso_3166_1":"US","rating":"TV-14"}]}"#.utf8)
         let ratings = try JSONDecoder().decode(TMDBContentRatings.self, from: data)
+        XCTAssertEqual(ratings.filterRating, .unknown)
+    }
+
+    func testCanadaCertificationTakesPriorityOverSpanishCertification() throws {
+        let data = Data(#"{"id":123,"results":[{"iso_3166_1":"ES","rating":"18"},{"iso_3166_1":"CA","rating":"14A"}]}"#.utf8)
+        let ratings = try JSONDecoder().decode(TMDBContentRatings.self, from: data)
         XCTAssertEqual(ratings.filterRating, .age14)
+        XCTAssertEqual(ratings.preferredCertification?.region, "CA")
+    }
+
+    func testSpanishCertificationIsUsedWhenCanadianRatingIsUnavailable() throws {
+        let data = Data(#"{"id":123,"results":[{"iso_3166_1":"ES","rating":"16"}]}"#.utf8)
+        let ratings = try JSONDecoder().decode(TMDBContentRatings.self, from: data)
+        XCTAssertEqual(ratings.filterRating, .age16)
+        XCTAssertEqual(ratings.preferredCertification?.region, "ES")
+    }
+
+    func testAsianCertificationIsUsedWhenCanadaAndSpainAreUnavailable() throws {
+        let data = Data(#"{"id":123,"results":[{"iso_3166_1":"KR","rating":"15"}]}"#.utf8)
+        let ratings = try JSONDecoder().decode(TMDBContentRatings.self, from: data)
+        XCTAssertEqual(ratings.filterRating, .mature)
+        XCTAssertEqual(ratings.preferredCertification?.region, "KR")
     }
 
     func testMovieReleaseDatesEndpointRecognizesExplicitAllAgesCertification() throws {
