@@ -1161,11 +1161,7 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
         let posterHeight: CGFloat = isTvOS ? 285 : 144
 
         Button {
-            // Avoid animating replacement of the large anime episode subtree
-            // while AniList-backed season details are being hydrated.
-            var transaction = Transaction()
-            transaction.disablesAnimations = true
-            withTransaction(transaction) {
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.82)) {
                 selectSeason(season, tvShowId: tvShow.id)
             }
         } label: {
@@ -2006,16 +2002,11 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
         downloadEpisodePlaybackContext = nil
         downloadAllSpecialContext = nil
 #endif
-        // Apply the season selection atomically without implicit animations.
-        var transaction = Transaction()
-        transaction.disablesAnimations = true
-        withTransaction(transaction) {
-            selectedSeason = season
-            if wasShowingSpecial {
-                selectedEpisodeForSearch = seasonDetail.flatMap { visibleEpisodes(for: $0).first }
-            }
-            currentSeasonTitle = isAnime ? (animeSeasonTitles?[season.seasonNumber] ?? season.name) : nil
+        selectedSeason = season
+        if wasShowingSpecial {
+            selectedEpisodeForSearch = seasonDetail.flatMap { visibleEpisodes(for: $0).first }
         }
+        currentSeasonTitle = isAnime ? (animeSeasonTitles?[season.seasonNumber] ?? season.name) : nil
         loadSeasonDetails(tvShowId: tvShowId, season: season)
     }
 
@@ -2031,9 +2022,7 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
         seasonLoadTask?.cancel()
         seasonLoadGeneration += 1
         let generation = seasonLoadGeneration
-        var transaction = Transaction()
-        transaction.disablesAnimations = true
-        withTransaction(transaction) {
+        withAnimation(.easeInOut(duration: 0.22)) {
             currentSeasonTitle = isAnime ? (animeSeasonTitles?[season.seasonNumber] ?? season.name) : nil
             isLoadingSeason = true
             seasonDetail = nil
