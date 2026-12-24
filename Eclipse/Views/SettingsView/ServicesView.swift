@@ -164,7 +164,6 @@ struct ServicesView: View {
     @State private var stremioURL = ""
     @State private var stremioError: String?
     @State private var showStremioError = false
-    @State private var pendingConfigureAddon: StremioAddon?
 
     @State private var pendingSkyStreamUninstall: PendingSkyStreamUninstall?
     @State private var skyStreamUninstallError: String?
@@ -322,9 +321,6 @@ struct ServicesView: View {
                 Button("OK", role: .cancel) { bulkSourceActivationError = nil }
             } message: {
                 Text(bulkSourceActivationError ?? "One or more sources could not be updated.")
-            }
-            .sheet(item: $pendingConfigureAddon) { addon in
-                StremioConfigureView(addon: addon, manager: stremioManager)
             }
 #if os(tvOS)
             .fullScreenCover(isPresented: $showSkyStreamManager) {
@@ -1518,9 +1514,6 @@ struct ServicesView: View {
                 await MainActor.run {
                     stremioURL = ""
                     reloadAutoModeSelectionFromDefaults()
-                    if shouldPromptForStremioConfiguration(addon) {
-                        pendingConfigureAddon = addon
-                    }
                 }
             } catch {
                 await MainActor.run {
@@ -1529,15 +1522,6 @@ struct ServicesView: View {
                 }
             }
         }
-    }
-
-    private func shouldPromptForStremioConfiguration(_ addon: StremioAddon) -> Bool {
-        let hints = addon.manifest.behaviorHints
-        guard hints?.configurable == true else { return false }
-        if hints?.configurationRequired == true {
-            return true
-        }
-        return addon.manifest.supportsCatalogs && addon.manifest.homeCatalogs.isEmpty
     }
 
     private func autoModeSelectionBinding(for item: AutoModeSourceItem) -> Binding<Bool> {
@@ -2114,7 +2098,6 @@ struct StremioAddonRow: View {
     var onMoveUp: (() -> Void)? = nil
     var onMoveDown: (() -> Void)? = nil
     var onRemove: (() -> Void)? = nil
-    @State private var showConfigure = false
     @State private var showReconfigure = false
     @State private var reconfigureURL = ""
     @State private var reconfigureError: String?
@@ -2148,10 +2131,6 @@ struct StremioAddonRow: View {
             return manager.isAddonEnabled(managed)
         }
         return manager.isAddonEnabled(addon)
-    }
-
-    private var isConfigurable: Bool {
-        addon.manifest.behaviorHints?.configurable == true
     }
 
     private var resourceLabels: [(title: String, systemImage: String, dimmed: Bool)] {
@@ -2329,13 +2308,6 @@ struct StremioAddonRow: View {
             }
         }
         .contextMenu {
-            if isConfigurable && canAdminister {
-                Button {
-                    showConfigure = true
-                } label: {
-                    Label("Configure", systemImage: "gearshape")
-                }
-            }
             if canAdminister {
                 Button {
                     showReconfigure = true
@@ -2365,9 +2337,6 @@ struct StremioAddonRow: View {
             }
         }
 #endif
-        .sheet(isPresented: $showConfigure) {
-            StremioConfigureView(addon: addon, manager: manager)
-        }
         .modifier(ReconfigureStremioAddonModifier(
             isPresented: $showReconfigure,
             addonURL: $reconfigureURL,
