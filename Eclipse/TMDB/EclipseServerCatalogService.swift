@@ -767,7 +767,7 @@ actor EclipseServerCatalogService {
             URLQueryItem(name: "minAgeRating", value: String(minimumAge)),
             URLQueryItem(name: "maxAgeRating", value: String(maximumAge)),
             URLQueryItem(name: "hideAllAges", value: hideAllAges ? "1" : "0"),
-            URLQueryItem(name: "certificationCountry", value: "US"),
+            URLQueryItem(name: "certificationCountry", value: "CA"),
             URLQueryItem(name: "sort_by", value: (filters["sortBy"] as? String)
                 ?? (filters["sortRawValue"] as? String) ?? "popularity.desc")
         ]
