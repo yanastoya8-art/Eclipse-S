@@ -11697,6 +11697,13 @@ final class TrackerManager: NSObject, ObservableObject {
             }
             return nil
         } catch {
+            // Profile changes and view/task replacement can cancel this lookup.
+            // Cancellation is expected control flow, not a failed MAL mapping.
+            if Task.isCancelled
+                || error is CancellationError
+                || (error as? URLError)?.code == .cancelled {
+                return nil
+            }
             Logger.shared.log("Failed to resolve MAL ID for AniList \(aniListId): \(error.localizedDescription)", type: "Tracker")
             return nil
         }
