@@ -1395,6 +1395,23 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                 EmptyView()
             }
         }
+        .overlay(alignment: .top) {
+            if isLoadingSeason, activeSeasonDetail != nil {
+                HStack(spacing: 8) {
+                    ProgressView()
+                        .tint(.white)
+                    Text("Loading selected season…")
+                        .font(.caption.weight(.medium))
+                        .foregroundColor(.white)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(.ultraThinMaterial, in: Capsule())
+                .padding(.top, 4)
+                .transition(.opacity)
+                .accessibilityIdentifier("mediaDetail.seasonLoadingOverlay")
+            }
+        }
     }
 
     @ViewBuilder
