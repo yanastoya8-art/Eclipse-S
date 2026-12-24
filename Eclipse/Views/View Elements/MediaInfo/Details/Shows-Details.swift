@@ -1161,9 +1161,7 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
         let posterHeight: CGFloat = isTvOS ? 285 : 144
 
         Button {
-            withAnimation(.spring(response: 0.35, dampingFraction: 0.82)) {
-                selectSeason(season, tvShowId: tvShow.id)
-            }
+            selectSeason(season, tvShowId: tvShow.id)
         } label: {
             VStack(spacing: 8) {
                 ZStack(alignment: .bottom) {
@@ -1239,6 +1237,7 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                     y: isSelected ? 6 : 3
                 )
                 .scaleEffect(isSelected ? 1.0 : 0.96)
+                .animation(.spring(response: 0.35, dampingFraction: 0.82), value: isSelected)
 
                 Text(season.name)
                     .font(isTvOS ? .system(size: 26) : .caption)
@@ -2022,13 +2021,13 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
         seasonLoadTask?.cancel()
         seasonLoadGeneration += 1
         let generation = seasonLoadGeneration
-        withAnimation(.easeInOut(duration: 0.22)) {
-            currentSeasonTitle = isAnime ? (animeSeasonTitles?[season.seasonNumber] ?? season.name) : nil
-            isLoadingSeason = true
-            seasonDetail = nil
-            selectedEpisodeForSearch = nil
-            selectedEpisodePlaybackContext = nil
-        }
+        // Keep the previous season payload mounted while the next season hydrates.
+        // Clearing it here replaces the entire episode list with the loading view and
+        // produces a visible flash on every rapid season change.
+        currentSeasonTitle = isAnime ? (animeSeasonTitles?[season.seasonNumber] ?? season.name) : nil
+        isLoadingSeason = true
+        selectedEpisodeForSearch = nil
+        selectedEpisodePlaybackContext = nil
 #if !os(tvOS)
         downloadEpisodePlaybackContext = nil
 #endif
