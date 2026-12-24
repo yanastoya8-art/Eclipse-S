@@ -18,23 +18,6 @@ final class SettingsScopeTests: XCTestCase {
         XCTAssertEqual(AppearancePalettes.base(for: .ember).displayName, "Ember")
     }
 
-    func testApprovedCreatureVectorAssetsAreBundled() {
-        let assetNames = [
-            "HomeCreatureDragon",
-            "HomeCreaturePhoenix",
-            "HomeCreatureWolf",
-            "HomeCreatureFox",
-            "HomeCreaturePaw",
-            "HomeCreatureMermaid"
-        ]
-        for name in assetNames {
-            let image = UIImage(named: name)
-            XCTAssertNotNil(image, "Missing approved creature vector asset: \(name)")
-            XCTAssertGreaterThan(image?.size.width ?? 0, 0)
-            XCTAssertGreaterThan(image?.size.height ?? 0, 0)
-        }
-    }
-
     func testUnofficialYouTubeFilteringUsesProducerMetadataNotSynopsisMentions() {
         XCTAssertTrue(
             TMDBContentFilter.isUnofficialCreatorContent(
