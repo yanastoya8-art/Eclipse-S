@@ -373,7 +373,7 @@ struct SoraApp: App {
                     MediaStateSyncBootstrap.markCloudKitUpgradeNoticeHandled()
                 }
             } message: {
-                Text("Earlier versions of Eclipse automatically synced your library and watch progress through iCloud on this device. That sync is now off, and no data was deleted. You can keep it off or explicitly resume syncing.")
+                Text("Earlier versions of Luna automatically synced your library and watch progress through iCloud on this device. That sync is now off, and no data was deleted. You can keep it off or explicitly resume syncing.")
             }
 #if DEBUG
             .onOpenURL { url in
