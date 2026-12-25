@@ -719,16 +719,12 @@ jobs:
           if not bundle_id or int(size) <= 0 or not download_url.startswith("https://") or not download_url.endswith(".ipa"):
               raise SystemExit("AltStore Classic IPA metadata is invalid")
           datetime.datetime.fromisoformat(release_date.replace("Z", "+00:00"))
-          path.write_text(json.dumps(feed, indent=2, ensure_ascii=False) + "\\n")
+          path.write_text(json.dumps(feed, indent=2, ensure_ascii=False) + "\n")
           parsed = json.loads(path.read_text())
           if parsed != feed:
               raise SystemExit("AltStore Classic source JSON round-trip validation failed")
           print(f"Validated AltStore Classic feed for {bundle_id}, version {version}, build {build}.")
           PY
-
-          # Also keep the Pages root copy available at the same legacy URL users
-          # already added in AltStore Classic.
-          cp "$SITE_DIR/source.json" "$SITE_DIR/source.json"
 
           cat > "$SITE_DIR/index.html" <<'HTML'
           <!doctype html><html><head><meta charset="utf-8"><title>Luna SideStore</title></head>
