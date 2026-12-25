@@ -411,6 +411,29 @@ jobs:
           echo "MPVKIT_LOCAL_ARTIFACTS_DIR=$MPVKIT_LOCAL_ARTIFACTS_DIR" >> "$GITHUB_ENV"
           echo "Using local MPVKit checkout: $(git -C MPVKit rev-parse HEAD)"
 
+      - name: Apply Luna app icon
+        run: |
+          set -euo pipefail
+
+          ICON_SOURCE="$RUNNER_TEMP/luna-icon-source"
+          ICON_PNG="$RUNNER_TEMP/luna-icon.png"
+          curl --fail --location --retry 3 --retry-all-errors --silent --show-error \
+            'https://lh3.google.com/gg/AATV_T7wm65QMwXtf8HyUsvyfhKCHtflTx8Jq7MX7vyKVnTAL_oDjTkmpLA7b5bFRYb-iiCoKMyBIUBA6MsW5N3vkVosyhmmND8iryedXcZhGfN3QOGwfoIRoFUelBFL-NxXnx3DKF94n6nahnJoz4p1cfiJMY03wNjIdMSR-ax-WuJcjE3v8nA=s1024-rw' -o "$ICON_SOURCE"
+          sips -s format png "$ICON_SOURCE" --out "$ICON_PNG" >/dev/null
+
+          WIDTH="$(sips -g pixelWidth "$ICON_PNG" | awk '/pixelWidth/ {print $2}')"
+          HEIGHT="$(sips -g pixelHeight "$ICON_PNG" | awk '/pixelHeight/ {print $2}')"
+          if [[ -z "$WIDTH" || "$WIDTH" != "$HEIGHT" || "$WIDTH" -lt 1024 ]]; then
+            echo "::error::The supplied Luna app icon must be square and at least 1024x1024; received ${WIDTH:-unknown}x${HEIGHT:-unknown}."
+            exit 1
+          fi
+          sips --resampleHeightWidth 1024 1024 "$ICON_PNG" >/dev/null
+
+          ICON_SET="Eclipse/Assets.xcassets/AppIcon.appiconset"
+          cp "$ICON_PNG" "$ICON_SET/Default.png"
+          cp "$ICON_PNG" "$ICON_SET/Dark mode.png"
+          cp "$ICON_PNG" "$ICON_SET/tinted.png"
+
       - name: Build unsigned archive
         env:
           BUILD_NUMBER: ${{ github.run_number }}
