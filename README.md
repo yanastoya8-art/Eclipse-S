@@ -22,7 +22,7 @@ It has 4 paths for verifying language availability.
 Title verified by either one of the paths is accepted as having Spanish dub.
 
 Content that does not match my requirements or TMDB does not have info for the selected preferences is excluded.
-After filtering it returns the results to the app. There is no inapp filtering.
+After filtering it returns the results to the app. There is no in-app filtering.
 
 For Upcoming content language and rating filtering is skipped. Only content with verified release year is fetched to the app.
 
@@ -34,13 +34,13 @@ TMDB is used for providing Full HD or preferably Ultra HD tumbnail regular poste
 Eclipse sends its contnet and browsing preferences to MyDubList-S and it performs all language, genre, year, age rating, rating, sorting and unnoficial production exclusion filtering using TMDB and Anilist metadata. By default hentai, yuri, yaori, special and ovas, anime movies, content with unofficial production, episode runtimpe below 20 minutes and content released before 1994 is excluded. Genre filtering uses OR logic. It excludes all content that is not in Spanish (Castellano or Latino) or English dubbed. 
 
 Content that does not match my requirements or both TMDB and Anilist do not have info for the selected preferences is excluded.
-After filtering it returns the results to the app. There is no inapp filtering.
+After filtering it returns the results to the app. There is no in app filtering.
 
 For Upcoming content language and rating filtering is skipped. Only content with verified release year is fetched to the app.
 
 # Searching
 
-The app sends the written title to both TMDB-S and MyDubList-S (when pressing the blue search button in keyboard) . They perform only runtime filter (content with runtime below 20 minutes is excluded), production (content with unofficial production is excluded), and language filtering ( content without Spanish or English native or dubbed audio is excluded) and return the results to the app. There is no inapp filtering.
+The app sends the written title to both TMDB-S and MyDubList-S (when pressing the blue search button in keyboard) . They perform only runtime filter (content with runtime below 20 minutes is excluded), production (content with unofficial production is excluded), and language filtering ( content without Spanish or English native or dubbed audio is excluded) and return the results to the app. There is no in-app filtering.
 
 # Detail Page
 
