@@ -606,6 +606,7 @@ struct CollectionCard: View {
     var isLandscape: Bool = false
     @State private var showingRenameAlert = false
     @State private var renameText = ""
+    @State private var landscapeBackdropURL: String?
 
     private var previewItems: [LibraryItem] { visibleItems(collection.items) }
     private var cardSide: CGFloat { isTvOS ? 320 : 160 * iPadScale }
@@ -647,6 +648,16 @@ struct CollectionCard: View {
                 }
             }
         }
+        .task(id: previewItems.sorted(by: { $0.dateAdded < $1.dateAdded }).last?.searchResult.stableIdentity) {
+            guard isLandscape,
+                  let featured = previewItems.sorted(by: { $0.dateAdded < $1.dateAdded }).last,
+                  let image = await TMDBService.shared.getTitlelessFullHDBackdrop(
+                    id: featured.searchResult.id,
+                    mediaType: featured.searchResult.isMovie ? "movie" : "tv",
+                    isAnime: false
+                  ) else { return }
+            landscapeBackdropURL = image.url
+        }
 #if !os(tvOS)
         .contextMenu {
             if collection.name != "Bookmarks" {
@@ -663,10 +674,12 @@ struct CollectionCard: View {
     @ViewBuilder
     private var landscapeArtwork: some View {
         if let featured = previewItems.sorted(by: { $0.dateAdded < $1.dateAdded }).last {
-            ResilientArtworkImage(urls: LibraryPosterArtwork.urls(for: featured.searchResult), decodeSize: CGSize(width: 960, height: 540), contentMode: .fill) {
-                FallbackImageView(isMovie: featured.searchResult.isMovie, size: CGSize(width: cardSide, height: landscapeHeight), expandsToFillContainer: true)
-            }
-            .frame(maxWidth: .infinity).frame(height: landscapeHeight).clipped()
+            KFImage(URL(string: landscapeBackdropURL ?? LibraryPosterArtwork.urls(for: featured.searchResult).first ?? ""))
+                .placeholder {
+                    FallbackImageView(isMovie: featured.searchResult.isMovie, size: CGSize(width: cardSide, height: landscapeHeight), expandsToFillContainer: true)
+                }
+                .resizable().aspectRatio(contentMode: .fill)
+                .frame(maxWidth: .infinity).frame(height: landscapeHeight).clipped()
         } else {
             RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white.opacity(0.10))
                 .overlay(Image(systemName: "folder").font(.system(size: 30)).foregroundColor(.white.opacity(0.6)))
