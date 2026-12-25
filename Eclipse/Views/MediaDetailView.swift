@@ -2406,7 +2406,7 @@ struct MediaDetailContentView: View {
     @ViewBuilder
     private func iPadImmersiveBackdrop(proxy: GeometryProxy) -> some View {
         // In landscape the artwork is a true edge-to-edge banner. The
-        // synopsis and episode list remain on Eclipse's normal background below.
+        // synopsis and episode list remain on Luna's normal background below.
         let bannerHeight = min(max(proxy.size.height * 0.68, 300), 520)
         let bannerWidth = max(proxy.size.width, EclipseViewport.bounds.width)
         ZStack {
@@ -6900,7 +6900,7 @@ struct MediaDetailContentView: View {
         }
 
         // Resolve the canonical AniMap graph before deriving season/special
-        // navigation. This must remain independent of the removed Eclipse
+        // navigation. This must remain independent of the removed legacy device-pairing
         // server catalogue.
         let animeData: AniListAnimeWithSeasons
         var animeDataNeedsRevalidation = false
