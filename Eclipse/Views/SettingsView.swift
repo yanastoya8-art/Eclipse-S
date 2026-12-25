@@ -431,10 +431,12 @@ struct SettingsView: View {
                 NavigationStack {
                     settingsRootSearchableContent(settingsRootContent)
                 }
+                .tint(accentColorManager.currentAccentColor)
             } else {
                 NavigationView {
                     settingsRootSearchableContent(settingsRootContent)
                 }
+                .tint(accentColorManager.currentAccentColor)
                 .providerNavigationStyle()
             }
         #endif
@@ -471,6 +473,7 @@ struct SettingsView: View {
             content: content,
             results: { query in AnyView(subpageSettingsSearchResults(for: query)) }
         )
+        .tint(accentColorManager.currentAccentColor)
     }
 
     private func settingsRootSearchableContent<Content: View>(
@@ -482,6 +485,7 @@ struct SettingsView: View {
             content: content,
             results: { query in AnyView(subpageSettingsSearchResults(for: query)) }
         )
+        .tint(accentColorManager.currentAccentColor)
     }
 
     @ViewBuilder
@@ -493,7 +497,9 @@ struct SettingsView: View {
                         Button(action: onRootDismiss) {
                             HStack(spacing: 4) {
                                 Image(systemName: "chevron.left")
+                                    .foregroundStyle(accentColorManager.currentAccentColor)
                                 Text("Back")
+                                    .foregroundStyle(accentColorManager.currentAccentColor)
                             }
                         }
                         .accessibilityIdentifier("mac.settings.back")
@@ -1805,6 +1811,7 @@ struct LazySettingsPage<Content: View>: View {
 
 struct ScopedSettingsSearchContainer<Content: View>: View {
     @State private var text = ""
+    @StateObject private var accentColorManager = AccentColorManager.shared
     let content: () -> Content
     let results: (String) -> AnyView
 
@@ -1815,6 +1822,7 @@ struct ScopedSettingsSearchContainer<Content: View>: View {
             content: content(),
             results: results
         )
+        .tint(accentColorManager.currentAccentColor)
     }
 }
 

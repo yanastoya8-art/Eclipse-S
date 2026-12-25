@@ -11,6 +11,7 @@ import UniformTypeIdentifiers
 
 struct CollectionDetailView: View {
     @ObservedObject var collection: LibraryCollection
+    @StateObject private var accentColorManager = AccentColorManager.shared
 
     @ObservedObject private var contentFilter = TMDBContentFilter.shared
     @Environment(\.heroNamespace) private var heroNamespace
@@ -210,6 +211,7 @@ struct CollectionDetailView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .tint(accentColorManager.currentAccentColor)
         .navigationTitle(collection.name)
         .background(SettingsGradientBackground().ignoresSafeArea())
         .onAppear { refreshKidsItemFilter() }
