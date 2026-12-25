@@ -3099,16 +3099,16 @@ struct MediaDetailContentView: View {
         // visible backdrop with its placeholder while Kingfisher fetches the
         // replacement, which looks like the hero loading twice on first entry.
         guard let url = URL(string: candidate) else { return }
-        await withCheckedContinuation { continuation in
+        let preloadResult: Result<RetrieveImageResult, KingfisherError> = await withCheckedContinuation { continuation in
             KingfisherManager.shared.retrieveImage(with: url, options: [.backgroundDecode]) { result in
                 continuation.resume(returning: result)
             }
-        }.map { result in
-            guard !Task.isCancelled,
-                  searchResult.stableIdentity == identity,
-                  resolvedHeroBackdropURL == nil else { return }
-            resolvedHeroBackdropURL = candidate
         }
+        guard case .success = preloadResult,
+              !Task.isCancelled,
+              searchResult.stableIdentity == identity,
+              resolvedHeroBackdropURL == nil else { return }
+        resolvedHeroBackdropURL = candidate
     }
     @ViewBuilder
     private var tvAwareHeroImageSection: some View {
