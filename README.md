@@ -15,7 +15,7 @@ Eclipse sends its contnet and browsing preferences to TMDB-S and it performs all
 It has 4 paths for verifying language availability. 
 
 1) Native Engish or Spanish language via TMDB
-2) Spanish dub via Series Yonkin ( Movies and Tv shows from multiple countries dubbed in Spanish)
+2) Spanish dub via Series Yonkin ( Movies and TV shows from multiple countries dubbed in Spanish)
 3) Spanish dub via Doramaflix (For J-Drama, K-Drama and C-Drama)
 4) Spanish dub via Language Reactor (for content in Netflix)
 
