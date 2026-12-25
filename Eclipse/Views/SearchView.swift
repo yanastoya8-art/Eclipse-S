@@ -359,10 +359,12 @@ struct SearchView: View {
                 NavigationStack {
                     searchContent
                 }
+                .tint(accentColorManager.currentAccentColor)
             } else {
                 NavigationView {
                     searchContent
                 }
+                .tint(accentColorManager.currentAccentColor)
                 .providerNavigationStyle()
             }
 #endif
