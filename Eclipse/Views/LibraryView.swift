@@ -151,10 +151,12 @@ struct LibraryView: View {
             NavigationStack {
                 libraryContent
             }
+            .tint(accentColorManager.currentAccentColor)
         } else {
             NavigationView {
                 libraryContent
             }
+            .tint(accentColorManager.currentAccentColor)
             .providerNavigationStyle()
         }
 #endif
