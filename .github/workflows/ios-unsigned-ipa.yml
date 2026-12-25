@@ -645,6 +645,87 @@ jobs:
           mirror.write_text(path.read_text())
           PY
 
+          # Publish the AltStore Classic feed as well as the SideStore feed.
+          # The repository's checked-in source.json is only a placeholder; AltStore
+          # needs a concrete version entry pointing at the IPA from this successful build.
+          python3 - "$SITE_DIR/source.json" "$BUNDLE_ID" "$SHORT_VERSION" "$BUILD_VERSION" "$MIN_OS_VERSION" "$IPA_SIZE" "$DOWNLOAD_URL" "$COMMIT_SHA" <<'PY'
+          import datetime
+          import json
+          import pathlib
+          import sys
+
+          path = pathlib.Path(sys.argv[1])
+          bundle_id, version, build, min_os, size, download_url, commit = sys.argv[2:]
+          release_date = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+          app = {
+              "name": "Luna",
+              "bundleIdentifier": bundle_id,
+              "developerName": "yanastoya8-art",
+              "subtitle": "Your media and reading hub.",
+              "localizedDescription": (
+                  "Discover anime, movies, and shows; organize your library; watch with in-app playback; "
+                  "and read manga and light novels. Luna supports user-installed Services, Stremio add-ons, "
+                  "SkyStream packages, Nuvio providers, and Reader extensions.\n\n"
+                  "Keep track of progress with AniList, MyAnimeList, Trakt, and Simkl, download media for "
+                  "offline use, and back up your settings and library.\n\n"
+                  "Luna does not include media, content sources, or bundled provider add-ons. Install and "
+                  "configure your own sources to watch or read. Cloud sync is optional and off by default."
+              ),
+              "iconURL": "https://raw.githubusercontent.com/yanastoya8-art/Eclipse-S/main/Eclipse/Assets.xcassets/AppIcon.appiconset/Default.png",
+              "tintColor": "#FF6B6B",
+              "category": "entertainment",
+              "screenshots": [],
+              "screenshotURLs": [],
+              "versions": [{
+                  "version": version,
+                  "date": release_date,
+                  "downloadURL": download_url,
+                  "size": int(size),
+                  "minOSVersion": min_os,
+                  "localizedDescription": f"Build {build} from commit {commit[:7]}."
+              }],
+              "appPermissions": {
+                  "entitlements": [],
+                  "privacy": {
+                      "NSFaceIDUsageDescription": "Luna uses Face ID to unlock a PIN-protected profile without typing its PIN. Authentication happens entirely on this device; Luna never receives or stores your biometric data.",
+                      "NSLocalNetworkUsageDescription": "Luna connects to media add-ons you configure on your local network.",
+                      "NSPhotoLibraryAddUsageDescription": "Luna can save images you choose, including reader images and media stills, to your photo library."
+                  }
+              }
+          }
+          feed = {
+              "name": "Luna",
+              "identifier": "app.Eclipse.Soupy.source",
+              "sourceURL": "https://yanastoya8-art.github.io/Eclipse-S/source.json",
+              "subtitle": "Watch, read, and track in one place.",
+              "description": "Luna for iPhone and iPad. Discover anime, movies, and shows; organize your library; watch with in-app playback; and read manga and light novels.",
+              "iconURL": "https://raw.githubusercontent.com/yanastoya8-art/Eclipse-S/main/Eclipse/Assets.xcassets/AppIcon.appiconset/Default.png",
+              "website": "https://github.com/yanastoya8-art/Luna-S",
+              "tintColor": "#FF6B6B",
+              "apps": [app],
+              "news": []
+          }
+
+          required_source = {"name", "identifier", "apps"}
+          required_app = {"name", "bundleIdentifier", "developerName", "localizedDescription", "iconURL", "versions"}
+          required_version = {"version", "date", "downloadURL", "size"}
+          if not required_source.issubset(feed) or len(feed["apps"]) != 1:
+              raise SystemExit("Invalid AltStore Classic source structure")
+          if not required_app.issubset(app) or not app["versions"]:
+              raise SystemExit("AltStore Classic app is missing required metadata or a version")
+          version_entry = app["versions"][0]
+          if not required_version.issubset(version_entry):
+              raise SystemExit("AltStore Classic version is missing required fields")
+          if not bundle_id or int(size) <= 0 or not download_url.startswith("https://") or not download_url.endswith(".ipa"):
+              raise SystemExit("AltStore Classic IPA metadata is invalid")
+          datetime.datetime.fromisoformat(release_date.replace("Z", "+00:00"))
+          path.write_text(json.dumps(feed, indent=2, ensure_ascii=False) + "\n")
+          parsed = json.loads(path.read_text())
+          if parsed != feed:
+              raise SystemExit("AltStore Classic source JSON round-trip validation failed")
+          print(f"Validated AltStore Classic feed for {bundle_id}, version {version}, build {build}.")
+          PY
+
           cat > "$SITE_DIR/index.html" <<'HTML'
           <!doctype html><html><head><meta charset="utf-8"><title>Luna SideStore</title></head>
           <body><h1>Luna SideStore feed</h1><p><a href="sidestore://source?url=https%3A%2F%2Fyanastoya8-art.github.io%2FEclipse-S%2Falt-source.json">Add Luna to SideStore</a></p><p><a href="./alt-source.json">View source JSON</a></p><p><a href="./side-store/alt-source.json">Alternate source JSON</a></p></body></html>
