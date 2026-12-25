@@ -43,7 +43,7 @@ The app sends the written title to both the servers (when pressing the blue sear
 
 - Anime
  
-Uses TMDB for titleless Full HD or preferably Ultra HD hero banner, genres, release year, rating, age rating, episodes (and their artwork), stills and trailers. Uses Anilist for age ratings and Animap for mapping anime seasons.
+Uses TMDB for titleless Full HD or preferably Ultra HD hero banner, genres, release year, rating, age rating, episodes (and their artwork), stills and trailers. Uses Anilist for age ratings and AniMap for mapping anime seasons.
 
 - TV Shows and Movies
 
