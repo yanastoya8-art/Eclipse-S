@@ -157,6 +157,8 @@ jobs:
                       kept.append(version)
                   app["versions"] = kept
               feed_path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+          PY
+
           # A workflow_run deployment consumes the artifact from that exact successful
           # IPA run and promotes it into the public feed. Manual/website-only deploys
           # intentionally leave the current feeds untouched.
