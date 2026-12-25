@@ -64,6 +64,7 @@ struct LoggerView: View {
     @StateObject private var loggerManager = LoggerManager.shared
     @State private var searchText = ""
     @State private var selectedCategory = "All"
+    @AppStorage("loggerEnabled", store: .standard) private var isLoggerEnabled = true
     #if !os(tvOS)
     @State private var exportItem: ExportItem?
     #endif
@@ -98,6 +99,13 @@ struct LoggerView: View {
         ScrollView {
             VStack(spacing: 20) {
                 GlassSection {
+                    GlassDetailRow(icon: "waveform", iconColor: .green, title: "Enable Logger") {
+                        Toggle("", isOn: $isLoggerEnabled)
+                            .labelsHidden()
+                    }
+
+                    GlassDivider(leadingInset: 16)
+
                     GlassDetailRow(icon: "line.3.horizontal.decrease.circle", iconColor: .blue, title: "Category") {
                         Menu {
                             ForEach(categories, id: \.self) { category in

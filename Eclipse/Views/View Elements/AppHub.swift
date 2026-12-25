@@ -163,7 +163,7 @@ struct AppHubOverlay: View {
                 id: "settings",
                 systemImage: "gear",
                 label: "Settings",
-                pulseTint: accentColorManager.currentAccentColor,
+                pulseTint: nil,
                 activate: { _ in
                     withAnimation(.spring(response: 0.35, dampingFraction: 0.86)) {
                         showingSettings = true
@@ -375,8 +375,8 @@ struct AppHubOverlay: View {
             .frame(width: AppHubMetrics.buttonDiameter, height: AppHubMetrics.buttonDiameter)
             .applyLiquidGlassBackground(
                 cornerRadius: AppHubMetrics.buttonDiameter / 2,
-                fallbackFill: accentColorManager.currentAccentColor.opacity(0.20),
-                glassTint: accentColorManager.currentAccentColor.opacity(0.36)
+                fallbackFill: Color.white.opacity(0.10),
+                glassTint: nil
             )
             .scaleEffect(isActivating ? 0.94 : 1)
             .frame(width: AppHubMetrics.buttonHitDiameter, height: AppHubMetrics.buttonHitDiameter)

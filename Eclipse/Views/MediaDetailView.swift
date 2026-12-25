@@ -1929,8 +1929,8 @@ struct MediaDetailContentView: View {
                         .frame(width: 44, height: 44)
                         .applyLiquidGlassBackground(
                             cornerRadius: 22,
-                            fallbackFill: accentManager.currentAccentColor.opacity(0.18),
-                            glassTint: accentManager.currentAccentColor.opacity(0.30)
+                            fallbackFill: Color.white.opacity(0.10),
+                            glassTint: nil
                         )
                 }
                 .accessibilityLabel("Back")

@@ -223,6 +223,7 @@ class Logger: @unchecked Sendable {
     }
 
     func log(_ message: String, type: String = "General") {
+        guard UserDefaults.standard.object(forKey: "loggerEnabled") as? Bool ?? true else { return }
         let timestamp = Date()
 
         if Self.isCrashDiagnosticType(type) || Self.isCrashDiagnosticMessage(message) {
@@ -405,6 +406,7 @@ class Logger: @unchecked Sendable {
     }
 
     private func detectPreviousUncleanShutdown() {
+        guard UserDefaults.standard.object(forKey: "loggerEnabled") as? Bool ?? true else { return }
         let marker: String? = fileQueue.sync {
             try? String(contentsOf: sessionMarkerURL, encoding: .utf8)
         }
