@@ -296,7 +296,7 @@ struct DownloadsView: View {
     @ViewBuilder
     private var downloadsList: some View {
         if activeDownloads.isEmpty && failedDownloads.isEmpty {
-            EclipseEmptyState(
+            LunaEmptyState(
                 icon: "checkmark.circle",
                 title: "No Active Downloads",
                 message: "Completed downloads can be found in the Library tab."
@@ -382,7 +382,7 @@ struct DownloadsView: View {
     }
 
     private func sectionHeader(_ title: String, count: Int) -> some View {
-        EclipseSectionHeader(title: title, count: count)
+        LunaSectionHeader(title: title, count: count)
             .padding(.horizontal)
             .padding(.top, 16)
             .padding(.bottom, 4)
@@ -392,15 +392,15 @@ struct DownloadsView: View {
     private func statusBadge(for status: DownloadStatus) -> some View {
         switch status {
         case .downloading:
-            EclipseStatusBadge(text: "Downloading", systemImage: "arrow.down", tint: .blue)
+            LunaStatusBadge(text: "Downloading", systemImage: "arrow.down", tint: .blue)
         case .queued:
-            EclipseStatusBadge(text: "Queued", systemImage: "clock", tint: .orange)
+            LunaStatusBadge(text: "Queued", systemImage: "clock", tint: .orange)
         case .paused:
-            EclipseStatusBadge(text: "Paused", systemImage: "pause.fill", tint: .gray)
+            LunaStatusBadge(text: "Paused", systemImage: "pause.fill", tint: .gray)
         case .failed:
-            EclipseStatusBadge(text: "Failed", systemImage: "exclamationmark.triangle.fill", tint: .red)
+            LunaStatusBadge(text: "Failed", systemImage: "exclamationmark.triangle.fill", tint: .red)
         case .completed:
-            EclipseStatusBadge(text: "Completed", systemImage: "checkmark", tint: .green)
+            LunaStatusBadge(text: "Completed", systemImage: "checkmark", tint: .green)
         }
     }
 
@@ -756,7 +756,7 @@ struct DownloadsView: View {
     private var libraryView: some View {
         Group {
             if completedDownloads.isEmpty && activeDownloads.isEmpty {
-                EclipseEmptyState(icon: "rectangle.stack", title: "No Downloaded Content", message: "Completed downloads will appear here grouped by show and season.")
+                LunaEmptyState(icon: "rectangle.stack", title: "No Downloaded Content", message: "Completed downloads will appear here grouped by show and season.")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView(showsIndicators: false) {
@@ -949,7 +949,7 @@ struct DownloadsView: View {
 
     private func playDownloadedItem(
         _ item: DownloadItem,
-        from presenter: EclipsePresentationController? = nil,
+        from presenter: LunaPresentationController? = nil,
         canonicalPlaybackContext: EpisodePlaybackContext? = nil
     ) {
         guard let fileURL = downloadManager.localFileURL(for: item) else {
@@ -1038,14 +1038,14 @@ struct DownloadsView: View {
     }
 
     @MainActor
-    private func downloadPresentationController(explicit: EclipsePresentationController? = nil) -> EclipsePresentationController? {
+    private func downloadPresentationController(explicit: LunaPresentationController? = nil) -> LunaPresentationController? {
         if let explicit { return explicit }
 #if os(iOS)
         return UIApplication.shared.eclipseTopmostViewController(
             forSceneSessionIdentifier: presentationSceneIdentifier
         )
 #elseif os(macOS)
-        return EclipsePresentation.current()
+        return LunaPresentation.current()
 #else
         return UIApplication.shared.eclipseTopmostViewController()
 #endif
