@@ -174,7 +174,7 @@ struct AlternativeUIView: View {
         .alert("Restart Required", isPresented: $showRestartAlert) {
             Button("OK", role: .cancel) { }
         } message: {
-            Text("The interface style is applied when Eclipse launches. Restart the app to switch between the Modern and Classic layouts.")
+            Text("The interface style is applied when Luna launches. Restart the app to switch between the Modern and Classic layouts.")
         }
     }
 
@@ -256,7 +256,7 @@ struct AlternativeUIView: View {
             } label: {
                 appearanceCategoryLabel(
                     title: "Startup",
-                    description: "Choose what Eclipse displays when it launches.",
+                    description: "Choose what Luna displays when it launches.",
                     systemImage: "power"
                 )
             }
@@ -557,7 +557,7 @@ struct AlternativeUIView: View {
 
             settingRow(
                 title: "Animation Quality",
-                description: "Low keeps the core eclipse rings and particles. Medium adds a plasma field, starfield, orbiting embers, energy wavefronts, and a corona. High adds denser motion, a kinetic mesh, more orbiting embers, and meteor bursts."
+                description: "Low keeps the core Luna rings and particles. Medium adds a plasma field, starfield, orbiting embers, energy wavefronts, and a corona. High adds denser motion, a kinetic mesh, more orbiting embers, and meteor bursts."
             ) {
                 Picker("", selection: $ambientBackgroundQuality) {
                     ForEach(AmbientBackgroundQuality.allCases) { quality in
@@ -614,7 +614,7 @@ struct AlternativeUIView: View {
 
             toggleRow(
                 title: "App Performance Overlay",
-                description: "Show live CPU, RAM, thermal state, and background quality diagnostics throughout Eclipse. While visible, sparse samples and CPU spikes are added to Performance logs. Sampling and logging pause when the app is inactive or playback covers the interface.",
+                description: "Show live CPU, RAM, thermal state, and background quality diagnostics throughout Luna. While visible, sparse samples and CPU spikes are added to Performance logs. Sampling and logging pause when the app is inactive or playback covers the interface.",
                 isOn: $appPerformanceOverlayEnabled
             )
             .id(AppearanceSettingsSearchTarget.appPerformanceOverlay.anchorID)
@@ -629,7 +629,7 @@ struct AlternativeUIView: View {
 #if os(iOS)
             toggleRow(
                 title: "Hide Splash Screen",
-                description: "Skip the launch splash once Eclipse opens.",
+                description: "Skip the launch splash once Luna opens.",
                 isOn: $hideSplashScreen
             )
             .id(AppearanceSettingsSearchTarget.hideSplashScreen.anchorID)
@@ -654,7 +654,7 @@ struct AlternativeUIView: View {
 
             toggleRow(
                 title: "Open in Library",
-                description: "Open Eclipse directly to your Library when the app launches.",
+                description: "Open Luna directly to your Library when the app launches.",
                 isOn: $openAppInLibrary
             )
             .id(AppearanceSettingsSearchTarget.openInLibrary.anchorID)
@@ -1009,7 +1009,7 @@ struct AlternativeUIView: View {
 
     private var tvAccentPresets: [(name: String, color: Color)] {
         [
-            ("Eclipse", AccentColorManager.defaultAccentColor),
+            ("Luna", AccentColorManager.defaultAccentColor),
             ("Blue", .blue),
             ("Teal", .teal),
             ("Green", .green),
@@ -1025,7 +1025,7 @@ struct AlternativeUIView: View {
             ("Black", .black),
             ("Charcoal", Color(white: 0.07)),
             ("Midnight", Color(red: 0.025, green: 0.045, blue: 0.10)),
-            ("Eclipse", Color(red: 0.09, green: 0.045, blue: 0.14)),
+            ("Luna", Color(red: 0.09, green: 0.045, blue: 0.14)),
             ("Forest", Color(red: 0.025, green: 0.09, blue: 0.07)),
             ("Warm Gray", Color(red: 0.10, green: 0.08, blue: 0.07))
         ]
