@@ -219,6 +219,10 @@ struct CollectionDetailView: View {
         .background(AccentNavigationBarTint(color: UIColor(accentColorManager.currentAccentColor)))
 #endif
         .navigationTitle(collection.name)
+        // Keep the large-title scroll-edge layout explicit. SwiftUI can otherwise
+        // briefly place the title over the first row when this view is refreshed.
+        .navigationBarTitleDisplayMode(.large)
+        .toolbar(.visible, for: .navigationBar)
         .background(SettingsGradientBackground().ignoresSafeArea())
         .onAppear { refreshKidsItemFilter() }
         .onDisappear { kidsFilterTask?.cancel() }
