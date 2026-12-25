@@ -457,15 +457,15 @@ struct ContentView: View {
             }
         } message: {
             if githubReleaseLatestVersion.isEmpty {
-                Text("A new Eclipse release is available on GitHub.")
+                Text("A new Luna release is available on GitHub.")
             } else {
-                Text("A new Eclipse release (\(githubReleaseLatestVersion)) is available on GitHub.")
+                Text("A new Luna release (\(githubReleaseLatestVersion)) is available on GitHub.")
             }
         }
         .alert("AniList Unavailable", isPresented: $showingAniListFallbackAlert) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text("AniList is currently unavailable. Eclipse will use MyAnimeList for anime metadata where possible. Some anime genre and identity mappings may be incomplete until AniList recovers.")
+            Text("AniList is currently unavailable. Luna will use MyAnimeList for anime metadata where possible. Some anime genre and identity mappings may be incomplete until AniList recovers.")
         }
     }
 
@@ -877,15 +877,15 @@ struct ExperimentalContentView: View {
             }
         } message: {
             if githubReleaseLatestVersion.isEmpty {
-                Text("A new Eclipse release is available on GitHub.")
+                Text("A new Luna release is available on GitHub.")
             } else {
-                Text("A new Eclipse release (\(githubReleaseLatestVersion)) is available on GitHub.")
+                Text("A new Luna release (\(githubReleaseLatestVersion)) is available on GitHub.")
             }
         }
         .alert("AniList Unavailable", isPresented: $showingAniListFallbackAlert) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text("AniList is currently unavailable. Eclipse will use MyAnimeList for anime metadata where possible. Some anime genre and identity mappings may be incomplete until AniList recovers.")
+            Text("AniList is currently unavailable. Luna will use MyAnimeList for anime metadata where possible. Some anime genre and identity mappings may be incomplete until AniList recovers.")
         }
     }
 
