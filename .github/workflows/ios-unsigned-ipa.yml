@@ -300,7 +300,7 @@ jobs:
           # Cache the complete Xcode package directory, including checkouts.
           # Reusing checkouts avoids cloning every pinned repository again on each run.
           path: ${{ runner.temp }}/SourcePackages
-          key: swiftpm-${{ runner.os }}-${{ hashFiles('**/Package.resolved') }}-${{ hashFiles('Eclipse.xcodeproj/project.pbxproj') }}
+          key: swiftpm-checkouts-v2-${{ runner.os }}-${{ hashFiles('**/Package.resolved') }}-${{ hashFiles('Eclipse.xcodeproj/project.pbxproj') }}
           restore-keys: |
             swiftpm-${{ runner.os }}-
 
