@@ -780,7 +780,7 @@ private struct DownloadedContentBanner: View {
                                     showTitle: show.title, tmdbId: show.id.id, posterURL: show.posterURL,
                                     seasons: show.seasons.map { season in DownloadedShowDetailView.DownloadedSeasonGroup(seasonNumber: season.seasonNumber, episodes: season.episodes) }
                                 )) {
-                                    DownloadedContentBanner(title: show.title, tmdbId: show.id.id, isMovie: false, isAnime: show.seasons.flatMap(\\.episodes).contains(where: \\.isAnime), posterURL: show.posterURL)
+                                    DownloadedContentBanner(title: show.title, tmdbId: show.id.id, isMovie: false, isAnime: show.seasons.flatMap(\.episodes).contains(where: \.isAnime), posterURL: show.posterURL)
                                 }
                                 .buttonStyle(.plain)
                                 .contextMenu {
