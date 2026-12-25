@@ -441,7 +441,7 @@ struct SkyStreamManagerView: View {
                 } header: {
                     Text("Add SkyStream Plugin")
                 } footer: {
-                    Text("Enter a user-supplied HTTPS repo.json, plugin-list JSON, or .sky package URL. Eclipse does not include or recommend a repository.")
+                    Text("Enter a user-supplied HTTPS repo.json, plugin-list JSON, or .sky package URL. Luna does not include or recommend a repository.")
                 }
 
                 if !manager.installedPlugins.isEmpty {
@@ -513,7 +513,7 @@ struct SkyStreamManagerView: View {
                 performInstall(pendingInstall, policy: .normal)
             }
         } message: {
-            Text("This package runs third-party JavaScript and has not completed Eclipse compatibility testing. Eclipse will still isolate its storage, filter network access, verify package integrity, and reject non-VOD output.")
+            Text("This package runs third-party JavaScript and has not completed Luna compatibility testing. Luna will still isolate its storage, filter network access, verify package integrity, and reject non-VOD output.")
         }
         .alert("Confirm Code Replacement", isPresented: $showReplacementWarning) {
             Button("Cancel", role: .cancel) { pendingReplacement = nil }
@@ -864,7 +864,7 @@ private struct SkyStreamRepositoryDetailView: View {
                 install(installRequest, policy: .normal)
             }
         } message: {
-            Text("This third-party package has not completed Eclipse compatibility testing. Install only if you trust its source.")
+            Text("This third-party package has not completed Luna compatibility testing. Install only if you trust its source.")
         }
         .alert("Confirm Code Replacement", isPresented: $showReplacementWarning) {
             Button("Cancel", role: .cancel) { replacementRequest = nil }
