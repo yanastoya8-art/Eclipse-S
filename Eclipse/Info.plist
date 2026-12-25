@@ -53,7 +53,7 @@
 		<true/>
 	</dict>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Luna discovers and securely pairs with other Luna devices on your local network to transfer and merge your catalogue.</string>
+	<string>Luna connects to media add-ons and services you configure on your local network.</string>
 	<key>EclipseCastReceiverApplicationID</key>
 	<string>$(ECLIPSE_CAST_RECEIVER_APPLICATION_ID)</string>
 	<key>NSBonjourServices</key>
