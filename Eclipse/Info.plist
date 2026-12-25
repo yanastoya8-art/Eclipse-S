@@ -53,7 +53,7 @@
 		<true/>
 	</dict>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Eclipse discovers and securely pairs with other Eclipse devices on your local network to transfer and merge your catalogue.</string>
+	<string>Luna discovers and securely pairs with other Luna devices on your local network to transfer and merge your catalogue.</string>
 	<key>EclipseCastReceiverApplicationID</key>
 	<string>$(ECLIPSE_CAST_RECEIVER_APPLICATION_ID)</string>
 	<key>NSBonjourServices</key>
@@ -64,9 +64,9 @@
 		<string>_eclipsync._tcp</string>
 	</array>
 	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>Eclipse can save images you choose, including reader images and media stills, to your photo library.</string>
+	<string>Luna can save images you choose, including reader images and media stills, to your photo library.</string>
 	<key>NSFaceIDUsageDescription</key>
-	<string>Eclipse uses Face ID to unlock a PIN-protected profile without typing its PIN. Authentication happens entirely on this device; Eclipse never receives or stores your biometric data.</string>
+	<string>Luna uses Face ID to unlock a PIN-protected profile without typing its PIN. Authentication happens entirely on this device; Luna never receives or stores your biometric data.</string>
 	<key>SpanishDubResearchProxyURL</key>
 	<string>$(SPANISH_DUB_RESEARCH_PROXY_URL)</string>
 	<key>AniListClientID</key>
