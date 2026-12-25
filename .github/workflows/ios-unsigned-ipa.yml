@@ -566,7 +566,7 @@ jobs:
           cp "$IPA_PATH" "$SITE_DIR/ipa/$UNIQUE_IPA_NAME"
           # The feed uses this immutable URL to avoid stale CDN/client cache responses.
           cp "$IPA_PATH" "$SITE_DIR/ipa/Luna-latest.ipa"
-          cp "Eclipse/Assets.xcassets/AppIcon.appiconset/Default.png" "$SITE_DIR/app-icon.png"
+          cp "Eclipse/Assets.xcassets/AppIcon.appiconset/Default.jpeg" "$SITE_DIR/app-icon.jpeg"
 
           INFO_DIR="$RUNNER_TEMP/sidestore-app"
           mkdir -p "$INFO_DIR"
@@ -596,7 +596,7 @@ jobs:
               "developerName": "yanastoya8-art",
               "subtitle": "Movies, series and anime in one place",
               "localizedDescription": "Luna is a media discovery and streaming app. This source automatically tracks the latest successful unsigned iOS build.",
-              "iconURL": f"https://yanastoya8-art.github.io/Luna-S/app-icon.png?rev={commit[:7]}",
+              "iconURL": f"https://yanastoya8-art.github.io/Luna-S/app-icon.jpeg?rev={commit[:7]}",
               "tintColor": "#7C4DFF",
               "versions": [{
                   "version": version,
@@ -676,7 +676,7 @@ jobs:
                   "Luna does not include media, content sources, or bundled provider add-ons. Install and "
                   "configure your own sources to watch or read. Cloud sync is optional and off by default."
               ),
-              "iconURL": f"https://yanastoya8-art.github.io/Luna-S/app-icon.png?rev={commit[:7]}",
+              "iconURL": f"https://yanastoya8-art.github.io/Luna-S/app-icon.jpeg?rev={commit[:7]}",
               "tintColor": "#FF6B6B",
               "category": "entertainment",
               "screenshots": [],
@@ -704,7 +704,7 @@ jobs:
               "sourceURL": "https://yanastoya8-art.github.io/Luna-S/source.json",
               "subtitle": "Watch, read, and track in one place.",
               "description": "Luna for iPhone and iPad. Discover anime, movies, and shows; organize your library; watch with in-app playback; and read manga and light novels.",
-              "iconURL": f"https://yanastoya8-art.github.io/Luna-S/app-icon.png?rev={commit[:7]}",
+              "iconURL": f"https://yanastoya8-art.github.io/Luna-S/app-icon.jpeg?rev={commit[:7]}",
               "website": "https://github.com/yanastoya8-art/Luna-S",
               "tintColor": "#FF6B6B",
               "apps": [app],
