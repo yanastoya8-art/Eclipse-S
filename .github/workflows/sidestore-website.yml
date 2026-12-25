@@ -80,13 +80,16 @@ jobs:
 
           python3 - <<'PY'
           import json
+          import os
           import pathlib
           import subprocess
           import urllib.parse
 
           root = pathlib.Path("_site")
           feeds = [root / "source.json", root / "alt-source.json", root / "side-store/alt-source.json"]
-          urls = set()
+          base_url = os.environ["PAGES_BASE_URL"].rstrip("/")
+          url_to_destination = {}
+
           for feed_path in feeds:
               if not feed_path.is_file():
                   continue
@@ -97,19 +100,63 @@ jobs:
               for app in data.get("apps", []):
                   for version in app.get("versions", []):
                       url = version.get("downloadURL", "")
-                      if url.startswith("https://") and url.endswith(".ipa"):
-                          urls.add(url)
+                      if not (url.startswith("https://") and url.endswith(".ipa")):
+                          continue
+                      parsed = urllib.parse.urlparse(url)
+                      name = pathlib.PurePosixPath(parsed.path).name
+                      if not name or not name.endswith(".ipa"):
+                          continue
+                      destination = root / "ipa" / name
+                      destination.parent.mkdir(parents=True, exist_ok=True)
 
-          for url in sorted(urls):
-              name = pathlib.PurePosixPath(urllib.parse.urlparse(url).path).name
-              if not name or not name.endswith(".ipa"):
-                  raise SystemExit(f"Unsafe or invalid IPA URL in published feed: {url}")
-              destination = root / "ipa" / name
-              destination.parent.mkdir(parents=True, exist_ok=True)
-              subprocess.run(["curl", "--fail", "--silent", "--show-error", "--location", url, "--output", str(destination)], check=True)
-              print(f"Preserved published IPA: {destination}")
-          PY
+                      candidates = [url]
+                      # Feeds published before the Eclipse -> Luna rename can
+                      # still point at the old GitHub Pages project path.
+                      legacy_marker = "/Eclipse-S/"
+                      if parsed.netloc == "yanastoya8-art.github.io" and legacy_marker in parsed.path:
+                          suffix = parsed.path.split(legacy_marker, 1)[1]
+                          candidates.append(f"{base_url}/{suffix}")
 
+                      downloaded = False
+                      for candidate in candidates:
+                          result = subprocess.run(
+                              ["curl", "--fail", "--silent", "--show-error", "--location", candidate, "--output", str(destination)],
+                              stdout=subprocess.DEVNULL,
+                              stderr=subprocess.PIPE,
+                              text=True
+                          )
+                          if result.returncode == 0 and destination.is_file() and destination.stat().st_size:
+                              url_to_destination[url] = (destination, candidate)
+                              print(f"Preserved published IPA: {destination} from {candidate}")
+                              downloaded = True
+                              break
+                          destination.unlink(missing_ok=True)
+                          print(f"Could not retrieve historical IPA URL: {candidate}; trying fallback if available.")
+                      if not downloaded:
+                          url_to_destination[url] = None
+
+          # Rewrite feeds to the current Pages project URL where a legacy IPA
+          # was recovered, and remove only versions whose download is truly gone.
+          for feed_path in feeds:
+              if not feed_path.is_file():
+                  continue
+              data = json.loads(feed_path.read_text())
+              for app in data.get("apps", []):
+                  kept = []
+                  for version in app.get("versions", []):
+                      url = version.get("downloadURL", "")
+                      if url not in url_to_destination:
+                          kept.append(version)
+                          continue
+                      recovered = url_to_destination[url]
+                      if recovered is None:
+                          print(f"Removing unavailable historical IPA from {feed_path}: {url}")
+                          continue
+                      destination, resolved_url = recovered
+                      version["downloadURL"] = resolved_url
+                      kept.append(version)
+                  app["versions"] = kept
+              feed_path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
           # A workflow_run deployment consumes the artifact from that exact successful
           # IPA run and promotes it into the public feed. Manual/website-only deploys
           # intentionally leave the current feeds untouched.
