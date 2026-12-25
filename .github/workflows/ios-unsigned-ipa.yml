@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       app_name:
-        description: "Display name for this unsigned build. Empty uses IOS_APP_NAME repo variable, then Eclipse."
+        description: "Display name for this unsigned build. Empty uses IOS_APP_NAME repo variable, then Luna."
         required: false
         default: ""
       bundle_identifier:
@@ -208,7 +208,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          APP_NAME="${INPUT_APP_NAME:-${VARIABLE_APP_NAME:-Eclipse}}"
+          APP_NAME="${INPUT_APP_NAME:-${VARIABLE_APP_NAME:-Luna}}"
           BUNDLE_IDENTIFIER="${INPUT_BUNDLE_IDENTIFIER:-${VARIABLE_BUNDLE_IDENTIFIER:-app.Eclipse.Soupy}}"
           DEVELOPMENT_TEAM="${VARIABLE_DEVELOPMENT_TEAM:-ANMK3Y568U}"
           RELEASE_VERSION="${INPUT_RELEASE_VERSION:-}"
@@ -262,7 +262,7 @@ jobs:
           # TMDB is required for the on-device TV/anime catalogue importer.
           # Do not publish an IPA that silently ships without its core metadata key.
           if [ -z "${TMDB_API_KEY:-}" ]; then
-            echo "::error::TMDB_API_KEY is required. Configure it in the Eclipse GitHub Actions secrets before building the iOS app."
+            echo "::error::TMDB_API_KEY is required. Configure it in the Luna GitHub Actions secrets before building the iOS app."
             exit 1
           fi
 
@@ -539,7 +539,7 @@ jobs:
       - name: Upload unsigned IPA artifact
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: Eclipse-iOS-unsigned-${{ github.run_number }}
+          name: Luna-iOS-unsigned-${{ github.run_number }}
           path: ${{ env.IPA_PATH }}
           if-no-files-found: error
           retention-days: 1
@@ -557,10 +557,10 @@ jobs:
 
           SITE_DIR="$RUNNER_TEMP/sidestore-site"
           mkdir -p "$SITE_DIR/ipa"
-          UNIQUE_IPA_NAME="Eclipse-${RUN_NUMBER}-${COMMIT_SHA:0:7}.ipa"
+          UNIQUE_IPA_NAME="Luna-${RUN_NUMBER}-${COMMIT_SHA:0:7}.ipa"
           cp "$IPA_PATH" "$SITE_DIR/ipa/$UNIQUE_IPA_NAME"
           # The feed uses this immutable URL to avoid stale CDN/client cache responses.
-          cp "$IPA_PATH" "$SITE_DIR/ipa/Eclipse-latest.ipa"
+          cp "$IPA_PATH" "$SITE_DIR/ipa/Luna-latest.ipa"
           cp "Eclipse/Assets.xcassets/AppIcon.appiconset/Default.png" "$SITE_DIR/app-icon.png"
 
           INFO_DIR="$RUNNER_TEMP/sidestore-app"
@@ -586,11 +586,11 @@ jobs:
           bundle_id, version, build, min_os, size, download_url, commit = sys.argv[2:]
           release_date = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
           app = {
-              "name": "Eclipse",
+              "name": "Luna",
               "bundleIdentifier": bundle_id,
               "developerName": "yanastoya8-art",
               "subtitle": "Movies, series and anime in one place",
-              "localizedDescription": "Eclipse is a media discovery and streaming app. This source automatically tracks the latest successful unsigned iOS build.",
+              "localizedDescription": "Luna is a media discovery and streaming app. This source automatically tracks the latest successful unsigned iOS build.",
               "iconURL": "https://yanastoya8-art.github.io/Eclipse-S/app-icon.png",
               "tintColor": "#7C4DFF",
               "versions": [{
@@ -603,7 +603,7 @@ jobs:
               }]
           }
           feed = {
-              "name": "Eclipse SideStore Source",
+              "name": "Luna SideStore Source",
               "identifier": "app.eclipse.soupy.sidestore-source",
               "sourceURL": "https://yanastoya8-art.github.io/Eclipse-S/alt-source.json",
               "apps": [app]
@@ -619,7 +619,7 @@ jobs:
           if not required_source.issubset(feed) or not set(feed).issubset(allowed_source):
               raise SystemExit("Invalid SideStore source keys")
           if len(feed["apps"]) != 1:
-              raise SystemExit("SideStore source must contain exactly one Eclipse app")
+              raise SystemExit("SideStore source must contain exactly one Luna app")
           app_entry = feed["apps"][0]
           if not required_app.issubset(app_entry) or not set(app_entry).issubset(allowed_app):
               raise SystemExit("Invalid SideStore app keys")
@@ -646,8 +646,8 @@ jobs:
           PY
 
           cat > "$SITE_DIR/index.html" <<'HTML'
-          <!doctype html><html><head><meta charset="utf-8"><title>Eclipse SideStore</title></head>
-          <body><h1>Eclipse SideStore feed</h1><p><a href="sidestore://source?url=https%3A%2F%2Fyanastoya8-art.github.io%2FEclipse-S%2Falt-source.json">Add Eclipse to SideStore</a></p><p><a href="./alt-source.json">View source JSON</a></p><p><a href="./side-store/alt-source.json">Alternate source JSON</a></p></body></html>
+          <!doctype html><html><head><meta charset="utf-8"><title>Luna SideStore</title></head>
+          <body><h1>Luna SideStore feed</h1><p><a href="sidestore://source?url=https%3A%2F%2Fyanastoya8-art.github.io%2FEclipse-S%2Falt-source.json">Add Luna to SideStore</a></p><p><a href="./alt-source.json">View source JSON</a></p><p><a href="./side-store/alt-source.json">Alternate source JSON</a></p></body></html>
           HTML
 
       - name: Upload SideStore website
