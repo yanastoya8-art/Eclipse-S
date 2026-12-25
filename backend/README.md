@@ -1,4 +1,4 @@
-# Eclipse auxiliary backend
+# Luna auxiliary backend
 
 This Vercel Functions project provides only the features that still require a
 small server component:
@@ -26,7 +26,7 @@ Aniweeb only for per-episode detail-page labels.
 3. Create a Vercel Blob store in the same project and add its read/write token.
 4. Deploy. The upload-token endpoint is
    `https://YOUR-DEPLOYMENT.vercel.app/api/share/upload-token`.
-5. In Eclipse, open **Settings → Storage → Internet Share Links** and enter
+5. In Luna, open **Settings → Storage → Internet Share Links** and enter
    the backend HTTPS base URL without a trailing slash.
 
 No catalogue API key, database connection, importer credential, admin token,
@@ -53,7 +53,7 @@ AES-GCM encrypted capability. The capability is encrypted with a key derived
 from the server-side `BLOB_READ_WRITE_TOKEN`; provider headers and upstream
 URLs are never exposed in the share URL.
 
-- Links are public HTTPS URLs and can be opened on devices without Eclipse.
+- Links are public HTTPS URLs and can be opened on devices without Luna.
 - Uploaded objects and stream capabilities expire after one day.
 - Completed-file uploads are limited to 95 MiB per file.
 - The stream endpoint forwards byte-range requests and rewrites HLS playlists,
