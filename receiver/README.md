@@ -1,6 +1,6 @@
-# Eclipse Google Cast Web Receiver
+# Luna Google Cast Web Receiver
 
-This is the CAF (Cast Application Framework) custom Web Receiver used by Eclipse.
+This is the CAF (Cast Application Framework) custom Web Receiver used by Luna.
 It keeps playback on the television, independently of the iPhone/iPad's local
 MoltenVK or AVPlayer renderer, and applies provider request headers only to
 requests made to the original media host.
@@ -29,9 +29,9 @@ Register a Custom Receiver in the Google Cast SDK Developer Console:
    `ECLIPSE_CAST_RECEIVER_APPLICATION_ID` setting with the registered ID.
    The Info.plist receiver ID and Bonjour service are expanded from this one
    setting at build time.
-5. Build and install Eclipse again.
+5. Build and install Luna again.
 
-Until an application ID is registered and configured, Eclipse safely falls back
+Until an application ID is registered and configured, Luna safely falls back
 to Google's Default Media Receiver. That fallback cannot use custom provider
 headers; authenticated sources therefore continue to use the existing LG webOS
 route where available.
