@@ -420,7 +420,7 @@ struct SearchView: View {
 
             if isLoading && searchResults.isEmpty {
                 VStack {
-                    LunaLoadingIndicator()
+                    EclipseLoadingIndicator()
                         .scaleEffect(1.2)
 
                     Text("Searching...")
@@ -526,7 +526,7 @@ struct SearchView: View {
             } else if filteredResults.isEmpty && !searchResults.isEmpty {
                 VStack(spacing: 12) {
                     if contentFilter.isResolvingSelectedAudio(for: searchResults) {
-                        LunaLoadingIndicator()
+                        EclipseLoadingIndicator()
                             .scaleEffect(1.15)
                         Text("Checking selected audio languages…")
                             .font(.subheadline)
@@ -597,7 +597,7 @@ struct SearchView: View {
             if !searchText.isEmpty && !filteredResults.isEmpty {
                 if isLoading {
                     HStack(spacing: 10) {
-                        LunaLoadingIndicator()
+                        EclipseLoadingIndicator()
                         Text("Updating results")
                             .font(.caption)
                     }
@@ -952,7 +952,7 @@ struct SearchView: View {
         errorMessage = nil
         activeSearchTask?.cancel()
         activeSearchTask = Task {
-            let response = await LunaServerCatalogService.shared.search(
+            let response = await EclipseServerCatalogService.shared.search(
                 query: query,
                 mediaTypes: mediaTypes
             )
@@ -2417,7 +2417,7 @@ struct BrowseMediaView: View {
 
     private var loadingState: some View {
         VStack(spacing: 10) {
-            LunaLoadingIndicator()
+            EclipseLoadingIndicator()
                 .scaleEffect(1.2)
 
             Text("Loading...")
@@ -2521,7 +2521,7 @@ struct BrowseMediaView: View {
 
             if isLoading && !results.isEmpty {
                 HStack(spacing: 10) {
-                    LunaLoadingIndicator()
+                    EclipseLoadingIndicator()
                     Text("Loading more titles…")
                         .font(.caption)
                         .foregroundColor(.secondary)
@@ -3021,7 +3021,7 @@ struct BrowseMediaView: View {
             "hideUnofficialProduction": true
         ]
 
-        guard let response = await LunaServerCatalogService.shared.browse(
+        guard let response = await EclipseServerCatalogService.shared.browse(
             mediaType: "anime", page: page, filters: filters
         ) else {
             throw URLError(.cannotLoadFromNetwork)
@@ -3081,7 +3081,7 @@ struct BrowseMediaView: View {
             "browseAgeRating": ageRating.rawValue,
             "upcomingOnly": upcomingOnly
         ]
-        let catalogService = LunaServerCatalogService.shared
+        let catalogService = EclipseServerCatalogService.shared
         guard let response = await catalogService.browse(
             mediaType: mediaType,
             page: page,
