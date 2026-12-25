@@ -3,7 +3,7 @@
 //  Sora
 //
 //  Created by Francesco on 20/08/25.
-//  Reworked for the modern Eclipse appearance system.
+//  Reworked for the modern Luna appearance system.
 //
 
 import SwiftUI
