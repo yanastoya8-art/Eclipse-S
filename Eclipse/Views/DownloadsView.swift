@@ -949,7 +949,7 @@ struct DownloadsView: View {
 
     private func playDownloadedItem(
         _ item: DownloadItem,
-        from presenter: LunaPresentationController? = nil,
+        from presenter: EclipsePresentationController? = nil,
         canonicalPlaybackContext: EpisodePlaybackContext? = nil
     ) {
         guard let fileURL = downloadManager.localFileURL(for: item) else {
@@ -1038,7 +1038,7 @@ struct DownloadsView: View {
     }
 
     @MainActor
-    private func downloadPresentationController(explicit: LunaPresentationController? = nil) -> LunaPresentationController? {
+    private func downloadPresentationController(explicit: EclipsePresentationController? = nil) -> EclipsePresentationController? {
         if let explicit { return explicit }
 #if os(iOS)
         return UIApplication.shared.eclipseTopmostViewController(
