@@ -411,6 +411,14 @@ jobs:
           echo "MPVKIT_LOCAL_ARTIFACTS_DIR=$MPVKIT_LOCAL_ARTIFACTS_DIR" >> "$GITHUB_ENV"
           echo "Using local MPVKit checkout: $(git -C MPVKit rev-parse HEAD)"
 
+      - name: Remove white corner wedges from Luna icon
+        run: |
+          set -euo pipefail
+          swift scripts/prepare-luna-icon.swift \
+            "Eclipse/Assets.xcassets/AppIcon.appiconset" \
+            "docs/B36100A5-B384-4512-9963-80AF7E975FCB.jpeg" \
+            "app-icon.jpeg"
+
       - name: Build unsigned archive
         env:
           BUILD_NUMBER: ${{ github.run_number }}
