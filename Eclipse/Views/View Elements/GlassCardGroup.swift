@@ -61,6 +61,7 @@ struct GlassCardGroup<Content: View>: View {
 }
 
 struct GlassSettingsRow<Trailing: View>: View {
+    @StateObject private var accentColorManager = AccentColorManager.shared
     let icon: String
     let iconColor: Color
     let title: String
@@ -108,7 +109,7 @@ struct GlassSettingsRow<Trailing: View>: View {
         if ExperimentalFeatureState.isEnabledAtLaunch {
             Image(systemName: icon)
                 .font(.system(size: iconSize, weight: .semibold))
-                .foregroundColor(.white)
+                .foregroundColor(accentColorManager.currentAccentColor)
                 .frame(width: iconFrame, height: iconFrame)
                 .background(
                     Circle()
@@ -127,7 +128,7 @@ struct GlassSettingsRow<Trailing: View>: View {
         } else {
             Image(systemName: icon)
                 .font(.system(size: iconSize, weight: .medium))
-                .foregroundColor(iconColor)
+                .foregroundColor(accentColorManager.currentAccentColor)
                 .frame(width: iconFrame, height: iconFrame)
                 .background(iconColor.opacity(0.15))
                 .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
@@ -259,7 +260,7 @@ struct GlassDetailRow<Trailing: View>: View {
     var body: some View {
         HStack(spacing: 12) {
             if let icon {
-                GlassRowIcon(icon: icon, iconColor: iconColor)
+                GlassRowIcon(icon: icon, iconColor: accentColorManager.currentAccentColor)
             }
 
             VStack(alignment: .leading, spacing: 2) {
@@ -342,6 +343,7 @@ struct GlassSliderRow: View {
 }
 
 struct GlassSelectionRow: View {
+    @StateObject private var accentColorManager = AccentColorManager.shared
     var icon: String? = nil
     var iconColor: Color = .white
     let title: String
@@ -375,7 +377,7 @@ struct GlassSelectionRow: View {
                 if isSelected {
                     Image(systemName: "checkmark")
                         .font(.system(size: isTvOS ? 24 : 15, weight: .semibold))
-                        .foregroundColor(accent)
+                        .foregroundColor(accentColorManager.currentAccentColor)
                 }
             }
             .padding(.horizontal, 14)
