@@ -33,7 +33,33 @@ enum DownloadLibraryPosterSize: String, CaseIterable, Identifiable {
     var height: CGFloat { width * 1.5 }
 }
 
-struct DownloadsView: View {
+
+/// Full-width downloaded artwork with a verified Full-HD TMDB backdrop when available.
+private struct DownloadedContentBanner: View {
+    let title: String
+    let tmdbId: Int
+    let isMovie: Bool
+    let isAnime: Bool
+    let posterURL: String?
+    @State private var backdropURL: String?
+    var body: some View {
+        ZStack(alignment: .bottomLeading) {
+            KFImage(URL(string: backdropURL ?? posterURL ?? ""))
+                .placeholder { RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.white.opacity(0.08)).overlay(Image(systemName: "film").font(.largeTitle).foregroundColor(.white.opacity(0.35))) }
+                .resizable().aspectRatio(contentMode: .fill).frame(maxWidth: .infinity).frame(height: 190 * iPadScaleSmall).clipped()
+            LinearGradient(colors: [.clear, .black.opacity(0.2), .black.opacity(0.78)], startPoint: .center, endPoint: .bottom)
+            Text(title).font(.title2.weight(.bold)).foregroundColor(.white).lineLimit(2).shadow(color: .black.opacity(0.7), radius: 5, y: 2).padding(18)
+        }
+        .aspectRatio(16 / 9, contentMode: .fit).frame(maxWidth: .infinity)
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.white.opacity(0.10), lineWidth: 1))
+        .task(id: tmdbId) {
+            guard backdropURL == nil, let image = await TMDBService.shared.getTitlelessFullHDBackdrop(id: tmdbId, mediaType: isMovie ? "movie" : "tv", isAnime: isAnime) else { return }
+            backdropURL = image.url
+        }
+    }
+}
+\nstruct DownloadsView: View {
     @StateObject private var downloadManager: DownloadManager
 
     init(downloadManager: DownloadManager = .shared) {
@@ -729,79 +755,45 @@ struct DownloadsView: View {
     private var libraryView: some View {
         Group {
             if completedDownloads.isEmpty && activeDownloads.isEmpty {
-                EclipseEmptyState(
-                    icon: "rectangle.stack",
-                    title: "No Downloaded Content",
-                    message: "Completed downloads will appear here grouped by show and season."
-                )
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                EclipseEmptyState(icon: "rectangle.stack", title: "No Downloaded Content", message: "Completed downloads will appear here grouped by show and season.")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                List {
-                    ForEach(groupedDownloads) { show in
-                        if show.isMovie {
-
-                            if let item = show.seasons.first?.episodes.first {
-                                if item.status == .completed {
-                                    completedDownloadRow(item)
-                                        .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
-                                        .listRowBackground(Color.clear)
-                                } else {
-                                    activeDownloadRow(item)
-                                        .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
-                                        .listRowBackground(Color.clear)
+                ScrollView(showsIndicators: false) {
+                    LazyVStack(spacing: 14) {
+                        storageFooter.padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 4)
+                        ForEach(groupedDownloads) { show in
+                            if show.isMovie {
+                                if let item = show.seasons.first?.episodes.first {
+                                    if item.status == .completed {
+                                        Button { playDownloadedItem(item) } label: {
+                                            DownloadedContentBanner(title: show.title, tmdbId: show.id.id, isMovie: true, isAnime: item.isAnime, posterURL: show.posterURL)
+                                        }
+                                        .buttonStyle(.plain)
+                                        .contextMenu {
+                                            Button { playDownloadedItem(item) } label: { Label("Play", systemImage: "play.fill") }
+                                            Button(role: .destructive) { downloadManager.removeDownload(id: item.id, deleteFile: true) } label: { Label("Delete", systemImage: "trash") }
+                                        }
+                                    } else { activeDownloadRow(item) }
                                 }
-                            }
-                        } else {
-
-                            NavigationLink(destination: DownloadedShowDetailView(
-                                showTitle: show.title,
-                                tmdbId: show.id.id,
-                                posterURL: show.posterURL,
-                                seasons: show.seasons.map { season in
-                                    DownloadedShowDetailView.DownloadedSeasonGroup(
-                                        seasonNumber: season.seasonNumber,
-                                        episodes: season.episodes
-                                    )
+                            } else {
+                                NavigationLink(destination: DownloadedShowDetailView(
+                                    showTitle: show.title, tmdbId: show.id.id, posterURL: show.posterURL,
+                                    seasons: show.seasons.map { season in DownloadedShowDetailView.DownloadedSeasonGroup(seasonNumber: season.seasonNumber, episodes: season.episodes) }
+                                )) {
+                                    DownloadedContentBanner(title: show.title, tmdbId: show.id.id, isMovie: false, isAnime: show.seasons.flatMap(\.episodes).contains(where: \.isAnime), posterURL: show.posterURL)
                                 }
-                            )) {
-                                HStack(spacing: 12) {
-                                    posterImage(url: show.posterURL, size: libraryPosterSize)
-
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(show.title)
-                                            .font(.subheadline)
-                                            .fontWeight(.semibold)
-                                            .foregroundColor(.white)
-                                            .lineLimit(2)
-
-                                    }
-
-                                    Spacer()
-
-                                    Image(systemName: "chevron.right")
-                                        .font(.caption)
-                                        .foregroundColor(.secondary)
-                                }
-                            }
-                            .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
-                            .listRowBackground(Color.clear)
-                            .contextMenu {
-                                Button(role: .destructive) {
-                                    seriesToDelete = (tmdbId: show.id.id, title: show.title)
-                                    showingDeleteSeriesConfirmation = true
-                                } label: {
-                                    Label("Delete All Downloads", systemImage: "trash")
+                                .buttonStyle(.plain)
+                                .contextMenu {
+                                    Button(role: .destructive) {
+                                        seriesToDelete = (tmdbId: show.id.id, title: show.title)
+                                        showingDeleteSeriesConfirmation = true
+                                    } label: { Label("Delete All Downloads", systemImage: "trash") }
                                 }
                             }
                         }
                     }
-
-                    Section {
-                        storageFooter
-                            .listRowBackground(Color.clear)
-                    }
+                    .padding(.horizontal, 16).padding(.bottom, 28)
                 }
-                .listStyle(.plain)
             }
         }
     }
@@ -896,10 +888,6 @@ struct DownloadsView: View {
             Text("Storage Used: \(DownloadByteCountFormatter.string(fromByteCount: storageUsed))")
                 .font(.caption)
                 .foregroundColor(.secondary)
-
-            Text("\(completedDownloads.count) downloaded • \(activeDownloads.count) active")
-                .font(.caption2)
-                .foregroundColor(.secondary.opacity(0.7))
         }
         .frame(maxWidth: .infinity)
     }
