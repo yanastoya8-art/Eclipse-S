@@ -563,36 +563,40 @@ struct BookmarkItemCard: View {
     let item: LibraryItem
     let heroID: String
     @Environment(\.heroNamespace) private var heroNamespace
+    @State private var backdropURL: String?
 
-    private var posterWidth: CGFloat { isTvOS ? 240 : 120 * iPadScale }
-    private var posterHeight: CGFloat { isTvOS ? 360 : 180 * iPadScale }
+    private var cardWidth: CGFloat { isTvOS ? 520 : 300 * iPadScale }
+    private var cardHeight: CGFloat { cardWidth * 9 / 16 }
 
     var body: some View {
-        VStack(spacing: 8) {
-            ResilientArtworkImage(
-                urls: LibraryPosterArtwork.urls(for: item.searchResult),
-                decodeSize: CGSize(width: 480, height: 720),
-                contentMode: .fill
-            ) {
-                FallbackImageView(
-                    isMovie: item.searchResult.isMovie,
-                    size: CGSize(width: posterWidth, height: posterHeight),
-                    expandsToFillContainer: true
-                )
-            }
-                .aspectRatio(2/3, contentMode: .fill)
-                .frame(width: posterWidth, height: posterHeight)
-                .clipShape(RoundedRectangle(cornerRadius: 16))
-                .shadow(color: .black.opacity(0.25), radius: 8, x: 0, y: 4)
-                .heroSource(id: heroID, namespace: heroNamespace)
-
+        ZStack(alignment: .bottomLeading) {
+            KFImage(URL(string: backdropURL ?? LibraryPosterArtwork.urls(for: item.searchResult).first ?? ""))
+                .placeholder {
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .fill(Color.white.opacity(0.08))
+                        .overlay(Image(systemName: item.searchResult.isMovie ? "film" : "play.rectangle").font(.largeTitle).foregroundColor(.white.opacity(0.35)))
+                }
+                .resizable().aspectRatio(contentMode: .fill)
+                .frame(width: cardWidth, height: cardHeight).clipped()
+            LinearGradient(colors: [.clear, .black.opacity(0.20), .black.opacity(0.78)], startPoint: .center, endPoint: .bottom)
             Text(item.searchResult.displayTitle)
-                .font(.caption)
-                .fontWeight(.medium)
-                .lineLimit(1)
-                .foregroundColor(.white)
+                .font(.headline.weight(.bold)).foregroundColor(.white).lineLimit(2)
+                .shadow(color: .black.opacity(0.7), radius: 5, y: 2).padding(14)
         }
-        .frame(width: posterWidth, alignment: .leading)
+        .frame(width: cardWidth, height: cardHeight)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.white.opacity(0.14), lineWidth: 1))
+        .shadow(color: .black.opacity(0.22), radius: 8, x: 0, y: 4)
+        .heroSource(id: heroID, namespace: heroNamespace)
+        .task(id: item.searchResult.stableIdentity) {
+            guard backdropURL == nil,
+                  let image = await TMDBService.shared.getTitlelessFullHDBackdrop(
+                    id: item.searchResult.id,
+                    mediaType: item.searchResult.isMovie ? "movie" : "tv",
+                    isAnime: false
+                  ) else { return }
+            backdropURL = image.url
+        }
     }
 }
 
@@ -616,7 +620,7 @@ struct CollectionCard: View {
                     LinearGradient(colors: [.clear, .black.opacity(0.28), .black.opacity(0.84)], startPoint: .center, endPoint: .bottom)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(collection.name).font(.subheadline.weight(.bold)).foregroundColor(.white).lineLimit(1)
-                        Text("\\(previewItems.count) items").font(.caption2.weight(.medium)).foregroundColor(.white.opacity(0.82))
+                        Text("\(previewItems.count) items").font(.caption2.weight(.medium)).foregroundColor(.white.opacity(0.82))
                     }
                     .padding(11)
                     Image(systemName: "chevron.right")
@@ -638,7 +642,7 @@ struct CollectionCard: View {
                         .clipShape(RoundedRectangle(cornerRadius: 16))
                     VStack(spacing: 4) {
                         Text(collection.name).font(.caption).fontWeight(.semibold).lineLimit(1)
-                        Text("\\(previewItems.count) items").font(.caption2).foregroundColor(.secondary)
+                        Text("\(previewItems.count) items").font(.caption2).foregroundColor(.secondary)
                     }.frame(width: cardSide)
                 }
             }
@@ -692,7 +696,7 @@ struct CollectionCard: View {
                     }
                     .aspectRatio(contentMode: .fill).frame(width: previewTileSide, height: previewTileSide).clipped().id(item.id)
                 }
-                ForEach(recentItems.count..<4, id: \\.self) { _ in
+                ForEach(recentItems.count..<4, id: \.self) { _ in
                     Rectangle().fill(Color.gray.opacity(0.1)).frame(width: previewTileSide, height: previewTileSide)
                 }
             }
