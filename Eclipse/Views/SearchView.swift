@@ -3090,7 +3090,7 @@ struct BrowseMediaView: View {
             let detail = await catalogService.lastBrowseFailureDescription
                 ?? "TMDB-S \(mediaType) Browse failed without a response. Check the Catalog log for the underlying request error."
             throw NSError(
-                domain: "Eclipse.TMDBS.Browse",
+                domain: "Luna.TMDBS.Browse",
                 code: 1,
                 userInfo: [NSLocalizedDescriptionKey: detail]
             )
@@ -3099,7 +3099,7 @@ struct BrowseMediaView: View {
             let detail = await catalogService.lastBrowseFailureDescription
                 ?? "TMDB-S \(mediaType) Browse returned an incomplete page (partial=true)."
             throw NSError(
-                domain: "Eclipse.TMDBS.Browse",
+                domain: "Luna.TMDBS.Browse",
                 code: 2,
                 userInfo: [NSLocalizedDescriptionKey: detail]
             )
