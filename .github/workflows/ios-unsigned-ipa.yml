@@ -699,7 +699,7 @@ jobs:
                   "Luna does not include media, content sources, or bundled provider add-ons. Install and "
                   "configure your own sources to watch or read. Cloud sync is optional and off by default."
               ),
-              "iconURL": "https://raw.githubusercontent.com/yanastoya8-art/Luna-S/main/Eclipse/Assets.xcassets/AppIcon.appiconset/Default.png",
+              "iconURL": f"https://yanastoya8-art.github.io/Luna-S/app-icon.png?rev={commit[:7]}",
               "tintColor": "#FF6B6B",
               "category": "entertainment",
               "screenshots": [],
