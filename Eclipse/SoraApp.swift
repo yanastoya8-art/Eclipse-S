@@ -512,7 +512,7 @@ enum EclipseDebugAutoplay {
         guard let root = UIApplication.shared.connectedScenes
             .compactMap({ ($0 as? UIWindowScene)?.keyWindow })
             .first?.rootViewController else {
-            Logger.shared.log("[EclipseDebugAutoplay] no root view controller", type: "Plugin")
+            Logger.shared.log("[LunaDebugAutoplay] no root view controller", type: "Plugin")
             return
         }
         var host = root
@@ -530,7 +530,7 @@ enum EclipseDebugAutoplay {
         controller.playerTitleOverride = "Debug Autoplay"
         controller.modalPresentationStyle = .fullScreen
         Logger.shared.log(
-            "[EclipseDebugAutoplay] presenting url=\(url.absoluteString) animationHint=\(animationHint) mode=\(Settings.shared.mpvUpscalingMode.rawValue) neural=\(Settings.shared.mpvNeuralUpscaler.rawValue)",
+            "[LunaDebugAutoplay] presenting url=\(url.absoluteString) animationHint=\(animationHint) mode=\(Settings.shared.mpvUpscalingMode.rawValue) neural=\(Settings.shared.mpvNeuralUpscaler.rawValue)",
             type: "Plugin"
         )
         host.present(controller, animated: false)
