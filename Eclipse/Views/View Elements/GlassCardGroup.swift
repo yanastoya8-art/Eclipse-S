@@ -260,7 +260,7 @@ struct GlassDetailRow<Trailing: View>: View {
     var body: some View {
         HStack(spacing: 12) {
             if let icon {
-                GlassRowIcon(icon: icon, iconColor: accentColorManager.currentAccentColor)
+                GlassRowIcon(icon: icon, iconColor: iconColor)
             }
 
             VStack(alignment: .leading, spacing: 2) {
@@ -356,7 +356,7 @@ struct GlassSelectionRow: View {
         Button(action: action) {
             HStack(spacing: 12) {
                 if let icon {
-                    GlassRowIcon(icon: icon, iconColor: iconColor)
+                    GlassRowIcon(icon: icon, iconColor: accentColorManager.currentAccentColor)
                 }
 
                 VStack(alignment: .leading, spacing: 2) {
