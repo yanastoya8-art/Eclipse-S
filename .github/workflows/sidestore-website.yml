@@ -9,12 +9,20 @@ on:
       - "docs/side-store-site/**"
       - "docs/B36100A5-B384-4512-9963-80AF7E975FCB.jpeg"
       - ".github/workflows/sidestore-website.yml"
+  workflow_run:
+    workflows:
+      - iOS Unsigned IPA
+    types:
+      - completed
+    branches:
+      - main
 
 concurrency:
   group: sidestore-website-pages
   cancel-in-progress: false
 
 permissions:
+  actions: read
   contents: read
   pages: write
   id-token: write
@@ -22,6 +30,7 @@ permissions:
 jobs:
   deploy-sidestore-website:
     name: Deploy SideStore website
+    if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == github.event.repository.default_branch)
     runs-on: ubuntu-latest
     environment:
       name: github-pages
@@ -30,10 +39,24 @@ jobs:
       - name: Checkout website files
         uses: actions/checkout@v4
 
+      - name: Download IPA from the successful build
+        if: github.event_name == 'workflow_run'
+        uses: actions/download-artifact@v4
+        with:
+          name: Luna-iOS-unsigned-${{ github.event.workflow_run.run_number }}
+          path: incoming-ipa
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
 
       - name: Prepare standalone website
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BUILD_RUN_NUMBER: ${{ github.event.workflow_run.run_number }}
+          BUILD_CREATED_AT: ${{ github.event.workflow_run.created_at }}
+          PAGES_BASE_URL: https://yanastoya8-art.github.io/Luna-S
         run: |
           set -euo pipefail
           mkdir -p _site
@@ -43,12 +66,11 @@ jobs:
           fi
 
           # Preserve any already-published install feeds and their IPA files.
-          # This lets the website deploy independently without erasing the
-          # latest app release when no new IPA build has run.
+          # Website-only deployments must never erase the current installable release.
           for feed in source.json alt-source.json side-store/alt-source.json; do
             mkdir -p "_site/$(dirname "$feed")"
             if curl --fail --silent --show-error --location \
-              "https://yanastoya8-art.github.io/Luna-S/$feed" \
+              "$PAGES_BASE_URL/$feed" \
               --output "_site/$feed"; then
               echo "Preserved published feed: $feed"
             else
@@ -87,6 +109,109 @@ jobs:
               subprocess.run(["curl", "--fail", "--silent", "--show-error", "--location", url, "--output", str(destination)], check=True)
               print(f"Preserved published IPA: {destination}")
           PY
+
+          # A workflow_run deployment consumes the artifact from that exact successful
+          # IPA run and promotes it into the public feed. Manual/website-only deploys
+          # intentionally leave the current feeds untouched.
+          if [[ "$EVENT_NAME" == "workflow_run" ]]; then
+            python3 - "$BUILD_RUN_NUMBER" "$BUILD_CREATED_AT" "$PAGES_BASE_URL" <<'PY'
+          import datetime
+          import json
+          import pathlib
+          import plistlib
+          import sys
+          import zipfile
+
+          run_number, created_at, base_url = sys.argv[1:]
+          incoming = pathlib.Path("incoming-ipa")
+          ipa_files = sorted(incoming.rglob("*.ipa"))
+          if len(ipa_files) != 1:
+              raise SystemExit(f"Expected exactly one IPA from the successful build artifact; found {len(ipa_files)}")
+          ipa = ipa_files[0]
+
+          with zipfile.ZipFile(ipa) as archive:
+              plist_names = [name for name in archive.namelist() if name.startswith("Payload/") and name.endswith(".app/Info.plist")]
+              if len(plist_names) != 1:
+                  raise SystemExit(f"Expected one app Info.plist in IPA; found {len(plist_names)}")
+              info = plistlib.loads(archive.read(plist_names[0]))
+
+          app_name = info.get("CFBundleDisplayName") or info.get("CFBundleName") or "Luna"
+          bundle_id = info.get("CFBundleIdentifier")
+          version = info.get("CFBundleShortVersionString")
+          build = str(info.get("CFBundleVersion", run_number))
+          minimum_os = info.get("MinimumOSVersion", "15.0")
+          if not bundle_id or not version:
+              raise SystemExit("Built IPA is missing its bundle identifier or marketing version.")
+
+          safe_name = "".join(c if c.isalnum() or c in "._+-" else "-" for c in app_name)
+          published_name = f"{safe_name}-{version}-{build}.ipa"
+          destination = pathlib.Path("_site/ipa") / published_name
+          destination.parent.mkdir(parents=True, exist_ok=True)
+          destination.write_bytes(ipa.read_bytes())
+          download_url = f"{base_url}/ipa/{published_name}"
+
+          try:
+              version_date = datetime.datetime.fromisoformat(created_at.replace("Z", "+00:00")).astimezone(datetime.timezone.utc).isoformat().replace("+00:00", "Z")
+          except Exception:
+              version_date = datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00", "Z")
+
+          icon_url = f"{base_url}/app-icon.jpeg"
+          new_version = {
+              "version": version,
+              "buildVersion": build,
+              "date": version_date,
+              "downloadURL": download_url,
+              "size": destination.stat().st_size,
+              "minOSVersion": minimum_os,
+              "localizedDescription": f"Automatically published from successful GitHub Actions build {run_number}."
+          }
+
+          for feed_path in [
+              pathlib.Path("_site/source.json"),
+              pathlib.Path("_site/alt-source.json"),
+              pathlib.Path("_site/side-store/alt-source.json")
+          ]:
+              feed_path.parent.mkdir(parents=True, exist_ok=True)
+              if feed_path.is_file():
+                  feed = json.loads(feed_path.read_text())
+              else:
+                  feed = {
+                      "name": "Luna",
+                      "identifier": "app.Eclipse.Soupy.source",
+                      "apps": []
+                  }
+
+              apps = feed.setdefault("apps", [])
+              app = next((item for item in apps if item.get("bundleIdentifier") == bundle_id), None)
+              if app is None:
+                  app = {
+                      "name": app_name,
+                      "bundleIdentifier": bundle_id,
+                      "developerName": "yanastoya8-art",
+                      "subtitle": "Your media and reading hub",
+                      "localizedDescription": "Discover anime, movies and shows, organize your library, and read manga and light novels.",
+                      "iconURL": icon_url,
+                      "tintColor": "#7657DC",
+                      "category": "entertainment",
+                      "versions": []
+                  }
+                  apps.append(app)
+              app.update({
+                  "name": app_name,
+                  "bundleIdentifier": bundle_id,
+                  "iconURL": icon_url
+              })
+              versions = app.setdefault("versions", [])
+              versions[:] = [item for item in versions if not (
+                  item.get("version") == version and str(item.get("buildVersion", "")) == build
+              )]
+              versions.insert(0, new_version)
+              feed_path.write_text(json.dumps(feed, indent=2, ensure_ascii=False) + "\n")
+              print(f"Updated {feed_path} with {app_name} {version} ({build})")
+
+          print(f"Published IPA: {destination} ({destination.stat().st_size} bytes)")
+          PY
+          fi
 
           test -s _site/index.html
           test -s _site/app-icon.jpeg
