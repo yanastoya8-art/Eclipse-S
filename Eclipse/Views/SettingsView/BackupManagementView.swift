@@ -421,7 +421,7 @@ struct BackupManagementView: View {
         }
 
         let importDirectory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("LunaBackupImports", isDirectory: true)
+            .appendingPathComponent("EclipseBackupImports", isDirectory: true)
         try FileManager.default.createDirectory(at: importDirectory, withIntermediateDirectories: true)
 
         let localURL = importDirectory
