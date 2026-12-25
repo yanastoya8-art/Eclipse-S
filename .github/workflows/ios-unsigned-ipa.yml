@@ -727,7 +727,7 @@ jobs:
               "sourceURL": "https://yanastoya8-art.github.io/Luna-S/source.json",
               "subtitle": "Watch, read, and track in one place.",
               "description": "Luna for iPhone and iPad. Discover anime, movies, and shows; organize your library; watch with in-app playback; and read manga and light novels.",
-              "iconURL": "https://raw.githubusercontent.com/yanastoya8-art/Luna-S/main/Eclipse/Assets.xcassets/AppIcon.appiconset/Default.png",
+              "iconURL": f"https://yanastoya8-art.github.io/Luna-S/app-icon.png?rev={commit[:7]}",
               "website": "https://github.com/yanastoya8-art/Luna-S",
               "tintColor": "#FF6B6B",
               "apps": [app],
