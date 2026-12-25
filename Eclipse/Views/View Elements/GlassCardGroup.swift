@@ -128,7 +128,7 @@ struct GlassSettingsRow<Trailing: View>: View {
         } else {
             Image(systemName: icon)
                 .font(.system(size: iconSize, weight: .medium))
-                .foregroundColor(accentColorManager.currentAccentColor)
+                .foregroundColor(.white)
                 .frame(width: iconFrame, height: iconFrame)
                 .background(Color.white.opacity(0.15))
                 .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
@@ -218,7 +218,7 @@ struct GlassRowIcon: View {
                     Circle()
                         .fill(
                             LinearGradient(
-                                colors: [iconColor.opacity(0.82), Color.white.opacity(0.12)],
+                                colors: [Color.white.opacity(0.82), Color.white.opacity(0.12)],
                                 startPoint: .topLeading,
                                 endPoint: .bottomTrailing
                             )
@@ -230,7 +230,7 @@ struct GlassRowIcon: View {
                 .font(.system(size: 15, weight: .medium))
                 .foregroundColor(iconColor)
                 .frame(width: 32, height: 32)
-                .background(iconColor.opacity(0.15))
+                .background(Color.white.opacity(0.15))
                 .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
     }
@@ -377,7 +377,7 @@ struct GlassSelectionRow: View {
                 if isSelected {
                     Image(systemName: "checkmark")
                         .font(.system(size: isTvOS ? 24 : 15, weight: .semibold))
-                        .foregroundColor(accentColorManager.currentAccentColor)
+                        .foregroundColor(.white)
                 }
             }
             .padding(.horizontal, 14)
