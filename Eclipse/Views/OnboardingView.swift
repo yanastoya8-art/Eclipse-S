@@ -345,7 +345,7 @@ struct OnboardingView: View {
         VStack(spacing: 28) {
             SplashReveal(index: 0, enabled: staggerEnabled) {
                 VStack(spacing: 12) {
-                    SplashWordmark(text: "Eclipse", shimmer: wordmarkShimmer)
+                    SplashWordmark(text: "Luna", shimmer: wordmarkShimmer)
 
                     SplashAccentRule(
                         trackWidth: accentRuleTrack,
@@ -375,7 +375,7 @@ struct OnboardingView: View {
             }
 
             SplashReveal(index: 2, enabled: staggerEnabled) {
-                GlassSectionFooter("Eclipse will never have ads, telemetry, or any paid features. Logs stay on your device; there is no Eclipse server to send them to. It helps greatly if you can support it in Settings › Support.")
+                GlassSectionFooter("Luna will never have ads, telemetry, or any paid features. Logs stay on your device; there is no Luna server to send them to. It helps greatly if you can support it in Settings › Support.")
             }
 
             SplashReveal(index: 3, enabled: staggerEnabled) {
@@ -451,7 +451,7 @@ struct OnboardingView: View {
         VStack(spacing: 22) {
             SplashReveal(index: 0, enabled: staggerEnabled) {
                 VStack(spacing: 6) {
-                    Text("Already use Eclipse?")
+                    Text("Already use Luna?")
                         .font(.system(size: 28, weight: .semibold))
                         .foregroundColor(.white)
                         .multilineTextAlignment(.center)
@@ -477,7 +477,7 @@ struct OnboardingView: View {
                                 icon: "arrow.down.doc.fill",
                                 iconColor: .teal,
                                 title: "Import Backup",
-                                subtitle: "Restore from a saved Eclipse backup file"
+                                subtitle: "Restore from a saved Luna backup file"
                             ) {
                                 Image(systemName: "chevron.right")
                                     .font(.system(size: 12, weight: .semibold))
@@ -511,7 +511,7 @@ struct OnboardingView: View {
             }
 
             SplashReveal(index: 2, enabled: staggerEnabled) {
-                GlassSectionFooter("New to Eclipse? Just continue — you can restore your data later in Settings.")
+                GlassSectionFooter("New to Luna? Just continue — you can restore your data later in Settings.")
             }
         }
 #endif
@@ -527,7 +527,7 @@ struct OnboardingView: View {
                         .multilineTextAlignment(.center)
                         .minimumScaleFactor(0.7)
 
-                    Text("Eclipse ships with none. Playback needs one you add.")
+                    Text("Luna ships with none. Playback needs one you add.")
                         .font(.footnote)
                         .foregroundColor(.white.opacity(0.6))
                         .multilineTextAlignment(.center)
@@ -614,7 +614,7 @@ struct OnboardingView: View {
                         .multilineTextAlignment(.center)
                         .minimumScaleFactor(0.7)
 
-                    Text("Your profiles came back with your data. Pick the one to open Eclipse with.")
+                    Text("Your profiles came back with your data. Pick the one to open Luna with.")
                         .font(.footnote)
                         .foregroundColor(.white.opacity(0.6))
                         .multilineTextAlignment(.center)

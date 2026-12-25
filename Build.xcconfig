@@ -1,11 +1,11 @@
 //
 //  Build.xcconfig
-//  Eclipse
+//  Luna
 //
 //  Created by Dominic on 04.11.25.
 //
 
-APP_NAME = Eclipse
+APP_NAME = Luna
 DEVELOPMENT_TEAM = ANMK3Y568U
 BUNDLE_IDENTIFIER = app.Eclipse.Soupy
 ECLIPSE_DISTRIBUTION_CHANNEL = GitHub

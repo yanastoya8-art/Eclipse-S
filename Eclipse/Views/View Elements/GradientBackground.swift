@@ -83,7 +83,7 @@ enum ExperimentalMultiGradientPalette: String, CaseIterable, Identifiable {
 
     var displayName: String {
         switch self {
-        case .eclipse: return "Eclipse"
+        case .eclipse: return "Luna"
         case .nocturne: return "Nocturne"
         case .velvet: return "Velvet"
         case .auroraMuted: return "Muted Aurora"

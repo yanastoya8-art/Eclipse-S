@@ -726,7 +726,9 @@ extension View {
     func eclipseDarkToolbar() -> some View {
         #if os(iOS)
         if #available(iOS 16.0, *) {
-            self.toolbarColorScheme(.dark, for: .navigationBar)
+            self
+                .toolbarColorScheme(.dark, for: .navigationBar)
+                .tint(AccentColorManager.shared.currentAccentColor)
         } else {
             self
         }

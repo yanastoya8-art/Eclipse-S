@@ -1017,7 +1017,7 @@ struct ServicesView: View {
                     }
                 }
             } footer: {
-                Text("Choose how Eclipse automatically selects sources, episodes, and stream quality.")
+                Text("Choose how Luna automatically selects sources, episodes, and stream quality.")
             }
             .eclipseExperimentalSettingsRows()
 

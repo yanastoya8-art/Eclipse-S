@@ -37,7 +37,7 @@ enum EclipseLedgerOnce {
         }
         lock.unlock()
         if announceFull {
-            let message = "Eclipse ledger scope=\(scope) reached its"
+            let message = "Luna ledger scope=\(scope) reached its"
                 + " \(maximumSignaturesPerScope)-signature bound; further verdicts of this kind"
                 + " are not reported for this session"
             if let announce {

@@ -329,7 +329,7 @@ struct SearchView: View {
         default: return 5
         }
 #elseif os(macOS)
-        max(2, Int((EclipseViewport.bounds.width - 280) / 190))
+        max(2, Int((LunaViewport.bounds.width - 280) / 190))
 #else
         if UIDevice.current.userInterfaceIdiom == .pad {
             let screenWidth = UIApplication.shared.connectedScenes
@@ -402,7 +402,7 @@ struct SearchView: View {
 #else
             VStack(spacing: 12) {
                 HStack(spacing: 8) {
-                    SearchBarEclipse(text: $searchText) {
+                    SearchBarLuna(text: $searchText) {
                         performSearch(force: true)
                     }
 
@@ -420,7 +420,7 @@ struct SearchView: View {
 
             if isLoading && searchResults.isEmpty {
                 VStack {
-                    EclipseLoadingIndicator()
+                    LunaLoadingIndicator()
                         .scaleEffect(1.2)
 
                     Text("Searching...")
@@ -526,7 +526,7 @@ struct SearchView: View {
             } else if filteredResults.isEmpty && !searchResults.isEmpty {
                 VStack(spacing: 12) {
                     if contentFilter.isResolvingSelectedAudio(for: searchResults) {
-                        EclipseLoadingIndicator()
+                        LunaLoadingIndicator()
                             .scaleEffect(1.15)
                         Text("Checking selected audio languages…")
                             .font(.subheadline)
@@ -597,7 +597,7 @@ struct SearchView: View {
             if !searchText.isEmpty && !filteredResults.isEmpty {
                 if isLoading {
                     HStack(spacing: 10) {
-                        EclipseLoadingIndicator()
+                        LunaLoadingIndicator()
                         Text("Updating results")
                             .font(.caption)
                     }
@@ -952,7 +952,7 @@ struct SearchView: View {
         errorMessage = nil
         activeSearchTask?.cancel()
         activeSearchTask = Task {
-            let response = await EclipseServerCatalogService.shared.search(
+            let response = await LunaServerCatalogService.shared.search(
                 query: query,
                 mediaTypes: mediaTypes
             )
@@ -1838,7 +1838,7 @@ struct BrowseMediaView: View {
         default: return 5
         }
 #elseif os(macOS)
-        max(2, Int((EclipseViewport.bounds.width - 280) / 190))
+        max(2, Int((LunaViewport.bounds.width - 280) / 190))
 #else
         if UIDevice.current.userInterfaceIdiom == .pad {
             let screen = UIApplication.shared.connectedScenes
@@ -2417,7 +2417,7 @@ struct BrowseMediaView: View {
 
     private var loadingState: some View {
         VStack(spacing: 10) {
-            EclipseLoadingIndicator()
+            LunaLoadingIndicator()
                 .scaleEffect(1.2)
 
             Text("Loading...")
@@ -2521,7 +2521,7 @@ struct BrowseMediaView: View {
 
             if isLoading && !results.isEmpty {
                 HStack(spacing: 10) {
-                    EclipseLoadingIndicator()
+                    LunaLoadingIndicator()
                     Text("Loading more titles…")
                         .font(.caption)
                         .foregroundColor(.secondary)
@@ -2977,7 +2977,7 @@ struct BrowseMediaView: View {
         ageRating: BrowseAgeRating,
         onPartialResults: (@MainActor ([TMDBSearchResult]) -> Void)? = nil
     ) async throws -> BrowsePageResult {
-        // The MyDubList Eclipse Worker is the single authority for anime
+        // The MyDubList Luna Worker is the single authority for anime
         // catalogue eligibility. Do not fetch AniList/MAL pages or apply
         // genre, tag, dub, rating, year, runtime, age, or production filters
         // on-device. Browse preferences are serialized and sent on every
@@ -3021,7 +3021,7 @@ struct BrowseMediaView: View {
             "hideUnofficialProduction": true
         ]
 
-        guard let response = await EclipseServerCatalogService.shared.browse(
+        guard let response = await LunaServerCatalogService.shared.browse(
             mediaType: "anime", page: page, filters: filters
         ) else {
             throw URLError(.cannotLoadFromNetwork)
@@ -3062,7 +3062,7 @@ struct BrowseMediaView: View {
             )
         }
 
-        // Every TV/movie eligibility preference is sent to TMDB-S. Eclipse
+        // Every TV/movie eligibility preference is sent to TMDB-S. Luna
         // does not run a second client-side filter or make parallel TMDB/Cuevana
         // discovery requests that could disagree with the server's result set.
         let filters: [String: Any] = [
@@ -3081,7 +3081,7 @@ struct BrowseMediaView: View {
             "browseAgeRating": ageRating.rawValue,
             "upcomingOnly": upcomingOnly
         ]
-        let catalogService = EclipseServerCatalogService.shared
+        let catalogService = LunaServerCatalogService.shared
         guard let response = await catalogService.browse(
             mediaType: mediaType,
             page: page,
@@ -3090,7 +3090,7 @@ struct BrowseMediaView: View {
             let detail = await catalogService.lastBrowseFailureDescription
                 ?? "TMDB-S \(mediaType) Browse failed without a response. Check the Catalog log for the underlying request error."
             throw NSError(
-                domain: "Eclipse.TMDBS.Browse",
+                domain: "Luna.TMDBS.Browse",
                 code: 1,
                 userInfo: [NSLocalizedDescriptionKey: detail]
             )
@@ -3099,7 +3099,7 @@ struct BrowseMediaView: View {
             let detail = await catalogService.lastBrowseFailureDescription
                 ?? "TMDB-S \(mediaType) Browse returned an incomplete page (partial=true)."
             throw NSError(
-                domain: "Eclipse.TMDBS.Browse",
+                domain: "Luna.TMDBS.Browse",
                 code: 2,
                 userInfo: [NSLocalizedDescriptionKey: detail]
             )
@@ -3149,7 +3149,7 @@ struct BrowseMediaView: View {
 
 }
 
-struct SearchBarEclipse: View {
+struct SearchBarLuna: View {
     @Binding var text: String
     var onSearchButtonClicked: () -> Void
     @StateObject private var glassAppearance = LiquidGlassAppearanceSettings.shared

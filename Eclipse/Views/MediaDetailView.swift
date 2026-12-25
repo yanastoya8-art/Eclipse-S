@@ -2406,7 +2406,7 @@ struct MediaDetailContentView: View {
     @ViewBuilder
     private func iPadImmersiveBackdrop(proxy: GeometryProxy) -> some View {
         // In landscape the artwork is a true edge-to-edge banner. The
-        // synopsis and episode list remain on Eclipse's normal background below.
+        // synopsis and episode list remain on Luna's normal background below.
         let bannerHeight = min(max(proxy.size.height * 0.68, 300), 520)
         let bannerWidth = max(proxy.size.width, EclipseViewport.bounds.width)
         ZStack {
@@ -3860,7 +3860,7 @@ struct MediaDetailContentView: View {
             .alert("No Sources Installed", isPresented: $showingTVNoSourcesGuidance) {
                 Button("OK", role: .cancel) {}
             } message: {
-                Text("Eclipse ships without content sources. Add a Service, Stremio addon, or plugin in Settings › Services, then come back to play this title.")
+                Text("Luna ships without content sources. Add a Service, Stremio addon, or plugin in Settings › Services, then come back to play this title.")
             }
 #else
             .buttonStyle(PlainButtonStyle())
@@ -4366,7 +4366,7 @@ struct MediaDetailContentView: View {
                     savingStillURL = nil
                     stillPhotoSaveNotice = StillPhotoSaveNotice(
                         title: "Photos Access Needed",
-                        message: "Allow Eclipse to add photos in Settings, then try saving this still again.",
+                        message: "Allow Luna to add photos in Settings, then try saving this still again.",
                         offersSettings: authorization == .denied || authorization == .restricted
                     )
                     return
@@ -6064,7 +6064,7 @@ struct MediaDetailContentView: View {
                         selectedEpisodeForSearch = episode
                     } else {
                         selectedEpisodeForSearch = context.episodes.first
-                        notificationRouteNotice = "Eclipse opened the correct special, but Episode \(episodeNumber) is not listed yet."
+                        notificationRouteNotice = "Luna opened the correct special, but Episode \(episodeNumber) is not listed yet."
                     }
                 } else {
                     selectedEpisodeForSearch = context.episodes.first
@@ -6075,7 +6075,7 @@ struct MediaDetailContentView: View {
             }
 
             handledNotificationSelectionID = selection.id
-            notificationRouteNotice = "Eclipse opened the show, but this special could not be matched safely on this device."
+            notificationRouteNotice = "Luna opened the show, but this special could not be matched safely on this device."
             return
         }
 
@@ -6095,7 +6095,7 @@ struct MediaDetailContentView: View {
                 let label = selection.seasonLabel?.trimmingCharacters(in: .whitespacesAndNewlines)
                 notificationRouteNotice = "\((label?.isEmpty == false ? label : nil) ?? "This season") is upcoming. Episode details are not available yet."
             } else {
-                notificationRouteNotice = "Eclipse opened the show, but this episode could not be matched safely."
+                notificationRouteNotice = "Luna opened the show, but this episode could not be matched safely."
             }
             return
         }
@@ -6105,7 +6105,7 @@ struct MediaDetailContentView: View {
             if let episode = detail.episodes.first(where: { $0.episodeNumber == episodeNumber }) {
                 selectedEpisodeForSearch = episode
             } else {
-                notificationRouteNotice = "Eclipse opened the correct season, but Episode \(episodeNumber) is not listed yet."
+                notificationRouteNotice = "Luna opened the correct season, but Episode \(episodeNumber) is not listed yet."
             }
         } else {
             selectedEpisodeForSearch = detail.episodes.first
@@ -6900,7 +6900,7 @@ struct MediaDetailContentView: View {
         }
 
         // Resolve the canonical AniMap graph before deriving season/special
-        // navigation. This must remain independent of the removed Eclipse
+        // navigation. This must remain independent of the removed legacy device-pairing
         // server catalogue.
         let animeData: AniListAnimeWithSeasons
         var animeDataNeedsRevalidation = false
@@ -7024,9 +7024,9 @@ struct MediaDetailContentView: View {
                 requestedSeason = notificationMappedSeason
             } else if notificationSpecialID == nil {
                 if selection.source == .anime, selection.sourceMediaID != nil {
-                    initialRouteNotice = "Eclipse opened the show, but this anime target could not be matched safely on this device."
+                    initialRouteNotice = "Luna opened the show, but this anime target could not be matched safely on this device."
                 } else if selection.isAnimeSpecial {
-                    initialRouteNotice = "Eclipse opened the show, but this special could not be matched safely on this device."
+                    initialRouteNotice = "Luna opened the show, but this special could not be matched safely on this device."
                 } else if let seasonNumber = selection.seasonNumber {
                     requestedSeason = animeData.seasons.first { $0.seasonNumber == seasonNumber }
                 }
@@ -7038,7 +7038,7 @@ struct MediaDetailContentView: View {
                 requestedSeason = animeData.seasons.first { $0.seasonNumber == seasonNumber }
                 }
                 if requestedSeason == nil {
-                    initialRouteNotice = "Eclipse opened the show, but this anime season could not be matched safely on this device."
+                    initialRouteNotice = "Luna opened the show, but this anime season could not be matched safely on this device."
                 }
             }
         } else if let catalogRegularSeason {
@@ -7121,7 +7121,7 @@ struct MediaDetailContentView: View {
             // Do not fail the whole detail page because a special could not
             // be hydrated or safely matched. Fall back to the main anime and
             // retain an explicit notice instead of opening the wrong special.
-            initialRouteNotice = "Eclipse opened the anime, but its special could not be loaded. The main anime is shown instead."
+            initialRouteNotice = "Luna opened the anime, but its special could not be loaded. The main anime is shown instead."
             initialSpecialID = nil
             initialSeasonNumber = animeData.seasons.first?.seasonNumber
             initialSeasonDetail = try await prepareInitialAnimeSeasonDetail(
@@ -7139,11 +7139,11 @@ struct MediaDetailContentView: View {
             if let initialSpecialID,
                let entry = specials.first(where: { $0.id == initialSpecialID }),
                !(1...max(1, entry.episodeCount)).contains(episodeNumber) {
-                initialRouteNotice = "Eclipse opened the correct special, but Episode \(episodeNumber) is not listed yet."
+                initialRouteNotice = "Luna opened the correct special, but Episode \(episodeNumber) is not listed yet."
             } else if initialSpecialID == nil,
                       let initialSeasonDetail,
                       !initialSeasonDetail.episodes.contains(where: { $0.episodeNumber == episodeNumber }) {
-                initialRouteNotice = "Eclipse opened the correct season, but Episode \(episodeNumber) is not listed yet."
+                initialRouteNotice = "Luna opened the correct season, but Episode \(episodeNumber) is not listed yet."
             }
         }
         try Task.checkCancellation()
@@ -7988,13 +7988,13 @@ struct MediaDetailContentView: View {
                               let selection = initialNotificationSelection else { return nil }
                         if let requestedSeason = selection.seasonNumber,
                            skippedTraversalInitialSeason?.seasonNumber != requestedSeason {
-                            return "Eclipse opened the show, but this anime season could not be matched safely on this device."
+                            return "Luna opened the show, but this anime season could not be matched safely on this device."
                         }
                         if let episodeNumber = selection.episodeNumber,
                            skippedTraversalInitialDetail?.episodes.contains(where: {
                                $0.episodeNumber == episodeNumber
                            }) != true {
-                            return "Eclipse opened the correct season, but Episode \(episodeNumber) is not listed yet."
+                            return "Luna opened the correct season, but Episode \(episodeNumber) is not listed yet."
                         }
                         return nil
                     }()
@@ -8422,7 +8422,7 @@ private struct MediaNotificationOptionsView: View {
                             .font(.title3.bold())
                             .foregroundColor(.white)
                             .multilineTextAlignment(.center)
-                        Text("Choose what Eclipse should check for on this device.")
+                        Text("Choose what Luna should check for on this device.")
                             .font(.subheadline)
                             .foregroundColor(.white.opacity(0.58))
                             .multilineTextAlignment(.center)
@@ -8443,7 +8443,7 @@ private struct MediaNotificationOptionsView: View {
                         }
                     }
 
-                    GlassSectionFooter("Notifications are stored on this device. Eclipse checks TMDB when opened and during iOS background refresh windows; iOS does not guarantee continuous background checks.")
+                    GlassSectionFooter("Notifications are stored on this device. Luna checks TMDB when opened and during iOS background refresh windows; iOS does not guarantee continuous background checks.")
                 }
                 .padding(.top, 12)
                 .padding(.bottom, 32)

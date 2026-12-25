@@ -6,7 +6,7 @@ cd "$(dirname "$0")"
 
 WORKING_LOCATION="$(pwd)"
 PROJECT_NAME="Eclipse"
-APPLICATION_NAME="Eclipse"
+APPLICATION_NAME="Luna"
 
 PLATFORM=${1:-ios}
 case "$PLATFORM" in
@@ -17,7 +17,7 @@ case "$PLATFORM" in
         XCODE_DESTINATION="generic/platform=iOS"
         ;;
     *)
-        echo "Error: Eclipse builds are iPhone/iPad only."
+        echo "Error: Luna builds are iPhone/iPad only."
         echo "Usage: $0 [ios]"
         exit 1
         ;;

@@ -1,6 +1,6 @@
 //
 //  StorageView.swift
-//  Eclipse
+//  Luna
 //
 //  Created by Francesco on 04/11/25.
 //
@@ -298,7 +298,7 @@ struct StorageView: View {
                 }
 
 #if os(macOS)
-                GlassSectionFooter("Download sizes include Eclipse's owned folders on all registered disks. Unavailable means a folder or saved index could not be read; reconnect the disk or check Download Folders, then refresh.")
+                GlassSectionFooter("Download sizes include Luna's owned folders on all registered disks. Unavailable means a folder or saved index could not be read; reconnect the disk or check Download Folders, then refresh.")
 #endif
                 GlassSection(header: "Auto-Clear Cache") {
                     VStack(spacing: 0) {
@@ -582,7 +582,7 @@ struct DownloadsSettingsView: View {
 #if os(iOS) && !targetEnvironment(macCatalyst)
                 if #available(iOS 26.0, *), PlatformCapabilities.current.supportsHLSBackgroundDownloads {
                     GlassDivider()
-                    GlassDetailRow(icon: "arrow.down.circle", iconColor: .blue, title: "Background Downloads", subtitle: "Direct HTTP video files and HLS downloads use background transfers. On iOS 26+, Eclipse requests Apple's ongoing system progress UI with live updates; iOS may still interrupt work under system pressure.") {
+                    GlassDetailRow(icon: "arrow.down.circle", iconColor: .blue, title: "Background Downloads", subtitle: "Direct HTTP video files and HLS downloads use background transfers. On iOS 26+, Luna requests Apple's ongoing system progress UI with live updates; iOS may still interrupt work under system pressure.") {
                         Toggle("Background Downloads", isOn: Binding(
                             get: { backgroundDownloadsEnabled },
                             set: { value in

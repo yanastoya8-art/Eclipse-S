@@ -811,7 +811,7 @@ private struct MPVPlayerSkinSettingsView: View {
                                 .labelsHidden()
                             }
 #else
-                            GlassDetailRow(title: "Custom Colors", subtitle: "Custom color editing is available in Eclipse on iPhone and iPad.") {
+                            GlassDetailRow(title: "Custom Colors", subtitle: "Custom color editing is available in Luna on iPhone and iPad.") {
                                 EmptyView()
                             }
 #endif
@@ -972,7 +972,7 @@ private struct MPVPlayerSkinSettingsView: View {
                 HStack {
                     Image(systemName: "xmark")
                     Spacer()
-                    Text("Eclipse Player")
+                    Text("Luna Player")
                         .font(large ? .caption.weight(.semibold) : .system(size: 7, weight: .semibold))
                     Spacer()
                     Image(systemName: "captions.bubble")
@@ -1235,9 +1235,9 @@ struct PlayerSettingsView: View {
                     GlassSection(header: "Media Player") {
                         VStack(spacing: 0) {
 #if os(macOS)
-                        GlassDetailRow(title: "Media Player", subtitle: "Use an installed Mac player for compatible streams. Requests that need Eclipse remain in the app.") {
+                        GlassDetailRow(title: "Media Player", subtitle: "Use an installed Mac player for compatible streams. Requests that need Luna remain in the app.") {
                             Picker("", selection: $macExternalPlayer) {
-                                Text("Eclipse").tag("")
+                                Text("Luna").tag("")
                                 ForEach(MacExternalPlayerRegistry.shared.installedApplications) { application in
                                     Text(application.name).tag(application.id)
                                 }
@@ -1309,7 +1309,7 @@ struct PlayerSettingsView: View {
                     }
 #if !os(tvOS)
                     if isIPad {
-                        GlassSectionFooter("MPV is the default on iPad. If it has repeated playback or rendering problems, try AVPlayer or Automatic. Some instability comes from iPadOS, hardware decoding, or device-specific renderer behavior and is not necessarily an Eclipse bug.")
+                        GlassSectionFooter("MPV is the default on iPad. If it has repeated playback or rendering problems, try AVPlayer or Automatic. Some instability comes from iPadOS, hardware decoding, or device-specific renderer behavior and is not necessarily an Luna bug.")
                     }
 #endif
                 }
@@ -1385,7 +1385,7 @@ struct PlayerSettingsView: View {
                                         GlassDivider(leadingInset: 16)
                                         settingsToggleRow(
                                             title: "PiP When Leaving App",
-                                            detail: "Start Picture in Picture automatically when you leave Eclipse.",
+                                            detail: "Start Picture in Picture automatically when you leave Luna.",
                                             binding: $store.mpvAppExitPictureInPictureEnabled
                                         )
                                         .id(PlayerSettingsSearchTarget.pipWhenLeavingApp.anchorID)
@@ -2126,7 +2126,7 @@ private struct PlayerRemoteControlsGroup: View {
                 .playerSettingsMenuStyle()
             }
             GlassDivider(leadingInset: 16)
-            GlassDetailRow(title: "Match Content", subtitle: "Eclipse automatically requests the video's native frame rate. Apple TV display settings decide whether a mode switch is allowed.") {
+            GlassDetailRow(title: "Match Content", subtitle: "Luna automatically requests the video's native frame rate. Apple TV display settings decide whether a mode switch is allowed.") {
                 Image(systemName: "checkmark.circle.fill")
                     .foregroundColor(.green)
             }
@@ -2266,7 +2266,7 @@ private struct PlayerNextEpisodeGroup: View {
                 GlassDivider(leadingInset: 16)
                 settingsToggleRow(
                     title: "Skip Filler Episodes",
-                    detail: "For anime, Next Episode and pre-staging jump to the next episode not marked as filler. If filler data is unavailable, Eclipse uses the normal next episode.",
+                    detail: "For anime, Next Episode and pre-staging jump to the next episode not marked as filler. If filler data is unavailable, Luna uses the normal next episode.",
                     binding: $store.nextEpisodeSkipFillerEnabled
                 )
                 .id(PlayerSettingsSearchTarget.skipFillerEpisodes.anchorID)
@@ -2659,7 +2659,7 @@ private struct MPVPlayerSettingsPage: View {
                 GlassDivider(leadingInset: 16)
                 settingsToggleRow(
                     title: "PiP When Leaving App",
-                    detail: "Start Picture in Picture automatically when you leave Eclipse.",
+                    detail: "Start Picture in Picture automatically when you leave Luna.",
                     binding: $store.mpvAppExitPictureInPictureEnabled
                 )
                 .id(PlayerSettingsSearchTarget.pipWhenLeavingApp.anchorID)
@@ -2743,7 +2743,7 @@ private struct MPVPlayerSettingsPage: View {
                 .id(PlayerSettingsSearchTarget.allowCellularWarmup.anchorID)
 #endif
             GlassDivider(leadingInset: 16)
-            settingsToggleRow(title: "Auto-Clear Warmup Cache", detail: "Remove warmup data when Eclipse launches. Recommended.", binding: $store.experimentalMPVPreloadAutoClearEnabled)
+            settingsToggleRow(title: "Auto-Clear Warmup Cache", detail: "Remove warmup data when Luna launches. Recommended.", binding: $store.experimentalMPVPreloadAutoClearEnabled)
                 .id(PlayerSettingsSearchTarget.autoClearWarmupCache.anchorID)
             GlassDivider(leadingInset: 16)
             GlassDetailRow(title: PlayerInputSettingsDescription.warmupCacheTitle, subtitle: "\(store.experimentalMPVPreloadWifiLimitMB) MB for stream warmup.") {
@@ -2766,7 +2766,7 @@ private struct MPVPlayerSettingsPage: View {
             settingsToggleRow(title: "Precise Progress Adjustment", detail: "Make progress slider adjustments finer.", binding: $store.experimentalMPVPreciseProgress)
                 .id(PlayerSettingsSearchTarget.preciseProgressAdjustment.anchorID)
             GlassDivider(leadingInset: 16)
-            settingsToggleRow(title: "Ignore Special Subtitle Styles", detail: "Always use Eclipse's subtitle style instead of embedded effects. Custom appearance also overrides embedded styles. Applies on next playback.", binding: $store.experimentalMPVIgnoreSpecialSubtitleStyles)
+            settingsToggleRow(title: "Ignore Special Subtitle Styles", detail: "Always use Luna's subtitle style instead of embedded effects. Custom appearance also overrides embedded styles. Applies on next playback.", binding: $store.experimentalMPVIgnoreSpecialSubtitleStyles)
                 .id(PlayerSettingsSearchTarget.ignoreSpecialSubtitleStyles.anchorID)
             GlassSectionFooter("Warmup and staging are optional speed-ups. They depend on the stream and never affect normal playback.")
         }
@@ -2851,7 +2851,7 @@ private struct MPVPlayerSettingsPage: View {
         }
 #if os(macOS)
         if UserDefaults.standard.string(forKey: MacExternalPlayerRegistry.selectedBundleIdentifierKey).map(\.isEmpty) == false {
-            return "Set external playback to Eclipse to use advanced features."
+            return "Set external playback to Luna to use advanced features."
         }
 #else
         if store.externalPlayer != .none {

@@ -1,6 +1,6 @@
 //
 //  BackupManagementView.swift
-//  Eclipse
+//  Luna
 //
 //  Created by Soupy-dev on 05/01/2026.
 //
@@ -232,7 +232,7 @@ struct BackupManagementView: View {
 
                     let dateFormatter = AppCalendar.dateFormatter()
                     dateFormatter.dateFormat = "yyyy-MM-dd_HH-mm-ss"
-                    backupFileName = "Eclipse_Backup_\(dateFormatter.string(from: Date())).json"
+                    backupFileName = "Luna_Backup_\(dateFormatter.string(from: Date())).json"
 
                     if let fileData = try? Data(contentsOf: backupURL) {
                         backupFileToExport = fileData
@@ -375,7 +375,7 @@ struct BackupManagementView: View {
                     if scope.keepsChangesOnThisDevice && cloudSyncWasEnabled {
                         backupMessage = "Backup restored on this device. Cloud sync is off here, and your cloud copy and other devices were not changed. Turn a provider on again when you want this device to rejoin sync."
                     } else if cloudSyncWasEnabled {
-                        backupMessage = "Backup restored successfully. Eclipse queued the completed restore for your previously enabled cloud providers. Please restart the app to see all changes."
+                        backupMessage = "Backup restored successfully. Luna queued the completed restore for your previously enabled cloud providers. Please restart the app to see all changes."
                     } else {
                         backupMessage = "Backup restored successfully! Please restart the app to see all changes."
                     }
@@ -383,7 +383,7 @@ struct BackupManagementView: View {
                     if cloudSyncWasEnabled && !cloudSyncRemainsEnabled {
                         backupMessage = "Failed to restore backup. Cloud sync was left off on this device to protect your other devices. The file may be corrupted or incompatible; wait for any cloud operation to finish, then try again."
                     } else if cloudSyncWasEnabled {
-                        backupMessage = "Failed to restore backup before Eclipse could pause cloud sync. Cloud sync remains on and no restore was started. Switch to a grown-up profile if needed, wait for any cloud operation to finish, then try again."
+                        backupMessage = "Failed to restore backup before Luna could pause cloud sync. Cloud sync remains on and no restore was started. Switch to a grown-up profile if needed, wait for any cloud operation to finish, then try again."
                     } else {
                         backupMessage = "Failed to restore backup. The file may be corrupted or incompatible. If a cloud restore or sync was running, wait for it to finish and try again."
                     }

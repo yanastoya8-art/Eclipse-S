@@ -254,7 +254,7 @@ struct SplashScreenView: View {
 
     private var titleStage: some View {
         VStack(spacing: 10) {
-            Text("Eclipse")
+            Text("Luna")
                 .font(.system(size: 32, weight: .semibold, design: .rounded))
                 .foregroundStyle(
                     LinearGradient(

@@ -231,7 +231,7 @@ enum MPVPlayerSkin: String, CaseIterable, Identifiable {
     var settingsDescription: String {
         switch self {
         case .defaultSkin:
-            return "The original Eclipse MPV controls."
+            return "The original Luna MPV controls."
         case .blackAndGold:
             return "Warm gold controls over a deep black overlay."
         case .prismatic:
@@ -874,7 +874,7 @@ enum MPVMetalQualityProfile: String, CaseIterable, Identifiable {
     var displayName: String {
         switch self {
         case .auto:
-            return "Auto (Let Eclipse decide for your device)"
+            return "Auto (Let Luna decide for your device)"
         case .balanced:
             return "Balanced"
         case .lowHeat:
@@ -1614,7 +1614,7 @@ struct ExperimentalCloudSyncAvailability {
             return ExperimentalCloudSyncAvailability(
                 isAvailable: true,
                 statusTitle: "iCloud Available",
-                statusMessage: "This build has access to the signed-in iCloud account. Eclipse can sync selected app state with iCloud, Google Drive, or OneDrive."
+                statusMessage: "This build has access to the signed-in iCloud account. Luna can sync selected app state with iCloud, Google Drive, or OneDrive."
             )
         }
 
@@ -1630,7 +1630,7 @@ struct ExperimentalCloudSyncAvailability {
             return ExperimentalCloudSyncAvailability(
                 isAvailable: false,
                 statusTitle: "iCloud Container Unavailable",
-                statusMessage: "This TestFlight build is installed, but the system has not exposed Eclipse's iCloud container. Google Drive and OneDrive can still be connected below."
+                statusMessage: "This TestFlight build is installed, but the system has not exposed Luna's iCloud container. Google Drive and OneDrive can still be connected below."
             )
         }
 
@@ -1694,7 +1694,7 @@ struct ExperimentalCloudSyncErrorPolicy {
             (statusCode == 403 &&
              (body.localizedCaseInsensitiveContains("rateLimit") ||
               body.localizedCaseInsensitiveContains("rate_limit"))) {
-            return "\(provider.displayName) is temporarily limiting sync requests. Eclipse will retry later."
+            return "\(provider.displayName) is temporarily limiting sync requests. Luna will retry later."
         }
         if statusCode == 507 ||
             body.localizedCaseInsensitiveContains("quotaExceeded") ||
@@ -1702,10 +1702,10 @@ struct ExperimentalCloudSyncErrorPolicy {
             return "\(provider.displayName) does not have enough available storage for this snapshot."
         }
         if (500...599).contains(statusCode) {
-            return "\(provider.displayName) is temporarily unavailable. Eclipse will retry later."
+            return "\(provider.displayName) is temporarily unavailable. Luna will retry later."
         }
         if statusCode == 403 {
-            return "\(provider.displayName) denied access to Eclipse's app folder. Reconnect the account and try again."
+            return "\(provider.displayName) denied access to Luna's app folder. Reconnect the account and try again."
         }
         return "\(provider.displayName) could not complete the sync request (HTTP \(statusCode))."
     }
@@ -2357,7 +2357,7 @@ final class ExperimentalCloudSyncManager: ObservableObject {
             do {
                 fetchedAccount = try await Self.fetchAccountIdentity(provider: provider)
             } catch {
-                setStatus("Could not confirm the \(provider.displayName) account yet. Eclipse will retry.", for: provider)
+                setStatus("Could not confirm the \(provider.displayName) account yet. Luna will retry.", for: provider)
                 return
             }
             let defaults = UserDefaults.standard
@@ -2365,7 +2365,7 @@ final class ExperimentalCloudSyncManager: ObservableObject {
                   defaults.bool(forKey: provider.accountBoundaryPendingKey) else { return }
             let fetched = fetchedAccount?.stableIdentifier
             guard let fetched, !fetched.isEmpty else {
-                setStatus("Could not confirm the \(provider.displayName) account yet. Eclipse will retry.", for: provider)
+                setStatus("Could not confirm the \(provider.displayName) account yet. Luna will retry.", for: provider)
                 return
             }
             Self.storeAccountEmail(fetchedAccount?.email, for: provider)
@@ -2451,7 +2451,7 @@ final class ExperimentalCloudSyncManager: ObservableObject {
                     date: date
                 )
             } catch {
-                let message = "Your keep-device decision is safely journaled. Eclipse will retry when \(provider.displayName) is available."
+                let message = "Your keep-device decision is safely journaled. Luna will retry when \(provider.displayName) is available."
                 setStatus(message, for: provider)
                 lastStatusMessage = message
                 activeProvider = nil
@@ -2895,7 +2895,7 @@ final class ExperimentalCloudSyncManager: ObservableObject {
                     setProviderEnabled(provider, enabled: true)
                     isSyncing = false
                     activeProvider = nil
-                    let message = "Connected. Eclipse will confirm the \(provider.displayName) account and resume sync automatically."
+                    let message = "Connected. Luna will confirm the \(provider.displayName) account and resume sync automatically."
                     setStatus(message, for: provider)
                     lastStatusMessage = message
                     return
@@ -3046,12 +3046,12 @@ final class ExperimentalCloudSyncManager: ObservableObject {
         }
         if provider == .iCloud, canDeleteAppleAccountMediaState {
             if #available(iOS 17.0, *), MediaStateSyncManager.shared.isAccountWorkInProgress {
-                setStatus("Eclipse is still finishing an iCloud account change. Try again in a moment.", for: provider)
+                setStatus("Luna is still finishing an iCloud account change. Try again in a moment.", for: provider)
                 return
             }
         }
 
-        let startingMessage = "Deleting Eclipse cloud data from \(provider.displayName)..."
+        let startingMessage = "Deleting Luna cloud data from \(provider.displayName)..."
         setStatus(startingMessage, for: provider)
         lastStatusMessage = startingMessage
 
@@ -3120,9 +3120,9 @@ final class ExperimentalCloudSyncManager: ObservableObject {
 
             let message: String
             if outcome.failed == 0, isAppleAccountMediaStateSuspended {
-                message = "Deleted Eclipse backup files from \(provider.displayName). Uploads are now off for this device, and library and watch progress stay on this device until you tap Resume Library Sync."
+                message = "Deleted Luna backup files from \(provider.displayName). Uploads are now off for this device, and library and watch progress stay on this device until you tap Resume Library Sync."
             } else if outcome.failed == 0 {
-                message = "Deleted Eclipse backup files from \(provider.displayName). Uploads are now off for this device."
+                message = "Deleted Luna backup files from \(provider.displayName). Uploads are now off for this device."
             } else {
                 message = "Removed \(outcome.removed) item\(outcome.removed == 1 ? "" : "s") from \(provider.displayName); \(outcome.failed) could not be removed."
             }
@@ -3238,7 +3238,7 @@ final class ExperimentalCloudSyncManager: ObservableObject {
             return visible
         }
         if MediaStateAccountBoundaryRecoveryGate.isBlockingSync {
-            return "Paused while Eclipse finishes an interrupted cloud restore. Reopen Eclipse if this does not clear."
+            return "Paused while Luna finishes an interrupted cloud restore. Reopen Luna if this does not clear."
         }
         if provider == .iCloud, isAppleAccountMediaStateSuspended {
             return "Library and watch progress stopped syncing through your Apple account when you deleted the iCloud copy. Use Resume Library Sync to start again."
@@ -3510,7 +3510,7 @@ final class ExperimentalCloudSyncManager: ObservableObject {
                 now: now
             ), retryDate > now {
                 setStatus(
-                    "\(provider.displayName) is temporarily limiting sync requests. Eclipse will retry \(Self.relativeSyncTime(for: retryDate)).",
+                    "\(provider.displayName) is temporarily limiting sync requests. Luna will retry \(Self.relativeSyncTime(for: retryDate)).",
                     for: provider
                 )
                 scheduleAutomaticSync(
@@ -3780,7 +3780,7 @@ final class ExperimentalCloudSyncManager: ObservableObject {
                     defaults.bool(forKey: provider.accountIdentityUnresolvedKey) {
                     return "Choose which copy to keep before syncing this account."
                 }
-                return "Connected. Eclipse is confirming the \(provider.displayName) account before syncing."
+                return "Connected. Luna is confirming the \(provider.displayName) account before syncing."
             }
             return "Connect \(provider.displayName) first."
         }
@@ -3833,7 +3833,7 @@ final class ExperimentalCloudSyncManager: ObservableObject {
 #if os(macOS)
         guard let window = NSApplication.shared.keyWindow ?? NSApplication.shared.mainWindow,
               window.isVisible else {
-            throw SyncError.authorizationFailed("Open Eclipse before signing in.")
+            throw SyncError.authorizationFailed("Open Luna before signing in.")
         }
         let authenticationGeneration = macAuthenticationGeneration
         let context = MacAuthenticationPresentationContext(window: window)
@@ -7419,13 +7419,13 @@ final class ExperimentalCloudSyncManager: ObservableObject {
         var alertMessage: String {
             switch direction {
             case .cloudIsFuller:
-                return "This device has about \(localRecordCount) saved items, while \(provider.displayName) has about \(remoteRecordCount). Eclipse paused before overwriting the fuller cloud backup. \"Restore Cloud Data\" replaces this device's data and settings with the cloud copy. \"Replace Cloud Backup\" overwrites the cloud copy, and every other synced device will adopt it."
+                return "This device has about \(localRecordCount) saved items, while \(provider.displayName) has about \(remoteRecordCount). Luna paused before overwriting the fuller cloud backup. \"Restore Cloud Data\" replaces this device's data and settings with the cloud copy. \"Replace Cloud Backup\" overwrites the cloud copy, and every other synced device will adopt it."
             case .deviceIsFuller:
-                return "This device has about \(localRecordCount) saved items, while the newer \(provider.displayName) backup has about \(remoteRecordCount). Eclipse paused before replacing the fuller device data. \"Restore Cloud Data\" replaces this device's data and settings with the cloud copy. \"Replace Cloud Backup\" overwrites the cloud copy, and every other synced device will adopt it."
+                return "This device has about \(localRecordCount) saved items, while the newer \(provider.displayName) backup has about \(remoteRecordCount). Luna paused before replacing the fuller device data. \"Restore Cloud Data\" replaces this device's data and settings with the cloud copy. \"Replace Cloud Backup\" overwrites the cloud copy, and every other synced device will adopt it."
             case .bothChanged:
-                return "Both this device and the newer \(provider.displayName) backup changed since the last sync. Eclipse paused without replacing either copy. Choose which version to keep; the copy you replace is also updated on every other synced device."
+                return "Both this device and the newer \(provider.displayName) backup changed since the last sync. Luna paused without replacing either copy. Choose which version to keep; the copy you replace is also updated on every other synced device."
             case .accountChanged:
-                return "This is a different \(provider.displayName) account than the one this device last synced with. Eclipse paused before mixing the two. \"Replace Cloud Backup\" keeps this device's data and overwrites the cloud copy for every device on this account. \"Restore Cloud Data\" resets this device's profiles, settings, and library, then adopts what is already in this account."
+                return "This is a different \(provider.displayName) account than the one this device last synced with. Luna paused before mixing the two. \"Replace Cloud Backup\" keeps this device's data and overwrites the cloud copy for every device on this account. \"Restore Cloud Data\" resets this device's profiles, settings, and library, then adopts what is already in this account."
             }
         }
     }
@@ -7536,25 +7536,25 @@ final class ExperimentalCloudSyncManager: ObservableObject {
             case .snapshotEncodingFailed:
                 return "Could not prepare a safe cloud snapshot."
             case .snapshotPreparationDeferred:
-                return "Sources are still loading. Eclipse left both copies unchanged and will sync as soon as they finish."
+                return "Sources are still loading. Luna left both copies unchanged and will sync as soon as they finish."
             case .snapshotPreparationStalled:
-                return "Sources are taking unusually long to load, so Eclipse paused sync instead of uploading an incomplete backup."
+                return "Sources are taking unusually long to load, so Luna paused sync instead of uploading an incomplete backup."
             case .snapshotSourcesUnavailable:
-                return "Your sources could not be loaded, so Eclipse paused cloud sync rather than act on an incomplete copy of your data. Open Services to check them."
+                return "Your sources could not be loaded, so Luna paused cloud sync rather than act on an incomplete copy of your data. Open Services to check them."
             case .snapshotInspectionFailed:
-                return "The cloud snapshot could not be safely inspected, so Eclipse left both copies unchanged."
+                return "The cloud snapshot could not be safely inspected, so Luna left both copies unchanged."
             case .snapshotRestoreFailed:
                 return "Could not restore the cloud snapshot."
             case .restoreRecoveryPreparationFailed:
-                return "Could not create a local recovery point, so Eclipse did not start the cloud restore."
+                return "Could not create a local recovery point, so Luna did not start the cloud restore."
             case .restoreRecoveryPending:
-                return "The cloud restore is safely paused while Eclipse finishes its local recovery transaction."
+                return "The cloud restore is safely paused while Luna finishes its local recovery transaction."
             case .accountBoundaryRestoreRequiresIOS17(let provider):
-                return "Restoring a different \(provider.displayName) account requires iOS 17 or later so Eclipse can isolate both accounts safely. You can still keep this device's copy."
+                return "Restoring a different \(provider.displayName) account requires iOS 17 or later so Luna can isolate both accounts safely. You can still keep this device's copy."
             case .iCloudDownloadFailed:
-                return "iCloud could not download the latest Eclipse snapshot. Check iCloud Drive and try again."
+                return "iCloud could not download the latest Luna snapshot. Check iCloud Drive and try again."
             case .iCloudDownloadTimedOut:
-                return "iCloud is still downloading the latest Eclipse snapshot. Eclipse left local data unchanged; try again shortly."
+                return "iCloud is still downloading the latest Luna snapshot. Luna left local data unchanged; try again shortly."
             case .suspiciousLocalReduction(let provider, _, _):
                 return "\(provider.displayName) sync paused because this device has substantially less data than the cloud backup."
             case .suspiciousRemoteReduction(let provider, _, _):
@@ -7562,7 +7562,7 @@ final class ExperimentalCloudSyncManager: ObservableObject {
             case .concurrentSnapshotConflict(let provider, _, _):
                 return "\(provider.displayName) sync paused because both copies changed since the last sync."
             case .remoteChangedDuringSync(let provider):
-                return "\(provider.displayName) changed during this sync, so Eclipse left it untouched and will retry safely."
+                return "\(provider.displayName) changed during this sync, so Luna left it untouched and will retry safely."
             case .canonicalStateUnavailable(let provider):
                 return "Uploads to \(provider.displayName) are paused while this device's media state needs recovery, so the cloud copy stays protected."
             case .authorizationFailed(let message):

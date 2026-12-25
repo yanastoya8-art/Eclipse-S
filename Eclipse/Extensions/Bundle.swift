@@ -1,6 +1,6 @@
 //
 //  Bundle.swift
-//  Eclipse
+//  Luna
 //
 //  Created by Dominic on 04.11.25.
 //
@@ -43,7 +43,7 @@ extension Bundle {
 
     var eclipseSourceURL: URL {
         sourceURL(
-            repository: "https://github.com/Soupy-dev/Eclipse",
+            repository: "https://github.com/yanastoya8-art/Eclipse-S",
             revision: eclipseSourceRevision
         )
     }
@@ -140,8 +140,8 @@ extension Bundle {
 }
 
 enum GitHubReleaseChecker {
-    private static let owner = "Soupy-dev"
-    private static let repo = "Eclipse"
+    private static let owner = "yanastoya8-art"
+    private static let repo = "Eclipse-S"
 
     private static let autoCheckEnabledKey = "githubReleaseAutoCheckEnabled"
     private static let lastCheckTimestampKey = "githubReleaseLastCheckTimestamp"
