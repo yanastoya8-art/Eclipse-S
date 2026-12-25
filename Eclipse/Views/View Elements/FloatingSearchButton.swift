@@ -12,7 +12,7 @@ struct FloatingSettingsButton: View {
         }) {
             Image(systemName: "gear")
                 .font(.system(size: 18, weight: .semibold))
-                 .foregroundColor(accentColorManager.currentAccentColor)
+                .foregroundColor(accentColorManager.currentAccentColor)
                 .frame(width: 44, height: 44)
                 .applyLiquidGlassBackground(cornerRadius: 22)
         }
