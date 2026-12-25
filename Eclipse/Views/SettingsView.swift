@@ -62,7 +62,7 @@ struct SettingsView: View {
 
     private var sourceCodeURL: URL { Bundle.main.eclipseSourceURL }
     private let licenseURL = URL(string: "https://www.gnu.org/licenses/gpl-3.0.html")!
-    private let privacyPolicyURL = URL(string: "https://soupy-dev.github.io/Eclipse/privacy-policy/")!
+    private let privacyPolicyURL = URL(string: "https://soupy-dev.github.io/Luna/privacy-policy/")!
 
     private var supportsGitHubReleaseUpdates: Bool {
         PlatformCapabilities.current.supportsGitHubUpdates
@@ -2275,7 +2275,7 @@ private struct NotificationHistorySettingsView: View {
                         NotificationSettingsEmptyRow(
                             icon: "bell.slash",
                             title: "No observed alerts",
-                            detail: "Notifications Eclipse observes after delivery will appear here."
+                            detail: "Notifications Luna observes after delivery will appear here."
                         )
                     } else {
                         LazyVStack(spacing: 0) {
@@ -2324,7 +2324,7 @@ private struct NotificationHistorySettingsView: View {
                     }
                 }
 
-                GlassSectionFooter("Eclipse keeps the latest 1,000 observed alerts on this device. This is not a guaranteed complete log: an alert cleared from iOS Notification Center before Eclipse next opens can be missing.")
+                GlassSectionFooter("Luna keeps the latest 1,000 observed alerts on this device. This is not a guaranteed complete log: an alert cleared from iOS Notification Center before Luna next opens can be missing.")
             }
             .padding(.top, 16)
             .padding(.bottom, 32)
@@ -2359,7 +2359,7 @@ private struct NotificationHistorySettingsView: View {
             }
         }
         .confirmationDialog(
-            "Clear all observed history and remove Eclipse alerts from iOS Notification Center?",
+            "Clear all observed history and remove Luna alerts from iOS Notification Center?",
             isPresented: $showingClearConfirmation,
             titleVisibility: .visible
         ) {
@@ -2371,7 +2371,7 @@ private struct NotificationHistorySettingsView: View {
         .alert("Couldn’t Update History", isPresented: $showingHistorySaveError) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text("Eclipse could not save that change. Your notification history and the matching iOS alert were left intact.")
+            Text("Luna could not save that change. Your notification history and the matching iOS alert were left intact.")
         }
     }
 
@@ -2719,7 +2719,7 @@ private struct NotificationHistorySettingsRow: View {
     private var displayTitle: String {
         let candidates = [entry.title, entry.mediaTitle]
         return candidates.first(where: { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
-            ?? "Eclipse Notification"
+            ?? "Luna Notification"
     }
 
     private var icon: String {
@@ -2859,7 +2859,7 @@ private struct TVDiagnosticsView: View {
     var body: some View {
         List {
             Section("Build") {
-                LabeledContent("App", value: "Eclipse")
+                LabeledContent("App", value: "Luna")
                     .focusable()
             }
 
@@ -3046,7 +3046,7 @@ struct TVDataSettingsView: View {
                 }
             } else if syncManager.isRetainingAccountBoundaryRecovery {
                 Section("Sync Health") {
-                    Text("A sync recovery point is waiting to finish. Cloud uploads stay paused until Eclipse completes it, usually at the next app activation.")
+                    Text("A sync recovery point is waiting to finish. Cloud uploads stay paused until Luna completes it, usually at the next app activation.")
                         .font(.footnote)
                         .foregroundColor(.secondary)
                         .focusable()
@@ -3091,7 +3091,7 @@ struct TVDataSettingsView: View {
         .alert("Settings Sync Is Paused", isPresented: $showSettingsSyncDirectionFailure) {
             Button("OK", role: .cancel) { }
         } message: {
-            Text("Eclipse could not safely apply that choice. Settings sync is still off. Wait for the current account or sync operation to finish, then try again.")
+            Text("Luna could not safely apply that choice. Settings sync is still off. Wait for the current account or sync operation to finish, then try again.")
         }
         .alert("Restore From Recovery Point", isPresented: $showRecoveryConfirmation) {
             Button("Restore and Resume Sync", role: .destructive) {
@@ -3106,12 +3106,12 @@ struct TVDataSettingsView: View {
                 recoveryAuthority = nil
             }
         } message: {
-            Text("Eclipse kept a recovery point from before the interrupted account change. Restoring it replaces this device's media state with that recovery point and resumes sync. The unreadable data stays on this device.")
+            Text("Luna kept a recovery point from before the interrupted account change. Restoring it replaces this device's media state with that recovery point and resumes sync. The unreadable data stays on this device.")
         }
         .alert("Recovery Not Completed", isPresented: $showRecoveryFailure) {
             Button("OK", role: .cancel) { }
         } message: {
-            Text("Eclipse could not finish recovery and left the recovery point in place. Stop playback or relaunch the app, then try again.")
+            Text("Luna could not finish recovery and left the recovery point in place. Stop playback or relaunch the app, then try again.")
         }
         .alert("Reset TV Cache?", isPresented: $showResetCacheConfirmation) {
             Button("Reset", role: .destructive) {
@@ -3199,7 +3199,7 @@ private enum TVPurgeableCache {
                 : "Cache cleared where possible. \(failedItemCount) temporary items could not be removed; try again after playback has stopped."
         } catch {
             Logger.shared.log("tvOS cache clear failed: \(error.localizedDescription)", type: "Storage")
-            return "Eclipse could not clear every cache file."
+            return "Luna could not clear every cache file."
         }
     }
 }
@@ -3228,7 +3228,7 @@ private struct TVFocusableInfoBlock<Content: View>: View {
 #endif
 
 let supportTermsOfUseURL = URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!
-let supportPrivacyPolicyURL = URL(string: "https://soupy-dev.github.io/Eclipse/privacy-policy/")!
+let supportPrivacyPolicyURL = URL(string: "https://soupy-dev.github.io/Luna/privacy-policy/")!
 
 #if canImport(StoreKit)
 private struct SupportProductDefinition {
@@ -3335,7 +3335,7 @@ private final class SupportPurchaseStore: ObservableObject {
             case .success(let verification):
                 let transaction = try verifiedTransaction(from: verification)
                 await transaction.finish()
-                message = "Thanks for supporting Eclipse."
+                message = "Thanks for supporting Luna."
             case .pending:
                 message = "Purchase pending approval."
             case .userCancelled:
@@ -3385,7 +3385,7 @@ private struct StoreKitSupportView: View {
             .padding(.top, 16)
             .padding(.bottom, 32)
         }
-        .eclipsePageTitle("Support Eclipse")
+        .eclipsePageTitle("Support Luna")
         .background(SettingsGradientBackground().ignoresSafeArea())
         .eclipseDarkToolbar()
     }
@@ -3449,7 +3449,7 @@ private struct StoreKitSupportSection: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Text("Choose an optional way to support Eclipse.")
+            Text("Choose an optional way to support Luna.")
                 .font(.subheadline)
                 .foregroundColor(.white.opacity(0.62))
                 .fixedSize(horizontal: false, vertical: true)
@@ -3680,7 +3680,7 @@ private struct EclipseLicenseAndSourceView: View {
             VStack(spacing: 22) {
                 GlassSection(header: "License") {
                     VStack(spacing: 0) {
-                        LegalInfoText("Eclipse is released under the GNU General Public License version 3.")
+                        LegalInfoText("Luna is released under the GNU General Public License version 3.")
                         GlassDivider(leadingInset: 16)
                         LegalExternalLinkRow(title: "View GPLv3 License", icon: "doc.plaintext.fill", color: .blue, url: licenseURL)
                         GlassDivider(leadingInset: 16)
@@ -3690,10 +3690,10 @@ private struct EclipseLicenseAndSourceView: View {
 
                 GlassSection(header: "Corresponding Source") {
                     VStack(spacing: 0) {
-                        LegalInfoText("Eclipse is a GPL-licensed media app with substantial original changes by Soupy-dev. Official releases identify the exact source used for the app and playback framework.")
+                        LegalInfoText("Luna is a GPL-licensed media app with substantial original changes by Soupy-dev. Official releases identify the exact source used for the app and playback framework.")
                         GlassDivider(leadingInset: 16)
                         LegalExternalLinkRow(
-                            title: revisionTitle("Eclipse Source", revision: Bundle.main.eclipseSourceRevision),
+                            title: revisionTitle("Luna Source", revision: Bundle.main.eclipseSourceRevision),
                             icon: "chevron.left.forwardslash.chevron.right",
                             color: .cyan,
                             url: sourceCodeURL
@@ -3710,7 +3710,7 @@ private struct EclipseLicenseAndSourceView: View {
 
                 GlassSection(header: "Third-Party Data") {
                     VStack(spacing: 0) {
-                        LegalInfoText("Dub data © MyDubList — https://mydublist.com — licensed under Creative Commons Attribution 4.0 International. Eclipse uses the English and Spanish title-level ID lists for anime eligibility; data is filtered by exact MAL ID.")
+                        LegalInfoText("Dub data © MyDubList — https://mydublist.com — licensed under Creative Commons Attribution 4.0 International. Luna uses the English and Spanish title-level ID lists for anime eligibility; data is filtered by exact MAL ID.")
                         GlassDivider(leadingInset: 16)
                         LegalExternalLinkRow(
                             title: "MyDubList",
@@ -3750,12 +3750,12 @@ private struct LegalPrivacyAndTermsView: View {
             VStack(spacing: 22) {
                 GlassSection(header: "Privacy") {
                     VStack(spacing: 0) {
-                        LegalInfoText("Eclipse's privacy policy explains what data the app stores locally and how optional third-party services are handled.")
+                        LegalInfoText("Luna's privacy policy explains what data the app stores locally and how optional third-party services are handled.")
                         GlassDivider(leadingInset: 16)
 #if os(tvOS)
-                        LegalInfoText("Cloud Sync starts off on each device. When you turn it on, selected app data, including your library, progress, installed-source configuration, and provider settings, may sync through your private cloud account. Reproducing that setup on another device can include source code, credentials, and capability-bearing URLs inside the private cloud payload. Turning Cloud Sync off stops syncing without deleting either the local or remote copy. Cloud-provider login tokens, ephemeral playback URLs, session cookies, downloads, caches, and logs are excluded. Eclipse adds no analytics SDK.")
+                        LegalInfoText("Cloud Sync starts off on each device. When you turn it on, selected app data, including your library, progress, installed-source configuration, and provider settings, may sync through your private cloud account. Reproducing that setup on another device can include source code, credentials, and capability-bearing URLs inside the private cloud payload. Turning Cloud Sync off stops syncing without deleting either the local or remote copy. Cloud-provider login tokens, ephemeral playback URLs, session cookies, downloads, caches, and logs are excluded. Luna adds no analytics SDK.")
 #else
-                        LegalInfoText("Cloud Sync starts off on each device. When you turn it on, selected app data, including your library, progress, installed-source configuration, and provider settings, may sync through your private cloud account. Reproducing that setup on another device can include source code, credentials, and capability-bearing URLs inside the private cloud payload. Turning Cloud Sync off stops syncing without deleting either the local or remote copy. Cloud-provider login tokens, ephemeral playback URLs, session cookies, downloads, caches, and logs are excluded. Eclipse adds no analytics SDK.")
+                        LegalInfoText("Cloud Sync starts off on each device. When you turn it on, selected app data, including your library, progress, installed-source configuration, and provider settings, may sync through your private cloud account. Reproducing that setup on another device can include source code, credentials, and capability-bearing URLs inside the private cloud payload. Turning Cloud Sync off stops syncing without deleting either the local or remote copy. Cloud-provider login tokens, ephemeral playback URLs, session cookies, downloads, caches, and logs are excluded. Luna adds no analytics SDK.")
 #endif
                         GlassDivider(leadingInset: 16)
                         LegalExternalLinkRow(title: "Privacy Policy", icon: "hand.raised.fill", color: .teal, url: privacyPolicyURL)
@@ -4171,18 +4171,18 @@ private struct ThirdPartyAcknowledgementsView: View {
     private static let lineage: [ThirdPartyAcknowledgement] = sharedLineage + iOSOnlyLineage
 
     private static let sharedLineage: [ThirdPartyAcknowledgement] = [
-        .init("Luna", detail: "Original upstream project from which Eclipse was derived.", project: "https://github.com/cranci1/Luna", licenseName: "GPLv3", license: "https://github.com/cranci1/Luna/blob/main/LICENSE"),
-        .init("SoraCore", detail: "cranci1's service runtime. No longer linked as a dependency, but Eclipse's local service runtime and network layer are adapted from it.", project: "https://github.com/cranci1/SoraCore", licenseName: "GPLv3", license: "https://github.com/cranci1/SoraCore/blob/main/LICENSE"),
-        .init("SkyStream", detail: "Akash's independent project defined the plugin format supported by Eclipse's compatibility layer. SkyStream plugins are not bundled with Eclipse.", project: "https://github.com/akashdh11/skystream"),
-        .init("SkyStream Tools", detail: "Reference SDK and extractor behavior adapted by Eclipse's local SkyStream compatibility layer.", project: "https://github.com/akashdh11/skystream-tools", licenseName: "GPLv3", license: "https://github.com/akashdh11/skystream-tools/blob/main/LICENSE")
+        .init("Luna", detail: "Original upstream project from which Luna was derived.", project: "https://github.com/cranci1/Luna", licenseName: "GPLv3", license: "https://github.com/cranci1/Luna/blob/main/LICENSE"),
+        .init("SoraCore", detail: "cranci1's service runtime. No longer linked as a dependency, but Luna's local service runtime and network layer are adapted from it.", project: "https://github.com/cranci1/SoraCore", licenseName: "GPLv3", license: "https://github.com/cranci1/SoraCore/blob/main/LICENSE"),
+        .init("SkyStream", detail: "Akash's independent project defined the plugin format supported by Luna's compatibility layer. SkyStream plugins are not bundled with Luna.", project: "https://github.com/akashdh11/skystream"),
+        .init("SkyStream Tools", detail: "Reference SDK and extractor behavior adapted by Luna's local SkyStream compatibility layer.", project: "https://github.com/akashdh11/skystream-tools", licenseName: "GPLv3", license: "https://github.com/akashdh11/skystream-tools/blob/main/LICENSE")
     ]
 
 #if os(tvOS)
     private static let iOSOnlyLineage: [ThirdPartyAcknowledgement] = []
 #else
     private static let iOSOnlyLineage: [ThirdPartyAcknowledgement] = [
-        .init("Nuvio", detail: "Defined the plugin format and behavior supported by Eclipse's Nuvio compatibility layer. Nuvio plugins are independent projects and are not bundled with Eclipse.", project: "https://github.com/NuvioMedia/NuvioMobile"),
-        .init("Mangayomi Anime Source Runtime", detail: "Eclipse's anime-source runtime adapts Apache-2.0 interface and runtime behavior from Mangayomi revision 4eec7aca and generic anime extractor families from the archived official Mangayomi Extensions revision 6004f1f8. Eclipse bundles no provider catalog, provider scripts, provider logos, or site-specific parser configuration.", project: "https://github.com/kodjodevf/mangayomi/tree/4eec7aca6f1c8bd563d0bc79bcf895f46bb30b74", licenseName: "Apache 2.0", license: "https://github.com/kodjodevf/mangayomi/blob/4eec7aca6f1c8bd563d0bc79bcf895f46bb30b74/LICENSE", source: "https://github.com/kodjodevf/mangayomi-extensions/tree/6004f1f8d1a56f882dadb734ce26f50c626a3850"),
+        .init("Nuvio", detail: "Defined the plugin format and behavior supported by Luna's Nuvio compatibility layer. Nuvio plugins are independent projects and are not bundled with Luna.", project: "https://github.com/NuvioMedia/NuvioMobile"),
+        .init("Mangayomi Anime Source Runtime", detail: "Luna's anime-source runtime adapts Apache-2.0 interface and runtime behavior from Mangayomi revision 4eec7aca and generic anime extractor families from the archived official Mangayomi Extensions revision 6004f1f8. Luna bundles no provider catalog, provider scripts, provider logos, or site-specific parser configuration.", project: "https://github.com/kodjodevf/mangayomi/tree/4eec7aca6f1c8bd563d0bc79bcf895f46bb30b74", licenseName: "Apache 2.0", license: "https://github.com/kodjodevf/mangayomi/blob/4eec7aca6f1c8bd563d0bc79bcf895f46bb30b74/LICENSE", source: "https://github.com/kodjodevf/mangayomi-extensions/tree/6004f1f8d1a56f882dadb734ce26f50c626a3850"),
 
     ]
 #endif
@@ -4211,8 +4211,8 @@ private struct ThirdPartyAcknowledgementsView: View {
         .init("mpv", detail: "Media player and playback engine.", project: "https://github.com/mpv-player/mpv", licenseName: "GPLv2+ / LGPLv2.1+", license: "https://github.com/mpv-player/mpv/blob/master/Copyright"),
         .init("FFmpeg", detail: "Multimedia codecs, demuxing, filtering, and related playback components.", project: "https://github.com/FFmpeg/FFmpeg", licenseName: "LGPLv2.1+ / GPLv2+", license: "https://github.com/FFmpeg/FFmpeg/blob/master/LICENSE.md"),
         .init("MoltenVK", detail: "Vulkan implementation for Apple platforms used by the MoltenVK renderer.", project: "https://github.com/KhronosGroup/MoltenVK", licenseName: "Apache 2.0", license: "https://github.com/KhronosGroup/MoltenVK/blob/main/LICENSE"),
-        .init("ArtCNN", detail: "Copyright © 2024 Joao Chrisostomo, Kacper Michajłow. The ArtCNN C4F16 and C4F16 DS shaders are bundled as Eclipse's animation Enhanced Upscaling options, and are what Automatic selects for animated content. Their activation threshold is relaxed from 1.3x to 1.05x scaling so small high-density phone enlargements can still benefit.", project: "https://github.com/Artoriuz/ArtCNN", licenseName: "MIT", license: "https://github.com/Artoriuz/ArtCNN/blob/main/LICENSE"),
-        .init("AMD FidelityFX Super Resolution 1", detail: "Copyright © 2021 Advanced Micro Devices, Inc. FSR 1 EASU and RCAS are bundled as Eclipse's live-action Enhanced Upscaling option, and are what Automatic selects for live action. Eclipse's mpv GLSL adaptation is based on hooke007's AMD_FSR1_RT port and fixes RGB MAIN-stage processing, conservative noise-aware sharpening, and a 1.05x activation threshold, with no additional user setting.", project: "https://github.com/GPUOpen-Effects/FidelityFX-FSR", licenseName: "MIT", license: "https://github.com/GPUOpen-Effects/FidelityFX-FSR/blob/master/license.txt", source: "https://github.com/Soupy-dev/Eclipse/blob/main/Eclipse/Player/Shaders/AMD_FSR1_EASU_RCAS.glsl")
+        .init("ArtCNN", detail: "Copyright © 2024 Joao Chrisostomo, Kacper Michajłow. The ArtCNN C4F16 and C4F16 DS shaders are bundled as Luna's animation Enhanced Upscaling options, and are what Automatic selects for animated content. Their activation threshold is relaxed from 1.3x to 1.05x scaling so small high-density phone enlargements can still benefit.", project: "https://github.com/Artoriuz/ArtCNN", licenseName: "MIT", license: "https://github.com/Artoriuz/ArtCNN/blob/main/LICENSE"),
+        .init("AMD FidelityFX Super Resolution 1", detail: "Copyright © 2021 Advanced Micro Devices, Inc. FSR 1 EASU and RCAS are bundled as Luna's live-action Enhanced Upscaling option, and are what Automatic selects for live action. Luna's mpv GLSL adaptation is based on hooke007's AMD_FSR1_RT port and fixes RGB MAIN-stage processing, conservative noise-aware sharpening, and a 1.05x activation threshold, with no additional user setting.", project: "https://github.com/GPUOpen-Effects/FidelityFX-FSR", licenseName: "MIT", license: "https://github.com/GPUOpen-Effects/FidelityFX-FSR/blob/master/license.txt", source: "https://github.com/Soupy-dev/Eclipse/blob/main/Eclipse/Player/Shaders/AMD_FSR1_EASU_RCAS.glsl")
     ]
 
     private static let services: [ThirdPartyAcknowledgement] = iOSOnlyServices + sharedServices
@@ -4296,7 +4296,7 @@ private struct ThirdPartyAcknowledgementsView: View {
                 }
 
                 GlassSection(header: "Notice") {
-                    Text("Names and trademarks belong to their respective owners. These acknowledgements do not imply affiliation or endorsement. Each project and service remains subject to its linked license or terms. Eclipse's corresponding source is available from the License & Source page.")
+                    Text("Names and trademarks belong to their respective owners. These acknowledgements do not imply affiliation or endorsement. Each project and service remains subject to its linked license or terms. Luna's corresponding source is available from the License & Source page.")
                         .font(.footnote)
                         .foregroundColor(.white.opacity(0.68))
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -4465,7 +4465,7 @@ struct ExperimentalCloudSyncView: View {
                             Text("Cloud Sync")
                                 .font(.headline)
                                 .foregroundColor(.white)
-                            Text("Automatically keep selected Eclipse data in sync through OneDrive.")
+                            Text("Automatically keep selected Luna data in sync through OneDrive.")
                                 .font(.caption)
                                 .foregroundColor(.white.opacity(0.55))
                                 .fixedSize(horizontal: false, vertical: true)
@@ -4534,7 +4534,7 @@ struct ExperimentalCloudSyncView: View {
                         }
                     }
                     GlassSectionFooter("Keep preferences such as subtitle appearance, audio language, and player behaviour the same on every device signed in to your account. Turn this off to give this device its own settings. Your library, watch progress, and ratings keep syncing either way.")
-                    GlassSectionFooter("Cloud Storage Budget is the most space Eclipse will take up in one connected cloud account. Eclipse keeps a few recent copies so it can recover from a bad sync; when the total approaches the budget, the oldest copies are removed first. Your newest backup is always kept, even if it is larger than the budget, so backing up never silently stops. Each device applies its own budget, and this figure covers Eclipse's own files only — not any version history your cloud provider keeps on its side.")
+                    GlassSectionFooter("Cloud Storage Budget is the most space Luna will take up in one connected cloud account. Luna keeps a few recent copies so it can recover from a bad sync; when the total approaches the budget, the oldest copies are removed first. Your newest backup is always kept, even if it is larger than the budget, so backing up never silently stops. Each device applies its own budget, and this figure covers Luna's own files only — not any version history your cloud provider keeps on its side.")
 
                     providerSection(.oneDrive)
 
@@ -4543,11 +4543,11 @@ struct ExperimentalCloudSyncView: View {
                     }
 
                     if ExperimentalFeatureState.isEnabledAtLaunch {
-                        GlassSectionFooter("Eclipse checks enabled providers at launch, when the app becomes active, after local changes, and about every 15 minutes while the app remains open. Provider rate limits may delay a retry.")
+                        GlassSectionFooter("Luna checks enabled providers at launch, when the app becomes active, after local changes, and about every 15 minutes while the app remains open. Provider rate limits may delay a retry.")
                     } else {
-                        GlassSectionFooter("Experimental Features are off, so Eclipse does not create full-app backup snapshots automatically. Provider switches still control media-state sync, and Sync Now writes a single snapshot on demand.")
+                        GlassSectionFooter("Experimental Features are off, so Luna does not create full-app backup snapshots automatically. Provider switches still control media-state sync, and Sync Now writes a single snapshot on demand.")
                     }
-                    GlassSectionFooter("Multiple providers can stay active. The Primary provider is synced first; Eclipse then safely merges the result with the other enabled providers.")
+                    GlassSectionFooter("Multiple providers can stay active. The Primary provider is synced first; Luna then safely merges the result with the other enabled providers.")
                 } else {
                     GlassSectionFooter("This is a kids profile, so it cannot connect providers, sync, or restore cloud data. Switch to a grown-up profile to make those changes.")
                 }
@@ -4559,7 +4559,7 @@ struct ExperimentalCloudSyncView: View {
                             .foregroundColor(.orange)
                             .frame(width: 30)
 
-                        Text("Eclipse is not responsible for changes, loss, restrictions, suspension, or other issues affecting your chosen cloud service. Use Cloud Sync at your own risk. OneDrive and Microsoft are trademarks of their respective owners and are not affiliated with Eclipse.")
+                        Text("Luna is not responsible for changes, loss, restrictions, suspension, or other issues affecting your chosen cloud service. Use Cloud Sync at your own risk. OneDrive and Microsoft are trademarks of their respective owners and are not affiliated with Luna.")
                             .font(.footnote)
                             .foregroundColor(.white.opacity(0.7))
                             .fixedSize(horizontal: false, vertical: true)
@@ -4637,7 +4637,7 @@ struct ExperimentalCloudSyncView: View {
         .alert("Settings Sync Is Paused", isPresented: $showSettingsSyncDirectionFailure) {
             Button("OK", role: .cancel) { }
         } message: {
-            Text("Eclipse could not change the settings-sync direction while a restore, account change, or recovery is still active. Settings sync remains off. Wait for Cloud Sync to become ready, then try again.")
+            Text("Luna could not change the settings-sync direction while a restore, account change, or recovery is still active. Settings sync remains off. Wait for Cloud Sync to become ready, then try again.")
         }
         .adaptiveConfirmationDialog(
             "Delete Cloud Data",
@@ -4886,11 +4886,11 @@ struct ExperimentalCloudSyncView: View {
     private var cloudDataDeletionMessage: String {
         let provider = pendingCloudDataDeletionProvider
         let name = provider?.displayName ?? "this provider"
-        var message = "This removes every Eclipse backup file from \(name) and cannot be undone. Nothing on this device is deleted, and Eclipse stops uploading backup files here afterwards."
+        var message = "This removes every Luna backup file from \(name) and cannot be undone. Nothing on this device is deleted, and Luna stops uploading backup files here afterwards."
         if provider == .iCloud {
             message += cloudSyncManager.canDeleteAppleAccountMediaState
-                ? "\n\nThis covers Eclipse's backup files in iCloud Drive and the library and watch progress Eclipse keeps in your Apple account. This device then stops syncing library and watch progress through your Apple account until you tap Resume Library Sync here."
-                : "\n\nThis covers Eclipse's backup files in iCloud Drive. This device cannot reach Eclipse's iCloud database, so library and watch progress stored there are left alone."
+                ? "\n\nThis covers Luna's backup files in iCloud Drive and the library and watch progress Luna keeps in your Apple account. This device then stops syncing library and watch progress through your Apple account until you tap Resume Library Sync here."
+                : "\n\nThis covers Luna's backup files in iCloud Drive. This device cannot reach Luna's iCloud database, so library and watch progress stored there are left alone."
         }
         message += provider == .iCloud && cloudSyncManager.canDeleteAppleAccountMediaState
             ? "\n\nYour other devices are not erased and keep syncing. The next one you open uploads its own copy again, so delete from each device you want the account to stay empty for."
@@ -5052,12 +5052,12 @@ private struct CloudSyncHealthSection: View {
                     }
                     Button("Cancel", role: .cancel) { }
                 } message: {
-                    Text("Eclipse kept a recovery point from before the interrupted account change. Restoring it replaces this device's media state with that recovery point and resumes sync. The unreadable data stays on this device.")
+                    Text("Luna kept a recovery point from before the interrupted account change. Restoring it replaces this device's media state with that recovery point and resumes sync. The unreadable data stays on this device.")
                 }
                 .alert("Recovery Not Completed", isPresented: $showRecoveryFailure) {
                     Button("OK", role: .cancel) { }
                 } message: {
-                    Text("Eclipse could not finish the recovery and left the recovery point in place. Try again after relaunching the app.")
+                    Text("Luna could not finish the recovery and left the recovery point in place. Try again after relaunching the app.")
                 }
         } else if mediaStateSyncManager.isRetainingAccountBoundaryRecovery {
             GlassSection(header: "Sync Health") {
@@ -5067,7 +5067,7 @@ private struct CloudSyncHealthSection: View {
                         .foregroundColor(.orange)
                         .frame(width: 30)
 
-                    Text("A sync recovery point is waiting to finish. Cloud uploads stay paused until Eclipse completes it, usually at the next app activation.")
+                    Text("A sync recovery point is waiting to finish. Cloud uploads stay paused until Luna completes it, usually at the next app activation.")
                         .font(.footnote)
                         .foregroundColor(.white.opacity(0.7))
                         .fixedSize(horizontal: false, vertical: true)
@@ -5100,7 +5100,7 @@ private struct SearchPrivacySettingsView: View {
                         }
                     }
             } footer: {
-                Text("When disabled, Eclipse does not save new searches and clears the search history stored on this device.")
+                Text("When disabled, Luna does not save new searches and clears the search history stored on this device.")
             }
 
             Section {
