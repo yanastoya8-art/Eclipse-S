@@ -38,11 +38,11 @@ After filtering it returns the results to the app. There is no inapp filtering.
 
 For Upcoming content language and rating filtering is skipped. Only content with verified release year is fetched to the app.
 
-# For Searching
+# Searching
 
 The app sends the written title to both the servers (when pressing the blue search button in keyboard) . They perform only runtime filter (content with runtime below 20 minutes is excluded), production (content with unofficial production is excluded), and language filtering ( content without Spanish or English native or dubbed audio is excluded) and return the results to the app. There is no inapp filtering.
 
-# For Detail Page
+# Detail Page
 
 - Anime
  
