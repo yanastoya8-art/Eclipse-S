@@ -2724,6 +2724,9 @@ struct MediaDetailContentView: View {
             // a blank strip above the hero. Let the parent ScrollView provide
             // the viewport clipping instead.
             .frame(maxWidth: .infinity)
+            // Reset the retained image only when navigating to a different title;
+            // URL upgrades for this title keep the previous decoded backdrop visible.
+            .id(searchResult.stableIdentity)
 #if DEBUG
             if ProcessInfo.processInfo.environment["ECLIPSE_UI_POSTER_AUDIT"] == "1" {
                 let state = alternatePosterWasResolved ? "resolved" : posterAuditSelectorIsPending ? "pending" : "loading"

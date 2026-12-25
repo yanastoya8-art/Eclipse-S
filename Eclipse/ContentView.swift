@@ -245,9 +245,15 @@ struct ContentView: View {
 
     private func configureTabBarAppearance() {
         #if !os(tvOS)
-        // iOS 26 owns the native Liquid Glass tab bar; let the toolbar background
-        // tint it instead of replacing it with an opaque UIKit appearance.
-        if #available(iOS 26.0, *) { return }
+        let accent = UIColor(accentColorManager.currentAccentColor)
+        if #available(iOS 26.0, *) {
+            // Keep the system's Liquid Glass material/capsule. Only configure
+            // item foregrounds so the active item is accented as the capsule moves.
+            let tabBar = UITabBar.appearance()
+            tabBar.tintColor = accent
+            tabBar.unselectedItemTintColor = .secondaryLabel
+            return
+        }
 
         let appearance = UITabBarAppearance()
         appearance.configureWithDefaultBackground()
@@ -258,6 +264,8 @@ struct ContentView: View {
         let itemAppearance = UITabBarItemAppearance()
         itemAppearance.normal.iconColor = UIColor.gray
         itemAppearance.normal.titleTextAttributes = [.foregroundColor: UIColor.gray]
+        itemAppearance.selected.iconColor = accent
+        itemAppearance.selected.titleTextAttributes = [.foregroundColor: accent]
 
         appearance.stackedLayoutAppearance = itemAppearance
         appearance.inlineLayoutAppearance = itemAppearance
@@ -402,6 +410,9 @@ struct ContentView: View {
         .onReceive(glassAppearance.$bottomBarColor.dropFirst()) { _ in
             configureTabBarAppearance()
         }
+        .onReceive(accentColorManager.$currentAccentColor.dropFirst()) { _ in
+            configureTabBarAppearance()
+        }
         .onReceive(NotificationCenter.default.publisher(for: .playerInterfaceCoverageDidChange)) { notification in
             playerInterfaceCoverage.consume(notification)
         }
@@ -517,11 +528,8 @@ struct ContentView: View {
 #if !os(tvOS)
         .tabBarMinimizeBehavior(.never)
 #endif
-        // Keep the native Liquid Glass selection capsule and accent tint in sync:
-        // the selected icon/label pick up the accent as the capsule moves over them,
-        // while unselected items retain the system's neutral foreground.
+        // The native selection capsule controls which tab item receives this tint.
         .tint(accentColorManager.currentAccentColor)
-        .animation(.spring(response: 0.42, dampingFraction: 0.86), value: selectedTab)
 #if os(iOS)
         .toolbarBackground(glassAppearance.bottomBarTint, for: .tabBar)
         .toolbarBackground(.visible, for: .tabBar)
@@ -728,6 +736,16 @@ struct ExperimentalContentView: View {
     }
 
     private func configureTabBarAppearance() {
+        let accent = UIColor(accentColorManager.currentAccentColor)
+        if #available(iOS 26.0, *) {
+            // Do not install a legacy UITabBarAppearance on iOS 26: it replaces
+            // the native Liquid Glass tab surface and its moving selection capsule.
+            let tabBar = UITabBar.appearance()
+            tabBar.tintColor = accent
+            tabBar.unselectedItemTintColor = .secondaryLabel
+            return
+        }
+
         let appearance = UITabBarAppearance()
         appearance.configureWithDefaultBackground()
         appearance.backgroundColor = UIColor(glassAppearance.bottomBarColor).withAlphaComponent(0.46)
@@ -737,8 +755,9 @@ struct ExperimentalContentView: View {
         let itemAppearance = UITabBarItemAppearance()
         itemAppearance.normal.iconColor = UIColor.gray
         itemAppearance.normal.titleTextAttributes = [.foregroundColor: UIColor.gray]
-        itemAppearance.selected.iconColor = UIColor.white
-        itemAppearance.selected.titleTextAttributes = [.foregroundColor: UIColor.white]
+        let accent = UIColor(accentColorManager.currentAccentColor)
+        itemAppearance.selected.iconColor = accent
+        itemAppearance.selected.titleTextAttributes = [.foregroundColor: accent]
 
         appearance.stackedLayoutAppearance = itemAppearance
         appearance.inlineLayoutAppearance = itemAppearance
@@ -812,6 +831,9 @@ struct ExperimentalContentView: View {
             selectedTab = visibleTabs.contains(.library) ? .library : (visibleTabs.first ?? .library)
         }
         .onReceive(glassAppearance.$bottomBarColor.dropFirst()) { _ in
+            configureTabBarAppearance()
+        }
+        .onReceive(accentColorManager.$currentAccentColor.dropFirst()) { _ in
             configureTabBarAppearance()
         }
         .onChange(of: showingSettings) { _ in

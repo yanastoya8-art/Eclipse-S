@@ -102,6 +102,12 @@ struct StretchyHeaderView: View {
 
     @State private var localAmbientColor: Color = Color.black
     @State private var failedImageURLs: Set<String> = []
+#if canImport(UIKit)
+    // Keep the last successfully decoded hero visible while a replacement
+    // backdrop is loading. This prevents a one-frame placeholder flash when
+    // detail metadata upgrades the initial catalogue artwork URL.
+    @State private var lastLoadedBackdrop: UIImage?
+#endif
 
     private var imageCandidates: [String] {
         var seen: Set<String> = []
@@ -163,9 +169,24 @@ struct StretchyHeaderView: View {
                             // mode and obscured the intended colour-bleed treatment.
                             KFImage(URL(string: imageURL))
                                 .setProcessor(DownsamplingImageProcessor(size: resolvedImageDecodeSize))
-                                .placeholder { Rectangle().fill(placeholderColor) }
+                                .placeholder {
+#if canImport(UIKit)
+                                    if let lastLoadedBackdrop {
+                                        Image(uiImage: lastLoadedBackdrop)
+                                            .resizable()
+                                            .aspectRatio(contentMode: .fill)
+                                    } else {
+                                        Rectangle().fill(placeholderColor)
+                                    }
+#else
+                                    Rectangle().fill(placeholderColor)
+#endif
+                                }
                                 .onSuccess { result in
                                     guard resolvedBackdropURL == imageURL else { return }
+#if canImport(UIKit)
+                                    lastLoadedBackdrop = result.image
+#endif
                                     updateAmbientColor(from: result.image, url: imageURL)
                                 }
                                 .onFailure { _ in
