@@ -819,15 +819,15 @@ struct ProfilesSettingsView: View {
     private var launchPromptFooter: String {
         if profileManager.asksOnLaunch {
 #if os(tvOS)
-            return "Eclipse asks who's watching each time it starts. Turn this off to open straight into the profile you used last."
+            return "Luna asks who's watching each time it starts. Turn this off to open straight into the profile you used last."
 #else
-            return "Eclipse asks who's watching — or who's reading — each time it starts. Turn this off to open straight into the profile you used last."
+            return "Luna asks who's watching — or who's reading — each time it starts. Turn this off to open straight into the profile you used last."
 #endif
         }
         if profileManager.activeProfile?.isLocked == true {
-            return "Eclipse opens straight into \(profileManager.activeProfile?.name ?? "your last profile"). Because that profile has a PIN, it still asks to unlock before letting you in."
+            return "Luna opens straight into \(profileManager.activeProfile?.name ?? "your last profile"). Because that profile has a PIN, it still asks to unlock before letting you in."
         }
-        return "Eclipse opens straight into the profile you used last. Switch profiles any time from here. A profile with a PIN always asks to unlock, even with this off."
+        return "Luna opens straight into the profile you used last. Switch profiles any time from here. A profile with a PIN always asks to unlock, even with this off."
     }
 
     private var profileScopeSummary: String {
