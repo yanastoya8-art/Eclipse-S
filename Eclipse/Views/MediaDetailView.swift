@@ -3094,10 +3094,21 @@ struct MediaDetailContentView: View {
               searchResult.stableIdentity == identity,
               resolvedHeroBackdropURL == nil,
               let candidate else { return }
-        resolvedHeroBackdropURL = candidate
-        if let url = URL(string: candidate) {
-            KingfisherManager.shared.retrieveImage(with: url, options: [.backgroundDecode]) { _ in }
+        // Do not publish a new hero URL until its image is already decoded and
+        // cached. Otherwise StretchyHeaderView briefly replaces the currently
+        // visible backdrop with its placeholder while Kingfisher fetches the
+        // replacement, which looks like the hero loading twice on first entry.
+        guard let url = URL(string: candidate) else { return }
+        let preloadResult: Result<RetrieveImageResult, KingfisherError> = await withCheckedContinuation { continuation in
+            KingfisherManager.shared.retrieveImage(with: url, options: [.backgroundDecode]) { result in
+                continuation.resume(returning: result)
+            }
         }
+        guard case .success = preloadResult,
+              !Task.isCancelled,
+              searchResult.stableIdentity == identity,
+              resolvedHeroBackdropURL == nil else { return }
+        resolvedHeroBackdropURL = candidate
     }
     @ViewBuilder
     private var tvAwareHeroImageSection: some View {
