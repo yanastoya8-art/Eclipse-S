@@ -1382,34 +1382,14 @@ struct TVShowSeasonsSection<InsertedContent: View>: View {
                     .padding(.horizontal)
                 }
             } else if isLoadingSeason {
-                VStack(spacing: 12) {
-                    EclipseLoadingIndicator()
-                        .scaleEffect(1.2)
-                    Text("Loading episodes...")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                }
+                EclipseLoadingIndicator()
+                    .scaleEffect(1.2)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 40)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 40)
             } else {
                 EmptyView()
-            }
-        }
-        .overlay(alignment: .top) {
-            if isLoadingSeason, activeSeasonDetail != nil {
-                HStack(spacing: 8) {
-                    ProgressView()
-                        .tint(.white)
-                    Text("Loading selected season…")
-                        .font(.caption.weight(.medium))
-                        .foregroundColor(.white)
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .background(.ultraThinMaterial, in: Capsule())
-                .padding(.top, 4)
-                .transition(.opacity)
-                .accessibilityIdentifier("mediaDetail.seasonLoadingOverlay")
             }
         }
     }
