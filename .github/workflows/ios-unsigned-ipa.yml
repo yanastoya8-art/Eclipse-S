@@ -619,7 +619,7 @@ jobs:
               "developerName": "yanastoya8-art",
               "subtitle": "Movies, series and anime in one place",
               "localizedDescription": "Luna is a media discovery and streaming app. This source automatically tracks the latest successful unsigned iOS build.",
-              "iconURL": "https://yanastoya8-art.github.io/Luna-S/app-icon.png",
+              "iconURL": f"https://yanastoya8-art.github.io/Luna-S/app-icon.png?rev={commit[:7]}",
               "tintColor": "#7C4DFF",
               "versions": [{
                   "version": version,
