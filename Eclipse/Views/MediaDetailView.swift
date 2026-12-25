@@ -2614,10 +2614,11 @@ struct MediaDetailContentView: View {
         Button(action: action) {
             Image(systemName: systemName)
                 .font(.system(size: 19, weight: .semibold))
-                .foregroundColor(tint)
+                .foregroundColor(accentManager.currentAccentColor)
                 .frame(width: 48, height: 48)
         }
         .buttonStyle(.plain)
+        .tint(accentManager.currentAccentColor)
         .applyLiquidGlassBackground(
             cornerRadius: 14,
             fallbackFill: Color.white.opacity(0.08),

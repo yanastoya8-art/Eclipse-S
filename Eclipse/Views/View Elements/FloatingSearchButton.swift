@@ -2,6 +2,7 @@ import SwiftUI
 
 struct FloatingSettingsButton: View {
     @Binding var isPresented: Bool
+    @StateObject private var accentColorManager = AccentColorManager.shared
 
     var body: some View {
         Button(action: {
@@ -11,7 +12,7 @@ struct FloatingSettingsButton: View {
         }) {
             Image(systemName: "gear")
                 .font(.system(size: 18, weight: .semibold))
-                .foregroundColor(.white)
+                .foregroundColor(accentColorManager.currentAccentColor)
                 .frame(width: 44, height: 44)
                 .applyLiquidGlassBackground(cornerRadius: 22)
         }
