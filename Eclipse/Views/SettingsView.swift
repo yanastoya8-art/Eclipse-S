@@ -442,6 +442,9 @@ struct SettingsView: View {
         #endif
         }
         .tint(accentColorManager.currentAccentColor)
+#if os(iOS) && !targetEnvironment(macCatalyst)
+        .background(AccentNavigationBarTint(color: UIColor(accentColorManager.currentAccentColor)))
+#endif
         .onAppear {
             AppPerformanceRuntimeContext.shared.setSurface("settings")
         }
@@ -474,6 +477,9 @@ struct SettingsView: View {
             results: { query in AnyView(subpageSettingsSearchResults(for: query)) }
         )
         .tint(accentColorManager.currentAccentColor)
+#if os(iOS) && !targetEnvironment(macCatalyst)
+        .background(AccentNavigationBarTint(color: UIColor(accentColorManager.currentAccentColor)))
+#endif
     }
 
     private func settingsRootSearchableContent<Content: View>(
