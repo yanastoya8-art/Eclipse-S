@@ -22,7 +22,7 @@ Title verified by either one of the paths is accepted as having Spanish dub.
 Content that does not match my requirements or TMDB does not have info for the selected preferences is excluded.
 After filtering it returns the results to the app. There is no inapp filtering.
 
-For Upcoming content language and rating filtering is skipped. Only content with verified eelease year is fetched to the app.
+For Upcoming content language and rating filtering is skipped. Only content with verified release year is fetched to the app.
 
 
 - Anime
@@ -33,7 +33,7 @@ Eclipse sends its contnet and browsing preferences to MyDublist-S and it perform
 Content that does not match my requirements or both TMDB and Anilist do not have info for the selected preferences is excluded.
 After filtering it returns the results to the app. There is no inapp filtering.
 
-For Upcoming content language and rating filtering is skipped. Only content with verified eelease year is fetched to the app.
+For Upcoming content language and rating filtering is skipped. Only content with verified release year is fetched to the app.
 
 # For Searching
 
