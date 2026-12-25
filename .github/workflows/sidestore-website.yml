@@ -1,0 +1,54 @@
+name: SideStore Website
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - "docs/side-store-site/**"
+      - "docs/B36100A5-B384-4512-9963-80AF7E975FCB.jpeg"
+      - ".github/workflows/sidestore-website.yml"
+
+concurrency:
+  group: sidestore-website-pages
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+jobs:
+  deploy-sidestore-website:
+    name: Deploy SideStore website
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout website files
+        uses: actions/checkout@v4
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Prepare standalone website
+        run: |
+          set -euo pipefail
+          mkdir -p _site
+          cp docs/B36100A5-B384-4512-9963-80AF7E975FCB.jpeg _site/app-icon.jpeg
+          if [ -d docs/side-store-site ]; then
+            cp -R docs/side-store-site/. _site/
+          fi
+          test -s _site/index.html
+          test -s _site/app-icon.jpeg
+
+      - name: Upload website artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - name: Deploy website
+        id: deployment
+        uses: actions/deploy-pages@v4
