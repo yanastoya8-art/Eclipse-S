@@ -1,6 +1,6 @@
 # Luna
 
-Unofficial repository of Luna. Contains bug fixes and new features. Some new bugs may appear.
+Unofficial repository of Eclipse. Contains bug fixes and new features. Some new bugs may appear.
 
 # Arquitecture 
 
