@@ -212,6 +212,9 @@ struct CollectionDetailView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .tint(accentColorManager.currentAccentColor)
+#if os(iOS) && !targetEnvironment(macCatalyst)
+        .background(AccentNavigationBarTint(color: UIColor(accentColorManager.currentAccentColor)))
+#endif
         .navigationTitle(collection.name)
         .background(SettingsGradientBackground().ignoresSafeArea())
         .onAppear { refreshKidsItemFilter() }
