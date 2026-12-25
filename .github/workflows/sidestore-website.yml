@@ -41,6 +41,53 @@ jobs:
           if [ -d docs/side-store-site ]; then
             cp -R docs/side-store-site/. _site/
           fi
+
+          # Preserve any already-published install feeds and their IPA files.
+          # This lets the website deploy independently without erasing the
+          # latest app release when no new IPA build has run.
+          for feed in source.json alt-source.json side-store/alt-source.json; do
+            mkdir -p "_site/$(dirname "$feed")"
+            if curl --fail --silent --show-error --location \
+              "https://yanastoya8-art.github.io/Luna-S/$feed" \
+              --output "_site/$feed"; then
+              echo "Preserved published feed: $feed"
+            else
+              rm -f "_site/$feed"
+            fi
+          done
+
+          python3 - <<'PY'
+          import json
+          import pathlib
+          import subprocess
+          import urllib.parse
+
+          root = pathlib.Path("_site")
+          feeds = [root / "source.json", root / "alt-source.json", root / "side-store/alt-source.json"]
+          urls = set()
+          for feed_path in feeds:
+              if not feed_path.is_file():
+                  continue
+              try:
+                  data = json.loads(feed_path.read_text())
+              except Exception as error:
+                  raise SystemExit(f"Published feed is not valid JSON: {feed_path}: {error}")
+              for app in data.get("apps", []):
+                  for version in app.get("versions", []):
+                      url = version.get("downloadURL", "")
+                      if url.startswith("https://") and url.endswith(".ipa"):
+                          urls.add(url)
+
+          for url in sorted(urls):
+              name = pathlib.PurePosixPath(urllib.parse.urlparse(url).path).name
+              if not name or not name.endswith(".ipa"):
+                  raise SystemExit(f"Unsafe or invalid IPA URL in published feed: {url}")
+              destination = root / "ipa" / name
+              destination.parent.mkdir(parents=True, exist_ok=True)
+              subprocess.run(["curl", "--fail", "--silent", "--show-error", "--location", url, "--output", str(destination)], check=True)
+              print(f"Preserved published IPA: {destination}")
+          PY
+
           test -s _site/index.html
           test -s _site/app-icon.jpeg
 
