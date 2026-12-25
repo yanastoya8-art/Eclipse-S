@@ -805,6 +805,20 @@ final class CatalogServerPendingMetadataPolicyTests: XCTestCase {
     }
 }
 
+final class SearchFilterCategoryRoutingTests: XCTestCase {
+    func testAllSearchIncludesAnimeMoviesAndSeries() {
+        XCTAssertEqual(SearchView.SearchFilter.all.mediaTypes, ["anime", "movie", "series"])
+    }
 
+    func testMovieSearchUsesMovieCatalogueOnly() {
+        XCTAssertEqual(SearchView.SearchFilter.movies.mediaTypes, ["movie"])
+    }
 
+    func testSeriesSearchUsesSeriesCatalogueOnly() {
+        XCTAssertEqual(SearchView.SearchFilter.tvShows.mediaTypes, ["series"])
+    }
 
+    func testAnimeSearchUsesAnimeCatalogueOnly() {
+        XCTAssertEqual(SearchView.SearchFilter.anime.mediaTypes, ["anime"])
+    }
+}

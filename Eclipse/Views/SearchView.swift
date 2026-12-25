@@ -302,6 +302,15 @@ struct SearchView: View {
         case movies = "Movies"
         case tvShows = "TV Shows"
         case anime = "Anime"
+
+        var mediaTypes: [String] {
+            switch self {
+            case .all: return ["anime", "movie", "series"]
+            case .movies: return ["movie"]
+            case .tvShows: return ["series"]
+            case .anime: return ["anime"]
+            }
+        }
     }
 
     var filteredResults: [TMDBSearchResult] {
@@ -368,6 +377,15 @@ struct SearchView: View {
                 .providerNavigationStyle()
             }
 #endif
+        }
+        // A category change is a new server query, not a local presentation filter.
+        // Clear the previous category immediately so stale results cannot appear
+        // under the newly selected Anime/Movies/TV Shows category.
+        .onChange(of: searchFilter) { _ in
+            guard !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+            searchResults.removeAll(keepingCapacity: true)
+            cachedCatalogResults.removeAll(keepingCapacity: true)
+            performSearch(force: true)
         }
     }
 
@@ -929,13 +947,7 @@ struct SearchView: View {
         searchRequestSerial += 1
         let serial = searchRequestSerial
         lastSubmittedSearchQuery = query
-        let mediaTypes: [String]
-        switch searchFilter {
-        case .all: mediaTypes = ["anime", "movie", "series"]
-        case .movies: mediaTypes = ["movie"]
-        case .tvShows: mediaTypes = ["series"]
-        case .anime: mediaTypes = ["anime"]
-        }
+        let mediaTypes = searchFilter.mediaTypes
         isLoading = true
         errorMessage = nil
         activeSearchTask?.cancel()
