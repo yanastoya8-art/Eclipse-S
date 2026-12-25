@@ -736,6 +736,16 @@ struct ExperimentalContentView: View {
     }
 
     private func configureTabBarAppearance() {
+        let accent = UIColor(accentColorManager.currentAccentColor)
+        if #available(iOS 26.0, *) {
+            // Do not install a legacy UITabBarAppearance on iOS 26: it replaces
+            // the native Liquid Glass tab surface and its moving selection capsule.
+            let tabBar = UITabBar.appearance()
+            tabBar.tintColor = accent
+            tabBar.unselectedItemTintColor = .secondaryLabel
+            return
+        }
+
         let appearance = UITabBarAppearance()
         appearance.configureWithDefaultBackground()
         appearance.backgroundColor = UIColor(glassAppearance.bottomBarColor).withAlphaComponent(0.46)
