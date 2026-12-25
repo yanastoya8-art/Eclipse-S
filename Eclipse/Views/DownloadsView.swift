@@ -59,7 +59,8 @@ private struct DownloadedContentBanner: View {
         }
     }
 }
-\nstruct DownloadsView: View {
+
+struct DownloadsView: View {
     @StateObject private var downloadManager: DownloadManager
 
     init(downloadManager: DownloadManager = .shared) {
