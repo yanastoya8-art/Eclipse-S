@@ -3690,7 +3690,7 @@ private struct EclipseLicenseAndSourceView: View {
 
                 GlassSection(header: "Corresponding Source") {
                     VStack(spacing: 0) {
-                        LegalInfoText("Luna is a GPL-licensed media app with substantial original changes by Soupy-dev. Official releases identify the exact source used for the app and playback framework.")
+                        LegalInfoText("Luna is released under the GNU General Public License version 3. This fork includes substantial changes to the upstream project; each release identifies the exact source used for the app and playback framework.")
                         GlassDivider(leadingInset: 16)
                         LegalExternalLinkRow(
                             title: revisionTitle("Luna Source", revision: Bundle.main.eclipseSourceRevision),
@@ -4171,7 +4171,7 @@ private struct ThirdPartyAcknowledgementsView: View {
     private static let lineage: [ThirdPartyAcknowledgement] = sharedLineage + iOSOnlyLineage
 
     private static let sharedLineage: [ThirdPartyAcknowledgement] = [
-        .init("Luna", detail: "Original upstream project from which Luna was derived.", project: "https://github.com/cranci1/Luna", licenseName: "GPLv3", license: "https://github.com/cranci1/Luna/blob/main/LICENSE"),
+        .init("Luna", detail: "The original Luna codebase on which this fork is based.", project: "https://github.com/cranci1/Luna", licenseName: "GPLv3", license: "https://github.com/cranci1/Luna/blob/main/LICENSE"),
         .init("SoraCore", detail: "cranci1's service runtime. No longer linked as a dependency, but Luna's local service runtime and network layer are adapted from it.", project: "https://github.com/cranci1/SoraCore", licenseName: "GPLv3", license: "https://github.com/cranci1/SoraCore/blob/main/LICENSE"),
         .init("SkyStream", detail: "Akash's independent project defined the plugin format supported by Luna's compatibility layer. SkyStream plugins are not bundled with Luna.", project: "https://github.com/akashdh11/skystream"),
         .init("SkyStream Tools", detail: "Reference SDK and extractor behavior adapted by Luna's local SkyStream compatibility layer.", project: "https://github.com/akashdh11/skystream-tools", licenseName: "GPLv3", license: "https://github.com/akashdh11/skystream-tools/blob/main/LICENSE")
