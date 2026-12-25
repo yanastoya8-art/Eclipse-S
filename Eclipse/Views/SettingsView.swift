@@ -62,7 +62,7 @@ struct SettingsView: View {
 
     private var sourceCodeURL: URL { Bundle.main.eclipseSourceURL }
     private let licenseURL = URL(string: "https://www.gnu.org/licenses/gpl-3.0.html")!
-    private let privacyPolicyURL = URL(string: "https://soupy-dev.github.io/Luna/privacy-policy/")!
+    private let privacyPolicyURL = URL(string: "https://github.com/yanastoya8-art/Eclipse-S/blob/main/privacy-policy.md")!
 
     private var supportsGitHubReleaseUpdates: Bool {
         PlatformCapabilities.current.supportsGitHubUpdates
@@ -3228,7 +3228,7 @@ private struct TVFocusableInfoBlock<Content: View>: View {
 #endif
 
 let supportTermsOfUseURL = URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!
-let supportPrivacyPolicyURL = URL(string: "https://soupy-dev.github.io/Luna/privacy-policy/")!
+let supportPrivacyPolicyURL = URL(string: "https://github.com/yanastoya8-art/Eclipse-S/blob/main/privacy-policy.md")!
 
 #if canImport(StoreKit)
 private struct SupportProductDefinition {
