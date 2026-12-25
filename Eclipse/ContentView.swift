@@ -517,7 +517,11 @@ struct ContentView: View {
 #if !os(tvOS)
         .tabBarMinimizeBehavior(.never)
 #endif
+        // Keep the native Liquid Glass selection capsule and accent tint in sync:
+        // the selected icon/label pick up the accent as the capsule moves over them,
+        // while unselected items retain the system's neutral foreground.
         .tint(accentColorManager.currentAccentColor)
+        .animation(.spring(response: 0.42, dampingFraction: 0.86), value: selectedTab)
 #if os(iOS)
         .toolbarBackground(glassAppearance.bottomBarTint, for: .tabBar)
         .toolbarBackground(.visible, for: .tabBar)
