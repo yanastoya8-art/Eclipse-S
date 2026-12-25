@@ -1811,6 +1811,7 @@ struct LazySettingsPage<Content: View>: View {
 
 struct ScopedSettingsSearchContainer<Content: View>: View {
     @State private var text = ""
+    @StateObject private var accentColorManager = AccentColorManager.shared
     let content: () -> Content
     let results: (String) -> AnyView
 
@@ -1821,6 +1822,7 @@ struct ScopedSettingsSearchContainer<Content: View>: View {
             content: content(),
             results: results
         )
+        .tint(accentColorManager.currentAccentColor)
     }
 }
 
