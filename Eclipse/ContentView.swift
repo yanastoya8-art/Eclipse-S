@@ -755,7 +755,6 @@ struct ExperimentalContentView: View {
         let itemAppearance = UITabBarItemAppearance()
         itemAppearance.normal.iconColor = UIColor.gray
         itemAppearance.normal.titleTextAttributes = [.foregroundColor: UIColor.gray]
-        let accent = UIColor(accentColorManager.currentAccentColor)
         itemAppearance.selected.iconColor = accent
         itemAppearance.selected.titleTextAttributes = [.foregroundColor: accent]
 
