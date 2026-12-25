@@ -341,9 +341,10 @@ struct LibraryView: View {
             let nonBookmarkCollections = libraryManager.collections.filter { $0.name != "Bookmarks" }
 
             if !nonBookmarkCollections.isEmpty {
+#if os(tvOS)
                 if collectionLayout == .horizontal {
                     ScrollView(.horizontal, showsIndicators: false) {
-                        LazyHStack(spacing: isTvOS ? 40 : 16) {
+                        LazyHStack(spacing: 40) {
                             ForEach(nonBookmarkCollections) { collection in
                                 collectionCard(for: collection, among: nonBookmarkCollections)
                             }
@@ -351,17 +352,22 @@ struct LibraryView: View {
                         .padding(.horizontal)
                     }
                 } else {
-                    LazyVGrid(
-                        columns: [GridItem(.adaptive(minimum: isTvOS ? 320 : 160 * iPadScale), spacing: isTvOS ? 40 : 16)],
-                        alignment: .leading,
-                        spacing: isTvOS ? 40 : 16
-                    ) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 320), spacing: 40)], alignment: .leading, spacing: 40) {
                         ForEach(nonBookmarkCollections) { collection in
                             collectionCard(for: collection, among: nonBookmarkCollections)
                         }
                     }
                     .padding(.horizontal)
                 }
+#else
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], alignment: .center, spacing: 12) {
+                    ForEach(nonBookmarkCollections) { collection in
+                        collectionCard(for: collection, among: nonBookmarkCollections)
+                            .frame(maxWidth: .infinity)
+                    }
+                }
+                .padding(.horizontal)
+#endif
             } else {
 #if os(tvOS)
                 tvEmptyState(
@@ -481,7 +487,7 @@ struct LibraryView: View {
                 ))
         } else {
             NavigationLink(destination: CollectionDetailView(collection: collection)) {
-                CollectionCard(collection: collection, visibleItems: visibleToProfile)
+                CollectionCard(collection: collection, visibleItems: visibleToProfile, isLandscape: true)
             }
             .buttonStyle(PlainButtonStyle())
         }
@@ -592,55 +598,56 @@ struct BookmarkItemCard: View {
 
 struct CollectionCard: View {
     @ObservedObject var collection: LibraryCollection
-
     let visibleItems: ([LibraryItem]) -> [LibraryItem]
+    var isLandscape: Bool = false
     @State private var showingRenameAlert = false
     @State private var renameText = ""
 
-    private var previewItems: [LibraryItem] {
-        visibleItems(collection.items)
-    }
-
+    private var previewItems: [LibraryItem] { visibleItems(collection.items) }
     private var cardSide: CGFloat { isTvOS ? 320 : 160 * iPadScale }
     private var previewTileSide: CGFloat { isTvOS ? 158 : 78 * iPadScale }
+    private var landscapeHeight: CGFloat { cardSide * 0.72 }
 
     var body: some View {
-        VStack(spacing: 8) {
-            RoundedRectangle(cornerRadius: 16)
-                .fill(Color.white.opacity(0.08))
-                .frame(width: cardSide, height: cardSide)
-                .overlay(
-                    collectionPreview
-                )
-                .clipShape(RoundedRectangle(cornerRadius: 16))
-
-            VStack(spacing: 4) {
-                Text(collection.name)
-                    .font(.caption)
-                    .fontWeight(.semibold)
-                    .lineLimit(1)
-
-                Text("\(previewItems.count) items")
-                    .font(.caption2)
-                    .foregroundColor(.secondary)
+        Group {
+            if isLandscape {
+                ZStack(alignment: .bottomLeading) {
+                    landscapeArtwork
+                    LinearGradient(colors: [.clear, .black.opacity(0.28), .black.opacity(0.84)], startPoint: .center, endPoint: .bottom)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(collection.name).font(.subheadline.weight(.bold)).foregroundColor(.white).lineLimit(1)
+                        Text("\\(previewItems.count) items").font(.caption2.weight(.medium)).foregroundColor(.white.opacity(0.82))
+                    }
+                    .padding(11)
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.bold)).foregroundColor(.white)
+                        .padding(8)
+                        .background(Circle().fill(.ultraThinMaterial).overlay(Circle().stroke(Color.white.opacity(0.22), lineWidth: 1)))
+                        .padding(9)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                }
+                .frame(maxWidth: .infinity)
+                .frame(height: landscapeHeight)
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.white.opacity(0.14), lineWidth: 1))
+                .shadow(color: .black.opacity(0.22), radius: 8, x: 0, y: 4)
+            } else {
+                VStack(spacing: 8) {
+                    RoundedRectangle(cornerRadius: 16).fill(Color.white.opacity(0.08))
+                        .frame(width: cardSide, height: cardSide).overlay(collectionPreview)
+                        .clipShape(RoundedRectangle(cornerRadius: 16))
+                    VStack(spacing: 4) {
+                        Text(collection.name).font(.caption).fontWeight(.semibold).lineLimit(1)
+                        Text("\\(previewItems.count) items").font(.caption2).foregroundColor(.secondary)
+                    }.frame(width: cardSide)
+                }
             }
-            .frame(width: cardSide)
         }
 #if !os(tvOS)
         .contextMenu {
             if collection.name != "Bookmarks" {
-                Button {
-                    renameText = collection.name
-                    showingRenameAlert = true
-                } label: {
-                    Label("Rename", systemImage: "pencil")
-                }
-
-                Button(role: .destructive) {
-                    LibraryManager.shared.deleteCollection(collection)
-                } label: {
-                    Label("Delete", systemImage: "trash")
-                }
+                Button { renameText = collection.name; showingRenameAlert = true } label: { Label("Rename", systemImage: "pencil") }
+                Button(role: .destructive) { LibraryManager.shared.deleteCollection(collection) } label: { Label("Delete", systemImage: "trash") }
             }
         }
         .modifier(CollectionRenameAlertModifier(isPresented: $showingRenameAlert, text: $renameText) {
@@ -650,59 +657,43 @@ struct CollectionCard: View {
     }
 
     @ViewBuilder
+    private var landscapeArtwork: some View {
+        if let featured = previewItems.sorted(by: { $0.dateAdded < $1.dateAdded }).last {
+            ResilientArtworkImage(urls: LibraryPosterArtwork.urls(for: featured.searchResult), decodeSize: CGSize(width: 960, height: 540), contentMode: .fill) {
+                FallbackImageView(isMovie: featured.searchResult.isMovie, size: CGSize(width: cardSide, height: landscapeHeight), expandsToFillContainer: true)
+            }
+            .frame(maxWidth: .infinity).frame(height: landscapeHeight).clipped()
+        } else {
+            RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white.opacity(0.10))
+                .overlay(Image(systemName: "folder").font(.system(size: 30)).foregroundColor(.white.opacity(0.6)))
+        }
+    }
+
+    @ViewBuilder
     @MainActor
     private var collectionPreview: some View {
         let recentItems = Array(previewItems.sorted(by: { $0.dateAdded < $1.dateAdded }).suffix(4))
-
         if recentItems.isEmpty {
             VStack {
-                Image(systemName: "folder")
-                    .font(.system(size: 40))
-                    .foregroundColor(.secondary)
-                Text("Empty")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
+                Image(systemName: "folder").font(.system(size: 40)).foregroundColor(.secondary)
+                Text("Empty").font(.caption).foregroundColor(.secondary)
             }
         } else if recentItems.count == 1 {
             let single = recentItems[0]
-            ResilientArtworkImage(
-                urls: LibraryPosterArtwork.urls(for: single.searchResult),
-                decodeSize: CGSize(width: 640, height: 640),
-                contentMode: .fill
-            ) {
-                FallbackImageView(
-                    isMovie: single.searchResult.isMovie,
-                    size: CGSize(width: cardSide, height: cardSide),
-                    expandsToFillContainer: true
-                )
+            ResilientArtworkImage(urls: LibraryPosterArtwork.urls(for: single.searchResult), decodeSize: CGSize(width: 640, height: 640), contentMode: .fill) {
+                FallbackImageView(isMovie: single.searchResult.isMovie, size: CGSize(width: cardSide, height: cardSide), expandsToFillContainer: true)
             }
-                .aspectRatio(contentMode: .fill)
-                .frame(width: cardSide, height: cardSide)
-                .id(single.id)
+            .aspectRatio(contentMode: .fill).frame(width: cardSide, height: cardSide).id(single.id)
         } else {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 2), spacing: 2) {
                 ForEach(recentItems) { item in
-                    ResilientArtworkImage(
-                        urls: LibraryPosterArtwork.urls(for: item.searchResult),
-                        decodeSize: CGSize(width: 320, height: 320),
-                        contentMode: .fill
-                    ) {
-                        FallbackImageView(
-                            isMovie: item.searchResult.isMovie,
-                            size: CGSize(width: previewTileSide, height: previewTileSide),
-                            expandsToFillContainer: true
-                        )
+                    ResilientArtworkImage(urls: LibraryPosterArtwork.urls(for: item.searchResult), decodeSize: CGSize(width: 320, height: 320), contentMode: .fill) {
+                        FallbackImageView(isMovie: item.searchResult.isMovie, size: CGSize(width: previewTileSide, height: previewTileSide), expandsToFillContainer: true)
                     }
-                        .aspectRatio(contentMode: .fill)
-                        .frame(width: previewTileSide, height: previewTileSide)
-                        .clipped()
-                        .id(item.id)
+                    .aspectRatio(contentMode: .fill).frame(width: previewTileSide, height: previewTileSide).clipped().id(item.id)
                 }
-
-                ForEach(recentItems.count..<4, id: \.self) { _ in
-                    Rectangle()
-                        .fill(Color.gray.opacity(0.1))
-                        .frame(width: previewTileSide, height: previewTileSide)
+                ForEach(recentItems.count..<4, id: \\.self) { _ in
+                    Rectangle().fill(Color.gray.opacity(0.1)).frame(width: previewTileSide, height: previewTileSide)
                 }
             }
         }
