@@ -718,7 +718,7 @@ struct SearchView: View {
 #else
             Image(systemName: searchFilter == .all ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
                 .font(.system(size: 20))
-                .foregroundColor(.primary)
+                .foregroundColor(accentColorManager.currentAccentColor)
 #endif
         }
     }
@@ -2302,6 +2302,7 @@ struct BrowseMediaView: View {
             HStack(spacing: 10) {
                 Image(systemName: hasActiveFilters ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
                     .font(.system(size: 16, weight: .semibold))
+                    .foregroundColor(accentColorManager.currentAccentColor)
 
                 Text("Filters")
                     .font(.subheadline.weight(.semibold))
