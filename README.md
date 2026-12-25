@@ -6,13 +6,15 @@ Unofficial repository of eclipse. Contains bug fixes and new features. Some new 
 
 # Browsing
 
-- Movies and TV Shows
+- Movies and TV Shows 
+
+TMDB is used fro providing Full HD or preferably Ultra HD tumbnail regular poster wit Engish titles.
 
 Eclipse sends its contnet and browsing preferences to TMDB-S and it performs all language, genre, year, age rating, rating, sorting and unnoficial production exclusion filtering. By default documentary, talk shows, mews, musicals, podcasts, content with episode or movie runtime below 20 minutes, content with unofficial production and content released before 1994 is excluded. Genre filtering uses OR logic. It excludes all content that is not in Spanish (Castellano or Latino) or English (native or dubbed).
 
 It has 4 paths for verifying language availability. 
 
-1) Native language via TMDB
+1) Native Engish or Spanish language via TMDB
 2) Spanish dub via Series Yonkin ( Movies and Tv shows from multiple countries dubbed in Spanish)
 3) Spanish dub via Doramaflix (For J-Drama, K-Drama and C-Drama)
 4) Spanish dub via Language Reactor (for content in Netflix)
@@ -27,6 +29,7 @@ For Upcoming content language and rating filtering is skipped. Only content with
 
 - Anime
 
+TMDB is used fro providing Full HD or preferably Ultra HD tumbnail regular poster wit Engish titles.
 
 Eclipse sends its contnet and browsing preferences to MyDublist-S and it performs all language, genre, year, age rating, rating, sorting and unnoficial production exclusion filtering using TMDB and Anilist metadata. By default hentai, yuri, yaori, special and ovas, anime movies, content with unofficial production, episode runtimpe below 20 minutes and content released before 1994 is excluded. Genre filtering uses OR logic. It excludes all content that is not in Spanish (Castellano or Latino) or English dubbed. 
 
