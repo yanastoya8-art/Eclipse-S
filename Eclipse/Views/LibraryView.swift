@@ -174,6 +174,10 @@ struct LibraryView: View {
         }
         .background(SettingsGradientBackground().ignoresSafeArea())
         .navigationTitle("Library")
+        // Keep the large-title scroll-edge layout explicit. SwiftUI can otherwise
+        // briefly place the title over the first row when this view is refreshed.
+        .navigationBarTitleDisplayMode(.large)
+        .toolbar(.visible, for: .navigationBar)
 
 #if !os(tvOS)
         .toolbar {
