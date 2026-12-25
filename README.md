@@ -37,7 +37,7 @@ For Upcoming content language and rating filtering is skipped. Only content with
 
 # For Searching
 
-The app sends the written title to both the servers (when pressing the blue search button in keyboard. They perform only production and language filtering and return the results to the app. There is no inapp filtering.
+The app sends the written title to both the servers (when pressing the blue search button in keyboard) . They perform only production and language filtering and return the results to the app. There is no inapp filtering.
 
 # For Detail Page
 
