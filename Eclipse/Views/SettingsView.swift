@@ -5278,7 +5278,10 @@ private struct EclipseSettingsIllustrationModifier: ViewModifier {
     let fileName: String
 
     func body(content: Content) -> some View {
-        content.safeAreaInset(edge: .top, spacing: 0) {
+#if os(iOS)
+        content
+            .navigationTitle("")
+            .safeAreaInset(edge: .top, spacing: 0) {
             AsyncImage(
                 url: URL(string: "https://raw.githubusercontent.com/yanastoya8-art/Luna-S/main/designs/\(fileName)")
             ) { phase in
@@ -5323,7 +5326,10 @@ private struct EclipseSettingsIllustrationModifier: ViewModifier {
             .clipped()
             .background(Color(red: 0.025, green: 0.035, blue: 0.105))
             .accessibilityHidden(true)
-        }
+            }
+#else
+        content
+#endif
     }
 }
 
