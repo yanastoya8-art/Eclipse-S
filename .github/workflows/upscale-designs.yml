@@ -33,6 +33,7 @@ jobs:
           mkdir -p .upscaler
           curl -L --fail --retry 3 "https://github.com/Saafke/EDSR_Tensorflow/raw/master/models/EDSR_x4.pb" -o .upscaler/EDSR_x4.pb
           test -s .upscaler/EDSR_x4.pb
+          echo "Downloaded model: $(du -h .upscaler/EDSR_x4.pb | cut -f1)"
       - name: Upscale every design image
         run: |
           python - <<'PY'
@@ -51,7 +52,13 @@ jobs:
                          if p.is_file() and p.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"})
           if not files:
               raise SystemExit("No source artwork found in designs/")
-          for path in files:
+          total = len(files)
+          print(f"Found {total} source images to upscale.", flush=True)
+          print("Queue: " + ", ".join(p.name for p in files), flush=True)
+          summary = Path("/tmp/upscale-summary.md")
+          summary.write_text(f"## Ultra-HD image upscaling\n\n- Source images: **{total}**\n- Completed: **0/{total}**\n\n| Image | Original | Output | Status |\n|---|---:|---:|---|\n")
+          for index, path in enumerate(files, start=1):
+              print(f"[{index}/{total}] Starting {path.name}", flush=True)
               with Image.open(path) as im:
                   rgba = im.mode == "RGBA"
                   original = np.array(im.convert("RGBA" if rgba else "RGB"))
@@ -70,7 +77,14 @@ jobs:
                   result = Image.fromarray(up, "RGB")
               dest = output / f"{path.stem}-4x.png"
               result.save(dest, format="PNG", optimize=True)
-              print(f"{path.name}: {original.shape[1]}x{original.shape[0]} -> {result.width}x{result.height}")
+              print(f"[{index}/{total}] DONE {path.name}: {original.shape[1]}x{original.shape[0]} -> {result.width}x{result.height}", flush=True)
+              with summary.open("a") as report:
+                  report.write(f"| {path.name} | {original.shape[1]}×{original.shape[0]} | {result.width}×{result.height} | Done |\n")
+              print(f"Progress: {index}/{total} images ({index * 100 // total}%).", flush=True)
+          summary_text = summary.read_text().replace(f"Completed: **0/{total}**", f"Completed: **{total}/{total}**")
+          with open("$GITHUB_STEP_SUMMARY", "a") as report:
+              report.write(summary_text)
+          print(f"ALL DONE: {total}/{total} images upscaled.", flush=True)
           PY
       - name: Commit upscaled copies
         run: |
