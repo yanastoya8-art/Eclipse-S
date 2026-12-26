@@ -2353,6 +2353,53 @@ class TMDBService: ObservableObject {
         }
     }
 
+    func getTitlelessFullHDPoster(
+        id: Int,
+        mediaType: String,
+        isAnime: Bool = false
+    ) async -> (url: String, width: Int, height: Int)? {
+        guard id > 0 else { return nil }
+        do {
+            let isMovie = mediaType.lowercased() == "movie"
+            let images = isMovie
+                ? try await getMovieImages(id: id, preferredLanguage: "en")
+                : try await getTVShowImages(id: id, preferredLanguage: "en")
+            let candidates = (images.posters ?? [])
+                .filter {
+                    let language = $0.iso6391?.lowercased()
+                    let languageIsEligible = language == nil || language == "en"
+                        || (isAnime && ["ja", "es"].contains(language ?? ""))
+                    return languageIsEligible
+                        && $0.width >= 1080 && $0.height >= 1620
+                        && $0.filePath.hasPrefix("/")
+                }
+                .sorted { lhs, rhs in
+                    let leftPixels = lhs.width * lhs.height
+                    let rightPixels = rhs.width * rhs.height
+                    if leftPixels != rightPixels { return leftPixels > rightPixels }
+                    return (lhs.voteAverage ?? 0) > (rhs.voteAverage ?? 0)
+                }
+            let imageType: TMDBAlternatePosterMediaType = isMovie ? .movie : .tv
+            for candidate in candidates {
+                try Task.checkCancellation()
+                // A missing language tag does not prove that a poster is titleless;
+                // inspect the actual image and accept only OCR-confirmed text-free art.
+                guard let hasText = await posterContainsText(
+                    for: candidate.filePath, id: id, mediaType: imageType
+                ) else { continue }
+                if !hasText {
+                    return (Self.tmdbImageBaseURL + candidate.filePath, candidate.width, candidate.height)
+                }
+            }
+        } catch {
+            Logger.shared.log(
+                "TMDB titleless Full-HD poster lookup failed for \\(mediaType):\\(id): \\(error.localizedDescription)",
+                type: "TMDB"
+            )
+        }
+        return nil
+    }
+
     func getTitlelessFullHDBackdrop(
         id: Int,
         mediaType: String,
