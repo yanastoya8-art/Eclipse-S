@@ -361,16 +361,21 @@ jobs:
           # Keep only the two XCFrameworks rebuilt by this job; MoltenVK and
           # Libplacebo remain checksum-pinned upstream downloads.
           import re
-          pattern = r"(private func mpvkitCompleteLocalRuntimeArtifacts\(at root: URL\) -> \[String: URL\]? \{.*?let requiredArtifacts = \[)[^\]]*(\])"
-          updated, count = re.subn(
-              pattern,
-              lambda match: match.group(1) + '"Libmpv", "Libavcodec"' + match.group(2),
-              source,
-              count=1,
-              flags=re.DOTALL,
-          )
-          if count != 1:
+          start = source.find("private func mpvkitCompleteLocalRuntimeArtifacts")
+          if start < 0:
+              raise SystemExit("Could not locate MPVKit local artifact validation")
+          array_start = source.find("let requiredArtifacts = [", start)
+          if array_start < 0:
               raise SystemExit("Could not locate MPVKit requiredArtifacts allow-list")
+          array_end = source.find("]", array_start)
+          if array_end < 0:
+              raise SystemExit("MPVKit requiredArtifacts allow-list is malformed")
+          array_end += 1
+          updated = (
+              source[:array_start]
+              + 'let requiredArtifacts = ["Libmpv", "Libavcodec"]'
+              + source[array_end:]
+          )
           manifest.write_text(updated)
           PY
           MPVKIT_LOCAL_ARTIFACTS_DIR="$MPVKIT_PACKAGE_CHECKOUT/dist/release"
