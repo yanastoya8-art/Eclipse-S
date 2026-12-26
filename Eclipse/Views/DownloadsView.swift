@@ -101,6 +101,35 @@ private struct DownloadedContentBanner: View {
     }
 }
 
+enum DownloadLibraryPosterSize: String, CaseIterable, Identifiable {
+    case small
+    case medium
+    case large
+    case extraLarge
+
+    static let storageKey = "downloadLibraryPosterSize"
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .small: return "Small"
+        case .medium: return "Medium"
+        case .large: return "Large"
+        case .extraLarge: return "Extra Large"
+        }
+    }
+
+    var width: CGFloat {
+        switch self {
+        case .small: return 56
+        case .medium: return 68
+        case .large: return 80
+        case .extraLarge: return 92
+        }
+    }
+}
+
 struct DownloadsView: View {
     @StateObject private var downloadManager: DownloadManager
 
@@ -108,6 +137,12 @@ struct DownloadsView: View {
         _downloadManager = StateObject(wrappedValue: downloadManager)
     }
     @StateObject private var progressManager = ProgressManager.shared
+    @AppStorage(DownloadLibraryPosterSize.storageKey, store: .standard)
+    private var downloadLibraryPosterSizeRawValue = DownloadLibraryPosterSize.extraLarge.rawValue
+
+    private var libraryPosterSize: DownloadLibraryPosterSize {
+        DownloadLibraryPosterSize(rawValue: downloadLibraryPosterSizeRawValue) ?? .extraLarge
+    }
 
     @ObservedObject private var contentFilter = TMDBContentFilter.shared
     @ObservedObject private var accentColorManager = AccentColorManager.shared
@@ -705,7 +740,10 @@ struct DownloadsView: View {
         }
     }
 
-    private func posterImage(url: String?) -> some View {
+    private func posterImage(
+        url: String?,
+        size: DownloadLibraryPosterSize = .extraLarge
+    ) -> some View {
         KFImage(URL(string: url ?? ""))
             .placeholder {
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -718,7 +756,7 @@ struct DownloadsView: View {
             }
             .resizable()
             .aspectRatio(2/3, contentMode: .fill)
-            .frame(width: 80 * iPadScaleSmall, height: 120 * iPadScaleSmall)
+            .frame(width: size.width * iPadScaleSmall, height: size.width * 1.5 * iPadScaleSmall)
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
