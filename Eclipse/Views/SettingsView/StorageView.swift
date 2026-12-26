@@ -356,6 +356,7 @@ struct StorageView: View {
             .background(EclipseScrollTracker())
         }
         .navigationTitle("Storage")
+        .eclipseSettingsIllustration("IMG_9338.png")
         .background(SettingsGradientBackground().ignoresSafeArea())
         .eclipseDarkToolbar()
         .toolbar {
@@ -647,6 +648,7 @@ struct DownloadsSettingsView: View {
             .padding(.bottom, 32)
         }
         .navigationTitle("Downloads")
+        .eclipseSettingsIllustration("IMG_9340.png")
         .background(SettingsGradientBackground().ignoresSafeArea())
         .eclipseDarkToolbar()
     }
