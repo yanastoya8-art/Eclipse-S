@@ -563,40 +563,28 @@ struct BookmarkItemCard: View {
     let item: LibraryItem
     let heroID: String
     @Environment(\.heroNamespace) private var heroNamespace
-    @State private var backdropURL: String?
 
-    private var cardWidth: CGFloat { isTvOS ? 520 : 300 * iPadScale }
-    private var cardHeight: CGFloat { cardWidth * 9 / 16 }
+    private var cardWidth: CGFloat { isTvOS ? 220 : 112 * iPadScale }
+    private var cardHeight: CGFloat { cardWidth * 1.5 }
 
     var body: some View {
-        ZStack(alignment: .bottomLeading) {
-            KFImage(URL(string: backdropURL ?? LibraryPosterArtwork.urls(for: item.searchResult).first ?? ""))
-                .placeholder {
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .fill(Color.white.opacity(0.08))
-                        .overlay(Image(systemName: item.searchResult.isMovie ? "film" : "play.rectangle").font(.largeTitle).foregroundColor(.white.opacity(0.35)))
-                }
-                .resizable().aspectRatio(contentMode: .fill)
-                .frame(width: cardWidth, height: cardHeight).clipped()
-            LinearGradient(colors: [.clear, .black.opacity(0.20), .black.opacity(0.78)], startPoint: .center, endPoint: .bottom)
-            Text(item.searchResult.displayTitle)
-                .font(.headline.weight(.bold)).foregroundColor(.white).lineLimit(2)
-                .shadow(color: .black.opacity(0.7), radius: 5, y: 2).padding(14)
+        ResilientArtworkImage(
+            urls: LibraryPosterArtwork.urls(for: item.searchResult),
+            decodeSize: CGSize(width: 480, height: 720),
+            contentMode: .fill
+        ) {
+            FallbackImageView(
+                isMovie: item.searchResult.isMovie,
+                size: CGSize(width: cardWidth, height: cardHeight),
+                expandsToFillContainer: true
+            )
         }
+        .aspectRatio(2 / 3, contentMode: .fill)
         .frame(width: cardWidth, height: cardHeight)
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.white.opacity(0.14), lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.white.opacity(0.14), lineWidth: 1))
         .shadow(color: .black.opacity(0.22), radius: 8, x: 0, y: 4)
         .heroSource(id: heroID, namespace: heroNamespace)
-        .task(id: item.searchResult.stableIdentity) {
-            guard backdropURL == nil,
-                  let image = await TMDBService.shared.getTitlelessFullHDBackdrop(
-                    id: item.searchResult.id,
-                    mediaType: item.searchResult.isMovie ? "movie" : "tv",
-                    isAnime: false
-                  ) else { return }
-            backdropURL = image.url
-        }
     }
 }
 
@@ -609,6 +597,13 @@ struct CollectionCard: View {
     @State private var landscapeBackdropURL: String?
 
     private var previewItems: [LibraryItem] { visibleItems(collection.items) }
+    private var featuredItem: LibraryItem? {
+        if let coverItemID = collection.coverItemID,
+           let selected = previewItems.first(where: { $0.id == coverItemID }) {
+            return selected
+        }
+        return previewItems.sorted(by: { $0.dateAdded < $1.dateAdded }).last
+    }
     private var cardSide: CGFloat { isTvOS ? 320 : 160 * iPadScale }
     private var previewTileSide: CGFloat { isTvOS ? 158 : 78 * iPadScale }
     private var landscapeHeight: CGFloat { cardSide * 0.72 }
@@ -648,9 +643,9 @@ struct CollectionCard: View {
                 }
             }
         }
-        .task(id: previewItems.sorted(by: { $0.dateAdded < $1.dateAdded }).last?.searchResult.stableIdentity) {
+        .task(id: featuredItem?.searchResult.stableIdentity) {
             guard isLandscape,
-                  let featured = previewItems.sorted(by: { $0.dateAdded < $1.dateAdded }).last,
+                  let featured = featuredItem,
                   let image = await TMDBService.shared.getTitlelessFullHDBackdrop(
                     id: featured.searchResult.id,
                     mediaType: featured.searchResult.isMovie ? "movie" : "tv",
@@ -661,6 +656,21 @@ struct CollectionCard: View {
 #if !os(tvOS)
         .contextMenu {
             if collection.name != "Bookmarks" {
+                if !previewItems.isEmpty {
+                    Menu("Collection Cover") {
+                        ForEach(previewItems) { item in
+                            Button {
+                                collection.coverItemID = item.id
+                            } label: {
+                                if collection.coverItemID == item.id {
+                                    Label(item.searchResult.displayTitle, systemImage: "checkmark")
+                                } else {
+                                    Text(item.searchResult.displayTitle)
+                                }
+                            }
+                        }
+                    }
+                }
                 Button { renameText = collection.name; showingRenameAlert = true } label: { Label("Rename", systemImage: "pencil") }
                 Button(role: .destructive) { LibraryManager.shared.deleteCollection(collection) } label: { Label("Delete", systemImage: "trash") }
             }
@@ -673,7 +683,7 @@ struct CollectionCard: View {
 
     @ViewBuilder
     private var landscapeArtwork: some View {
-        if let featured = previewItems.sorted(by: { $0.dateAdded < $1.dateAdded }).last {
+        if let featured = featuredItem {
             KFImage(URL(string: landscapeBackdropURL ?? LibraryPosterArtwork.urls(for: featured.searchResult).first ?? ""))
                 .placeholder {
                     FallbackImageView(isMovie: featured.searchResult.isMovie, size: CGSize(width: cardSide, height: landscapeHeight), expandsToFillContainer: true)
