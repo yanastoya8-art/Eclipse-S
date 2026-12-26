@@ -81,19 +81,23 @@ private struct DownloadedContentBanner: View {
     let posterURL: String?
 
     var body: some View {
-        KFImage(URL(string: posterURL ?? ""))
-            .placeholder {
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(Color.white.opacity(0.08))
-                    .overlay(Image(systemName: "film").font(.largeTitle).foregroundColor(.white.opacity(0.35)))
-            }
-            .resizable()
-            .aspectRatio(contentMode: .fill)
-            .frame(maxWidth: .infinity)
-            .aspectRatio(2 / 3, contentMode: .fit)
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.white.opacity(0.10), lineWidth: 1))
-            .accessibilityLabel(title)
+        GeometryReader { geometry in
+            KFImage(URL(string: posterURL ?? ""))
+                .placeholder {
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .fill(Color.white.opacity(0.08))
+                        .overlay(Image(systemName: "film").font(.largeTitle).foregroundColor(.white.opacity(0.35)))
+                        .frame(width: geometry.size.width, height: geometry.size.height)
+                }
+                .resizable()
+                .aspectRatio(contentMode: .fill)
+                .frame(width: geometry.size.width, height: geometry.size.height)
+                .clipped()
+        }
+        .aspectRatio(2.0 / 3.0, contentMode: .fit)
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.white.opacity(0.10), lineWidth: 1))
+        .accessibilityLabel(title)
     }
 }
 
