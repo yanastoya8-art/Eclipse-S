@@ -2393,7 +2393,7 @@ class TMDBService: ObservableObject {
             }
         } catch {
             Logger.shared.log(
-                "TMDB titleless Full-HD poster lookup failed for \\(mediaType):\\(id): \\(error.localizedDescription)",
+                "TMDB titleless Full-HD poster lookup failed for \(mediaType):\(id): \(error.localizedDescription)",
                 type: "TMDB"
             )
         }
