@@ -106,6 +106,7 @@ struct DownloadsView: View {
     @StateObject private var progressManager = ProgressManager.shared
 
     @ObservedObject private var contentFilter = TMDBContentFilter.shared
+    @ObservedObject private var accentColorManager = AccentColorManager.shared
     @State private var showingDeleteAllConfirmation = false
 #if os(iOS) && !targetEnvironment(macCatalyst)
     @State private var internetShareError: String?
@@ -918,7 +919,7 @@ struct DownloadsView: View {
                     .strokeBorder(Color.white.opacity(0.16), lineWidth: 1)
                 Image(systemName: "arrow.down")
                     .font(.system(size: 25, weight: .medium))
-                    .foregroundStyle(Color(red: 0.91, green: 0.62, blue: 0.96))
+                    .foregroundStyle(accentColorManager.currentAccentColor)
             }
             .frame(width: 42, height: 42)
 
