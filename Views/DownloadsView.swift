@@ -80,45 +80,22 @@ private struct DownloadedContentBanner: View {
     let isAnime: Bool
     let posterURL: String?
 
-    private var posterWidth: CGFloat { 88 * iPadScaleSmall }
+    private var posterWidth: CGFloat { 112 * iPadScaleSmall }
     private var posterHeight: CGFloat { posterWidth * 1.5 }
 
     var body: some View {
-        HStack(spacing: 14) {
-            KFImage(URL(string: posterURL ?? ""))
-                .placeholder {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(Color.white.opacity(0.08))
-                        .overlay(Image(systemName: "film").font(.title2).foregroundColor(.white.opacity(0.35)))
-                }
-                .resizable()
-                .aspectRatio(contentMode: .fill)
-                .frame(width: posterWidth, height: posterHeight)
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.white.opacity(0.10), lineWidth: 1))
-
-            VStack(alignment: .leading, spacing: 6) {
-                Text(title)
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundColor(.white)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.leading)
-                Text(isMovie ? "Movie" : "TV Series")
-                    .font(.caption.weight(.medium))
-                    .foregroundColor(.white.opacity(0.62))
+        KFImage(URL(string: posterURL ?? ""))
+            .placeholder {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(Color.white.opacity(0.08))
+                    .overlay(Image(systemName: "film").font(.title2).foregroundColor(.white.opacity(0.35)))
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            Image(systemName: "chevron.right")
-                .font(.caption.weight(.bold))
-                .foregroundColor(.white.opacity(0.45))
-        }
-        .padding(10)
-        .frame(maxWidth: .infinity, minHeight: posterHeight + 20, alignment: .leading)
-        .background(Color.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.white.opacity(0.10), lineWidth: 1))
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(title)
+            .resizable()
+            .aspectRatio(contentMode: .fill)
+            .frame(width: posterWidth, height: posterHeight)
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.white.opacity(0.10), lineWidth: 1))
+            .accessibilityLabel(title)
     }
 }
 
@@ -844,8 +821,8 @@ struct DownloadsView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView(showsIndicators: false) {
-                    LazyVStack(alignment: .leading, spacing: 12) {
-                        storageFooter.padding(.top, 8).padding(.bottom, 4)
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 132), spacing: 14)], alignment: .center, spacing: 14) {
+                        storageFooter.padding(.top, 8).padding(.bottom, 4).gridCellColumns(2)
                         ForEach(groupedDownloads) { show in
                             if show.isMovie {
                                 if let item = show.seasons.first?.episodes.first {
