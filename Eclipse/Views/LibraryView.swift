@@ -563,13 +563,14 @@ struct BookmarkItemCard: View {
     let item: LibraryItem
     let heroID: String
     @Environment(\.heroNamespace) private var heroNamespace
+    @State private var verifiedEnglishPosterURL: String?
 
     private var cardWidth: CGFloat { isTvOS ? 220 : 112 * iPadScale }
     private var cardHeight: CGFloat { cardWidth * 1.5 }
 
     var body: some View {
         ResilientArtworkImage(
-            urls: LibraryPosterArtwork.urls(for: item.searchResult),
+            urls: verifiedEnglishPosterURL.map { [$0] } ?? [],
             decodeSize: CGSize(width: 480, height: 720),
             contentMode: .fill
         ) {
@@ -585,6 +586,20 @@ struct BookmarkItemCard: View {
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.white.opacity(0.14), lineWidth: 1))
         .shadow(color: .black.opacity(0.22), radius: 8, x: 0, y: 4)
         .heroSource(id: heroID, namespace: heroNamespace)
+        .task(id: item.searchResult.stableIdentity) {
+            let result = item.searchResult
+            // Fanart's English poster URL is selected by the existing OCR-verified
+            // artwork pipeline. Otherwise ask TMDB for an English, title-bearing
+            // Full-HD poster and verify the actual image with OCR before showing it.
+            if let fanart = result.fanartTVPosterURL, !fanart.isEmpty {
+                verifiedEnglishPosterURL = fanart
+                return
+            }
+            verifiedEnglishPosterURL = await TMDBService.shared.getEnglishFullHDTitlePoster(
+                id: result.id,
+                mediaType: result.isMovie ? "movie" : "tv"
+            )?.url
+        }
     }
 }
 
