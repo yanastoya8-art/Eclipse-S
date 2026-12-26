@@ -1422,6 +1422,7 @@ struct PlayerSettingsView: View {
             }
         }
         .eclipsePageTitle("Media Player")
+        .eclipseSettingsIllustration("IMG_9343.png")
         .background(SettingsGradientBackground().ignoresSafeArea())
         .eclipseDarkToolbar()
     }
