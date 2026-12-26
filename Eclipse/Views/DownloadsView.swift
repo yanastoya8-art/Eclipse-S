@@ -79,10 +79,11 @@ private struct DownloadedContentBanner: View {
     let isMovie: Bool
     let isAnime: Bool
     let posterURL: String?
+    @State private var verifiedEnglishPosterURL: String?
 
     var body: some View {
         GeometryReader { geometry in
-            KFImage(URL(string: posterURL ?? ""))
+            KFImage(URL(string: verifiedEnglishPosterURL ?? ""))
                 .placeholder {
                     RoundedRectangle(cornerRadius: 14, style: .continuous)
                         .fill(Color.white.opacity(0.08))
@@ -98,6 +99,15 @@ private struct DownloadedContentBanner: View {
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.white.opacity(0.10), lineWidth: 1))
         .accessibilityLabel(title)
+        .task(id: "\(tmdbId)-\(isMovie)") {
+            // Do not display the stored poster URL unless its title language and
+            // embedded text have been verified. Resolve an English Full-HD poster
+            // from TMDB and OCR-check the actual image first.
+            verifiedEnglishPosterURL = await TMDBService.shared.getEnglishFullHDTitlePoster(
+                id: tmdbId,
+                mediaType: isMovie ? "movie" : "tv"
+            )?.url
+        }
     }
 }
 
