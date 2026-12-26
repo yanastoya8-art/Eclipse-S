@@ -361,7 +361,7 @@ jobs:
           # Keep only the two XCFrameworks rebuilt by this job; MoltenVK and
           # Libplacebo remain checksum-pinned upstream downloads.
           import re
-          pattern = r"(private func mpvkitCompleteLocalRuntimeArtifacts\\(at root: URL\\) -> \\[String: URL\\]? \\{.*?let requiredArtifacts = \\()[^)]*(\\))"
+          pattern = r"(private func mpvkitCompleteLocalRuntimeArtifacts\(at root: URL\) -> \[String: URL\]? \{.*?let requiredArtifacts = \()[^)]*(\))"
           updated, count = re.subn(
               pattern,
               lambda match: match.group(1) + '"Libmpv", "Libavcodec"' + match.group(2),
