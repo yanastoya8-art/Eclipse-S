@@ -225,6 +225,7 @@ struct ServicesView: View {
                 }
             }
             .eclipsePageTitle("Services")
+        .eclipseSettingsIllustration("IMG_9345.png")
             .eclipseSettingsStyle()
 #if !os(tvOS)
             .toolbar {
