@@ -76,12 +76,14 @@ final class LibraryCollection: ObservableObject, Codable, Identifiable, Equatabl
     @Published var items: [LibraryItem] = []
     var id: UUID
     @Published var name: String
+    @Published var coverItemID: UUID?
     var description: String?
     var createdAt: Date
 
-    init(id: UUID = UUID(), name: String, items: [LibraryItem] = [], description: String? = nil, createdAt: Date = Date()) {
+    init(id: UUID = UUID(), name: String, items: [LibraryItem] = [], description: String? = nil, createdAt: Date = Date(), coverItemID: UUID? = nil) {
         self.id = id
         self.name = name
+        self.coverItemID = coverItemID
         self.items = items
         self.description = description
         self.createdAt = createdAt
@@ -90,6 +92,7 @@ final class LibraryCollection: ObservableObject, Codable, Identifiable, Equatabl
     enum CodingKeys: String, CodingKey {
         case id
         case name
+        case coverItemID
         case items
         case libraryItems
         case entries
@@ -103,6 +106,7 @@ final class LibraryCollection: ObservableObject, Codable, Identifiable, Equatabl
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(id, forKey: .id)
         try container.encode(name, forKey: .name)
+        try container.encodeIfPresent(coverItemID, forKey: .coverItemID)
         try container.encode(items, forKey: .items)
         try container.encode(description, forKey: .description)
         try container.encode(createdAt, forKey: .createdAt)
@@ -112,6 +116,7 @@ final class LibraryCollection: ObservableObject, Codable, Identifiable, Equatabl
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let id = try container.decode(UUID.self, forKey: .id)
         let name = try container.decode(String.self, forKey: .name)
+        let coverItemID = try container.decodeIfPresent(UUID.self, forKey: .coverItemID)
         let decodedItems =
             (try? container.decode(LossyLibraryItems.self, forKey: .items))
             ?? (try? container.decode(LossyLibraryItems.self, forKey: .libraryItems))
@@ -129,7 +134,7 @@ final class LibraryCollection: ObservableObject, Codable, Identifiable, Equatabl
         let createdAt = try container.decodeIfPresent(Date.self, forKey: .createdAt)
             ?? items.map(\.dateAdded).min()
             ?? Date()
-        self.init(id: id, name: name, items: items, description: description, createdAt: createdAt)
+        self.init(id: id, name: name, items: items, description: description, createdAt: createdAt, coverItemID: coverItemID)
     }
 
     static func == (lhs: LibraryCollection, rhs: LibraryCollection) -> Bool {
