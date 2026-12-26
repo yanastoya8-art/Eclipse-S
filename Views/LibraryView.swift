@@ -564,45 +564,27 @@ struct BookmarkItemCard: View {
     let heroID: String
     @Environment(\.heroNamespace) private var heroNamespace
 
-    private var posterWidth: CGFloat { isTvOS ? 148 : 104 * iPadScale }
-    private var cardWidth: CGFloat { isTvOS ? 360 : 270 * iPadScale }
+    private var posterWidth: CGFloat { isTvOS ? 148 : 112 * iPadScale }
     private var posterHeight: CGFloat { posterWidth * 1.5 }
 
     var body: some View {
-        HStack(spacing: 12) {
-            ResilientArtworkImage(
-                urls: LibraryPosterArtwork.urls(for: item.searchResult),
-                decodeSize: CGSize(width: 480, height: 720),
-                contentMode: .fill
-            ) {
-                FallbackImageView(
-                    isMovie: item.searchResult.isMovie,
-                    size: CGSize(width: posterWidth, height: posterHeight),
-                    expandsToFillContainer: true
-                )
-            }
-            .aspectRatio(2 / 3, contentMode: .fill)
-            .frame(width: posterWidth, height: posterHeight)
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-
-            VStack(alignment: .leading, spacing: 5) {
-                Text(item.searchResult.displayTitle)
-                    .font(.system(size: isTvOS ? 20 : 14, weight: .semibold))
-                    .foregroundColor(.white)
-                    .lineLimit(3)
-                    .multilineTextAlignment(.leading)
-                Text(item.searchResult.isMovie ? "Movie" : "TV Series")
-                    .font(.caption2.weight(.medium))
-                    .foregroundColor(.white.opacity(0.62))
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.trailing, 10)
+        ResilientArtworkImage(
+            urls: LibraryPosterArtwork.urls(for: item.searchResult),
+            decodeSize: CGSize(width: 640, height: 960),
+            contentMode: .fill
+        ) {
+            FallbackImageView(
+                isMovie: item.searchResult.isMovie,
+                size: CGSize(width: posterWidth, height: posterHeight),
+                expandsToFillContainer: true
+            )
         }
-        .frame(width: cardWidth, height: posterHeight, alignment: .leading)
-        .padding(7)
-        .background(Color.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.white.opacity(0.10), lineWidth: 1))
-        .shadow(color: .black.opacity(0.20), radius: 7, x: 0, y: 3)
+        .aspectRatio(2 / 3, contentMode: .fill)
+        .frame(width: posterWidth, height: posterHeight)
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.white.opacity(0.14), lineWidth: 1))
+        .shadow(color: .black.opacity(0.22), radius: 8, x: 0, y: 4)
+        .accessibilityLabel(item.searchResult.displayTitle)
         .heroSource(id: heroID, namespace: heroNamespace)
     }
 }
