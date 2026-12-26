@@ -781,7 +781,7 @@ struct DownloadsView: View {
             } else {
                 ScrollView(showsIndicators: false) {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 132), spacing: 14)], alignment: .center, spacing: 14) {
-                        storageFooter.padding(.horizontal, 8).padding(.top, 8).padding(.bottom, 4).gridCellColumns(2)
+                        storageFooter.padding(.top, 8).padding(.bottom, 4).gridCellColumns(2)
                         ForEach(groupedDownloads) { show in
                             if show.isMovie {
                                 if let item = show.seasons.first?.episodes.first {
@@ -903,14 +903,40 @@ struct DownloadsView: View {
     }
 
     private var storageFooter: some View {
-        let storageUsed = downloadManager.calculateStorageUsed()
+        let fileSystem = try? FileManager.default.attributesOfFileSystem(forPath: NSHomeDirectory())
+        let totalStorage = (fileSystem?[.systemSize] as? NSNumber)?.int64Value ?? 0
+        let availableStorage = (fileSystem?[.systemFreeSize] as? NSNumber)?.int64Value ?? 0
+        let storageUsed = max(0, totalStorage - availableStorage)
+        let usedText = DownloadByteCountFormatter.string(fromByteCount: storageUsed)
+        let totalText = DownloadByteCountFormatter.string(fromByteCount: totalStorage)
 
-        return VStack(spacing: 4) {
-            Text("Storage Used: \(DownloadByteCountFormatter.string(fromByteCount: storageUsed))")
-                .font(.caption)
-                .foregroundColor(.secondary)
+        return HStack(spacing: 12) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(.ultraThinMaterial)
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.16), lineWidth: 1)
+                Image(systemName: "arrow.down")
+                    .font(.system(size: 25, weight: .medium))
+                    .foregroundStyle(Color(red: 0.91, green: 0.62, blue: 0.96))
+            }
+            .frame(width: 42, height: 42)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Storage Usage")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(.white)
+                Text("\(usedText) used of \(totalText)")
+                    .font(.system(size: 15, weight: .regular))
+                    .foregroundStyle(.white.opacity(0.72))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+            }
+
+            Spacer(minLength: 0)
         }
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 
     private static func completedDateString(from date: Date) -> String {
