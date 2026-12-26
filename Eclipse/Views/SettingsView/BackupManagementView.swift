@@ -158,6 +158,7 @@ struct BackupManagementView: View {
             .background(EclipseScrollTracker())
         }
         .navigationTitle("Backup & Import")
+        .eclipseSettingsIllustration("IMG_9337.png")
         .background(SettingsGradientBackground().ignoresSafeArea())
         .eclipseDarkToolbar()
         #if !os(tvOS)
