@@ -27,64 +27,97 @@ jobs:
         with:
           python-version: "3.11"
       - name: Install upscaler
-        run: pip install opencv-contrib-python-headless==4.10.0.84 pillow
-      - name: Download EDSR x4 model
+        run: pip install opencv-contrib-python-headless==4.10.0.84 pillow numpy
+      - name: Download fast FSRCNN x4 model
         run: |
           mkdir -p .upscaler
-          curl -L --fail --retry 3 "https://github.com/Saafke/EDSR_Tensorflow/raw/master/models/EDSR_x4.pb" -o .upscaler/EDSR_x4.pb
-          test -s .upscaler/EDSR_x4.pb
-          echo "Downloaded model: $(du -h .upscaler/EDSR_x4.pb | cut -f1)"
+          curl -L --fail --retry 3 "https://github.com/Saafke/FSRCNN_Tensorflow/raw/master/models/FSRCNN_x4.pb" -o .upscaler/FSRCNN_x4.pb
+          test -s .upscaler/FSRCNN_x4.pb
+          echo "Downloaded fast x4 model: $(du -h .upscaler/FSRCNN_x4.pb | cut -f1)"
       - name: Upscale every design image
         run: |
           python - <<'PY'
           from pathlib import Path
+          from time import perf_counter
           import cv2
           from PIL import Image
           import numpy as np
 
+          cv2.setNumThreads(2)
           source = Path("designs")
           output = source / "ultra-hd"
           output.mkdir(parents=True, exist_ok=True)
+          model_path = ".upscaler/FSRCNN_x4.pb"
           model = cv2.dnn_superres.DnnSuperResImpl_create()
-          model.readModel(".upscaler/EDSR_x4.pb")
-          model.setModel("edsr", 4)
+          model.readModel(model_path)
+          model.setModel("fsrcnn", 4)
+
           files = sorted(p for p in source.iterdir()
                          if p.is_file() and p.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"})
           if not files:
               raise SystemExit("No source artwork found in designs/")
           total = len(files)
-          print(f"Found {total} source images to upscale.", flush=True)
-          print("Queue: " + ", ".join(p.name for p in files), flush=True)
           summary = Path("/tmp/upscale-summary.md")
-          summary.write_text(f"## Ultra-HD image upscaling\n\n- Source images: **{total}**\n- Completed: **0/{total}**\n\n| Image | Original | Output | Status |\n|---|---:|---:|---|\n")
+          summary.write_text(
+              f"## Ultra-HD image upscaling\n\n"
+              f"- Source images: **{total}**\n"
+              f"- Completed: **0/{total}**\n"
+              f"- Model: **FSRCNN x4 (fast neural super-resolution)**\n\n"
+              "| Image | Original | Output | Time | Status |\n"
+              "|---|---:|---:|---:|---|\n"
+          )
+          print(f"Found {total} source images. Using fast FSRCNN x4.", flush=True)
+          print("Queue: " + ", ".join(p.name for p in files), flush=True)
+
+          completed = 0
           for index, path in enumerate(files, start=1):
+              dest = output / f"{path.stem}-4x.png"
+              if dest.exists() and dest.stat().st_size > 1024:
+                  with Image.open(dest) as existing:
+                      existing.verify()
+                  completed += 1
+                  print(f"[{index}/{total}] SKIP {path.name}: valid 4x output already exists.", flush=True)
+                  continue
+
+              started = perf_counter()
               print(f"[{index}/{total}] Starting {path.name}", flush=True)
               with Image.open(path) as im:
                   rgba = im.mode == "RGBA"
                   original = np.array(im.convert("RGBA" if rgba else "RGB"))
+              height, width = original.shape[:2]
               if rgba:
                   rgb = cv2.cvtColor(original[:, :, :3], cv2.COLOR_RGB2BGR)
                   alpha = original[:, :, 3]
               else:
                   rgb = cv2.cvtColor(original, cv2.COLOR_RGB2BGR)
                   alpha = None
+
               up = model.upsample(rgb)
               up = cv2.cvtColor(up, cv2.COLOR_BGR2RGB)
               if alpha is not None:
-                  alpha_up = cv2.resize(alpha, (up.shape[1], up.shape[0]), interpolation=cv2.INTER_CUBIC)
+                  alpha_up = cv2.resize(alpha, (up.shape[1], up.shape[0]), interpolation=cv2.INTER_LANCZOS4)
                   result = Image.fromarray(np.dstack((up, alpha_up)), "RGBA")
               else:
                   result = Image.fromarray(up, "RGB")
-              dest = output / f"{path.stem}-4x.png"
-              result.save(dest, format="PNG", optimize=True)
-              print(f"[{index}/{total}] DONE {path.name}: {original.shape[1]}x{original.shape[0]} -> {result.width}x{result.height}", flush=True)
+
+              # Fast PNG encoding; the default maximum compression is unnecessarily CPU-heavy here.
+              result.save(dest, format="PNG", optimize=False, compress_level=1)
+              elapsed = perf_counter() - started
+              completed += 1
+              row = (f"| {path.name} | {width}×{height} | "
+                     f"{result.width}×{result.height} | {elapsed:.1f}s | Done |\n")
               with summary.open("a") as report:
-                  report.write(f"| {path.name} | {original.shape[1]}×{original.shape[0]} | {result.width}×{result.height} | Done |\n")
-              print(f"Progress: {index}/{total} images ({index * 100 // total}%).", flush=True)
-          summary_text = summary.read_text().replace(f"Completed: **0/{total}**", f"Completed: **{total}/{total}**")
+                  report.write(row)
+                  report.write(f"\nProgress: **{completed}/{total} ({completed * 100 // total}%)**\n")
+              print(f"[{index}/{total}] DONE {path.name}: {width}x{height} -> "
+                    f"{result.width}x{result.height} in {elapsed:.1f}s", flush=True)
+              print(f"Progress: {completed}/{total} images ({completed * 100 // total}%).", flush=True)
+
+          summary_text = summary.read_text().replace(
+              f"Completed: **0/{total}**", f"Completed: **{completed}/{total}**")
           with open("$GITHUB_STEP_SUMMARY", "a") as report:
               report.write(summary_text)
-          print(f"ALL DONE: {total}/{total} images upscaled.", flush=True)
+          print(f"ALL DONE: {completed}/{total} images upscaled.", flush=True)
           PY
       - name: Commit upscaled copies
         run: |
@@ -92,7 +125,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add designs/ultra-hd
           if git diff --cached --quiet; then
-            echo "No upscaled files were produced."
+            echo "No new upscaled files were produced."
             exit 1
           fi
           git commit -m "Add 4x ultra-HD design artwork"
