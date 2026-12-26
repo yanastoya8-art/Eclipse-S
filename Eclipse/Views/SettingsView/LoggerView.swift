@@ -176,6 +176,7 @@ struct LoggerView: View {
             .background(EclipseScrollTracker())
         }
         .eclipsePageTitle(NSLocalizedString("Logs", comment: ""))
+        .eclipseSettingsIllustration("IMG_9335.png")
         .background(SettingsGradientBackground().ignoresSafeArea())
         .eclipseDarkToolbar()
 #if !os(tvOS)
