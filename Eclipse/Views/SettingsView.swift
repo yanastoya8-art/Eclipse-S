@@ -5280,7 +5280,7 @@ private struct EclipseSettingsIllustrationModifier: ViewModifier {
     func body(content: Content) -> some View {
         content.safeAreaInset(edge: .top, spacing: 0) {
             AsyncImage(
-                url: URL(string: "https://raw.githubusercontent.com/yanastoya8-art/Luna-S/main/designs/\\(fileName)")
+                url: URL(string: "https://raw.githubusercontent.com/yanastoya8-art/Luna-S/main/designs/\(fileName)")
             ) { phase in
                 switch phase {
                 case .success(let image):
