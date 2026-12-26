@@ -1,5 +1,8 @@
 name: Upscale Designs (4x)
 on:
+  push:
+    paths:
+      - '.github/workflows/upscale-designs.yml'
   workflow_dispatch:
     inputs:
       scale:
