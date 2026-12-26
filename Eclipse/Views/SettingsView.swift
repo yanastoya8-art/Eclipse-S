@@ -802,6 +802,7 @@ struct SettingsView: View {
                 .padding(.top, ExperimentalFeatureState.isEnabledAtLaunch ? 12 : 16)
             }
             .navigationTitle("Settings")
+            .eclipseSettingsIllustration("Settings.png")
             .background(SettingsGradientBackground().ignoresSafeArea())
             .eclipseDarkToolbar()
         }
@@ -1455,6 +1456,7 @@ private struct RatingsSettingsView: View {
             }
         }
         .navigationTitle("Ratings & Notes")
+        .eclipseSettingsIllustration("IMG_9339.png")
         .eclipseSettingsStyle()
         .eclipseExperimentalSettingsRows()
         .preferredColorScheme(.dark)
@@ -1987,6 +1989,7 @@ private struct NotificationSettingsView: View {
             }
         }
         .navigationTitle("Notifications")
+        .eclipseSettingsIllustration("IMG_9342.png")
         .background(SettingsGradientBackground().ignoresSafeArea())
         .eclipseDarkToolbar()
         .alert(item: $notice) { notice in
@@ -2893,6 +2896,7 @@ private struct TVDiagnosticsView: View {
             }
         }
         .eclipsePageTitle("Diagnostics")
+        .eclipseSettingsIllustration("IMG_9335.png")
         .accessibilityIdentifier("tv.settings.diagnostics.screen")
         .eclipseDarkToolbar()
     }
@@ -3073,6 +3077,7 @@ struct TVDataSettingsView: View {
             }
         }
         .eclipsePageTitle("Cloud Sync & Cache")
+        .eclipseSettingsIllustration("IMG_9334.png")
         .accessibilityIdentifier("tv.settings.data.screen")
         .eclipseDarkToolbar()
         .alert("Which Settings Should Win?", isPresented: $showSettingsSyncDirectionChoice) {
@@ -3646,6 +3651,7 @@ struct LegalNoticeView: View {
             .padding(.bottom, 32)
         }
         .eclipsePageTitle("Legal & Source")
+        .eclipseSettingsIllustration("IMG_9336.png")
         .background(SettingsGradientBackground().ignoresSafeArea())
         .eclipseDarkToolbar()
     }
@@ -4588,6 +4594,7 @@ struct ExperimentalCloudSyncView: View {
             .padding(.bottom, 32)
         }
         .navigationTitle("Cloud Sync")
+        .eclipseSettingsIllustration("IMG_9334.png")
         .background(SettingsGradientBackground().ignoresSafeArea())
         .eclipseDarkToolbar()
         .alert(
@@ -5113,6 +5120,7 @@ private struct SearchPrivacySettingsView: View {
             }
         }
         .eclipsePageTitle("Search & Privacy")
+        .eclipseSettingsIllustration("IMG_9349.png")
         .eclipseSettingsStyle()
         .tint(accentColorManager.currentAccentColor)
         .preferredColorScheme(.dark)
@@ -5159,6 +5167,7 @@ private struct AgeFiltersSettingsView: View {
             }
         }
         .eclipsePageTitle("Age Filters")
+        .eclipseSettingsIllustration("IMG_9351.png")
         .eclipseSettingsStyle()
         .tint(accentColorManager.currentAccentColor)
         .preferredColorScheme(.dark)
@@ -5184,6 +5193,7 @@ private struct ProductionsSettingsView: View {
         }
         .onChange(of: hideUnofficialContent) { _ in filtersDidChange() }
         .eclipsePageTitle("Productions")
+        .eclipseSettingsIllustration("IMG_9348.png")
         .eclipseSettingsStyle()
         .tint(accentColorManager.currentAccentColor)
         .preferredColorScheme(.dark)
@@ -5226,6 +5236,7 @@ private struct AnimeFiltersSettingsView: View {
         .onChange(of: hideYuri) { _ in filtersDidChange() }
         .onChange(of: hideYaoi) { _ in filtersDidChange() }
         .eclipsePageTitle("Anime Filters")
+        .eclipseSettingsIllustration("IMG_9352.png")
         .eclipseSettingsStyle()
         .tint(accentColorManager.currentAccentColor)
         .preferredColorScheme(.dark)
@@ -5252,6 +5263,7 @@ private struct RuntimeFiltersSettingsView: View {
             }
         }
         .eclipsePageTitle("Runtime Filters")
+        .eclipseSettingsIllustration("IMG_9346.png")
         .eclipseSettingsStyle()
         .tint(accentColorManager.currentAccentColor)
         .preferredColorScheme(.dark)
@@ -5260,3 +5272,63 @@ private struct RuntimeFiltersSettingsView: View {
 
 
 
+
+
+private struct EclipseSettingsIllustrationModifier: ViewModifier {
+    let fileName: String
+
+    func body(content: Content) -> some View {
+        content.safeAreaInset(edge: .top, spacing: 0) {
+            AsyncImage(
+                url: URL(string: "https://raw.githubusercontent.com/yanastoya8-art/Luna-S/main/designs/\\(fileName)")
+            ) { phase in
+                switch phase {
+                case .success(let image):
+                    image
+                        .resizable()
+                        .scaledToFill()
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 224)
+                        .offset(y: -34)
+                        .clipped()
+                        .overlay {
+                            LinearGradient(
+                                stops: [
+                                    .init(color: .clear, location: 0.42),
+                                    .init(color: Color(red: 0.025, green: 0.035, blue: 0.105).opacity(0.35), location: 0.72),
+                                    .init(color: Color(red: 0.025, green: 0.035, blue: 0.105), location: 1)
+                                ],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        }
+                case .empty:
+                    LinearGradient(
+                        colors: [
+                            Color(red: 0.12, green: 0.10, blue: 0.25),
+                            Color(red: 0.025, green: 0.035, blue: 0.105)
+                        ],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                    .frame(height: 160)
+                case .failure:
+                    Color.clear.frame(height: 0)
+                @unknown default:
+                    Color.clear.frame(height: 0)
+                }
+            }
+            .frame(height: 190)
+            .frame(maxWidth: .infinity)
+            .clipped()
+            .background(Color(red: 0.025, green: 0.035, blue: 0.105))
+            .accessibilityHidden(true)
+        }
+    }
+}
+
+extension View {
+    func eclipseSettingsIllustration(_ fileName: String) -> some View {
+        modifier(EclipseSettingsIllustrationModifier(fileName: fileName))
+    }
+}
