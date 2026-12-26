@@ -7,7 +7,7 @@ on:
       - main
     paths:
       - "docs/side-store-site/**"
-      - "docs/B36100A5-B384-4512-9963-80AF7E975FCB.jpeg"
+      - "app-icon.jpeg"
       - ".github/workflows/sidestore-website.yml"
   workflow_run:
     workflows:
@@ -60,7 +60,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p _site
-          cp docs/B36100A5-B384-4512-9963-80AF7E975FCB.jpeg _site/app-icon.jpeg
+          cp app-icon.jpeg _site/app-icon.jpeg
           if [ -d docs/side-store-site ]; then
             cp -R docs/side-store-site/. _site/
           fi
