@@ -262,6 +262,32 @@ jobs:
           PY
           fi
 
+          # Normalize legacy Eclipse feed metadata after preserving existing versions.
+          # The published AltStore source must point only at the current Luna-S Pages URLs.
+          python3 - <<'PY'
+          import json
+          import pathlib
+
+          base = "https://yanastoya8-art.github.io/Luna-S"
+          for relative in ["alt-source.json", "side-store/alt-source.json"]:
+              path = pathlib.Path("_site") / relative
+              if not path.is_file():
+                  continue
+              feed = json.loads(path.read_text())
+              feed["name"] = "Luna SideStore Source"
+              feed["sourceURL"] = f"{base}/alt-source.json"
+              feed.setdefault("identifier", "app.luna.soupy.sidestore-source")
+              for app in feed.get("apps", []):
+                  app["name"] = "Luna"
+                  app["iconURL"] = f"{base}/app-icon.jpeg"
+                  app.setdefault("developerName", "yanastoya8-art")
+                  app.setdefault("versions", [])
+              path.write_text(json.dumps(feed, indent=2, ensure_ascii=False) + "\\n")
+              # Parse the exact bytes that will be published, failing the build if invalid.
+              json.loads(path.read_text())
+              print(f"Normalized and validated {path}")
+          PY
+
           test -s _site/index.html
           test -s _site/app-icon.jpeg
 
