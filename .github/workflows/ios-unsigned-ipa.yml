@@ -356,11 +356,22 @@ jobs:
           # SwiftPM git checkouts are read-only; make this CI-only manifest copy writable.
           manifest.chmod(0o644)
           source = manifest.read_text()
-          old = '"Libmpv", "MoltenVK", "Libplacebo", "Libavcodec"'
-          new = '"Libmpv", "Libavcodec"'
-          if source.count(old) != 1:
-              raise SystemExit("Could not safely narrow MPVKit local artifact validation")
-          manifest.write_text(source.replace(old, new, 1))
+          # MPVKit now declares the local artifact allow-list in the
+          # requiredArtifacts array inside mpvkitCompleteLocalRuntimeArtifacts.
+          # Keep only the two XCFrameworks rebuilt by this job; MoltenVK and
+          # Libplacebo remain checksum-pinned upstream downloads.
+          import re
+          pattern = r"(private func mpvkitCompleteLocalRuntimeArtifacts\\(at root: URL\\) -> \\[String: URL\\]? \\{.*?let requiredArtifacts = \\()[^)]*(\\))"
+          updated, count = re.subn(
+              pattern,
+              lambda match: match.group(1) + '"Libmpv", "Libavcodec"' + match.group(2),
+              source,
+              count=1,
+              flags=re.DOTALL,
+          )
+          if count != 1:
+              raise SystemExit("Could not locate MPVKit requiredArtifacts allow-list")
+          manifest.write_text(updated)
           PY
           MPVKIT_LOCAL_ARTIFACTS_DIR="$MPVKIT_PACKAGE_CHECKOUT/dist/release"
           export MPVKIT_LOCAL_ARTIFACTS_DIR
