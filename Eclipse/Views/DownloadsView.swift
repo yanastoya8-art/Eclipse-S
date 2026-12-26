@@ -72,58 +72,28 @@ private struct LunaStatusBadge: View {
     }
 }
 
-enum DownloadLibraryPosterSize: String, CaseIterable, Identifiable {
-    case compact
-    case standard
-    case large
-    case extraLarge
-
-    static let storageKey = "downloadLibraryPosterSize"
-
-    var id: String { rawValue }
-    var title: String {
-        switch self {
-        case .compact: return "Small"
-        case .standard: return "Medium"
-        case .large: return "Large"
-        case .extraLarge: return "Extra Large"
-        }
-    }
-    var width: CGFloat {
-        switch self {
-        case .compact: return 52
-        case .standard: return 64
-        case .large: return 78
-        case .extraLarge: return 112
-        }
-    }
-    var height: CGFloat { width * 1.5 }
-}
-
-
-/// Full-width downloaded artwork with a verified Full-HD TMDB backdrop when available.
+/// Portrait poster artwork for downloaded titles. The poster artwork supplies its own English title.
 private struct DownloadedContentBanner: View {
     let title: String
     let tmdbId: Int
     let isMovie: Bool
     let isAnime: Bool
     let posterURL: String?
-    @State private var backdropURL: String?
+
     var body: some View {
-        ZStack(alignment: .bottomLeading) {
-            KFImage(URL(string: backdropURL ?? posterURL ?? ""))
-                .placeholder { RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.white.opacity(0.08)).overlay(Image(systemName: "film").font(.largeTitle).foregroundColor(.white.opacity(0.35))) }
-                .resizable().aspectRatio(contentMode: .fill).frame(maxWidth: .infinity).frame(height: 190 * iPadScaleSmall).clipped()
-            LinearGradient(colors: [.clear, .black.opacity(0.2), .black.opacity(0.78)], startPoint: .center, endPoint: .bottom)
-            Text(title).font(.title2.weight(.bold)).foregroundColor(.white).lineLimit(2).shadow(color: .black.opacity(0.7), radius: 5, y: 2).padding(18)
-        }
-        .aspectRatio(16 / 9, contentMode: .fit).frame(maxWidth: .infinity)
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.white.opacity(0.10), lineWidth: 1))
-        .task(id: tmdbId) {
-            guard backdropURL == nil, let image = await TMDBService.shared.getTitlelessFullHDBackdrop(id: tmdbId, mediaType: isMovie ? "movie" : "tv", isAnime: isAnime) else { return }
-            backdropURL = image.url
-        }
+        KFImage(URL(string: posterURL ?? ""))
+            .placeholder {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(Color.white.opacity(0.08))
+                    .overlay(Image(systemName: "film").font(.largeTitle).foregroundColor(.white.opacity(0.35)))
+            }
+            .resizable()
+            .aspectRatio(contentMode: .fill)
+            .frame(maxWidth: .infinity)
+            .aspectRatio(2 / 3, contentMode: .fit)
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.white.opacity(0.10), lineWidth: 1))
+            .accessibilityLabel(title)
     }
 }
 
@@ -144,11 +114,6 @@ struct DownloadsView: View {
     @State private var showingDeleteCompletedConfirmation = false
     @State private var showingDeleteSeriesConfirmation = false
     @State private var seriesToDelete: (tmdbId: Int, title: String)? = nil
-    @AppStorage(DownloadLibraryPosterSize.storageKey) private var libraryPosterSizeRaw = DownloadLibraryPosterSize.extraLarge.rawValue
-
-    private var libraryPosterSize: DownloadLibraryPosterSize {
-        DownloadLibraryPosterSize(rawValue: libraryPosterSizeRaw) ?? .standard
-    }
 #if os(iOS)
     @Environment(\.eclipseWindowSceneSessionIdentifier) private var presentationSceneIdentifier
 #endif
@@ -302,16 +267,7 @@ struct DownloadsView: View {
         .toolbar {
             ToolbarItem(placement: .eclipseTrailing) {
                 if !downloadManager.downloads.isEmpty {
-                    Menu {
-                        Picker("Poster Size", selection: $libraryPosterSizeRaw) {
-                            ForEach(DownloadLibraryPosterSize.allCases) { size in
-                                Text(size.title).tag(size.rawValue)
-                            }
-                        }
-                    } label: {
-                        Image(systemName: "photo")
-                    }
-                    .accessibilityLabel("Download poster size")
+
                 }
             }
             ToolbarItem(placement: .eclipseTrailing) {
@@ -473,7 +429,7 @@ struct DownloadsView: View {
 
     private func activeDownloadRow(_ item: DownloadItem) -> some View {
         HStack(spacing: 12) {
-            posterImage(url: item.posterURL, size: libraryPosterSize)
+            posterImage(url: item.posterURL)
 
             VStack(alignment: .leading, spacing: 6) {
                 Text(item.displayTitle)
@@ -744,10 +700,7 @@ struct DownloadsView: View {
         }
     }
 
-    private func posterImage(
-        url: String?,
-        size: DownloadLibraryPosterSize = .compact
-    ) -> some View {
+    private func posterImage(url: String?) -> some View {
         KFImage(URL(string: url ?? ""))
             .placeholder {
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -760,7 +713,7 @@ struct DownloadsView: View {
             }
             .resizable()
             .aspectRatio(2/3, contentMode: .fill)
-            .frame(width: size.width * iPadScaleSmall, height: size.height * iPadScaleSmall)
+            .frame(width: 80 * iPadScaleSmall, height: 120 * iPadScaleSmall)
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -827,8 +780,8 @@ struct DownloadsView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView(showsIndicators: false) {
-                    LazyVStack(spacing: 14) {
-                        storageFooter.padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 4)
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 132), spacing: 14)], alignment: .center, spacing: 14) {
+                        storageFooter.padding(.horizontal, 8).padding(.top, 8).padding(.bottom, 4).gridCellColumns(2)
                         ForEach(groupedDownloads) { show in
                             if show.isMovie {
                                 if let item = show.seasons.first?.episodes.first {
