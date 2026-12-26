@@ -609,7 +609,7 @@ struct CollectionCard: View {
     var isLandscape: Bool = false
     @State private var showingRenameAlert = false
     @State private var renameText = ""
-    @State private var landscapeBackdropURL: String?
+    @State private var titlelessCoverPosterURL: String?
 
     private var previewItems: [LibraryItem] { visibleItems(collection.items) }
     private var featuredItem: LibraryItem? {
@@ -659,14 +659,22 @@ struct CollectionCard: View {
             }
         }
         .task(id: featuredItem?.searchResult.stableIdentity) {
-            guard isLandscape,
-                  let featured = featuredItem,
-                  let image = await TMDBService.shared.getTitlelessFullHDBackdrop(
-                    id: featured.searchResult.id,
-                    mediaType: featured.searchResult.isMovie ? "movie" : "tv",
-                    isAnime: false
-                  ) else { return }
-            landscapeBackdropURL = image.url
+            guard let featured = featuredItem else {
+                titlelessCoverPosterURL = nil
+                return
+            }
+            let result = featured.searchResult
+            if let supplied = result.titlelessPosterURL,
+               let url = URL(string: supplied),
+               url.scheme?.lowercased() == "https", url.host != nil {
+                titlelessCoverPosterURL = url.absoluteString
+                return
+            }
+            titlelessCoverPosterURL = await TMDBService.shared.getTitlelessFullHDPoster(
+                id: result.id,
+                mediaType: result.isMovie ? "movie" : "tv",
+                isAnime: result.isAnime
+            )?.url
         }
 #if !os(tvOS)
         .contextMenu {
@@ -699,12 +707,15 @@ struct CollectionCard: View {
     @ViewBuilder
     private var landscapeArtwork: some View {
         if let featured = featuredItem {
-            KFImage(URL(string: landscapeBackdropURL ?? LibraryPosterArtwork.urls(for: featured.searchResult).first ?? ""))
-                .placeholder {
-                    FallbackImageView(isMovie: featured.searchResult.isMovie, size: CGSize(width: cardSide, height: landscapeHeight), expandsToFillContainer: true)
-                }
-                .resizable().aspectRatio(contentMode: .fill)
-                .frame(maxWidth: .infinity).frame(height: landscapeHeight).clipped()
+            ResilientArtworkImage(
+                urls: titlelessCoverPosterURL.map { [$0] } ?? [],
+                decodeSize: CGSize(width: 900, height: 1350),
+                contentMode: .fill
+            ) {
+                FallbackImageView(isMovie: featured.searchResult.isMovie, size: CGSize(width: cardSide, height: landscapeHeight), expandsToFillContainer: true)
+            }
+            .aspectRatio(contentMode: .fill)
+            .frame(maxWidth: .infinity).frame(height: landscapeHeight).clipped()
         } else {
             RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white.opacity(0.10))
                 .overlay(Image(systemName: "folder").font(.system(size: 30)).foregroundColor(.white.opacity(0.6)))
@@ -714,29 +725,22 @@ struct CollectionCard: View {
     @ViewBuilder
     @MainActor
     private var collectionPreview: some View {
-        let recentItems = Array(previewItems.sorted(by: { $0.dateAdded < $1.dateAdded }).suffix(4))
-        if recentItems.isEmpty {
+        if let featured = featuredItem {
+            ResilientArtworkImage(
+                urls: titlelessCoverPosterURL.map { [$0] } ?? [],
+                decodeSize: CGSize(width: 900, height: 1350),
+                contentMode: .fill
+            ) {
+                FallbackImageView(isMovie: featured.searchResult.isMovie, size: CGSize(width: cardSide, height: cardSide), expandsToFillContainer: true)
+            }
+            .aspectRatio(contentMode: .fill)
+            .frame(width: cardSide, height: cardSide)
+            .clipped()
+            .id(featured.id)
+        } else {
             VStack {
                 Image(systemName: "folder").font(.system(size: 40)).foregroundColor(.secondary)
                 Text("Empty").font(.caption).foregroundColor(.secondary)
-            }
-        } else if recentItems.count == 1 {
-            let single = recentItems[0]
-            ResilientArtworkImage(urls: LibraryPosterArtwork.urls(for: single.searchResult), decodeSize: CGSize(width: 640, height: 640), contentMode: .fill) {
-                FallbackImageView(isMovie: single.searchResult.isMovie, size: CGSize(width: cardSide, height: cardSide), expandsToFillContainer: true)
-            }
-            .aspectRatio(contentMode: .fill).frame(width: cardSide, height: cardSide).id(single.id)
-        } else {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 2), spacing: 2) {
-                ForEach(recentItems) { item in
-                    ResilientArtworkImage(urls: LibraryPosterArtwork.urls(for: item.searchResult), decodeSize: CGSize(width: 320, height: 320), contentMode: .fill) {
-                        FallbackImageView(isMovie: item.searchResult.isMovie, size: CGSize(width: previewTileSide, height: previewTileSide), expandsToFillContainer: true)
-                    }
-                    .aspectRatio(contentMode: .fill).frame(width: previewTileSide, height: previewTileSide).clipped().id(item.id)
-                }
-                ForEach(recentItems.count..<4, id: \.self) { _ in
-                    Rectangle().fill(Color.gray.opacity(0.1)).frame(width: previewTileSide, height: previewTileSide)
-                }
             }
         }
     }
