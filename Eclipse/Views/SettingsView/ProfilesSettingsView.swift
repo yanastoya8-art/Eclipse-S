@@ -701,6 +701,7 @@ struct ProfilesSettingsView: View {
             .padding(.bottom, 32)
         }
         .eclipsePageTitle("Profiles")
+        .eclipseSettingsIllustration("IMG_9350.png")
         .background(SettingsGradientBackground().ignoresSafeArea())
         .eclipseDarkToolbar()
         .sheet(item: $editingProfile) { profile in
