@@ -1,0 +1,82 @@
+name: Upscale Designs (4x)
+on:
+  workflow_dispatch:
+    inputs:
+      scale:
+        description: "Upscale factor"
+        required: true
+        default: "4"
+        type: choice
+        options: ["4"]
+permissions:
+  contents: write
+jobs:
+  upscale:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install upscaler
+        run: pip install opencv-contrib-python-headless==4.10.0.84 pillow
+      - name: Download EDSR x4 model
+        run: |
+          mkdir -p .upscaler
+          curl -L --fail --retry 3 "https://github.com/Saafke/EDSR_Tensorflow/raw/master/models/EDSR_x4.pb" -o .upscaler/EDSR_x4.pb
+          test -s .upscaler/EDSR_x4.pb
+      - name: Upscale every design image
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import cv2
+          from PIL import Image
+          import numpy as np
+
+          source = Path("designs")
+          output = source / "ultra-hd"
+          output.mkdir(parents=True, exist_ok=True)
+          model = cv2.dnn_superres.DnnSuperResImpl_create()
+          model.readModel(".upscaler/EDSR_x4.pb")
+          model.setModel("edsr", 4)
+          files = sorted(p for p in source.iterdir()
+                         if p.is_file() and p.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"})
+          if not files:
+              raise SystemExit("No source artwork found in designs/")
+          for path in files:
+              with Image.open(path) as im:
+                  rgba = im.mode == "RGBA"
+                  original = np.array(im.convert("RGBA" if rgba else "RGB"))
+              if rgba:
+                  rgb = cv2.cvtColor(original[:, :, :3], cv2.COLOR_RGB2BGR)
+                  alpha = original[:, :, 3]
+              else:
+                  rgb = cv2.cvtColor(original, cv2.COLOR_RGB2BGR)
+                  alpha = None
+              up = model.upsample(rgb)
+              up = cv2.cvtColor(up, cv2.COLOR_BGR2RGB)
+              if alpha is not None:
+                  alpha_up = cv2.resize(alpha, (up.shape[1], up.shape[0]), interpolation=cv2.INTER_CUBIC)
+                  result = Image.fromarray(np.dstack((up, alpha_up)), "RGBA")
+              else:
+                  result = Image.fromarray(up, "RGB")
+              dest = output / f"{path.stem}-4x.png"
+              result.save(dest, format="PNG", optimize=True)
+              print(f"{path.name}: {original.shape[1]}x{original.shape[0]} -> {result.width}x{result.height}")
+          PY
+      - name: Commit upscaled copies
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add designs/ultra-hd
+          if git diff --cached --quiet; then
+            echo "No upscaled files were produced."
+            exit 1
+          fi
+          git commit -m "Add 4x ultra-HD design artwork"
+          git push
