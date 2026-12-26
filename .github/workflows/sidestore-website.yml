@@ -2,6 +2,12 @@ name: SideStore Website
 
 on:
   workflow_dispatch:
+    inputs:
+      upload_last_successful_ipa:
+        description: "Upload the IPA from the latest successful iOS build"
+        required: true
+        default: false
+        type: boolean
   push:
     branches:
       - main
@@ -39,13 +45,33 @@ jobs:
       - name: Checkout website files
         uses: actions/checkout@v4
 
-      - name: Download IPA from the successful build
-        if: github.event_name == 'workflow_run'
+      - name: Find latest successful IPA build for manual deployment
+        id: latest-ipa
+        if: github.event_name == 'workflow_dispatch' && inputs.upload_last_successful_ipa
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          run_json="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/ios-unsigned-ipa.yml/runs?status=success&per_page=50" --jq '[.workflow_runs[] | select(.conclusion == "success" and .head_branch == "main")] | sort_by(.run_number) | last')"
+          run_id="$(jq -r '.id // empty' <<< "$run_json")"
+          run_number="$(jq -r '.run_number // empty' <<< "$run_json")"
+          created_at="$(jq -r '.created_at // empty' <<< "$run_json")"
+          if [[ -z "$run_id" || -z "$run_number" ]]; then
+            echo "::error::No successful iOS IPA build was found on main."
+            exit 1
+          fi
+          echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
+          echo "run_number=$run_number" >> "$GITHUB_OUTPUT"
+          echo "created_at=$created_at" >> "$GITHUB_OUTPUT"
+          echo "Selected successful iOS build #$run_number (run $run_id)."
+
+      - name: Download IPA from the selected successful build
+        if: github.event_name == 'workflow_run' || (github.event_name == 'workflow_dispatch' && inputs.upload_last_successful_ipa)
         uses: actions/download-artifact@v4
         with:
-          name: Luna-iOS-unsigned-${{ github.event.workflow_run.run_number }}
+          name: Luna-iOS-unsigned-${{ github.event.workflow_run.run_number || steps.latest-ipa.outputs.run_number }}
           path: incoming-ipa
-          run-id: ${{ github.event.workflow_run.id }}
+          run-id: ${{ github.event.workflow_run.id || steps.latest-ipa.outputs.run_id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Configure GitHub Pages
@@ -54,8 +80,9 @@ jobs:
       - name: Prepare standalone website
         env:
           EVENT_NAME: ${{ github.event_name }}
-          BUILD_RUN_NUMBER: ${{ github.event.workflow_run.run_number }}
-          BUILD_CREATED_AT: ${{ github.event.workflow_run.created_at }}
+          BUILD_RUN_NUMBER: ${{ github.event.workflow_run.run_number || steps.latest-ipa.outputs.run_number }}
+          BUILD_CREATED_AT: ${{ github.event.workflow_run.created_at || steps.latest-ipa.outputs.created_at }}
+          UPLOAD_IPA: ${{ github.event_name == 'workflow_run' || (github.event_name == 'workflow_dispatch' && inputs.upload_last_successful_ipa) }}
           PAGES_BASE_URL: https://yanastoya8-art.github.io/Luna-S
         run: |
           set -euo pipefail
@@ -162,7 +189,7 @@ jobs:
           # A workflow_run deployment consumes the artifact from that exact successful
           # IPA run and promotes it into the public feed. Manual/website-only deploys
           # intentionally leave the current feeds untouched.
-          if [[ "$EVENT_NAME" == "workflow_run" ]]; then
+          if [[ "$UPLOAD_IPA" == "true" ]]; then
             python3 - "$BUILD_RUN_NUMBER" "$BUILD_CREATED_AT" "$PAGES_BASE_URL" <<'PY'
           import datetime
           import json
@@ -294,8 +321,11 @@ jobs:
       - name: Upload website artifact
         uses: actions/upload-pages-artifact@v3
         with:
+          name: sidestore-pages
           path: _site
 
       - name: Deploy website
         id: deployment
         uses: actions/deploy-pages@v4
+        with:
+          artifact_name: sidestore-pages
