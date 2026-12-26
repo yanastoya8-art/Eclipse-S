@@ -1090,7 +1090,10 @@ struct TMDBSearchResult: Codable, Identifiable, Sendable {
            let url = URL(string: titlelessPosterURL),
            url.scheme?.lowercased() == "https",
            url.host != nil {
-            return url.absoluteString
+            // Normalize TMDB image sizes for the detail poster. The server may
+            // return a w780 URL for the browse card while detail artwork should
+            // request the original asset for a sharper full-resolution render.
+            return TMDBImageRequestPolicy.urlString(for: titlelessPosterURL, kind: .poster)
         }
 
         // Do not fall back to TMDB posterPath, AniList covers, or wide
