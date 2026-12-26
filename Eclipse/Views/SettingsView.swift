@@ -572,7 +572,7 @@ struct SettingsView: View {
 
                 GlassSection(header: "Navigation") {
                     VStack(spacing: 0) {
-                        NavigationLink(destination: settingsSearchableContent(MainTabCustomizationView())) {
+                        NavigationLink(destination: settingsSearchableContent(MainTabCustomizationView().eclipseSettingsIllustration("IMG_9347.png"))) {
                             GlassSettingsRow(icon: "rectangle.3.group", iconColor: .purple, title: "Main Sections")
                         }
                         .buttonStyle(.plain)
@@ -626,7 +626,7 @@ struct SettingsView: View {
 
                         GlassDivider()
 
-                        NavigationLink(destination: settingsSearchableContent(BrowseMediaView(settingsOnly: true))) {
+                        NavigationLink(destination: settingsSearchableContent(BrowseMediaView(settingsOnly: true).eclipseSettingsIllustration("IMG_9341.png"))) {
                             GlassSettingsRow(icon: "slider.horizontal.3", iconColor: .cyan, title: "Browsing Filters") {
                                 Text("Anime · TV Shows · Movies")
                                     .font(.subheadline)
