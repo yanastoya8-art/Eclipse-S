@@ -165,6 +165,7 @@ struct AlternativeUIView: View {
                 .eclipseExperimentalSettingsRows()
         }
         .eclipsePageTitle("Appearance")
+        .eclipseSettingsIllustration("IMG_9344.png")
         .accessibilityIdentifier("tv.settings.appearance.screen")
         .eclipseSettingsStyle()
         .onAppear {
