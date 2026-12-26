@@ -76,11 +76,12 @@ final class LibraryCollection: ObservableObject, Codable, Identifiable, Equatabl
     @Published var items: [LibraryItem] = []
     var id: UUID
     @Published var name: String
-    @Published var coverItemID: UUID?
+    // LibraryItem.id is the stable TMDB media identity (String), not a UUID.
+    @Published var coverItemID: String?
     var description: String?
     var createdAt: Date
 
-    init(id: UUID = UUID(), name: String, items: [LibraryItem] = [], description: String? = nil, createdAt: Date = Date(), coverItemID: UUID? = nil) {
+    init(id: UUID = UUID(), name: String, items: [LibraryItem] = [], description: String? = nil, createdAt: Date = Date(), coverItemID: String? = nil) {
         self.id = id
         self.name = name
         self.coverItemID = coverItemID
@@ -116,7 +117,7 @@ final class LibraryCollection: ObservableObject, Codable, Identifiable, Equatabl
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let id = try container.decode(UUID.self, forKey: .id)
         let name = try container.decode(String.self, forKey: .name)
-        let coverItemID = try container.decodeIfPresent(UUID.self, forKey: .coverItemID)
+        let coverItemID = try container.decodeIfPresent(String.self, forKey: .coverItemID)
         let decodedItems =
             (try? container.decode(LossyLibraryItems.self, forKey: .items))
             ?? (try? container.decode(LossyLibraryItems.self, forKey: .libraryItems))
