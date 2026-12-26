@@ -39,6 +39,7 @@ jobs:
           python - <<'PY'
           from pathlib import Path
           from time import perf_counter
+          import os
           import cv2
           from PIL import Image
           import numpy as np
@@ -115,7 +116,7 @@ jobs:
 
           summary_text = summary.read_text().replace(
               f"Completed: **0/{total}**", f"Completed: **{completed}/{total}**")
-          with open("$GITHUB_STEP_SUMMARY", "a") as report:
+          with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a") as report:
               report.write(summary_text)
           print(f"ALL DONE: {completed}/{total} images upscaled.", flush=True)
           PY
